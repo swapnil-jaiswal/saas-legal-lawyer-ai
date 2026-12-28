@@ -162,6 +162,14 @@ describe('CaseDetails stage 6: read-only lines, Change and the two headings', ()
     expect(within(later).getAllByRole('textbox')).toHaveLength(7);
   });
 
+  it('says which boxes a notice does not print, and keeps them', () => {
+    render(<CaseDetails details={{}} onChange={() => undefined} docType="notice_tpa_106" />);
+    const boxes = (name: string): string[] => within(screen.getByRole('group', { name })).getAllByRole('textbox')
+      .map((box) => document.querySelector(`label[for="${box.id}"]`)?.textContent ?? '');
+    expect(boxes('This paper does not print these')).toEqual(['Court', 'Bench', 'Case number', 'Deponent']);
+    expect(boxes('Needed for the file')).toEqual(['Advocate name']);
+  });
+
   it('keeps an empty field under its heading while it is typed into and shows a filled one as a line after it', async () => {
     const Harness = () => {
       const [details, setDetails] = useState<CaseDetailsValue>({});

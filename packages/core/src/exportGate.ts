@@ -13,7 +13,7 @@ import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { definitionFor, printedSwornTexts, printsCauseTitle, printsDeponentName, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
+import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
   verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
@@ -21,7 +21,7 @@ import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
-import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from './neededCaseDetails';
+import { neededCaseDetailsFor } from './neededCaseDetails';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
@@ -561,9 +561,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const detail: string[] = [];
   const definition = definitionFor(document);
   const titled = definition === null || printsCauseTitle(definition);
-  const deponent = definition === null || printsDeponentName(definition);
   for (const { field, label } of neededCaseDetailsFor(document)) {
-    if ((!titled && CAUSE_TITLE_DETAIL_FIELDS.includes(field)) || (!deponent && field === 'deponent')) continue;
     const value = typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);

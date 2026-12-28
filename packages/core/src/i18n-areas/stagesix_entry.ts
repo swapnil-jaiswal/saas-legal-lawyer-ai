@@ -9,9 +9,10 @@ export const design6EWords: UiCatalogue = {
   'stagesix_entry.choice_type': { en: 'Type or paste', hi: 'लिखें या चिपकाएँ' },
   'stagesix_entry.choice_file': { en: 'Choose a file', hi: 'फ़ाइल चुनें' },
 
-  // Court and counsel: the two headings over the empty fields, and the button that opens a filled line again (item 14).
+  // Court and counsel: the headings over the empty fields, and the button that opens a filled line again (item 14).
   'stagesix_entry.needed': { en: 'Needed for the file', hi: 'फ़ाइल के लिए ज़रूरी' },
   'stagesix_entry.later': { en: 'Will appear blank in Word', hi: 'Word में खाली छपेगा' },
+  'stagesix_entry.unprinted': { en: 'This paper does not print these', hi: 'यह काग़ज़ इन्हें नहीं छापता' },
   'stagesix_entry.change': { en: 'Change', hi: 'बदलें' },
 
   // The Hindi typing switch (item 15). The example is filled by the component: typing English letters gives Devanagari.
