@@ -219,7 +219,7 @@ const OpenQuestion = ({
 
   return (
     <li style={cardStyle}>
-      <p style={textStyle}>{questionWords(t, group.question.text)}</p>
+      <p id={`${fieldId}-question`} style={textStyle}>{questionWords(t, group.question.text)}</p>
       {sections === '' ? null : (
         <p className="muted" style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>
       )}
@@ -229,6 +229,7 @@ const OpenQuestion = ({
       <textarea
         id={`${fieldId}-answer`}
         ref={answerRef}
+        aria-describedby={`${fieldId}-question`}
         style={controlStyle}
         rows={2}
         value={answer}
@@ -246,12 +247,13 @@ const OpenQuestion = ({
         <button
           type="button"
           style={primaryButtonStyle}
+          aria-describedby={`${fieldId}-question`}
           onClick={(event) => { if (answer.trim() !== '') moveOn(event.currentTarget); save(); }}
         >
           <Icon name="check" size={18} />
           {t('interview.save_answer')}
         </button>
-        <button type="button" className="btn-quiet" style={quietButtonStyle} onClick={(event) => {
+        <button type="button" className="btn-quiet" style={quietButtonStyle} aria-describedby={`${fieldId}-question`} onClick={(event) => {
           moveOn(event.currentTarget);
           for (const question of group.questions) onDismiss(question.id);
           pendingAnswers.delete(key);

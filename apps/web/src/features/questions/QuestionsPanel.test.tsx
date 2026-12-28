@@ -157,4 +157,14 @@ describe('QuestionsPanel: the keyboard after a question leaves the list', () => 
       else expect(screen.getByRole('heading', { level: 3, name: 'Questions' })).toHaveFocus();
     }
   });
+
+  it('tells each box and button which question it belongs to', () => {
+    render(<Live />);
+    for (const [index, item] of openList().getAllByRole('listitem').entries()) {
+      const text = two[index]!.text;
+      expect(within(item).getByRole('textbox', { name: 'Answer' })).toHaveAccessibleDescription(text);
+      expect(within(item).getByRole('button', { name: 'Save answer' })).toHaveAccessibleDescription(text);
+      expect(within(item).getByRole('button', { name: 'Dismiss' })).toHaveAccessibleDescription(text);
+    }
+  });
 });
