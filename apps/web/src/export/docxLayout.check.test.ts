@@ -680,8 +680,16 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     ...[...blocks, ...closing].flatMap((block) => block.slice(0, -1)),
     ...leads,
   ]);
-  expect(els(doc, 'w:keepNext').length, `${tag}: keepNext on headings, inside the block and on the paragraph kept with it`)
-    .toBe(kept.size);
+  // A table cell keeps with the next row only for a heading inside the table: nothing stands beside the heading.
+  const keptInCells = (n: Element): Element[] => els(n, 'w:tc').flatMap((cell) => els(cell, 'w:p'))
+    .filter((p) => hasIn(p, 'w:keepNext'));
+  const keptCells = els(doc, 'w:tbl').flatMap(keptInCells);
+  for (const row of els(doc, 'w:tr').filter((one) => keptInCells(one).length > 0)) {
+    const [first, ...rest] = els(row, 'w:tc').map((cell) => text(cell));
+    expect([first !== '', rest.join('')], `${tag}: only a heading row keeps with the next`).toEqual([true, '']);
+  }
+  expect(els(doc, 'w:keepNext').length - keptCells.length,
+    `${tag}: keepNext on headings, inside the block and on the paragraph kept with it`).toBe(kept.size);
 
   // Every table starts at the margin and stays inside the text width.
   for (const table of els(doc, 'w:tbl')) {

@@ -473,7 +473,7 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
   return `<w:p><w:pPr>${props}</w:pPr>${content}</w:p>`;
 }
 
-function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): string {
+function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx, keepNext: boolean): string {
   const value = cell.value;
   let content: string;
   if ('pageRef' in value && !ctx.bookmarks.has(value.pageRef)) {
@@ -488,7 +488,7 @@ function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): 
   } else {
     content = textRun(value.text, cell.bold, false);
   }
-  const props = `<w:pStyle${attr('w:val', STYLE_CELL)}/><w:jc${attr('w:val', just(align))}/>`;
+  const props = `<w:pStyle${attr('w:val', STYLE_CELL)}/>${keepNext ? '<w:keepNext/>' : ''}<w:jc${attr('w:val', just(align))}/>`;
   return `<w:tc><w:tcPr><w:tcW${attr('w:w', widthPct)} w:type="pct"/></w:tcPr>`
     + `<w:p><w:pPr>${props}</w:pPr>${content}</w:p></w:tc>`;
 }
@@ -520,6 +520,11 @@ const WHOLE_ROW_MAX_LINES = 12;
 const keepsRowWhole = (row: DocTable['rows'][number]): boolean => row.cells.every((cell) => !('text' in cell.value)
   || (cell.value.text.length <= WHOLE_ROW_MAX_CHARS && cell.value.text.split('\n').length <= WHOLE_ROW_MAX_LINES));
 
+// A heading inside a table: a bold first cell and nothing beside it. It keeps with the row under it, so it never
+// stands alone at the foot of a page.
+const isGroupRow = (row: DocTable['rows'][number]): boolean => row.cells.length > 1 && row.cells.every((cell, at) =>
+  'text' in cell.value && (at === 0 ? cell.bold && cell.value.text !== '' : !cell.bold && cell.value.text === ''));
+
 function tableXml(tbl: DocTable, ctx: Ctx): string {
   const widths = tbl.columns.map((column) => Math.round(column.widthPct * PCT_PER_WHOLE));
   const twipWidths = gridWidths(tbl.columns.map((column) => column.widthPct), ctx.textWidth);
@@ -532,7 +537,7 @@ function tableXml(tbl: DocTable, ctx: Ctx): string {
     const rowProps = flags === '' ? '' : `<w:trPr>${flags}</w:trPr>`;
     const cells = row.cells.map((cell, index) => {
       const column = tbl.columns[index];
-      return cellXml(cell, column === undefined ? 'left' : column.align, widths[index] ?? 0, ctx);
+      return cellXml(cell, column === undefined ? 'left' : column.align, widths[index] ?? 0, ctx, isGroupRow(row));
     }).join('');
     return `<w:tr>${rowProps}${cells}</w:tr>`;
   }).join('');

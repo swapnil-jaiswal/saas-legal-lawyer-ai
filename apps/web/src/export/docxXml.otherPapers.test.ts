@@ -66,3 +66,13 @@ describe('a table row', () => {
     expect(rows[0]).toContain('<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>');
   });
 });
+
+describe('a heading inside the case table of a bail application', () => {
+  it('keeps with the row under it, and no other row does', () => {
+    const rows = rowsOf(xmlOf('criminal_application', {}));
+    const custody = rows.findIndex((row) => row.includes('>Custody<') || row.includes('B. Custody'));
+    expect(custody).toBeGreaterThan(0);
+    expect(rows[custody]).toContain('<w:keepNext/>');
+    expect(rows[custody + 1]).not.toContain('<w:keepNext/>');
+  });
+});
