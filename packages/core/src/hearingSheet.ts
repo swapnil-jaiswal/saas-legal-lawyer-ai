@@ -2,6 +2,7 @@
 // matter, no clock is read and no word is added. A damaged field reads as empty, so nothing here throws.
 import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
+import { docAnswerOf } from './docAnswers'
 import { ALL_DEFINITIONS } from './doctypes'
 import { scrubExportText } from './exportRefs'
 import { realParties } from './hiddenWords'
@@ -252,7 +253,16 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   const reliefNote: HearingSheet['reliefNote'] = relief !== '' && reliefFrom !== null && !reliefFrom.approved ? 'not_approved' : ''
   const interimNote: HearingSheet['interimNote'] = interim !== '' && interimPrayer !== '' && !interimRead.approved
     ? 'not_approved' : ''
-  const caseNumber = restoreNames(textOf(details.caseNumber))
+  // Some papers ask for the court and the number as their own questions. An injunction application prints those two
+  // answers in its cause title, so they stand first; an application in a pending case names that case in main_case,
+  // which stands when the case details hold no number.
+  const openDefinition = ALL_DEFINITIONS.find((definition) => definition.id === openDocument)
+  const answerOf = (key: string | undefined): string =>
+    (key === undefined || !isRecord(matter.docAnswers) ? '' : textOf(docAnswerOf(matter.docAnswers, key)))
+  const asked = openDefinition?.causeTitleQuestions
+  const mainCase = openDefinition?.questions.some((one) => one.key === 'main_case') === true ? answerOf('main_case') : ''
+  const court = restoreNames(answerOf(asked?.court) || textOf(details.court) || textOf(input.courtName))
+  const caseNumber = restoreNames(answerOf(asked?.suitNumber) || textOf(details.caseNumber) || mainCase)
   // The next date the draft holds, already settled by the app (the diary's rule and a date cleared by hand are the
   // app's). The sheet never reads a diary entry's next date in its place: a date cleared by hand stays cleared.
   const draftNext = isoDate(input.nextDate)
@@ -301,7 +311,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
   return {
     title: restoreNames(textOf(input.title)),
     sides: { first: side(PETITIONER_ROLES), second: side(secondRoles) },
-    court: restoreNames(textOf(details.court) || textOf(input.courtName)),
+    court,
     caseNumber,
     counselFor: restoreNames(textOf(details.counselFor)),
     nextDate,
