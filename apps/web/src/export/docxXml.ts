@@ -515,10 +515,13 @@ const tableBordersOn = (t: CourtTemplateV1): boolean =>
 
 // A row is kept on one page unless it is so long that it might not fit on one: Word cuts off what runs past the page
 // in a row that may not break.
-const WHOLE_ROW_MAX_CHARS = 600;
+// The characters are those of a column as wide as the table: a narrow column holds fewer in the same height.
+const WHOLE_ROW_MAX_CHARS = 1000;
 const WHOLE_ROW_MAX_LINES = 12;
-const keepsRowWhole = (row: DocTable['rows'][number]): boolean => row.cells.every((cell) => !('text' in cell.value)
-  || (cell.value.text.length <= WHOLE_ROW_MAX_CHARS && cell.value.text.split('\n').length <= WHOLE_ROW_MAX_LINES));
+const keepsRowWhole = (row: DocTable['rows'][number], columns: DocTable['columns']): boolean =>
+  row.cells.every((cell, at) => !('text' in cell.value)
+    || (cell.value.text.length * 100 <= WHOLE_ROW_MAX_CHARS * (columns[at]?.widthPct ?? 100)
+      && cell.value.text.split('\n').length <= WHOLE_ROW_MAX_LINES));
 
 // A heading inside a table: a bold first cell and nothing beside it. It keeps with the row under it, so it never
 // stands alone at the foot of a page.
@@ -533,7 +536,7 @@ function tableXml(tbl: DocTable, ctx: Ctx): string {
   const grid = twipWidths.length === 0 ? '<w:tblGrid/>'
     : `<w:tblGrid>${twipWidths.map((width) => `<w:gridCol${attr('w:w', width)}/>`).join('')}</w:tblGrid>`;
   const rows = tbl.rows.map((row) => {
-    const flags = (keepsRowWhole(row) ? '<w:cantSplit/>' : '') + (row.header ? '<w:tblHeader/>' : '');
+    const flags = (keepsRowWhole(row, tbl.columns) ? '<w:cantSplit/>' : '') + (row.header ? '<w:tblHeader/>' : '');
     const rowProps = flags === '' ? '' : `<w:trPr>${flags}</w:trPr>`;
     const cells = row.cells.map((cell, index) => {
       const column = tbl.columns[index];

@@ -377,9 +377,9 @@ export interface Drafting {
   clearError(): void;
 }
 
-// "Stop waiting" is offered only this long after a section request or an extraction goes out. The relay gives up on the model after its
-// timeoutMs, 120 seconds in wrangler.toml, so a slow good answer is still on its way until then; the rest is room for
-// the upload, the relay's own steps and the download.
+// "Stop waiting" is offered only this long after a section request or an extraction goes out. The relay gives up on the
+// model after its timeoutMs, 120 seconds in wrangler.toml, so a slow good answer is still on its way until then; the
+// rest is room for the upload, the relay's own steps and the download.
 const STOP_WAITING_AFTER_MS = 150_000;
 
 /**

@@ -7,6 +7,7 @@ import { buildPart } from '@arzi/core/parts';
 import { buildIndexPlan } from '@arzi/core/indexPlan';
 import { resolveExportRefs } from '@arzi/core/exportRefs';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
+import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { buildDocxParts } from './docxXml';
@@ -17,7 +18,7 @@ const sectionOf = (sectionId: string, text: string): object => ({ sectionId, sta
   staleBecause: null, revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
     paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis: 'records' }] }] });
 
-const xmlOf = (document: string, over: Partial<MatterBodyV1>, templateAt = 0): string => {
+const builtOf = (document: string, over: Partial<MatterBodyV1>, templateAt = 0): { doc: CaseDocument; template: CourtTemplateV1 } => {
   const matter: MatterBodyV1 = { ...emptyMatter(), docTypeId: document as never, parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
@@ -28,8 +29,11 @@ const xmlOf = (document: string, over: Partial<MatterBodyV1>, templateAt = 0): s
     paperSize: 'A4', title: 'Invented filing', labels: paragraphLabels(matter, document as never, template.numbering),
     values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
     now: NOW, newId: () => `id-${++n}` }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
-  return buildDocxParts(doc, template).get('word/document.xml') as string;
+  return { doc, template };
 };
+const written = ({ doc, template }: { doc: CaseDocument; template: CourtTemplateV1 }): string =>
+  buildDocxParts(doc, template).get('word/document.xml') as string;
+const xmlOf = (document: string, over: Partial<MatterBodyV1>, templateAt = 0): string => written(builtOf(document, over, templateAt));
 
 const paragraphWith = (xml: string, text: string): string =>
   (xml.match(/<w:p>(?:(?!<\/w:p>).)*<\/w:p>/g) ?? []).find((p) => p.includes(text)) ?? '';
@@ -64,6 +68,22 @@ describe('a table row', () => {
     expect(rows.find((row) => row.includes('A short invented letter'))).toContain('<w:trPr><w:cantSplit/></w:trPr>');
     expect(rows.find((row) => row.includes('long words'))).not.toContain('w:cantSplit');
     expect(rows[0]).toContain('<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>');
+  });
+});
+
+describe('a table row in a narrow column', () => {
+  it('may break sooner, because the same words stand higher there', () => {
+    const words = 'narrow words '.repeat(15);
+    const { doc, template } = builtOf('first_appeal', {});
+    const rowWith = (widthPct: number): string => {
+      const columns = [widthPct, 100 - widthPct].map((width) => ({ label: '', widthPct: width, align: 'left' as const }));
+      const row = { header: false, cells: [{ value: { text: words }, bold: false }, { value: { text: 'x' }, bold: false }] };
+      const table = { kind: 'table' as const, id: 'narrow', columns, rows: [row], bookmark: null };
+      const sections = doc.sections.map((section, at) => (at === 0 ? { ...section, blocks: [table] } : section));
+      return rowsOf(written({ doc: { ...doc, sections }, template })).find((found) => found.includes('narrow words')) ?? '';
+    };
+    expect(rowWith(10)).not.toContain('w:cantSplit');
+    expect(rowWith(60)).toContain('w:cantSplit');
   });
 });
 
