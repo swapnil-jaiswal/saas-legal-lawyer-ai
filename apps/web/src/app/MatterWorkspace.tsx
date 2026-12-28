@@ -3716,7 +3716,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             documentIds={documentChoices.map((choice) => choice.id)}
             onTakeParagraph={onTakeParagraph}
           />
-          <QuestionsInDraft count={openQuestionCount} open={questionsOpen} onToggle={setQuestionsOpen}>
+          <QuestionsInDraft count={openQuestionCount}
+            answered={matter.questions.filter((question) => question.status === 'answered').length} open={questionsOpen} onToggle={setQuestionsOpen}>
             <QuestionsPanel
               questions={matter.questions}
               contradictions={matterContradictions}

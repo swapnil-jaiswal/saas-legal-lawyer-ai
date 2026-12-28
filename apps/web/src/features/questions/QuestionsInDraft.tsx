@@ -8,15 +8,18 @@ import './questionsInDraft.css';
 export interface QuestionsInDraftProps {
   /** Open questions and contradictions still to answer. */
   count: number;
+  /** Questions already answered: they are read in this panel, so it still opens when none is left open. */
+  answered?: number;
   open: boolean;
   onToggle(open: boolean): void;
   children: ReactNode;
 }
 
-export function QuestionsInDraft({ count, open, onToggle, children }: QuestionsInDraftProps) {
+export function QuestionsInDraft({ count, answered = 0, open, onToggle, children }: QuestionsInDraftProps) {
   const t = useT();
   const empty = count === 0;
-  const shown = !empty && open;
+  const nothing = empty && answered === 0;
+  const shown = !nothing && open;
   const label = empty
     ? t('interview.no_open_questions')
     : t('stagesix_questions.questions_head', { count });
@@ -27,9 +30,9 @@ export function QuestionsInDraft({ count, open, onToggle, children }: QuestionsI
         className="questions-in-draft__head"
         aria-expanded={shown}
         aria-controls="questions-in-draft-panel"
-        disabled={empty}
+        disabled={nothing}
         onClick={() => {
-          if (!empty) onToggle(!open);
+          if (!nothing) onToggle(!open);
         }}
       >
         <Icon name={shown ? 'chevron-down' : 'chevron-right'} size={18} />
