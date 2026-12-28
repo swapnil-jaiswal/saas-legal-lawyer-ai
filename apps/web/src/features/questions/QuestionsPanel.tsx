@@ -187,6 +187,17 @@ const OpenQuestion = ({
   // entry is taken off here as well.
   const letGo = (): void => edits?.report(`question:${group.question.id}`, null);
 
+  // The pressed button goes with its question: the keyboard moves to the question that takes its place, else to the
+  // one before it, else to the panel's heading, so it never falls to the top of the page.
+  const moveOn = (pressed: HTMLElement): void => {
+    const item = pressed.closest('li');
+    const next = item?.nextElementSibling ?? item?.previousElementSibling
+      ?? pressed.closest('section')?.querySelector('h3');
+    if (!(next instanceof HTMLElement)) return;
+    next.tabIndex = -1;
+    next.focus();
+  };
+
   // Save answer: the words go into every question of the group and the box empties. Blank words are never saved.
   const save = (): boolean => {
     const text = answer.trim();
@@ -208,7 +219,7 @@ const OpenQuestion = ({
 
   return (
     <li style={cardStyle}>
-      <p style={textStyle}>{questionWords(t, group.question.text)}</p>
+      <p id={`${fieldId}-question`} style={textStyle}>{questionWords(t, group.question.text)}</p>
       {sections === '' ? null : (
         <p className="muted" style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>
       )}
@@ -218,6 +229,7 @@ const OpenQuestion = ({
       <textarea
         id={`${fieldId}-answer`}
         ref={answerRef}
+        aria-describedby={`${fieldId}-question`}
         style={controlStyle}
         rows={2}
         value={answer}
@@ -235,12 +247,14 @@ const OpenQuestion = ({
         <button
           type="button"
           style={primaryButtonStyle}
-          onClick={() => { save(); }}
+          aria-describedby={`${fieldId}-question`}
+          onClick={(event) => { if (answer.trim() !== '') moveOn(event.currentTarget); save(); }}
         >
           <Icon name="check" size={18} />
           {t('interview.save_answer')}
         </button>
-        <button type="button" className="btn-quiet" style={quietButtonStyle} onClick={() => {
+        <button type="button" className="btn-quiet" style={quietButtonStyle} aria-describedby={`${fieldId}-question`} onClick={(event) => {
+          moveOn(event.currentTarget);
           for (const question of group.questions) onDismiss(question.id);
           pendingAnswers.delete(key);
           setAnswer('');

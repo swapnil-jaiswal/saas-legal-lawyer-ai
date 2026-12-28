@@ -317,7 +317,8 @@ export const SectionCard = ({
                 <Icon name="triangle-alert" size={18} />
                 {t('sections.stale')}
               </span>{' '}
-              <span>{draft.staleBecause}</span>
+              {/* The reason an answer leaves behind names the question by its internal id: the badge alone says it. */}
+              {draft.staleBecause?.startsWith('answered question ') ? null : <span>{draft.staleBecause === 'a fact changed' ? t('sections.stale_fact') : draft.staleBecause}</span>}
             </p>
           ) : null}
         </div>

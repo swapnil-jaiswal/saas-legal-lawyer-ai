@@ -89,7 +89,7 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
       <div className="case-register-actions">
         {picked === null ? null : (
           <button type="button" onClick={() => join(picked.id)}>
-            {t('case_register.join_confirm', { paper: paperTitle, case: picked.name, count: picked.papers })}
+            {t(picked.papers === 1 ? 'case_register.join_confirm_one' : 'case_register.join_confirm', { paper: paperTitle, case: picked.name, count: picked.papers })}
           </button>
         )}
       </div>

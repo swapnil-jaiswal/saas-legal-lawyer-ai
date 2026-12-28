@@ -71,3 +71,18 @@ describe('UnsavedChoice', () => {
     expect(document.activeElement).toBe(field)
   })
 });
+
+describe('UnsavedChoice and Escape', () => {
+  it('answers Escape as Keep editing, and nothing else', async () => {
+    const onSave = vi.fn();
+    const onKeep = vi.fn();
+    const onDiscard = vi.fn();
+    const outer = vi.fn();
+    render(<div onKeyDown={outer}><UnsavedChoice onSave={onSave} onKeep={onKeep} onDiscard={onDiscard} /></div>);
+    await userEvent.keyboard('{Escape}');
+    expect(onKeep).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(outer).not.toHaveBeenCalled();
+  });
+});

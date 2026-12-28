@@ -7,7 +7,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import type { QuestionsPanelProps } from '../../contract';
 import type { Question } from '@arzi/core/matter';
 
@@ -134,5 +134,37 @@ describe('QuestionsPanel', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Questions' })).not.toBeInTheDocument();
     rerender(<QuestionsPanel {...base} showHeading />);
     expect(screen.getByRole('heading', { level: 2, name: 'Questions' })).toBeInTheDocument();
+  });
+});
+
+describe('QuestionsPanel: the keyboard after a question leaves the list', () => {
+  const two = [q('q1', 'When was the order received?'), q('q2', 'Was a hearing given?')];
+  const Live = () => {
+    const [questions, setQuestions] = useState(two);
+    const close = (id: string, status: Question['status']) =>
+      setQuestions((all) => all.map((one) => (one.id === id ? { ...one, status } : one)));
+    return <QuestionsPanel questions={questions} contradictions={[]} limit={null}
+      onAnswer={(id) => close(id, 'answered')} onDismiss={(id) => close(id, 'dismissed')} />;
+  };
+
+  it.each(['Save answer', 'Dismiss'])('goes to the next question, then to the panel heading (%s)', async (press) => {
+    render(<Live />);
+    for (const next of ['Was a hearing given?', null]) {
+      const item = within(openList().getAllByRole('listitem')[0]!);
+      await userEvent.type(item.getByRole('textbox', { name: 'Answer' }), 'Yes');
+      await userEvent.click(item.getByRole('button', { name: press }));
+      if (next !== null) expect(openList().getByRole('listitem')).toHaveFocus();
+      else expect(screen.getByRole('heading', { level: 3, name: 'Questions' })).toHaveFocus();
+    }
+  });
+
+  it('tells each box and button which question it belongs to', () => {
+    render(<Live />);
+    for (const [index, item] of openList().getAllByRole('listitem').entries()) {
+      const text = two[index]!.text;
+      expect(within(item).getByRole('textbox', { name: 'Answer' })).toHaveAccessibleDescription(text);
+      expect(within(item).getByRole('button', { name: 'Save answer' })).toHaveAccessibleDescription(text);
+      expect(within(item).getByRole('button', { name: 'Dismiss' })).toHaveAccessibleDescription(text);
+    }
   });
 });

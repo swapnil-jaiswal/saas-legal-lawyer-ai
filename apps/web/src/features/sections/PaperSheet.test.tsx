@@ -342,4 +342,13 @@ describe('PaperSheet on an out-of-date section', () => {
     const row = screen.getByRole('navigation').querySelector('[data-outline="grounds"]');
     expect(row?.textContent).toBe('GroundsStale');
   });
+
+  it('never shows the id of the question whose answer made it out of date', () => {
+    const stale: SectionDraft = { ...grounds, status: 'stale',
+      staleBecause: 'answered question 1ccd064f-a95f-4293-aba9-cf75e9cf1c42' };
+    setup({ sections: { grounds: stale, synopsis }, onApprove: vi.fn() });
+    const section = within(screen.getByRole('article', { name: 'Reading view' })).getByRole('region', { name: 'Grounds' });
+    expect(within(section).getByText('Stale')).toBeInTheDocument();
+    expect(within(section).queryByText(/1ccd064f|answered question/)).not.toBeInTheDocument();
+  });
 });

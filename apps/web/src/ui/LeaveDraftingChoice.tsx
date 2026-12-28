@@ -15,7 +15,13 @@ export function LeaveDraftingChoice({ onStay, onLeave }: { onStay(): void; onLea
     stayRef.current?.focus();
   }, [sentence]);
   return (
-    <div role="group" aria-labelledby={id} className="callout callout--warn unsaved-choice">
+    <div role="group" aria-labelledby={id} className="callout callout--warn unsaved-choice"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onStay();
+      }}>
       <p id={id} className="unsaved-choice__text">{sentence}</p>
       <div className="unsaved-choice__buttons">
         <button type="button" ref={stayRef} onClick={onStay}>{t('stagesix_unsaved.stay')}</button>

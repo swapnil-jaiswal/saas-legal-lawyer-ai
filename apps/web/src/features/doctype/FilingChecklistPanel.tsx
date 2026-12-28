@@ -87,7 +87,8 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
       {/* The citations the advocate checked himself are counted here only when the screen hands the count over: the
           court paper never says so. It stays a reminder and holds nothing back. */}
       {selfCheckedCount === undefined ? null : (
-        <p style={selfCheckStyle}>{t2('s2cite.checklist.self_checked', { count: selfCheckedCount })}</p>
+        <p style={selfCheckStyle}>{t2(selfCheckedCount === 1 ? 's2cite.checklist.self_checked_one' : 's2cite.checklist.self_checked',
+          { count: selfCheckedCount })}</p>
       )}
       {items.length === 0 && own.length === 0 ? null : (
         <ul className="form-grid" style={listStyle}>

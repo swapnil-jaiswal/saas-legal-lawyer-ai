@@ -139,4 +139,41 @@ export const citationsWords: UiCatalogue = {
     en: 'Download stays blocked until each citation is confirmed against a passage from the identified judgment.',
     hi: 'जब तक हर हवाले की पुष्टि पहचाने गए निर्णय के किसी अंश के सामने नहीं हो जाती, डाउनलोड रुका रहेगा।',
   },
+  // The reasons a support check did not run, as runChecks words them: the panel finds them by their English line.
+  'citations.not_checked.judgment_missing': {
+    en: 'The judgment could not be found, so support was not checked.',
+    hi: 'निर्णय नहीं मिला, इसलिए समर्थन नहीं जाँचा गया।',
+  },
+  'citations.not_checked.passage_changed': {
+    en: 'The passage has changed since it was marked, so support was not checked.',
+    hi: 'चिह्नित किए जाने के बाद से अंश बदल गया है, इसलिए समर्थन नहीं जाँचा गया।',
+  },
+  'citations.not_checked.no_permission': {
+    en: 'The service permissions do not allow sending this passage to the model, so support was not checked.',
+    hi: 'सेवा की अनुमतियाँ यह अंश मॉडल को भेजने नहीं देतीं, इसलिए समर्थन नहीं जाँचा गया।',
+  },
+  'citations.not_checked.names_changed': {
+    en: 'The names of the matter changed while this check was waiting, so support was not checked. Check support again.',
+    hi: 'यह जाँच रुकी हुई थी तभी मामले के नाम बदल गए, इसलिए समर्थन नहीं जाँचा गया। समर्थन फिर से जाँचें।',
+  },
+  'citations.not_checked.held': {
+    en: "Part of a party's name or a number is still visible in the claim or the passage, so support was not checked. Tick the box and check support again.",
+    hi: 'दावे या अंश में किसी पक्ष के नाम का हिस्सा या कोई नंबर अभी दिख रहा है, इसलिए समर्थन नहीं जाँचा गया। बॉक्स पर निशान लगाएँ और समर्थन फिर से जाँचें।',
+  },
+  'citations.not_checked.not_prepared': {
+    en: 'The claim could not be prepared to send, so support was not checked.',
+    hi: 'दावा भेजने के लिए तैयार नहीं किया जा सका, इसलिए समर्थन नहीं जाँचा गया।',
+  },
+  'citations.not_checked.register_unread': {
+    en: 'The register of this case could not be read, so support was not checked. Try again.',
+    hi: 'इस मुकदमे का रजिस्टर पढ़ा नहीं जा सका, इसलिए समर्थन नहीं जाँचा गया। फिर कोशिश करें।',
+  },
+  'citations.not_checked.cut_off': {
+    en: 'The answer was cut off before it was complete, so support was not checked. Check support again.',
+    hi: 'जवाब पूरा होने से पहले कट गया, इसलिए समर्थन नहीं जाँचा गया। समर्थन फिर से जाँचें।',
+  },
+  'citations.not_checked.other_answer': {
+    en: 'The answer did not belong to this check, so support was not checked. Check support again.',
+    hi: 'जवाब इस जाँच का नहीं था, इसलिए समर्थन नहीं जाँचा गया। समर्थन फिर से जाँचें।',
+  },
 }

@@ -34,7 +34,7 @@ export const compareWords: UiCatalogue = {
   },
 
   // The counts over the compared text, and the line under a paragraph that did not change.
-  'compare.counts': { en: '{added} words added, {removed} words removed', hi: '{added} शब्द जोड़े गए, {removed} शब्द हटाए गए' },
+  'compare.counts': { en: '{added} words added, {removed} words removed', hi: 'जोड़े गए शब्द: {added}, हटाए गए शब्द: {removed}' },
   'compare.no_change': { en: 'No word changed here.', hi: 'यहाँ कोई शब्द नहीं बदला।' },
   'compare.moved': { en: 'This paragraph moved to another place.', hi: 'यह अनुच्छेद दूसरी जगह चला गया है।' },
   'compare.moved_only': {

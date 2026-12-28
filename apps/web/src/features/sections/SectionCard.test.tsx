@@ -95,6 +95,13 @@ describe('SectionCard', () => {
     expect(card('Grounds').getByText(/Facts changed/)).toBeInTheDocument();
   });
 
+  it('never shows the id of the question whose answer made the section out of date', () => {
+    const staleBecause = 'answered question 1ccd064f-a95f-4293-aba9-cf75e9cf1c42';
+    setup({ sections: { grounds: { ...grounds, status: 'stale', staleBecause }, affidavit } });
+    expect(card('Grounds').getByText('Stale')).toBeInTheDocument();
+    expect(card('Grounds').queryByText(/1ccd064f|answered question/)).not.toBeInTheDocument();
+  });
+
   it('offers a basis on sworn paragraphs and, for the verification, on the facts', () => {
     setup();
     expect(card('Grounds').queryByRole('combobox', { name: 'Basis of verification' })).not.toBeInTheDocument();
