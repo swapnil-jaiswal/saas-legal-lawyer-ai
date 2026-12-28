@@ -575,7 +575,9 @@ export const insertDictatedText = (
   if (prevChar !== undefined && !isSpace(prevChar) && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
     insert = ` ${insert}`
   }
-  if (nextChar !== undefined && !isSpace(nextChar) && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || wantsSpaceAfter(insert, after))) {
+  // "No. |/2024", "Rs |/-" and "@ |%": the figure dictated into the blank stays against its stroke or percent sign.
+  const againstNext = nextChar === '/' || (nextChar === '%' && /\p{N}$/u.test(insert))
+  if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }
   return { value: before + insert + after, caret: before.length + insert.length }
