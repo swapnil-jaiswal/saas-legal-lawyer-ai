@@ -95,8 +95,12 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
     const telling = own.filter((word) => !EMPTY_WORDS.has(word) && word.length >= (script === 'latin' ? 3 : 2))
     if (telling.length === 0) continue
     if (greetedAlike(words, telling)) return false
-    // One telling word alone ("Wasim", "गीता") has too many spellings to be missed for certain.
-    if (telling.length < 2) continue
+    // One telling word alone ("Wasim", "गीता"), or only short ones ("Riya Roy"), have too many spellings to be missed
+    // for certain.
+    if (telling.length < 2 || !telling.some((word) => word.length >= (script === 'latin' ? 5 : 4))) continue
+    // "S. Ray" for Suresh Rai: the first letter alone, and then a word with the first letter of another.
+    if (words.some((word, at) => word.length === 1 && word === telling[0]?.[0]
+      && telling.slice(1).some((one) => one[0] === words[at + 1]?.[0]))) return false
     told = true
     const written = [...telling, ...joinedPairs(own)]
     if (written.some((one) => said.includes(one))) return false
@@ -107,7 +111,7 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
     const longHeard = long(words)
     if (long(written).some((one) => one.length >= 2 && longHeard.includes(one))) return false
     // Initials of the whole name, with and without its small words and the form of the firm.
-    const forms = [own, own.filter((word) => !EMPTY_WORDS.has(word))]
+    const forms = [own, own.filter((word) => !LINKS.has(word)), own.filter((word) => !EMPTY_WORDS.has(word))]
     for (const form of forms) {
       const initials = form.map((word) => word[0] ?? '').join('')
       // Some or all of the initials, spelt out: "L.I.C." for a name of four words.

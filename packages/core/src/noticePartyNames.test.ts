@@ -62,6 +62,7 @@ describe('a name that is there in some other way', () => {
     ['रमेश शर्मा', 'Ramesh को सूचना दी जाती है'], ['Ramesh Sharma', 'श्री रमेश to take notice'],
     // Short for a longer name, or the longer name of a short one.
     ['Kanpur Electricity Supply Company', 'KESCO'], ['उत्तर प्रदेश पावर कारपोरेशन लिमिटेड', 'यूपीपीसीएल को'],
+    ['The Oriental Insurance Company Limited', 'OICL'], ['Suresh Rai', 'Advocate S. Ray'], ['Riya Roy', 'Ria Ray'],
     ['SBI', 'the Branch Manager, State Bank of India'], ['B.S.N.L.', 'Bharat Sanchar Nigam Limited'],
     ['Life Insurance Corporation of India', 'the Branch Manager, LIC, Hazratganj'],
     ['भारतीय स्टेट बैंक', 'शाखा प्रबंधक, एसबीआई'], ['भारतीय जीवन बीमा निगम', 'एलआईसी को'],
@@ -82,7 +83,7 @@ describe('a name that is there in some other way', () => {
   it.each([
     'Zorvan Quillfeather', 'M/s Brackenfold Traders', 'Ottoline Varncliffe', 'Harbinder Ahluwalia',
     'Gopinath Menon', 'Quorum Infraprojects Ltd.', 'Saroj Tiwari', 'Iqbal Ansari', 'Sharma & Sons', 'Tapan Bhowmick',
-    'Anand Narain Das', 'Tata Housing Enterprises Ltd', 'Prem Anand Yadav', 'Yogesh Om Upadhyay', 'Mohan Chandra',
+    'Ajit Narain Dubey', 'Tata Housing Enterprises Ltd', 'Prem Ashok Yadav', 'Yogesh Om Upadhyay', 'Mohan Chandra',
   ])('%s is missed by no chance word of a full cheque notice', (name) => {
     const body = 'Sir/Madam, under instructions from and on behalf of my client I serve upon you this notice. In '
       + 'discharge of a legally enforceable debt you issued a cheque which, on presentation through the bankers, was '

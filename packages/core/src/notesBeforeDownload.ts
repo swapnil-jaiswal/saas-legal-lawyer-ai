@@ -467,7 +467,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
-        if (!(isNotice && family.what === 'notice' ? ANOTHER_NOTICE : family.phrase).test(plain)) continue
+        if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
