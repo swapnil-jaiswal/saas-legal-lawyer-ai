@@ -77,9 +77,8 @@ import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core
 import { citeOccurrences, identityFromMeta, overallStatus, propositionFor } from '@arzi/core/checks';
 import { extractQuotations } from '@arzi/core/quotation';
 import { bumpVersion } from '@arzi/core/drafts';
-import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
+import type { BuildOutgoing, CallResult, DraftStore, ModelClient } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
-import type { ModelClient } from '../contract';
 import { buildOutgoing } from '../drafting/outgoing';
 import { extractMaskMap, extractText, runExtract } from '../drafting/runExtract';
 import { runSection } from '../drafting/runSection';
