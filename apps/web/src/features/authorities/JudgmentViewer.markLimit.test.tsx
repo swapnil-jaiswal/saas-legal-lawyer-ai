@@ -40,3 +40,21 @@ describe('JudgmentViewer mark limit', () => {
     expect(onMark).not.toHaveBeenCalled()
   })
 })
+
+describe('JudgmentViewer: a selection with no words in it', () => {
+  it('marks nothing, so no empty passage is listed or cited', () => {
+    const onMark = vi.fn();
+    render(<JudgmentViewer authority={{ id: 'au1', ikDocId: '77', title: 'Quillfeather v. Tandakar', citation: 'Test citation',
+      court: 'Test court', date: null, fetchedAt: '2026-01-01T00:00:00.000Z' }} text={'पहला अनुच्छेद।\n\n\u00a0 अंतिम।'} status="ready"
+      passages={[]} attribution={null} onMark={onMark} onRemovePassage={vi.fn()} onRetry={vi.fn()} />);
+    const node = screen.getByRole('region', { name: 'Judgment text' }).firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 14);
+    range.setEnd(node, 18);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    expect(range.toString().trim()).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Mark passage' }));
+    expect(onMark).not.toHaveBeenCalled();
+  });
+});

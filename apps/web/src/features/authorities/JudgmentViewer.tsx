@@ -144,7 +144,8 @@ const selectionOffsets = (container: HTMLElement): { start: number; end: number 
   before.setEnd(range.startContainer, range.startOffset);
   const start = before.toString().length;
   const selected = range.toString();
-  if (selected.length === 0) return null;
+  // A blank line or a run of spaces is no passage.
+  if (selected.trim() === '') return null;
   return { start, end: start + selected.length };
 };
 
