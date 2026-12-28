@@ -479,4 +479,21 @@ describe('the check and download layout (decision 6.9)', () => {
     // The date of the file that was made still stands.
     expect(screen.getByText(/Last export/)).toBeInTheDocument()
   })
+
+  it('does not carry a margin half typed for one document into the boxes of the other', async () => {
+    const sides = { topIn: 1.5, bottomIn: 1.5, leftIn: 1.5, rightIn: 1 }
+    const Screen = () => {
+      const [documentId, setDocumentId] = useState<'petition' | 'stay'>('petition')
+      return <ExportPanel {...PANEL} documentId={documentId} onDocument={(next) => { setDocumentId(next as 'petition' | 'stay') }}
+        margins={null} marginDefaults={sides} onMargins={vi.fn()} />
+    }
+    render(<Screen />)
+    const top = (): HTMLInputElement => screen.getByRole('textbox', { name: /top/i })
+    await userEvent.clear(top())
+    await userEvent.type(top(), '9')
+    expect(top()).toHaveValue('9')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Document' }), 'stay')
+    expect(top()).toHaveValue('1.5')
+    expect(top()).toHaveAttribute('aria-invalid', 'false')
+  })
 })

@@ -290,7 +290,9 @@ export const ExportPanel: FC<ExportPanelProps & {
             onPaperSize={onPaperSize}
           />
           {marginDefaults === undefined || marginDefaults === null || onMargins === undefined ? null : (
+            /* Keyed by the document: what was half typed in one document's boxes never stands in the other's. */
             <MarginFields
+              key={documentId}
               value={margins ?? null}
               defaults={marginDefaults}
               outOfRange={marginNotes}
