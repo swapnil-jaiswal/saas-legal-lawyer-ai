@@ -3180,7 +3180,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     },
     {
       id: 'questions' as const,
-      status: stepStatusOf('questions', matter, extraStatus),
+      status: stepStatusOf('questions', matter,
+        askingPaper === null ? extraStatus : { ...extraStatus, paper: askingPaper.id }),
       content: (
         <>
           <Interview

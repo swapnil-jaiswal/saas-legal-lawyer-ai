@@ -1,12 +1,18 @@
 // The status of each Brief step, from the matter alone (decision 6.1 rail). Each step says done, started,
 // not started or needs attention in words; the rail draws the same words with an icon.
-import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import { asRead } from '@arzi/core/printedTexts';
 import { neededCaseDetailsFor } from '@arzi/core/neededCaseDetails';
+import { definitionFor } from '@arzi/core/buildDocument';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { hasNamedParty } from '../matter/partyNames';
 
-export interface StepStatusExtra { diaryCount: number; hasOverview?: boolean }
+export interface StepStatusExtra {
+  diaryCount: number;
+  hasOverview?: boolean;
+  /** The document whose questions are on screen, when it is not the draft's own type (a petition's stay application). */
+  paper?: DocumentId;
+}
 
 const DONE: StepStatus = { kind: 'done' };
 const STARTED: StepStatus = { kind: 'started' };
@@ -23,6 +29,19 @@ const interviewStatus = (matter: MatterBodyV1): StepStatus => {
   const answered = matter.interview.filter((entry) => entry.notApplicable || filled(entry.answer)).length;
   if (answered === matter.interview.length) return DONE;
   return answered > 0 ? STARTED : NOT_STARTED;
+};
+
+// The step also shows the document type's own questions and the stay boxes. An answer there is a start, even with no
+// topic answered; an answer to a question this document does not ask is not shown, so it does not count.
+const questionsStatus = (matter: MatterBodyV1, paper: DocumentId): StepStatus => {
+  const topics = interviewStatus(matter);
+  if (topics !== NOT_STARTED) return topics;
+  const own = (definitionFor(paper)?.questions ?? []).some((question) => {
+    if (question.interviewKey !== null) return false;
+    const held = matter.docAnswers?.[question.key];
+    return typeof held === 'boolean' || filled(held);
+  });
+  return own || matter.stay.sought || filled(matter.stay.interimRelief) ? STARTED : NOT_STARTED;
 };
 
 // The same fields the download gate names for this document type: all filled is done, any one filled is started.
@@ -54,7 +73,7 @@ export const stepStatusOf = (step: EntryStep, matter: MatterBodyV1, extra: StepS
     case 'overview': return DONE;
     case 'order': return mainOrder(matter);
     case 'parties': return partiesStatus(matter);
-    case 'questions': return interviewStatus(matter);
+    case 'questions': return questionsStatus(matter, extra.paper ?? matter.docTypeId ?? 'petition');
     case 'court': return courtStatus(matter);
     case 'annexures': return matter.annexures.length > 0 ? STARTED : NOT_STARTED;
     case 'facts': return factsStatus(matter);

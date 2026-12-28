@@ -214,3 +214,30 @@ describe('stepStatusOf', () => {
     }
   });
 });
+
+describe('the Questions step counts what it shows for the document type', () => {
+  const statusOf = (over: Partial<MatterBodyV1>, paper?: 'stay') =>
+    stepStatusOf('questions', baseMatter(over), { diaryCount: 0, ...(paper === undefined ? {} : { paper }) }).kind;
+
+  it('is started once one of the document type\'s own questions is answered', () => {
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: 'Decree of the trial court' } }))
+      .toBe('started');
+    // "No" is an answer.
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { appeal_late: false } })).toBe('started');
+    // The stay application of a petition asks its own question on the same step.
+    expect(statusOf({ docAnswers: { filed_under: 'Chapter XXII' } }, 'stay')).toBe('started');
+  });
+
+  it('is started once the stay boxes hold anything', () => {
+    expect(statusOf({ stay: { sought: true, interimRelief: '' } })).toBe('started');
+    expect(statusOf({ stay: { sought: false, interimRelief: 'Stay the order.' } })).toBe('started');
+  });
+
+  it('counts no answer the step does not show, and no blank one', () => {
+    // Left over from another document type, or from the stay application while the petition is in front.
+    expect(statusOf({ docTypeId: 'replication', docAnswers: { decree_under_appeal: 'Decree' } })).toBe('not_started');
+    expect(statusOf({ docAnswers: { filed_under: 'Chapter XXII' } })).toBe('not_started');
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: ' \u200B ' } })).toBe('not_started');
+    expect(statusOf({ stay: { sought: false, interimRelief: '  ' } })).toBe('not_started');
+  });
+});
