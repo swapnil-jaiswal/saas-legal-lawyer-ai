@@ -431,7 +431,9 @@ function keepPlan(doc: CaseDocument): KeepPlan {
     // where the template gives it no heading, its one drafted paragraph can be the only block before the closing run,
     // and the place, the date and the deponent's line must still be kept with it. The verification part is the one part
     // that carries drafted text, so it is read the same way.
-    const draftedInto = section.part === null || section.part === 'verification_block';
+    // A section with no part and no section of the matter (the typed particulars of an appeal) is all body text: its
+    // later lines are no signature block.
+    const draftedInto = (section.part === null && section.sectionId !== null) || section.part === 'verification_block';
     const opensAfterMatter = draftedInto && start === 1 && precedes.kind === 'paragraph' && precedes.bookmark !== null;
     if (start < 2 && !opensAfterMatter) continue;
     keep(blocks.slice(start), precedes);

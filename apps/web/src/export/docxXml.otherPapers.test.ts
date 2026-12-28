@@ -1,0 +1,50 @@
+// The Word file of papers other than the petition, built by the real builder and writer.
+import { describe, expect, it } from 'vitest';
+import { buildCaseDocument } from '@arzi/core/buildDocument';
+import { paragraphLabels } from '@arzi/core/paragraphLabels';
+import { emptyMatter } from '@arzi/core/matterOps';
+import { buildPart } from '@arzi/core/parts';
+import { buildIndexPlan } from '@arzi/core/indexPlan';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
+import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
+import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { buildDocxParts } from './docxXml';
+
+const NOW = '2031-04-05T09:00:00.000Z';
+
+const sectionOf = (sectionId: string, text: string): object => ({ sectionId, status: 'drafted', currentRev: 1,
+  staleBecause: null, revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis: 'records' }] }] });
+
+const xmlOf = (document: string, over: Partial<MatterBodyV1>, templateAt = 0): string => {
+  const matter: MatterBodyV1 = { ...emptyMatter(), docTypeId: document as never, parties: [
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ], ...over };
+  const template = structuredClone(COURT_TEMPLATE_DATA[templateAt]) as CourtTemplateV1;
+  let n = 0;
+  const doc = buildCaseDocument({ matter, document: document as never, template, usedFallback: false, unconfirmed: [],
+    paperSize: 'A4', title: 'Invented filing', labels: paragraphLabels(matter, document as never, template.numbering),
+    values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    now: NOW, newId: () => `id-${++n}` }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
+  return buildDocxParts(doc, template).get('word/document.xml') as string;
+};
+
+const paragraphWith = (xml: string, text: string): string =>
+  (xml.match(/<w:p>(?:(?!<\/w:p>).)*<\/w:p>/g) ?? []).find((p) => p.includes(text)) ?? '';
+const propsOf = (paragraph: string): string => /<w:pPr>.*?<\/w:pPr>/.exec(paragraph)?.[0] ?? '';
+
+describe('the particulars of an appeal', () => {
+  it('are all set the same way, not the later lines as a signature block', () => {
+    const xml = xmlOf('first_appeal', {
+      fieldValues: { court_fee: 'Fee words', valuation: 'Value words', other_proceedings: 'Other words',
+        maintainability: 'Maintain words' },
+      sections: { facts: sectionOf('facts', 'Invented fact.') } as never,
+    });
+    const props = ['Fee words', 'Value words', 'Other words', 'Maintain words']
+      .map((words) => propsOf(paragraphWith(xml, words)).replace(/<w:keepNext\/>/, ''));
+    expect(props[0]).toContain('w:firstLine="720"');
+    expect(new Set(props).size).toBe(1);
+  });
+});
