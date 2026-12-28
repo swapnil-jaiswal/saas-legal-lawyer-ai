@@ -105,6 +105,11 @@ describe('weekView', () => {
     expect(weekView([], '2028-02-29').days).toHaveLength(7)
     expect(weekView([], '2028-02-29').monday).toBe('2028-02-28')
   })
+
+  it('places no draft on a blank day when today is no real date', () => {
+    const w = weekView([meta('x', { dueDate: '', nextDate: '2027-01-01' })], '2026-02-30')
+    expect(w.days.flatMap((day) => day.rows)).toEqual([])
+  })
 })
 
 describe('a today that is not a real date', () => {

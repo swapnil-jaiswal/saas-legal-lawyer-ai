@@ -6,7 +6,7 @@ import type { BlockAlign, CourtTemplateV1, PageNumberPlace, PaperSpec } from '@a
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
 import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
 import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '@arzi/core/draftLanguage';
-import { definitionFor, LEAD_MAX_CHARS, paragraphLength } from '@arzi/core/buildDocument';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from '@arzi/core/pageFormat';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -372,6 +372,11 @@ const isBlockLine = (block: DocBlock): block is DocParagraph =>
 // stay with the block. A block is never measured: Word breaks one that is longer than a page where the page ends, so the
 // flags do no harm there, and a size worked out here could only be wrong for some font. Nothing is asked of a table or of
 // a page break, which carry no paragraph property of their own.
+// The longest paragraph that keeps with the block after it. A longer one would take too much of its page along, and one
+// longer than a page would tear the block apart.
+const LEAD_MAX_CHARS = 1_200;
+const lengthOf = (p: DocParagraph): number => p.runs.reduce((sum, one) => sum + one.text.length, 0);
+
 function keepPlan(doc: CaseDocument): KeepPlan {
   const lines = new Set<DocParagraph>();
   const next = new Set<DocParagraph>();
@@ -391,7 +396,7 @@ function keepPlan(doc: CaseDocument): KeepPlan {
     widow.add(precedes);
     // The last line of another block, the deponent's before the advocate's, does not hold the two blocks together: the
     // chain could grow longer than a page.
-    if (!lines.has(precedes) && paragraphLength(precedes) <= LEAD_MAX_CHARS) lead.add(precedes);
+    if (!lines.has(precedes) && lengthOf(precedes) <= LEAD_MAX_CHARS) lead.add(precedes);
   };
   let lastPrinted: DocParagraph | null = null;   // the last paragraph of the section before this one
   for (const section of doc.sections) {

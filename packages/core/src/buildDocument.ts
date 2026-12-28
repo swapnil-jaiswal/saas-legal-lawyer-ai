@@ -269,19 +269,12 @@ export const printsCauseTitle = (definition: DocTypeDefinition): boolean => reso
   (slot) => slot.kind === 'part'
     && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
 
-// The longest paragraph that keeps with the block after it. A longer one would take too much of its page along, and one
-// longer than a page would tear the block apart. The Word file reads the same limit.
-export const LEAD_MAX_CHARS = 1_200;
-export const paragraphLength = (p: DocParagraph): number => p.runs.reduce((sum, one) => sum + one.text.length, 0);
-
 // The last drafted paragraph and every template line that follows it up to the signature stand on one page: each
 // carries keepWithNext except the final line, the deponent's own. Word takes no property for a table or a break.
-// A drafted paragraph too long to keep whole with them stays free, so it can't tear the closing lines apart.
 function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | undefined): void {
   if (lastDrafted === undefined) return;
-  const found = blocks.indexOf(lastDrafted);
-  if (found < 0) return;
-  const start = paragraphLength(lastDrafted) > LEAD_MAX_CHARS ? found + 1 : found;
+  const start = blocks.indexOf(lastDrafted);
+  if (start < 0) return;
   for (let at = start; at < blocks.length - 1; at += 1) {
     const block = blocks[at];
     if (block !== undefined && (block.kind === 'paragraph' || block.kind === 'heading') && !block.keepWithNext) {

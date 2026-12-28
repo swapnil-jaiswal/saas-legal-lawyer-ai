@@ -153,9 +153,10 @@ export const weekView: WeekViewFn = (drafts, today) => {
     // A draft stands on the day of each of its two dates, so a court date never leaves its day because the work
     // date is earlier. On the day of the later one the row carries that date, and is late only if that day has gone.
     const onDay = rows.flatMap((row) => {
+      if (day === null) return []
       if (row.due === date) return [row]
       if (row.meta.dueDate !== date && row.meta.nextDate !== date) return []
-      return [{ ...row, due: date, overdue: day !== null && date < day }]
+      return [{ ...row, due: date, overdue: date < day }]
     })
     return { date, rows: onDay }
   })
