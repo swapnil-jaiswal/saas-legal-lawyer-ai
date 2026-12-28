@@ -60,11 +60,22 @@ describe('a name that is there in some other way', () => {
     // Written in the other script, or in a text that mixes scripts: nothing can be judged.
     ['Ramesh Sharma', 'रमेश शर्मा को सूचना'], ['रमेश शर्मा', 'Ramesh Sharma'],
     ['रमेश शर्मा', 'Ramesh को सूचना दी जाती है'], ['Ramesh Sharma', 'श्री रमेश to take notice'],
+    // Short for a longer name, or the longer name of a short one.
+    ['SBI', 'the Branch Manager, State Bank of India'], ['B.S.N.L.', 'Bharat Sanchar Nigam Limited'],
+    ['Life Insurance Corporation of India', 'the Branch Manager, LIC, Hazratganj'],
+    ['भारतीय स्टेट बैंक', 'शाखा प्रबंधक, एसबीआई'], ['भारतीय जीवन बीमा निगम', 'एलआईसी को'],
+    // One word alone has too many spellings; a courtesy and the same first letter may be the person.
+    ['Wasim', 'Vasim'], ['Krishna', 'Kishan'], ['खान', 'श्री खाँ'], ['गीता', 'गीताजी'],
+    ['Anita Roy', 'Mrs. Ray'], ['Ram Das', 'Shri R. Dass'],
     // No telling word in the name at all.
     ['The Manager', 'you are called upon'],
   ])('%s written as %s', (name, text) => {
     expect(nameIsMissingFrom([name], /[\u0900-\u097f]/.test(text) ? text : `To ${text}: pay within fifteen days.`))
       .toBe(false)
+  })
+
+  it('still misses a name in Hindi of two telling words', () => {
+    expect(nameIsMissingFrom(['रमेश पाण्डेय'], 'आप पंद्रह दिन के भीतर राशि अदा करें।')).toBe(true)
   })
 
   it.each([

@@ -48,6 +48,18 @@ const soundsAlike = (name: string, word: string): boolean => (name.length >= 3 &
 
 const joinedPairs = (words: readonly string[]): string[] => words.slice(1).map((word, at) => `${words[at] ?? ''}${word}`)
 
+const COURTESIES = new Set('shri shree sri smt mr mrs ms miss messrs dr prof adv advocate श्री श्रीमती सुश्री कुमारी डॉ मेसर्स मैसर्स'.split(' '))
+const LINKS = new Set(['of', 'and', 'the', 'for'])
+// A bank or a corporation is written in Hindi by the names of its English letters ("एसबीआई"): not worked out here.
+const HINDI_INSTITUTION = /बैंक|निगम|बीमा|बोर्ड|प्राधिकरण|परिषद|सरकार|आयोग|विभाग|समिति|संस्थान|विश्वविद्यालय/u
+
+/** A courtesy followed by a word with the first letter of the name: "Mrs. Ray" for Anita Roy. */
+const greetedAlike = (words: readonly string[], telling: readonly string[]): boolean => words.some((word, at) =>
+  COURTESIES.has(word) && words.slice(at + 1, at + 4).some((next) => telling.some((one) => one[0] === next[0])))
+
+/** The first letters of the words, in a row: they hold "sbi" where the text says "State Bank of India". */
+const firstLetters = (words: readonly string[]): string => words.map((word) => word[0] ?? '').join('')
+
 /** The runs of single letters in the text, joined: "R. K. S." reads "rks". */
 const spelledOut = (words: readonly string[]): string[] =>
   words.map((word) => (/^\p{L}\p{M}*$/u.test(word) ? word : ' ')).join('').split(' ').filter((run) => run.length > 1)
@@ -65,15 +77,24 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
   // Two words read as one ("Ram Kumar", "Ramkumar") count only in full: a part of them is chance ("Sir/Madam").
   const together = joinedPairs(words).map(sound)
   const letters = spelledOut(words)
+  const inFull = [firstLetters(words), firstLetters(words.filter((word) => !LINKS.has(word)))]
   let told = false
   for (const name of names) {
     if (name.trim() === '') continue
     if (scriptOf(name) !== script) return false
+    if (HINDI_INSTITUTION.test(name)) return false
     const own = wordsOf(name)
+    // A name that is itself short for one: "SBI", "B.S.N.L.".
+    const short = name.replace(/[^\p{L}]/gu, '')
+    if (short.length >= 2 && short.length <= 6 && short === short.toUpperCase() && short !== short.toLowerCase()
+      && inFull.some((letters) => letters.includes(short.toLowerCase()))) return false
     // A two-letter name ("Om") is too short to compare by sound, but the word itself in the text still counts.
     if (own.some((word) => word.length >= 2 && !EMPTY_WORDS.has(word) && said.includes(word))) return false
     const telling = own.filter((word) => !EMPTY_WORDS.has(word) && word.length >= (script === 'latin' ? 3 : 2))
     if (telling.length === 0) continue
+    if (greetedAlike(words, telling)) return false
+    // One telling word alone ("Wasim", "गीता") has too many spellings to be missed for certain.
+    if (telling.length < 2) continue
     told = true
     const written = [...telling, ...joinedPairs(own)]
     if (written.some((one) => said.includes(one))) return false
@@ -90,7 +111,7 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
       // Some or all of the initials, spelt out: "L.I.C." for a name of four words.
       if (initials.length >= 2 && letters.some((run) => run.includes(initials)
         || (run.length >= 3 && initials.startsWith(run)))) return false
-      if (initials.length >= 3 && words.includes(initials)) return false
+      if (initials.length >= 3 && words.some((word) => word.length >= 3 && initials.startsWith(word))) return false
     }
   }
   return told

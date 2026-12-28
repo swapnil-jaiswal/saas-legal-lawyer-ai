@@ -230,7 +230,13 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
 
 // On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
 // Another notice is meant only where a word points away from it, or where the paper answers one.
-const ANOTHER_NOTICE = /\b(?:impugned|said|aforesaid|aforementioned)\s+(?:legal\s+)?notices?\b|\b(?:reply|response)\s+to\s+(?:the|your)\s+(?:legal\s+)?notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:(?:विधिक|कानूनी)\s+)?(?:नोटिस|सूचना)|(?:आपके|आपका|आपकी)\s+(?:(?:विधिक|कानूनी)\s+)?नोटिस/iu
+const ANOTHER_NOTICE = new RegExp([
+  String.raw`\b(?:impugned|said|aforesaid|aforementioned|previous|earlier|prior|first|last)\s+(?:legal\s+)?notices?\b`,
+  String.raw`\b(?:reply|response)\s+to\s+(?:the|your)\s+(?:legal\s+)?notices?\b`,
+  String.raw`\bthe\s+(?:legal\s+)?notices?\s+(?:under\s+reply|referred\s+to|(?:sent|issued)\s+by)\b`,
+  '(?:प्रश्नगत|उक्त|पूर्वोक्त|उपरोक्त|उत्तराधीन|पूर्व|पिछले|पिछला|पहले(?:\\s+(?:भी|ही))?|भेजा\\s+गया|भेजे\\s+गए)\\s+(?:(?:विधिक|कानूनी)\\s+)?(?:नोटिस|सूचना)',
+  '(?:आपके|आपका|आपकी)\\s+(?:(?:विधिक|कानूनी)\\s+)?नोटिस',
+].join('|'), 'iu')
 
 // A sentence of a paper, cut at the same stops as every other reading of a sentence in the core (sentences.ts).
 const sentencesOf = (text: string): string[] => splitSentences(asciiDigits(text))

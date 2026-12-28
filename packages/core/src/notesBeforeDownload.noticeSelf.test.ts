@@ -27,6 +27,10 @@ describe('a notice that speaks of itself', () => {
     'The impugned legal notice is bad in law.', 'This is in reply to your notice.', 'In response to the legal notice, I state.',
     'उक्त नोटिस के अनुसार आपने भुगतान नहीं किया।', 'पूर्वोक्त सूचना का कोई उत्तर नहीं दिया गया।',
     'उक्त विधिक नोटिस तामील हुआ।', 'प्रश्नगत नोटिस अवैध है।', 'आपके नोटिस के कथन अस्वीकार हैं।',
+    'The notice under reply is misconceived.', 'I refer to the notice sent by your advocate.',
+    'The notice referred to above was duly served.', 'The earlier notice was returned unserved.',
+    'पूर्व नोटिस का उत्तर नहीं दिया गया।', 'उपरोक्त नोटिस तामील हुआ।', 'मेरे मुवक्किल ने पहले भी नोटिस भेजा था।',
+    'आपके अधिवक्ता द्वारा भेजे गए नोटिस का उत्तर यह है।',
   ])('another notice with no date is still noted: %s', (text) => { expect(fires(text)).toBe(true) })
 
   it('leaves a petition as it was', () => {

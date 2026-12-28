@@ -849,7 +849,7 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
         // One press, one file. The file is made before the second click of a double press arrives, so `busy` cannot
         // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
         onClick={(event) => { if (event.detail <= 1) onExport(); }}
-        onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
+        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
       >
         <Icon name="file-down" size={18} />
         {t('stagesix_check.download_button')}

@@ -670,7 +670,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         if (accountRef.current?.generation !== current.generation) return undefined;
         const mine = saved ? (ownSavedRef.current?.() ?? null) : null;
         if (mine !== null && mine.id === id) own = { ...mine.versions };
-        if (mine !== null && mine.id !== id && openIdRef.current === id && await isGone(current.store, id)) {
+        if (mine !== null && mine.id !== id && openIdRef.current === id && await isGone(current.store, id)
+          && !await isGone(current.store, mine.id)) {
           // Another tab deleted this draft and the words typed since stand in a copy. Deleting the old one again would
           // look like a delete of what is on screen, so the copy is opened under its own name and the question is asked anew.
           if (accountRef.current?.generation !== current.generation || openIdRef.current !== id) return undefined;
