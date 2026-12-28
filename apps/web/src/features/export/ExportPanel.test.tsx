@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
@@ -455,6 +456,27 @@ describe('the check and download layout (decision 6.9)', () => {
   it('shows no receipt for a download made in an earlier visit', () => {
     render(<ExportPanel {...PANEL} lastExportAt="2026-12-12T10:00:00.000Z" />)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByText(/Last export/)).toBeInTheDocument()
+  })
+
+  it('takes the earlier download started line away when the next download fails', async () => {
+    let presses = 0
+    const Screen = () => {
+      const [state, setState] = useState<{ lastExportAt: string | null; error: string | null }>({ lastExportAt: null, error: null })
+      return <ExportPanel {...PANEL} {...state} onExport={() => {
+        presses += 1
+        setState((was) => presses === 1 ? { lastExportAt: '2026-12-12T10:00:00.000Z', error: null }
+          : { ...was, error: 'Made-up reason: the file was not made.' })
+      }} />
+    }
+    render(<Screen />)
+    const download = screen.getByRole('button', { name: 'Download Word file' })
+    await userEvent.click(download)
+    expect(screen.getByRole('status')).toHaveTextContent('Download started.')
+    await userEvent.click(download)
+    expect(screen.getByRole('alert')).toHaveTextContent('the file was not made')
+    expect(screen.queryByText(/Download started/)).not.toBeInTheDocument()
+    // The date of the file that was made still stands.
     expect(screen.getByText(/Last export/)).toBeInTheDocument()
   })
 })
