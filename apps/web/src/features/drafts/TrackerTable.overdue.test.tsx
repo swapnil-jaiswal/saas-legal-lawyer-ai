@@ -37,4 +37,10 @@ describe('the Overdue word in the Tracker', () => {
     expect(due).toHaveTextContent('tracker.overdue');
     expect(next).not.toHaveTextContent('tracker.overdue');
   });
+
+  it.each(['filed', 'archived'] as const)('never stands on a %s draft, as in the list of drafts', (status) => {
+    const { due, next } = cells(meta({ status, dueDate: '2026-12-10', nextDate: '2026-12-20' }));
+    expect(due).not.toHaveTextContent('tracker.overdue');
+    expect(next).not.toHaveTextContent('tracker.overdue');
+  });
 });

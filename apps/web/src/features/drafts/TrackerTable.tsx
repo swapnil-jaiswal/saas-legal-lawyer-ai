@@ -60,8 +60,9 @@ const titleButtonStyle: CSSProperties = {
 const badgeStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', marginTop: 2 };
 
 // The row is overdue when either of its dates has gone; the word stands beside the date that has, never beside the other.
+// Finished business (filed or archived) is never overdue, as in the list of drafts.
 const hasGone = (row: TrackerRow, date: IsoDate | null, today: IsoDate): boolean =>
-  row.overdue && date !== null && date < today;
+  row.overdue && row.meta.status !== 'filed' && row.meta.status !== 'archived' && date !== null && date < today;
 
 const goneStyle: CSSProperties = { ...cellStyle, color: 'var(--danger)', fontWeight: 600 };
 
