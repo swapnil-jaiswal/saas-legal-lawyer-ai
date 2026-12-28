@@ -100,6 +100,20 @@ beforeEach(() => {
 })
 
 describe('retry keeps the order of the dictated pieces', () => {
+  it('puts no space before a full stop spoken after a pause, in Hindi as in English', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Order note')
+    await clickNamed('Dictate')
+    await emitPiece()
+    await emitPiece()
+    await emitPiece()
+    await reply(0, ok('वह आया'))
+    await reply(1, ok('। फिर गया'))
+    await reply(2, ok('॥'))
+    await clickNamed('Stop')
+    expect(barNow().text).toBe('वह आया। फिर गया॥')
+  })
+
   it('puts a retried first piece back before a later piece that arrived while its gap was open', async () => {
     render(harnessTree({ children: <Box /> }))
     focusBox('box-Order note')

@@ -924,7 +924,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       const suffix = nextText.slice(at)
       // A space joins the recovered piece unless the neighbour on that side is already whitespace or starts with
       // closing or trailing punctuation. Opening punctuation, quotes and dashes keep the space before them.
-      const joinsTight = /^(?:\p{Pe}|\p{Pf}|[,.:!?\u003b])/u
+      const joinsTight = /^(?:\p{Pe}|\p{Pf}|[,.:!?\u003b।॥])/u
       const sepBefore = prefix === '' || /\s$/.test(prefix) || joinsTight.test(phrase) ? '' : ' '
       const sepAfter = suffix === '' || /^\s/.test(suffix) || joinsTight.test(suffix) ? '' : ' '
       const start = prefix.length + sepBefore.length
