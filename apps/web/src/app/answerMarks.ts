@@ -6,8 +6,8 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import { takesReason, withReason } from '@arzi/core/staleReasons';
 import { answersSentTo } from '../drafting/answerDelta';
 
-// The reason a changed fact stores too: it has its words in both languages, and an answer is a fact of the case.
-const REASON = 'a fact changed';
+// The reason a changed answer stores: it has its words in both languages, and a draft stores which of the two moved.
+const REASON = 'an answer changed';
 
 /**
  * `before` holds each section marked here as it stood, with the answers it was drafted with (`base`); `left` is the
