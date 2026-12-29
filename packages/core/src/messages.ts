@@ -42,7 +42,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   invalid_output: 'The draft that came back could not be used. Try again, or make the section shorter.',
 
   // Warnings about the document being built.
-  template_unconfirmed: 'Part of the court format is not confirmed. Confirm it in the template before you export.',
+  template_unconfirmed: 'Part of the court format is not confirmed. Check the printed file carefully before you file it.',
   template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
   index_pages_by_field: 'The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.',
   annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',

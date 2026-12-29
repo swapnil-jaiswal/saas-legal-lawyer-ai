@@ -77,6 +77,15 @@ describe('messageFor', () => {
     }
   })
 
+  it('asks for a check of the printed file when part of the court format is unconfirmed, in English and Hindi', () => {
+    const en = messageFor('template_unconfirmed');
+    expect(en).not.toMatch(/confirm it in the template/i);
+    expect(en).toMatch(/check the printed file/i);
+    const hi = messageIn('hi', 'template_unconfirmed');
+    expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
+    expect(hi).toContain('छपी हुई फ़ाइल');
+  });
+
   it('asks the advocate to check the printed file when the format is not confirmed, in English and Hindi', () => {
     const en = messageFor('format_unconfirmed');
     expect(en).not.toMatch(/confirm it in the template/i);
