@@ -49,6 +49,19 @@ describe('mergeCalendarDiary', () => {
     expect(merged[0]?.nextDate).toBe('2027-02-01')
   })
 
+  it('lets the later real stamp decide when both changed the same field', () => {
+    const later = (localAt: string, storedAt: string) => mergeCalendarDiary(
+      [entry()],
+      [entry({ nextDate: '2027-02-01', updatedAt: localAt })],
+      [entry({ nextDate: null, updatedAt: storedAt })],
+    )[0]?.nextDate
+    const T3 = '2026-12-03T10:00:00.000Z'
+    expect(later(T2, T3)).toBeNull()
+    expect(later(T3, T2)).toBe('2027-02-01')
+    // A stamp that names no real day is never the later one.
+    expect(later(T2, '2027-02-30T10:00:00.000Z')).toBe('2027-02-01')
+  })
+
   it('takes a removal here over a field stored elsewhere', () => {
     const merged = mergeCalendarDiary(
       [entry()],

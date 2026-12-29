@@ -1432,6 +1432,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   );
   const loadCalendarLatest = async (): Promise<{ cases: readonly CalendarPanelCase[];
     items: readonly CalendarDateItem[] } | null> => {
+    // The base of the diary merge: what this tab last saved or took up. Read before the wait, so it is never newer
+    // than the entries on screen that are compared with it.
+    const saved = autosave.savedRecord();
     let record: DraftRecord | null;
     try {
       record = await store.get(initial.meta.id);
@@ -1441,13 +1444,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     if (record === null || record.meta.deleted) return null;
     const latestMeta = record.meta;
     const initialMatter = readMatter(initial.body);
-    const initialDiary = readDiary(initial.body.diary);
+    const savedDiary = readDiary(saved.body.diary);
     const storedRead = readMatter(record.body);
     const storedDiary = readDiary(record.body.diary);
     // Entry by entry and field by field: a note changed here never drops a date saved elsewhere, and a hand-set
     // next date follows the same rule.
     const diaryForLatest = storedRead.ok
-      ? mergeCalendarDiary(initialDiary, diaryEntries, storedDiary)
+      ? mergeCalendarDiary(savedDiary, diaryEntries, storedDiary)
       : diaryEntries;
     // calendarMeta is the stored record this tab last heard of, never an edit made here: it must not beat the newer
     // stored record read just now, so it is its own base and the newest stored value wins every field.

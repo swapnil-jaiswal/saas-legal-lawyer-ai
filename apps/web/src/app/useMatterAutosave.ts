@@ -200,6 +200,8 @@ export interface Autosave {
   /** Reads the stored record again and takes it as the new base. */
   reload(): Promise<void>;
   dismissNotice(): void;
+  /** The record this tab last saved successfully or last took up from the store: the base of a three-way merge. */
+  savedRecord(): DraftRecord;
   /**
    * Names the version whose words are on screen now. It changes only when the editor goes over to words that another
    * editor wrote (a conflict), never with typing. Read it when a request is sent.
@@ -809,6 +811,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   const currentLine = useCallback((): string => lineRef.current, []);
   const recordId = useCallback((): string => baseRef.current.meta.id, []);
+  const savedRecord = useCallback((): DraftRecord => baseRef.current, []);
   const editLine = useCallback(async (line: string, change: (current: MatterBodyV1) => MatterBodyV1):
     Promise<'here' | 'copy' | 'gone'> => {
     for (let tries = 0; tries < MAX_ROUNDS; tries += 1) {
@@ -844,5 +847,5 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   }, [store, deviceId, now, editWith]);
 
   return { matter, saving, pending, notice, conflictCopyId, copyUnsaved, unreadable, edit, editWith, flush, dropPending,
-    reload, dismissNotice, currentLine, editLine, recordId, movedToCopy };
+    reload, dismissNotice, currentLine, editLine, recordId, savedRecord, movedToCopy };
 };

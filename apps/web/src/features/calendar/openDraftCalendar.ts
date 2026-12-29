@@ -4,7 +4,7 @@ import type { DiaryEntry } from '@arzi/core/caseDiary';
 import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import { isIsoDate } from '@arzi/core/drafts';
+import { isIsoDate, isIsoDateTime } from '@arzi/core/drafts';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
 import { safeCourtName } from './caseReference';
@@ -12,9 +12,10 @@ import type { T } from '../../contractNext';
 import { neutralCaseReference } from './draftsCalendar';
 
 /**
- * The diary as the calendar reads it when the stored record has moved on: entry by entry and field by field. An entry
- * this editor added is kept as it is, one only the stored record holds is taken from it, and of an entry both hold
- * each field keeps the value here when this editor changed that very field from the base, else the stored value.
+ * The diary as the calendar reads it when the stored record has moved on: entry by entry and field by field. The base
+ * is the diary this tab last saved or took up. An entry not in it is kept as it is here, or taken from the stored
+ * record when only that holds it. Of an entry in the base, a field changed on one side only takes that side (also
+ * when it was cleared), and one changed on both takes the side with the later real stamp, here when neither is later.
  * A removal here wins the entry, and a removal stored elsewhere is kept over a change here. Never throws.
  */
 export const mergeCalendarDiary = (
@@ -59,16 +60,20 @@ export const mergeCalendarDiary = (
       out.push(l);
       continue;
     }
+    const at = (stamp: string): number => (isIsoDateTime(stamp) ? Date.parse(stamp) : Number.NEGATIVE_INFINITY);
+    const storedLater = at(s.updatedAt) > at(l.updatedAt);
+    const pick = <K extends keyof DiaryEntry>(key: K): DiaryEntry[K] =>
+      (l[key] === b[key] || (s[key] !== b[key] && storedLater) ? s[key] : l[key]);
     const merged: DiaryEntry = {
       id,
-      hearingDate: l.hearingDate !== b.hearingDate ? l.hearingDate : s.hearingDate,
-      orderNote: l.orderNote !== b.orderNote ? l.orderNote : s.orderNote,
-      nextDate: l.nextDate !== b.nextDate ? l.nextDate : s.nextDate,
-      courtOrJudge: l.courtOrJudge !== b.courtOrJudge ? l.courtOrJudge : s.courtOrJudge,
-      toDo: l.toDo !== b.toDo ? l.toDo : s.toDo,
+      hearingDate: pick('hearingDate'),
+      orderNote: pick('orderNote'),
+      nextDate: pick('nextDate'),
+      courtOrJudge: pick('courtOrJudge'),
+      toDo: pick('toDo'),
       createdAt: b.createdAt,
-      updatedAt: l.updatedAt !== b.updatedAt ? l.updatedAt : s.updatedAt,
-      removedAt: l.removedAt !== b.removedAt ? l.removedAt : s.removedAt,
+      updatedAt: pick('updatedAt'),
+      removedAt: pick('removedAt'),
     };
     out.push(merged);
   }
