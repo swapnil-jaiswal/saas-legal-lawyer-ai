@@ -44,6 +44,16 @@ describe('DueList with an impossible stored date', () => {
     expect(screen.getByRole('heading', { name: 'This week' })).toBeInTheDocument();
   });
 
+  it('does not list an archived draft whose stored next date is no real day', () => {
+    const item = {
+      id: 'd1', title: 'Invented archived plea', status: 'archived', dueDate: null, nextDate: '2026-02-30',
+      urgent: false, orderNote: '', paperSize: 'A4', createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z', versions: { devA: 1 }, revision: 1, deleted: false,
+    } as DraftMeta;
+    render(<DueList items={[item]} today="2026-02-28" onOpen={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Invented archived plea' })).toBeNull();
+  });
+
   it('groups a row by its valid due date beside an impossible next court date', () => {
     const item = {
       id: 'd1', title: 'Invented plea', status: 'in_progress', dueDate: '2026-03-05', nextDate: '2026-02-30',
