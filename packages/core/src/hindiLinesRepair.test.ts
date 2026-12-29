@@ -180,6 +180,30 @@ describe('point 9: the index and memo of parties headings print in Hindi on a bu
   })
 })
 
+describe('point 10: the affidavit opening does not put an oblique pronoun before का', () => {
+  it('prints मेरा in the opening line of a Hindi petition with the switch on', () => {
+    const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
+      caseDetails: { court: 'काल्पनिक न्यायालय', place: 'काल्पनिक नगर', date: '2030-01-10', deponent: 'ज़ोरवन क्विलफ़ेदर' },
+      sections: {
+        facts: { sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2030-01-10T10:00:00.000Z', instruction: null, model: null, promptVersion: null,
+            paragraphs: [{ id: 'facts-1', text: 'काल्पनिक तथ्य।', factIds: [], basis: 'records' }] }] },
+        affidavit: { sectionId: 'affidavit', status: 'approved', currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2030-01-10T10:00:00.000Z', instruction: null, model: null, promptVersion: null,
+            paragraphs: [{ id: 'affidavit-1', text: 'काल्पनिक बयान।', factIds: [], basis: 'records' }] }] },
+        verification: { sectionId: 'verification', status: 'approved', currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2030-01-10T10:00:00.000Z', instruction: null, model: null, promptVersion: null,
+            paragraphs: [{ id: 'verification-1', text: 'काल्पनिक सत्यापन।', factIds: [], basis: 'records' }] }] },
+      },
+      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }] } as unknown as MatterBodyV1,
+      'petition', true))
+    const opening = all.find((line) => line.includes('शपथपूर्वक कथन है कि निम्नलिखित है'))
+    expect(opening).toBeDefined()
+    expect(opening).toContain('मेरा,')
+    expect(opening).not.toContain('मुझ,')
+  })
+})
+
 describe('point 6: the vakalatnama follows the switch for its side labels', () => {
   const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string) =>
     ({ id, role, order, name, aliases: [], description: '' })

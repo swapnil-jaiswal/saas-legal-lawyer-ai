@@ -78,7 +78,7 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   {
     en: 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:',
     // translator: check
-    hi: 'मुझ, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है:',
+    hi: 'मेरा, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है:',
     note: 'gender-neutral: the deponent\'s sworn statement is that the following, no करता/करती',
   },
   // Verification clause pieces, built by sections.ts, affidavitVerificationClauseOf.
