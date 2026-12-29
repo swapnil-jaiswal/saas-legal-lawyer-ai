@@ -356,7 +356,10 @@ describe('9 every document type: what a printed sworn text reads, and what its c
         const requiredAnswers = Object.fromEntries(definition.questions
           .filter((q) => q.required === true)
           .map((q) => [q.key, q.kind === 'yes_no' ? true : `Invented ${q.label}`]))
-        let m = base({ docAnswers: requiredAnswers,
+        // A required date blocks the download when it is empty, so a clean matter carries a date in each required field.
+        const dateValues = Object.fromEntries(definition.dateFields.filter((field) => field.required === true)
+          .map((field) => [field.key, '2031-05-06']))
+        let m = base({ docAnswers: requiredAnswers, dateValues,
           interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act',
           notApplicable: false, answeredAt: AT }],
           ...(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {}) })
