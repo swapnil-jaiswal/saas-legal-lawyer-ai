@@ -22,8 +22,11 @@ const NOT_STARTED: StepStatus = { kind: 'not_started' };
 /** A field with words in it: spaces and invisible marks alone do not count. */
 const filled = (text: string | undefined): boolean => typeof text === 'string' && asRead(text).trim() !== '';
 
-const mainOrder = (matter: MatterBodyV1): StepStatus =>
-  filled(matter.bareFacts) || filled(matter.impugnedOrder?.text) ? DONE : NOT_STARTED;
+// Typed words alone are a start, not Done: the step is Done once a fact has been brought back from the extraction.
+const mainOrder = (matter: MatterBodyV1): StepStatus => {
+  if (matter.facts.length > 0) return DONE;
+  return filled(matter.bareFacts) || filled(matter.impugnedOrder?.text) ? STARTED : NOT_STARTED;
+};
 
 const interviewStatus = (matter: MatterBodyV1): StepStatus => {
   if (matter.interview.length === 0) return NOT_STARTED;

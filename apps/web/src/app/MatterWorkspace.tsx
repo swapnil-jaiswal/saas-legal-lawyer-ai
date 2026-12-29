@@ -2547,6 +2547,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, uiLang),
     draftWithoutJudgments,
     openQuestions: groupQuestions(matter.questions.filter((question) => question.status === 'open')).length,
+    lang: uiLang,
   });
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
   // A step handed by the Continue card opens its place and takes the focus, once per nonce (gf77 point 1).
@@ -2997,8 +2998,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const onNextGo = useCallback((step: NextStep): void => {
     if (step.place === 'authorities') { setStage('authorities'); return; }
     if (step.place === 'revise_grounds') { reviseGrounds(nextState.markedUnused?.title ?? ''); return; }
+    // The send step opens the What will be sent sheet over the order card, where its button stands.
+    if (step.place === 'send') { setStage('brief'); setStep('order'); setPreviewOpen(true); return; }
     goNext(step);
-  }, [reviseGrounds, goNext, nextState.markedUnused, setStage]);
+  }, [reviseGrounds, goNext, nextState.markedUnused, setStage, setStep]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));

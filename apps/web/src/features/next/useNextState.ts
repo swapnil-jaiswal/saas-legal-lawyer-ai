@@ -6,6 +6,7 @@ import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
+import { hindiSideLabel } from '@arzi/core/hindiPrint';
 import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';
 
@@ -21,6 +22,8 @@ export interface NextStateInputs {
   draftWithoutJudgments?: boolean;
   /** Open optional questions of this draft: they come through the one line as its quiet second choice only. */
   openQuestions?: number;
+  /** Interface language, so the paper's own side words are named in it. */
+  lang?: 'en' | 'hi';
 }
 
 const docKindOf = (docType: string, definition: DocTypeDefinition | null): NextDocKind => {
@@ -40,7 +43,12 @@ const sectionDrafted = (matter: MatterBodyV1, key: string): boolean => {
 
 /** The next-line state from a matter as it stands. Open questions are never counted (point 7). */
 export function buildNextState({ docType, matter, definition, blockingCount, lastDownloaded,
-  draftWithoutJudgments, openQuestions }: NextStateInputs): NextState {
+  draftWithoutJudgments, openQuestions, lang }: NextStateInputs): NextState {
+  const sideWord = (role: 'petitioner' | 'respondent'): string => {
+    const own = definition?.parties.find((side) => side.role === role)?.label;
+    if (lang === 'hi') return hindiSideLabel(role, own);
+    return own ?? role;
+  };
   const named = (role: 'petitioner' | 'respondent'): number => matter.parties
     .filter((party) => party.role === role && party.roleChosen !== false && party.name.trim() !== '').length;
   const sectionsList = definition === null
@@ -75,6 +83,8 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     }
   }
   const orderGiven = (matter.impugnedOrder?.text.trim() ?? '') !== '' || matter.bareFacts.trim() !== '';
+  const factsBroughtBack = matter.facts.length > 0;
+  const typedAwaitingSend = orderGiven && !factsBroughtBack;
   const authoritiesMarked = matter.authorities.filter((entry) => entry.passages.length > 0);
   // A judgment marked after the Grounds was drafted is not yet in the petition: the current Grounds does not cite any
   // of its marked passages. Once a Grounds version carrying the citation is drafted, the offer goes.
@@ -87,7 +97,12 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     docKind: docKindOf(docType, definition),
     petitioners: named('petitioner'),
     respondents: named('respondent'),
-    orderAndFactsGiven: orderGiven || matter.facts.length > 0,
+    hasTwoSides: definition !== null && definition.parties.some((side) => side.role === 'petitioner')
+      && definition.parties.some((side) => side.role === 'respondent'),
+    partyFirst: sideWord('petitioner'),
+    partySecond: sideWord('respondent'),
+    orderAndFactsGiven: factsBroughtBack,
+    typedAwaitingSend,
     factsUnconfirmed: matter.facts.filter((fact) => fact.status === 'proposed').length,
     datesUnconfirmed: matter.chronology.filter((row) => row.status === 'proposed').length,
     stoppingQuestions: requiredQuestionGaps(matter, definition).length,

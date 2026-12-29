@@ -51,18 +51,23 @@ describe('stepStatusOf', () => {
     expect(stepStatusOf('overview', baseMatter({ bareFacts: 'Something' }), { diaryCount: 3 })).toEqual({ kind: 'done' });
   });
 
-  it('order is done when the order text or the bare facts hold words', () => {
+  it('order is started when words are typed and done once a fact has been brought back', () => {
     const cases: readonly { name: string; matter: MatterBodyV1; expected: StepStatus }[] = [
       { name: 'nothing at all', matter: baseMatter(), expected: { kind: 'not_started' } },
       { name: 'blank bare facts', matter: baseMatter({ bareFacts: '   \n\t ' }), expected: { kind: 'not_started' } },
       {
-        name: 'bare facts',
+        name: 'bare facts typed, no fact brought back',
         matter: baseMatter({ bareFacts: 'The petitioner was transferred.' }),
-        expected: { kind: 'done' },
+        expected: { kind: 'started' },
       },
       {
-        name: 'order text',
+        name: 'order text typed, no fact brought back',
         matter: baseMatter({ impugnedOrder: { text: 'The petition is dismissed.', date: null, authority: '', reference: '' } }),
+        expected: { kind: 'started' },
+      },
+      {
+        name: 'a fact brought back',
+        matter: baseMatter({ bareFacts: 'The petitioner was transferred.', facts: [fact('f1', 'proposed')] }),
         expected: { kind: 'done' },
       },
       {

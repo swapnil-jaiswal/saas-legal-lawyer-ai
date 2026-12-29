@@ -27,8 +27,10 @@ export interface NextState {
   basisChoices?: string;
   /** The Word page-number check is switched on: the post-download line carries its button. */
   wordCheckOn?: boolean;
-  /** Order and facts given (the order text and the facts of the paper). */
+  /** Order and facts given: a fact was brought back from the extraction. */
   orderAndFactsGiven: boolean;
+  /** Text is typed in the order or facts box, but no fact has been brought back yet. */
+  typedAwaitingSend?: boolean;
   /** Facts and dates not yet confirmed, counted separately. */
   factsUnconfirmed: number;
   datesUnconfirmed: number;
@@ -87,7 +89,7 @@ function nextStepCore(state: NextState): NextStep {
   const first = state.partyFirst ?? 'petitioner';
   const second = state.partySecond ?? 'respondent';
   // First visit, no draft yet: start with the order, notice or papers the case is about.
-  if (!state.orderAndFactsGiven) {
+  if (!state.orderAndFactsGiven && state.typedAwaitingSend !== true) {
     return { place: 'order', stage: 'brief', focus: 'order', count: 1,
       key: 'next_step.first_visit', params: {}, button: 'next_step.btn_start_first' };
   }
@@ -103,6 +105,12 @@ function nextStepCore(state: NextState): NextStep {
     return { place: 'parties', stage: 'brief', focus: missing.focus, count: 1,
       key: 'next_step.one_side', params: {},
       button: 'next_step.btn_add_other_side', buttonParams: { side: missing.word } };
+  }
+  // Typed words with no fact brought back yet: the send sheet's button is the one that must come next; drafting
+  // stays grey until a fact is brought back.
+  if (state.typedAwaitingSend === true) {
+    return { place: 'send', stage: 'draft', focus: 'send', count: 1,
+      key: 'next_step.before_send', params: {}, button: 'polish_entry.check_sent' };
   }
   // Before the first send: nothing drafted yet, so the next send to the AI is the first.
   if (state.sections.drafted === 0) {
