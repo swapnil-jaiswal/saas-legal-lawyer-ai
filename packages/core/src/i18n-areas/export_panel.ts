@@ -153,6 +153,10 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.place.answered_answer': { en: 'Answered questions, row {n}, answer', hi: 'उत्तरित प्रश्न, पंक्ति {n}, उत्तर' }, // translator: check
   'export_panel.place.paragraph': { en: '{section}, paragraph {n}', hi: '{section}, अनुच्छेद {n}' }, // translator: check
   'export_panel.place.section_heading': { en: 'Section heading, {section}', hi: 'खंड शीर्षक, {section}' }, // translator: check
+  // Two section ids whose headings differ by document type, or that stand outside a draft: the place names the id, and
+  // these are its words on a Hindi check line.
+  'sections.title.reply': { en: 'Reply', hi: 'उत्तर' },
+  'sections.title.index': { en: 'Index', hi: 'अनुक्रमणिका' },
   'export_panel.place.document_title': { en: 'Document title, heading', hi: 'दस्तावेज़ का शीर्षक, शीर्षक' }, // translator: check
   'export_panel.place.template_heading': { en: 'Template heading, line {n}', hi: 'टेम्पलेट शीर्षक, पंक्ति {n}' }, // translator: check
   'export_panel.place.stay_title_line': { en: 'Stay title, line {n}', hi: 'स्थगन शीर्षक, पंक्ति {n}' }, // translator: check
