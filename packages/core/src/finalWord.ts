@@ -1067,22 +1067,55 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     return closingDate(one)
   }
   const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
-  const MARK = '\u0001'
-  const blankTemplates = new Set<string>()
-  for (const line of draftLines) {
-    const base = baseOf(line.display)
+  const patternCache = new Map<string, RegExp | null>()
+  const fillPatternOf = (display: string): RegExp | null => {
+    const cached = patternCache.get(display)
+    if (cached !== undefined) return cached
+    const base = baseOf(display)
+    let marked = ''
+    let prev = 0
+    let any = false
     for (const hit of base.matchAll(BLANK)) {
       const at = hit.index ?? 0
-      blankTemplates.add(collapse(base.slice(0, at) + MARK + base.slice(at + hit[0].length)))
+      marked += base.slice(prev, at) + '\u0001'
+      prev = at + hit[0].length
+      any = true
     }
+    let pattern: RegExp | null = null
+    if (any) {
+      marked += base.slice(prev)
+      const pieces = collapse(marked).split('\u0001')
+      pattern = new RegExp(`^${pieces.map(escapeRegExp).join('(.+?)')}$`, 'u')
+    }
+    patternCache.set(display, pattern)
+    return pattern
+  }
+  let blankPatterns: RegExp[] | null = null
+  const allBlankPatterns = (): RegExp[] => {
+    if (blankPatterns !== null) return blankPatterns
+    const list: RegExp[] = []
+    for (const line of draftLines) {
+      const pattern = fillPatternOf(line.display)
+      if (pattern) list.push(pattern)
+    }
+    blankPatterns = list
+    return list
   }
   // A blank of the draft that is now filled by this value.
   const fillsBlank = (one: Occurrence): boolean => {
-    if (blankTemplates.size === 0) return false
-    const base = baseOf(one.text)
-    const at = Math.min(one.pos, base.length)
-    const end = Math.min(at + one.words.length, base.length)
-    return blankTemplates.has(collapse(base.slice(0, at) + MARK + base.slice(end)))
+    const patterns = allBlankPatterns()
+    if (patterns.length === 0) return false
+    const base = collapse(baseOf(one.text))
+    const words = collapse(one.words).trim()
+    for (const pattern of patterns) {
+      const hit = pattern.exec(base)
+      if (!hit) continue
+      for (let at = 1; at < hit.length; at += 1) {
+        const filled = (hit[at] ?? '').trim()
+        if (filled !== '' && (filled === words || words.includes(filled) || filled.includes(words))) return true
+      }
+    }
+    return false
   }
   void editedLines
   const findings: FinalWordFinding[] = []

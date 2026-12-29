@@ -72,3 +72,14 @@ describe('5. values exchanged between two paragraphs with words added', () => {
     expect(lite(draft, edited)).toHaveLength(4)
   })
 })
+
+describe('6. a filled blank of the draft gives no alarm', () => {
+  it.each([
+    ['He paid Rs. ____ to her', 'He paid Rs. 5,000 to her'],
+    ['He paid ____ on ____', 'He paid Rs. 5,000 on 12.03.2030'],
+    ['Place: ____ Date: ____', 'Place: Meerpur Date: 12.03.2030'],
+  ])('stays silent when the blank in %s is filled', (draft, edited) => {
+    expect(kinds(draft, edited)).toEqual([])
+    expect(lite(draft, edited)).toEqual([])
+  })
+})
