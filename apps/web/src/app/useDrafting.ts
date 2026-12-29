@@ -1174,7 +1174,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (sent.has(sectionId)) continue;
       if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
       if (sectionId === 'grounds' || (sectionId as string) === 'grounds_of_appeal') {
-        if (b.judgmentsAsked !== true && !latest.current.authorities.some((entry) => entry.passages.length > 0)) {
+        if (b.judgmentsAsked !== true && authoritiesFor(latest.current, passageText).length === 0) {
           running.current = false;
           setBusy(null);
           publishBatch({ ...b, phase: 'paused', current: null, done, message: t('sections.draft_all.judgments_ask'),

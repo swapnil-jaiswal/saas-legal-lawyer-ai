@@ -78,6 +78,7 @@ interface Setup {
   gate?: DraftingOptions['nameGate'];
   signal?: AbortSignal;
   docType?: DraftingOptions['docType'];
+  passageText?: DraftingOptions['passageText'];
 }
 
 const setup = (o: Setup = {}) => {
@@ -97,7 +98,7 @@ const setup = (o: Setup = {}) => {
   const options = (matter: MatterBodyV1): DraftingOptions => ({
     matterId: 'd1', matter, docType: o.docType ?? 'petition', template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn,
     core: o.core ?? coreWith(), client: { call: vi.fn() },
-    deps: { build, now: () => AT, newId: () => `id-${++n}` }, passageText: () => null, signal: o.signal,
+    deps: { build, now: () => AT, newId: () => `id-${++n}` }, passageText: o.passageText ?? (() => 'Passage words.'), signal: o.signal,
     currentLine: () => 'line-1', editLine, people: o.people ?? null, nameGate: o.gate,
   });
   const view = renderHook(({ matter }: { matter: MatterBodyV1 }) => useDrafting(options(matter)),
@@ -212,7 +213,7 @@ describe('useDrafting: Draft all', () => {
       }),
     ]) as DraftingCore;
     const withMark = baseMatter({ authorities: [markedAuthority] });
-    const t = setup({ matter: withMark, core });
+    const t = setup({ matter: withMark, core, passageText: () => 'Passage words.' });
     act(() => { draftAllActions.start(); });
     await act(async () => { confirmDraftAllForTest(t); });
     await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The notice went to Ramesh yesterday.')); });
@@ -221,6 +222,18 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().message).toContain('Ramesh');
     expect(t.result.current.preview?.sectionId).toBe('grounds');
     expect(getDraftAll().canGoOn).toBe(true);
+  });
+
+  it('asks once before Grounds when a marked passage has no text to send', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [markedAuthority] }), passageText: () => null });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    expect(getDraftAll().phase).toBe('paused');
+    expect(getDraftAll().message).toMatch(/marked passage/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
   });
 
   it('asks once before Grounds when no judgment has a marked passage, and Go on without carries on', async () => {
