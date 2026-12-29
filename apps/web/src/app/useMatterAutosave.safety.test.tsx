@@ -554,6 +554,7 @@ describe('a late answer after another tab saved', () => {
     ['draftLanguage', { draftLanguage: 'hi' }],
     ['draftNumerals', { draftNumerals: 'devanagari' }],
     ['docAnswers', { docAnswers: { contains_doubt: true } }],
+    ['oneBasis', { oneBasis: 'records' }],
   ];
 
   it.each(SETTINGS)('is still added when only the setting %s was changed there', async (name, change) => {
