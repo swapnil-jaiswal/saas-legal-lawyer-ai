@@ -60,10 +60,14 @@ const toRemoteFile = (file: DriveFileResource): (RemoteDraftFile & { createdAt?:
 
 const isDraftRecord = (value: unknown): value is DraftRecord => {
   if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as { schemaVersion?: unknown; meta?: unknown };
+  const candidate = value as { schemaVersion?: unknown; meta?: unknown; body?: unknown };
   if (candidate.schemaVersion !== 1) return false;
   const meta = candidate.meta as { id?: unknown; revision?: unknown } | null | undefined;
-  return typeof meta === 'object' && meta !== null && typeof meta.id === 'string' && typeof meta.revision === 'number';
+  if (typeof meta !== 'object' || meta === null || typeof meta.id !== 'string' || typeof meta.revision !== 'number') return false;
+  // A body that is present must be an object: null, text, a number or a list is damage like any other. A record with
+  // no body at all is an older save or a deleted draft's marker, and stays readable (repairDraft gives it an empty one).
+  const body = candidate.body;
+  return body === undefined || (typeof body === 'object' && body !== null && !Array.isArray(body));
 };
 
 let boundarySeq = 0;
