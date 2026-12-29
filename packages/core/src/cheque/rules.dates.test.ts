@@ -52,27 +52,47 @@ describe('a notice that came back unclaimed', () => {
 })
 
 describe('a refused notice', () => {
-  it('waits out the 15 days from the day it came back and counts the complaint last day from the refusal', () => {
-    const values = { notice_return_date: '2026-11-01', notice_refusal_date: '2026-11-01' }
-    expect(step(values, 'pay').day).toBe('2026-11-16')
-    expect(step(values, 'complaint_from').day).toBe('2026-11-17')
-    expect(step(values, 'complaint_by')).toMatchObject({ day: '2026-12-01', counted: { fromKey: 'notice_refusal_date',
-      leftOut: '2026-11-01', firstDay: '2026-11-02' } })
-    expect(chequeDates(values, TODAY).warnings).toEqual([])
+  it('starts the 15 days on the refusal for the last day and waits out 15 days from the return for the earliest day', () => {
+    // Refused 1 June 2026, came back 8 June 2026. Return view: 15 days end 23 June, earliest complaint 24 June.
+    // Refusal view: 1 June left out, 15 days end 16 June, cause of action 17 June. 30 days is 17 July and one
+    // calendar month is 17 July.
+    const values = { notice_return_date: '2026-06-08', notice_refusal_date: '2026-06-01' }
+    expect(step(values, 'pay').day).toBe('2026-06-23')
+    expect(step(values, 'complaint_from').day).toBe('2026-06-24')
+    expect(step(values, 'complaint_by')).toMatchObject({ day: '2026-07-17', counted: { fromKey: 'notice_refusal_date',
+      from: '2026-06-01', leftOut: '2026-06-17', firstDay: '2026-06-18' } })
+    expect(chequeDates(values, '2026-07-01').warnings).toEqual([])
   })
 
-  it('says plainly when the refusal leaves no day to complain', () => {
-    // Refused 1 November, came back 20 November: the 15 days end 5 December, cause 6 December, but the complaint
-    // from the refusal ends 1 December.
-    const view = chequeDates({ notice_return_date: '2026-11-20', notice_refusal_date: '2026-11-01' }, TODAY)
+  it('takes the earlier of 30 days and one month across a February end', () => {
+    // Refused 14 January 2027, came back 20 January 2027.
+    // Return view: leave out 20 January, count 15 days (21-31 January is 11 days, 1-4 February is 4) -> 4 February,
+    // cause of action 5 February 2027.
+    // Refusal view: leave out 14 January, count 15 days (15-29 January) -> 29 January, cause of action 30 January.
+    // 30 days from 30 January: 31 January (1), 1 February (2), 28 February (29), 1 March (30), so 1 March 2027.
+    // One calendar month from 30 January is 28 February 2027, because February 2027 has 28 days.
+    // The earlier is 28 February 2027, and the month had no 30th, so monthEnd is true.
+    const values = { notice_return_date: '2027-01-20', notice_refusal_date: '2027-01-14' }
+    expect(step(values, 'complaint_from', '2027-02-01').day).toBe('2027-02-05')
+    expect(step(values, 'complaint_by', '2027-02-01')).toMatchObject({ day: '2027-02-28', counted: {
+      fromKey: 'notice_refusal_date', from: '2027-01-14', leftOut: '2027-01-30', firstDay: '2027-01-31',
+      monthEnd: true } })
+  })
+
+  it('says plainly when the return is so late that the earliest day passes the refusal-view last day', () => {
+    // Refused 1 November 2026: leave out 1 November, 15 days end 16 November, cause of action 17 November;
+    // last day is 17 December 2026. Came back 2 December: 15 days end 17 December, earliest day 18 December,
+    // after the last day.
+    const view = chequeDates({ notice_return_date: '2026-12-02', notice_refusal_date: '2026-11-01' }, TODAY)
     expect(view.warnings).toContain('notice_refusal_no_day')
-    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-12-01')
+    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-12-17')
   })
 
-  it('says plainly when the refusal leaves only a few days', () => {
-    // Refused 20 October, came back 1 November: 15 days end 16 November, cause 17 November; complaint from the
-    // refusal ends 19 November, leaving two days.
-    const view = chequeDates({ notice_return_date: '2026-11-01', notice_refusal_date: '2026-10-20' }, TODAY)
+  it('says plainly when the two counts leave only a few days', () => {
+    // Refused 20 October 2026: leave out 20 October, 15 days end 4 November, cause of action 5 November;
+    // last day is 5 December 2026. Came back 18 November: 15 days end 3 December, earliest day 4 December,
+    // one day before the last day.
+    const view = chequeDates({ notice_return_date: '2026-11-18', notice_refusal_date: '2026-10-20' }, TODAY)
     expect(view.warnings).toContain('notice_refusal_few_days')
   })
 

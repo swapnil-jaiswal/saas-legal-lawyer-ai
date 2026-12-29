@@ -162,9 +162,10 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const payEnd = receiptDay === undefined ? null : addDays(receiptDay, payDays)
   const cause = payEnd === null ? null : addDays(payEnd, 1)
   // Complaint: the cause of action is the day after the 15 days end; the last day is the earlier of 30 days and
-  // one calendar month from it (s.142(1)(b)). No day is added for a court vacation. A refused notice counts the
-  // last day from the refusal instead.
-  const refusedBase = refusedDay !== undefined && cause !== null ? refusedDay : null
+  // one calendar month from it (s.142(1)(b)). No day is added for a court vacation. A refused notice counts its
+  // own 15 days from the refusal for the last day: leave out the refusal day, 15 days, then the cause of action
+  // is the next day, and the last day is the earlier of 30 days and one calendar month from that day.
+  const refusedBase = refusedDay !== undefined && cause !== null ? addDays(refusedDay, payDays + 1) : null
   const complaintBase = refusedBase ?? cause
   const month = complaintBase === null ? null : addMonths(complaintBase, complaintMonths)
   const thirty = complaintBase === null ? null : addDays(complaintBase, complaintDays)
@@ -176,7 +177,7 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const cappedUntil = rawUntil === null ? null : thirty !== null && thirty < rawUntil ? thirty : rawUntil
   const complaintUntil = cappedUntil === null || complaint === null || cappedUntil <= complaint.date ? null : cappedUntil
   const complaintKey: ChequeDateKey = refusedBase !== null ? 'notice_refusal_date' : receiptKey
-  const complaintLeftOut = refusedBase !== null ? refusedBase : cause
+  const complaintLeftOut = complaintBase
   steps.push(row('pay', payEnd, receiptNeeds,
     receiptDay === undefined ? null : counted(receiptKey, receiptDay, receiptDay, addDays(receiptDay, 1)), null))
   steps.push(row('complaint_from', cause, receiptNeeds,

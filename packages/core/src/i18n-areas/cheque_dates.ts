@@ -113,9 +113,9 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.warning.notice_planned_late_passed': { en: 'The notice is dated after the last day shown, and that day has passed. Check the dates you typed.', hi: 'माँग नोटिस की तिथि नीचे दिखाए गए अंतिम दिन के बाद की है, और वह दिन बीत चुका है। टाइप की गई तिथियों की जाँच कर लें।' },
   // translator: check
-  'cheque.warning.notice_refusal_no_day': { en: 'Counted from the refusal, the last day for the complaint falls before the 15 days are over. On these dates there is no day left to file the complaint.', hi: 'इनकार के दिन से गिनने पर परिवाद का अंतिम दिन 15 दिन पूरे होने से पहले पड़ता है। इन तिथियों पर परिवाद दाखिल करने का कोई दिन नहीं बचता।' },
+  'cheque.warning.notice_refusal_no_day': { en: 'The notice came back so late that the earliest day to file falls after the last day counted from the refusal. The two counts leave no day safe on both views: the advocate must decide.', hi: 'नोटिस इतनी देर से वापस आया कि परिवाद दाखिल करने का सबसे पहला दिन इनकार से गिने गए अंतिम दिन के बाद पड़ता है। दोनों गिनतियों से ऐसा कोई दिन नहीं बचता जो दोनों मतों पर सुरक्षित हो: यह निर्णय अधिवक्ता को करना है।' },
   // translator: check
-  'cheque.warning.notice_refusal_few_days': { en: 'Counted from the refusal, only a few days (three or fewer) are left to file the complaint. Check these dates carefully.', hi: 'इनकार के दिन से गिनने पर परिवाद दाखिल करने के लिए केवल कुछ दिन (तीन या कम) बचते हैं। इन तिथियों को ध्यान से जाँचें।' },
+  'cheque.warning.notice_refusal_few_days': { en: 'The earliest day to file and the last day counted from the refusal are only a few days (three or fewer) apart. Check these dates carefully.', hi: 'परिवाद दाखिल करने का सबसे पहला दिन और इनकार से गिना गया अंतिम दिन केवल कुछ दिन (तीन या कम) के अंतर पर हैं। इन तिथियों को ध्यान से जाँचें।' },
   // translator: check
   'cheque.sunday_notice': { en: 'This is a Sunday. Send the notice before it.', hi: 'यह रविवार है। नोटिस इससे पहले भेज दें।' },
   // translator: check
@@ -149,7 +149,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.count.month_end': { en: 'The last month has no such day, so its last day is used.', hi: 'अंतिम महीने में ऐसा दिन नहीं है, इसलिए उसका अंतिम दिन इस्तेमाल किया गया है।' },
   // translator: check
-  'cheque.count.refusal': { en: 'The last day for the complaint is counted from the refusal on {date}.', hi: 'परिवाद का अंतिम दिन {date} को इनकार से गिना जाता है।' },
+  'cheque.count.refusal': { en: 'On the refusal view the 15 days start on the refusal on {date}, so the cause of action arises on {cause}. The last day is the earlier of 30 days and one calendar month from that day.', hi: 'इनकार के मत से 15 दिन {date} को इनकार से शुरू होते हैं, इसलिए वाद हेतुक {cause} को उत्पन्न होता है। अंतिम दिन उस दिन से 30 दिन और एक कैलेंडर महीने में से जो पहले आता है, वह है।' },
   // translator: check
   'cheque.count.cause': { en: 'The cause of action arises on {date}, the day after the 15 days end.', hi: 'वाद हेतुक {date} को उत्पन्न होता है, जो 15 दिन समाप्त होने के अगले दिन है।' },
   // translator: check

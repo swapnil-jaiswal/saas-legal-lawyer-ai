@@ -17,9 +17,9 @@ export interface ChequeDateSettings {
   withoutInformationDate: 'return_memo' | 'ask'
 }
 
-// Unclaimed notice: the 15 days start on the day it came back (notice_return_date). Refused notice: the 15 days are
-// waited out from the day it came back, and the last day for the complaint is counted from the refusal
-// (notice_refusal_date).
+// Unclaimed notice: the 15 days start on the day it came back (notice_return_date). Refused notice: both counts
+// start on the refusal for their 15 days; the earliest day to file is still waited out from the day it came back
+// (notice_return_date), and the last day comes from the cause of action on the refusal view (notice_refusal_date).
 export const CHEQUE_DATE_SETTINGS: ChequeDateSettings = {
   countInformationDay: false,
   noticeMustBe: 'sent',
@@ -129,7 +129,7 @@ export type ChequeWarning =
   | 'information_before_memo'
   /** The notice is dated later than today and after its last day. */
   | 'notice_planned_late'
-  /** A refused notice leaves no day left to file the complaint. */
+  /** The two counts for a refused notice leave no day safe on both views, so the advocate must decide. */
   | 'notice_refusal_no_day'
   /** A refused notice leaves only a few days (three or fewer) to file the complaint. */
   | 'notice_refusal_few_days'

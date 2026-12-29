@@ -17,8 +17,8 @@ describe('a refusal in time shows the notice was shown in time', () => {
       doneOn: null })
     expect(view.steps.find((row) => row.id === 'pay')?.day).toBe('2026-12-05')
     expect(view.steps.find((row) => row.id === 'complaint_from')?.day).toBe('2026-12-06')
-    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-11-24')
-    expect(view.warnings).toEqual(['notice_refusal_no_day'])
+    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-12-10')
+    expect(view.warnings).toEqual([])
   })
 })
 
