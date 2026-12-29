@@ -85,7 +85,8 @@ const hindiWordForEnglish = (label: string): string | null => {
   // A party role has one chosen key first, so the side word never drifts to another screen's synonym for it.
   for (const key of Object.values(ROLE_KEY)) {
     const entry = UI_CATALOGUE[key];
-    if (entry === undefined || !forms.has(entry.en.trim().toLowerCase())) continue;
+    // Words of the screen alone (parties.shown) never decide what a paper prints.
+    if (entry === undefined || key.startsWith('parties.shown.') || !forms.has(entry.en.trim().toLowerCase())) continue;
     const hi = catalogueHindi(key);
     if (hi !== null) return hi;
   }
