@@ -45,6 +45,10 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.not_approved': { en: 'Not approved yet', hi: 'अभी स्वीकृत नहीं' },
   // translator: check
+  'hearing_sheet.citation_not_checked': { en: 'Citation not yet checked', hi: 'उद्धरण की जाँच अभी नहीं हुई' },
+  // translator: check
+  'hearing_sheet.citation_not_found': { en: 'Citation not found in the check', hi: 'जाँच में उद्धरण नहीं मिला' },
+  // translator: check
   'hearing_sheet.choose': { en: 'Choose up to {count} dates', hi: 'ज़्यादा से ज़्यादा {count} तारीखें चुनें' },
   // translator: check
   'hearing_sheet.print': { en: 'Print', hi: 'प्रिंट करें' },

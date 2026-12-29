@@ -245,6 +245,47 @@ it('draws the marks of the prayer as the paper does and never copies a raw mark'
   expect(copied).not.toContain('{{');
   expect(copied).not.toContain('}}');
 });
+it('shows on the screen, in print and in the copied text the citation note of a judgment not checked or not found, in both languages', async () => {
+  const one = (id: string, title: string, identity: string, extra: object = {}) => ({
+    authority: { id, ikDocId: '', title, citation: `Invented Reports ${id}`, court: '', date: null, fetchedAt: '' },
+    source: 'search', addedAt: '', identity, passages: [], ...extra,
+  });
+  const confirmed = { authorityId: 'au3', paragraphNumber: '7', sourceUrl: 'https://example.com/judgment/7', passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' };
+  const authorities = [
+    one('au1', 'Asha v. Bhanu', 'not_checked'),
+    one('au2', 'Chand v. Dev', 'not_found'),
+    one('au3', 'Ela v. Farid', 'pending', { source: 'manual', manualConfirmation: confirmed }),
+    one('au4', 'Gita v. Hari', 'found'),
+  ];
+  const withJudgments: MatterBodyV1 = { ...matter, authorities: authorities as never };
+  const during: string[] = [];
+  print.mockImplementation(() => { during.push(document.querySelector('body > .hearing-sheet-print')?.textContent ?? ''); });
+  const { rerender } = render(panel({ matter: withJudgments }));
+  const shown = () => screen.getByRole('article').textContent ?? '';
+  expect(shown()).toContain('Asha v. Bhanu, Invented Reports au1, Citation not yet checked');
+  expect(shown()).toContain('Chand v. Dev, Invented Reports au2, Citation not found in the check');
+  expect(shown()).toMatch(/Ela v\. Farid, Invented Reports au3, paragraph 7(?!.*Citation)/);
+  expect(shown()).not.toMatch(/Gita v\. Hari[^\n]*Citation/);
+  fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+  expect(during.join('\n')).toContain('Asha v. Bhanu, Invented Reports au1, Citation not yet checked');
+  expect(during.join('\n')).toContain('Chand v. Dev, Invented Reports au2, Citation not found in the check');
+  expect(during.join('\n')).not.toMatch(/Gita v\. Hari[^\n]*Citation/);
+  act(() => { window.dispatchEvent(new Event('afterprint')); });
+  fireEvent.click(screen.getByRole('button', { name: 'Copy as text' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  const copied: string = writeText.mock.calls[0]![0];
+  expect(copied).toContain('Asha v. Bhanu, Invented Reports au1, Citation not yet checked');
+  expect(copied).toContain('Chand v. Dev, Invented Reports au2, Citation not found in the check');
+  expect(copied).not.toMatch(/Gita v\. Hari[^\n]*Citation/);
+  rerender(panel({ matter: withJudgments, t: (key: string, params?: Record<string, string | number>) => translate('hi', key, params) }));
+  expect(shown()).toContain('Asha v. Bhanu, Invented Reports au1, उद्धरण की जाँच अभी नहीं हुई');
+  expect(shown()).toContain('Chand v. Dev, Invented Reports au2, जाँच में उद्धरण नहीं मिला');
+  writeText.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'टेक्स्ट के रूप में कॉपी करें' }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  expect(writeText.mock.calls[0]![0]).toContain('Asha v. Bhanu, Invented Reports au1, उद्धरण की जाँच अभी नहीं हुई');
+  expect(writeText.mock.calls[0]![0]).toContain('Chand v. Dev, Invented Reports au2, जाँच में उद्धरण नहीं मिला');
+});
 it('sets 16 px side padding on the sheet in print and below 480 px, one column for labels and values', async () => {
   const { readFileSync } = await import('node:fs');
   const raw = readFileSync(`${process.cwd()}/apps/web/src/features/hearingSheet/hearingSheet.css`, 'utf8');
