@@ -5,7 +5,7 @@ import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText
 
 // Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030", and not a line
 // that holds only a figure with a full stop ("65000."), which is a value.
-const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])(?=[^\n]*\S)/u
+const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F]|\s*[0-9\u0966-\u096F]{1,2}\s*[./-]\s*[0-9\u0966-\u096F]{4})(?=[^\n]*\S)/u
 // A paragraph label the exporter wrote without a stop or bracket, as "2 " before its text. It is read as a number
 // only when the document's own lines show such a run: the numbering form comes from the text, never from a guess.
 const BARE_LABEL = /^(\s*)([0-9\u0966-\u096F]+)([.)])?(\s+)(?=\S)/u

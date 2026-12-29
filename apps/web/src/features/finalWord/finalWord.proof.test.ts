@@ -118,9 +118,11 @@ const setCell = (row: number, col: number, value: string): Edit => withTable((ro
 
 const renumber: Edit = withLines((lines) => {
   let n = 7
-  return lines.map((line) => (/^\d+\.\s/.test(line) ? line.replace(/^\d+\./, `${n++}.`) : line))
+  return lines.map((line) => (/^\d+\.\s/.test(line) && !/^\d+\.\s*\d{1,2}\.\s*\d{4}$/.test(line)
+    ? line.replace(/^\d+\./, `${n++}.`) : line))
 })
-const bracketLabels: Edit = withLines((lines) => lines.map((line) => line.replace(/^(\d+)\.\s/, '$1) ')))
+const bracketLabels: Edit = withLines((lines) => lines.map((line) =>
+  (/^\d+\.\s*\d{1,2}\.\s*\d{4}$/.test(line) ? line : line.replace(/^(\d+)\.\s/, '$1) '))))
 const hindiRenumber: Edit = withTail((lines) => {
   const digits = ['१', '२', '३']
   const next = ['४', '५', '६']
@@ -234,14 +236,15 @@ const CHANGES: [string, Edit, 'citation' | 'date' | 'amount' | 'namecode'][] = [
   ['a sum: closed by /-', lineRep(24, '25,000/-', '26,000/-'), 'amount'],
   ['a sum: words beside digits', lineRep(21, 'Five Lakh', 'Six Lakh'), 'amount'],
   ['a sum: end of a to range before was', lineRep(29, '15,000', '16,000'), 'amount'],
+  ['a date: a line that starts with a spaced dotted date', lineRep(33, '12. 03. 2030', '13. 03. 2030'), 'date'],
 ]
 
 const PROMISED = ['citation', 'date', 'amount', 'namecode']
 
 describe('the proof table through real .docx files', () => {
-  it('has sixty-nine ordinary edits and forty-five real changes of the promised kinds', () => {
+  it('has sixty-nine ordinary edits and forty-six real changes of the promised kinds', () => {
     expect(ORDINARY).toHaveLength(69)
-    expect(CHANGES).toHaveLength(45)
+    expect(CHANGES).toHaveLength(46)
     expect(new Set(CHANGES.map((one) => one[2]))).toEqual(new Set(PROMISED))
   })
   it('gives no finding for any of the sixty ordinary edits', async () => {
