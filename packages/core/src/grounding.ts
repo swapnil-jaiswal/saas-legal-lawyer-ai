@@ -290,10 +290,10 @@ const DATE_SOURCES: readonly DateSource[] = [
       if (!monthWord(name, true, true)) return undefined
       return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(m[3] ?? ''))
     } },
-  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. A dot may carry spaces
-  // after it ('15. 03. 2031'). A triple with a four-digit year is a calendar date whatever word stands before it
+  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. Before a
+  // four-digit year a dot may carry spaces after it ('15. 03. 2031'). A triple with a four-digit year is a calendar date whatever word stands before it
   // ('order 15.03.2031'); the exception for a clause number stays only for a triple without one ('clause 3.2.11').
-  { pattern: /\b(\d{1,2})(?:\.\s*|[./-])(\d{1,2})(?:\.\s*|[./-])(\d{4}|\d{3}|\d{2})(?!\d)/g,
+  { pattern: /\b(\d{1,2})(?:[./-]|\.[ \u00a0]+(?=\d{1,2}\.[ \u00a0]*\d{4}(?!\d)))(\d{1,2})(?:[./-]|\.[ \u00a0]+(?=\d{4}(?!\d)))(\d{4}|\d{3}|\d{2})(?!\d)/g,
     read: (m, text) => {
       const rawYear = m[3] ?? ''
       if (isSlashList(text, m.index, m.index + m[0].length)) return undefined
