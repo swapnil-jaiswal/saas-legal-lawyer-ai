@@ -100,6 +100,18 @@ describe('coming back to a tab that stayed open', () => {
     expect(await words(a)).toBe('written on the other laptop');
   });
 
+  it('does not try, and reports no failure, while there is no connection', async () => {
+    const { drive, session } = await setup();
+    vi.setSystemTime(new Date(at(60)));
+    const before = drive.lists.mock.calls.length;
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    comeBack();
+    await settled(session);
+    online.mockRestore();
+    expect(drive.lists.mock.calls.length).toBe(before);
+    expect(session.snapshot().state).toBe('idle');
+  });
+
   it('asks Drive at most once in five minutes, however often the tab is shown', async () => {
     const { drive, session } = await setup();
     const before = drive.lists.mock.calls.length;

@@ -165,6 +165,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
   const onReturn = (): void => {
     if (stopped || !autoDrive || document.visibilityState === 'hidden') return;
     if (checking !== null || running !== null || !verified || drive === null) return;
+    // With no connection there is nothing to read, and no failure worth telling.
+    if (navigator.onLine === false) return;
     if (Date.now() - lastRunAt >= RETURN_GAP_MS) void runSync(true);
   };
 
