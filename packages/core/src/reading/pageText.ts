@@ -255,6 +255,27 @@ const stripEdges = (raw: string): string => {
 }
 const LISTED: ReadonlySet<string> = new Set([...ENGLISH_ABBREVIATIONS].map(stripEdges))
 
+// On a short page the listed forms leave a few words, and a stray 'k' or 'f' in an ordinary English word (affidavit,
+// offence, bookkeeping) must not decide alone. So few words are judged by signs English writing does not have: a
+// letter pair no English word has, a word with no vowel, or a sign or a capital inside the word.
+const NON_ENGLISH_PAIRS = /q(?!u)|lq|kj|j[bcdfghjklmnpqrstvwxz]|vk|vf|vd|fj|zd|zk|tk|yk/
+const OLD_FONT_SIGNS = /[;{}¼½`="]/             // kept inside a word only; the edges were stripped
+// English titles and units written with no vowel letter, so the vowel test leaves them alone.
+const ENGLISH_CONSONANT_FORMS: ReadonlySet<string> = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'vs', 'rs', 'kg', 'km', 'cm', 'mm', 'ft', 'lb', 'lbs', 'hr', 'hrs', 'yr',
+  'yrs', 'pc', 'pcs', 'pt', 'pts', 'sq', 'kms', 'cms', 'mms', 'sqm', 'sqft',
+])
+
+const hasOldFontSign = (token: string): boolean => {
+  if (token.length < 2) return false
+  const lower = token.toLowerCase()
+  if (OLD_FONT_SIGNS.test(token) || /[HF]k/.test(token)) return true
+  if (!/[a-z]/.test(token)) return NON_ENGLISH_PAIRS.test(lower)
+  if (/[A-Z]/.test(token.slice(1))) return true
+  if (!/[aeiouy]/.test(lower) && !ENGLISH_CONSONANT_FORMS.has(lower)) return true
+  return NON_ENGLISH_PAIRS.test(lower)
+}
+
 /**
  * Old non Unicode Hindi fonts (Kruti Dev, Chanakya and the like) type Devanagari as Latin letters. The text then holds
  * ';', '{', '¼' and '½' inside words, capitals in the middle of a word and stray k and f. A page is flagged only when
@@ -279,6 +300,8 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   // A page of fewer than five words is too short to judge. The listed ones count here, so a short page in the old font
   // stays recognised when most of it is citations; a page of nothing but listed ones is English.
   if (words < 5 || tokens.length === 0) return false
+  // Fewer than five words are left unlisted: judge that handful by its signs, not by the stray k and f score.
+  if (tokens.length < 5) return tokens.some(hasOldFontSign)
   let score = 0
   for (const token of tokens) {
     const hasLower = /[a-z]/.test(token)

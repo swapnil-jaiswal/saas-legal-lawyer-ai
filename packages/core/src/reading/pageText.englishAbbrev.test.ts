@@ -94,3 +94,95 @@ describe('a short page that is mostly citations', () => {
     expect(looksLikeLegacyHindi('dqekj dsUnzh; ikyu')).toBe(false)
   })
 })
+
+// Each of these ordinary words, beside a list of abbreviations, leaves under five words to score; none is old font Hindi.
+const COMMON_AND_LEGAL_WORDS: readonly string[] = [
+  'the', 'and', 'of', 'to', 'in', 'is', 'was', 'were', 'that', 'this', 'with', 'for', 'on', 'at', 'by', 'from', 'as',
+  'be', 'been', 'have', 'has', 'had', 'not', 'no', 'but', 'or', 'if', 'then', 'than', 'so', 'such', 'any', 'all',
+  'some', 'one', 'two', 'three', 'four', 'five', 'first', 'second', 'third', 'last', 'next', 'other', 'another',
+  'same', 'different', 'more', 'most', 'less', 'least', 'many', 'much', 'few', 'several', 'every', 'each', 'both',
+  'either', 'neither', 'none', 'only', 'also', 'just', 'even', 'still', 'yet', 'already', 'before', 'after',
+  'during', 'while', 'when', 'where', 'which', 'who', 'whom', 'whose', 'what', 'why', 'how', 'there', 'here', 'now',
+  'today', 'yesterday', 'tomorrow', 'day', 'date', 'month', 'year', 'time', 'period', 'matter', 'case', 'file',
+  'page', 'para', 'paragraph', 'clause', 'sub', 'rule', 'act', 'code', 'law', 'bill', 'point', 'part', 'head',
+  'section', 'schedule', 'article', 'affidavit', 'offence', 'bookkeeping', 'backpack', 'petitioner', 'respondent',
+  'plaintiff', 'defendant', 'court', 'order', 'judgment', 'decree', 'appeal', 'revision', 'petition', 'counsel',
+  'advocate', 'suit', 'plaint', 'written', 'statement', 'evidence', 'witness', 'exhibit', 'record', 'trial',
+  'hearing', 'notice', 'service', 'summons', 'warrant', 'bail', 'custody', 'arrest', 'charge', 'constitution',
+  'jurisdiction', 'bench', 'bar', 'learned', 'submission', 'argument', 'finding', 'fact', 'issue', 'relief',
+  'interim', 'stay', 'injunction', 'damages', 'costs', 'compensation', 'possession', 'property', 'title', 'deed',
+  'agreement', 'contract', 'breach', 'fraud', 'forgery', 'cheating', 'conspiracy', 'abetment', 'intention',
+  'knowledge', 'motive', 'prosecution', 'defence', 'prosecutor', 'magistrate', 'judge', 'justice', 'district',
+  'high', 'supreme', 'civil', 'criminal', 'revenue', 'family', 'company', 'insolvency', 'arbitration', 'tribunal',
+  'authority', 'government', 'state', 'union', 'india', 'indian', 'central', 'local', 'municipal', 'police',
+  'investigation', 'inquiry', 'testimony', 'deposition', 'examination', 'chief', 'marking', 'prove', 'proved',
+  'establish', 'established', 'dismiss', 'dismissed', 'allow', 'allowed', 'reject', 'rejected', 'grant', 'granted',
+  'refuse', 'refused', 'direct', 'directed', 'declare', 'declared', 'hold', 'held', 'find', 'found', 'consider',
+  'considered', 'observe', 'observed',
+]
+
+// 100 groups of two to four old font words as they stand in the fixture pages above. A single short old font word
+// left alone beside the abbreviations (ekrk, furk, ikyu, futh, us, le, esa, okn, dke, xyr, kklu, ekax, xokg, okil, in,
+// ij) has no sign to go by and is still missed; none of the 100 groups is one of those.
+const SHORT_OLD_FONT_GROUPS: readonly string[] = [
+  'dqekj vfer', 'vdqy Hkkjr', 'jfookj jke', 'jfookj fd;k', 'Hkksiky jkT', 'fnukadksa ;ke', 'vfer jkt', 'jkt Fkkuk',
+  'iz\'u vf/kd', 'jke izek.k', 'Hkkjr vuqPNsn', 'LFkkuksa jke', 'fy;k jkf\'k', 'vuqikyu vkosnu', 'euh"k xokg',
+  'iznhi dk', 'cSad ;ke', 'euh"k lksfud', 'fu;ekuqlkj d`i;k', 'vk/kkj gSa', 'dqekj vfer us', 'kfM+r vdqy xqIre',
+  'euh"k muds vfHkys[k', 't;iqj ekeyk vkfn', 'gS jkf\'k euh"k', 'ftl ;kfpdkdrkZ ekrk', 'fnYyh Hkksiky jkT',
+  'kfM+r xokg U;wure', 'vfHk;qDr vfer t;iqj', ';kfpdkdrkZ euh"k muds', 'U;wure furk v\'kksd', 'jke fnYyh vfer',
+  'ekrk vfer iznhi', 'fuLrkfjr jke vfer', 'v\'kksd dqN fu.kZ', 'fu;qDr LFkkuksa xqIre', 'cSad ikyu dqN',
+  'dk jke vuqikyu', 'fouksn t;iqj vf/kdkj', 'ekrk ekeyksa tks', 'v\'kksd lqjs\'k lksfud', 'ij kklu v\'kksd',
+  'euh"k vkosnu&i= eqEcbZ', 'vdqy Hkqxrku foi{kh', 'ekrk vkjksih vf/kdkjh', 'vf/kd ekeyksa ekrk', 'lksfud vkosnu i=',
+  'd`i;k eqEcbZ izekf.kr', 'vfer vdqy jkf\'k', 'jksdM kfM+r iz\'u', 'x;k jfookj Hkkjr', 'vkfn furk Hkksiky',
+  'vkosnu lqjs\'k vkjksih', 'Hkksiky lqjs\'k vkjksih', 'vdqy dks fouksn', 'futh kklu fuLrkfjr', 'jke t;iqj eksgu',
+  'vk;ksx lk{kh Hkkjr', 'fnukad iwNk ftl', 'dgk kiFk ekrk', 'dqekj vfer us fd', 'us dgk lksfud fn;k',
+  'vuqikyu ekeyk futh mRrj', 'jke fu.kZ d`i;k fuokl', 'vdqy iz\'u jktLFkku izekf.kr', 'jke izLrqr ml x;k',
+  'lqjs\'k ;g fnukadksa iznhi', 'xokgh v\'kksd ds eqEcbZ', 'kfM+r fouksn lqjs\'k fuokl',
+  'eqEcbZ fnYyh jktLFkku futh', 'mDr rFkk dqekj izdj.k', 'eksgu iznhi Hkksiky jfookj', 'eqEcbZ jkt fn;k jke',
+  'ekeyksa U;wure fnukad vfer', 'fu.kZ dqN xqIre fnYyh', 'kfM+r vdqy lk{k kpZ', 'fd;k v\'kksd x;k okil',
+  'iznhi jfookj jktLFkku mfpr', 'tkrk jkt ;ke fnYyh', 'vU furk U;wure vkjksih', 'eksgu jktLFkku vf/kdkj dksbZ',
+  'dqekj lqjs\'k lk{k lksfud', 'euh"k U;wure vfHkys[k vkfn', 'ikyu Hkk"k.k ij ;ke', 'in U;wure kklu iznhi',
+  'dsUnzh LFkkuksa jktLFkku fouksn', 'xqIre la[;k lksfud U;wure', 'us fjV ekeyk mfpr', 'tkrk Hkksiky izek.k iqfyl',
+  'fojks/ jke eqEcbZ ekrk', 'Hkksiky jktLFkku t;iqj t;iqj', 'Hkksiky lqjs\'k vfHkys[k ekax',
+  'vk;ksx Hkksiky vius jfookj', 'dsUnzh us tks fouksn', 'lqjs\'k nLrkost jkt fd', 'eqEcbZ ds ;ke xyr',
+  'okn furk ;ke dksbZ', 'gj Fkkuk vkSj iqfyl', ';g ftl lk{k iqfyl', 'vdqy fouksn ekStwnk izek.k',
+]
+
+const withAbbreviations = (words: string): string => `Cr.P.C. I.P.C. PWs FIRs ${words}`
+const shortEnglishPages = (): string[] => {
+  const pages: string[] = []
+  const sizes = [1, 2, 3, 4]
+  for (let at = 0, n = 0; at < COMMON_AND_LEGAL_WORDS.length; n += 1) {
+    const size = Math.min(sizes[n % sizes.length] ?? 1, COMMON_AND_LEGAL_WORDS.length - at)
+    pages.push(withAbbreviations(COMMON_AND_LEGAL_WORDS.slice(at, at + size).join(' ')))
+    at += size
+  }
+  return pages
+}
+
+describe('a short page left with fewer than five words after its abbreviations', () => {
+  it('never flags 240 common and legal English words in groups of one to four', () => {
+    expect(COMMON_AND_LEGAL_WORDS.length).toBeGreaterThanOrEqual(200)
+    for (const page of shortEnglishPages()) expect(looksLikeLegacyHindi(page)).toBe(false)
+  })
+
+  it('still finds 100 groups of old font words from the fixtures', () => {
+    expect(SHORT_OLD_FONT_GROUPS.length).toBe(100)
+    for (const group of SHORT_OLD_FONT_GROUPS) expect(looksLikeLegacyHindi(withAbbreviations(group))).toBe(true)
+  })
+
+  it('judges the English and the old font examples in the brief as each is', () => {
+    expect(looksLikeLegacyHindi('IPC CPC AIR SCC NHAI affidavit offence')).toBe(false)
+    expect(looksLikeLegacyHindi('Cr.P.C. IPC CPC AIR SCC NHAI affidavit offence')).toBe(false)
+    expect(looksLikeLegacyHindi('IPC CPC AIR SCC NHAI bookkeeping backpack')).toBe(false)
+    expect(looksLikeLegacyHindi('dqekj jke ekrk PWs DWs FIRs Cr.P.C. s. 154')).toBe(true)
+    expect(looksLikeLegacyHindi('dqekj ikyu ugha PWs DWs FIRs')).toBe(true)
+    expect(looksLikeLegacyHindi('dqekj ugha futh PWs DWs FIRs')).toBe(true)
+  })
+
+  it('leaves the rule for five or more unlisted words as it was', () => {
+    // The same words that fail the signs test above are old font Hindi once the page has five unlisted words.
+    expect(looksLikeLegacyHindi('dqekj vfer us U;k;ky; esa vkosnu fd;k rFkk ;g dgk fd')).toBe(true)
+    expect(looksLikeLegacyHindi('affidavit offence witness cross examination')).toBe(false)
+  })
+})
