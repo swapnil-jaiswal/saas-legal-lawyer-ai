@@ -1,5 +1,5 @@
 import { citationKey, findCitations } from './citations'
-import { statedDates, statedSums } from './grounding'
+import { plainForReading, statedDates, statedSums } from './grounding'
 import type { CheckFinalWord, FinalWordFinding, FinalWordValueKind } from './finalWordTypes'
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText'
 
@@ -263,11 +263,11 @@ const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
 // Blanks, other numbers and paragraph references are read further down but are not reported here.
 export const REPORTED_KINDS: readonly FinalWordValueKind[] = ['citation', 'date', 'amount']
 // A name code the exporter writes for a hidden name ("[[PARTY_3]]"), left in the finished file: in small letters,
-// with spaces inside, with a bracket missing, or with a full-width bracket.
+// with spaces inside, with a bracket missing or a letter after the number, and the bare forms ("PARTY_7"). A word
+// that only ends in "party2" ("counterparty2") is not one.
 const NAME_CODE = new RegExp([
-  '[\\[［]{1,2}[ \\t\\u00A0]*(?:PARTY|ＰＡＲＴＹ)[ \\t\\u00A0_＿]*(?:[0-9０-９]+)[ \\t\\u00A0]*[\\]］]{1,2}',
-  '[\\[［]{0,2}[ \\t\\u00A0]*(?:PARTY|ＰＡＲＴＹ)[ \\t\\u00A0]*[_＿][ \\t\\u00A0]*(?:[0-9０-９]+)[ \\t\\u00A0]*[\\]］]{0,2}',
-  '(?:PARTY|ＰＡＲＴＹ)(?:[0-9０-９]+)',
+  '[\\[［]{1,2}[ \\t]*(?:PARTY|ＰＡＲＴＹ)(?:[ \\t_＿]*[A-Za-z0-9０-９]+)?[ \\t]*[\\]］]{0,2}',
+  '(?<![\\p{L}\\p{N}])(?:PARTY|ＰＡＲＴＹ)[_＿]?[ \\t]*[0-9０-９]+[A-Za-z]?',
 ].join('|'), 'giu')
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
@@ -292,8 +292,15 @@ interface ReadLine {
 // Splits on line ends and drops control and format characters. The marks the .docx reader puts around page field text
 // are read here and removed from what is shown; a line with no visible text left (the blank page field of the draft)
 // is dropped.
+// Non-breaking spaces and hyphens read like plain ones, and the common Hindi rupee marks (रू, रू., रू०) like रु.
+const plainSpacing = (line: string): string => line
+  .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu, ' ')
+  .replace(/\u2011/gu, '-')
+  .replace(/रू(?!प)/gu, 'रु')
+  .replace(/रु०/gu, 'रु')
+
 const cleanLines = (text: string): string[] => text.split(/\r?\n/)
-  .map((line) => line.replace(/\p{Cc}/gu, ' ').replace(/\p{Cf}/gu, '').trim())
+  .map((line) => plainSpacing(line.replace(/\p{Cc}/gu, ' ').replace(/\p{Cf}/gu, '')).trim())
   .filter((line) => /\S/.test(stripPageMarks(line)))
 
 const readLine = (raw: string): ReadLine => {
@@ -414,6 +421,258 @@ const isFilledSigningLine = (line: string): boolean => {
   return FILLED_SIGNING_LINES.some((shape) => shape.test(bare))
 }
 
+// ---- Hindi number words, money marks and dates read here, for what the grounding reader leaves unread ------------
+// The words of Hindi numbers one to ninety-nine, each folded the way the line is folded for reading.
+const HINDI_NUMBER_WORDS: readonly (readonly [string, number])[] = [
+  ['शून्य', 0], ['एक', 1], ['दो', 2], ['तीन', 3], ['चार', 4], ['पांच', 5], ['पाँच', 5], ['छह', 6], ['छः', 6],
+  ['सात', 7], ['आठ', 8], ['नौ', 9], ['दस', 10], ['ग्यारह', 11], ['बारह', 12], ['तेरह', 13], ['चौदह', 14],
+  ['पंद्रह', 15], ['पन्द्रह', 15], ['सोलह', 16], ['सत्रह', 17], ['अठारह', 18], ['उन्नीस', 19], ['बीस', 20],
+  ['इक्कीस', 21], ['बाईस', 22], ['तेईस', 23], ['चौबीस', 24], ['पच्चीस', 25], ['छब्बीस', 26], ['सत्ताईस', 27],
+  ['अट्ठाईस', 28], ['उनतीस', 29], ['तीस', 30], ['इकतीस', 31], ['बत्तीस', 32], ['तैंतीस', 33], ['चौंतीस', 34],
+  ['पैंतीस', 35], ['छत्तीस', 36], ['सैंतीस', 37], ['अड़तीस', 38], ['उनतालीस', 39], ['चालीस', 40],
+  ['इकतालीस', 41], ['बयालीस', 42], ['तैंतालीस', 43], ['चवालीस', 44], ['पैंतालीस', 45], ['छियालीस', 46],
+  ['सैंतालीस', 47], ['अड़तालीस', 48], ['उनचास', 49], ['पचास', 50], ['इक्यावन', 51], ['बावन', 52],
+  ['तिरेपन', 53], ['तिरपन', 53], ['चौवन', 54], ['पचपन', 55], ['छप्पन', 56], ['सत्तावन', 57], ['अट्ठावन', 58],
+  ['उनसठ', 59], ['साठ', 60], ['इकसठ', 61], ['बासठ', 62], ['तिरेसठ', 63], ['चौंसठ', 64], ['पैंसठ', 65],
+  ['छियासठ', 66], ['सड़सठ', 67], ['अड़सठ', 68], ['उनहत्तर', 69], ['सत्तर', 70], ['इकहत्तर', 71], ['बहत्तर', 72],
+  ['तिहत्तर', 73], ['चौहत्तर', 74], ['पचहत्तर', 75], ['छिहत्तर', 76], ['सतहत्तर', 77], ['अठहत्तर', 78],
+  ['उन्यासी', 79], ['अस्सी', 80], ['इक्यासी', 81], ['बयासी', 82], ['तिरासी', 83], ['चौरासी', 84],
+  ['पचासी', 85], ['छियासी', 86], ['सत्तासी', 87], ['अट्ठासी', 88], ['नवासी', 89], ['नब्बे', 90],
+  ['इक्यानवे', 91], ['बानवे', 92], ['तिरानवे', 93], ['चौरानवे', 94], ['पंचानवे', 95], ['छियानवे', 96],
+  ['सत्तानवे', 97], ['अट्ठानवे', 98], ['निन्यानवे', 99],
+]
+const foldedTable = (rows: readonly (readonly [string, number])[]): Map<string, number> => {
+  const table = new Map<string, number>()
+  for (const [word, value] of rows) {
+    const key = plainForReading(word).replace(/\s+/g, ' ').trim()
+    if (!table.has(key)) table.set(key, value)
+  }
+  return table
+}
+const HINDI_NUMBER = foldedTable(HINDI_NUMBER_WORDS)
+const HINDI_SCALE = foldedTable([['सौ', 100], ['सो', 100], ['हजार', 1e3], ['लाख', 1e5], ['लक्ष', 1e5],
+  ['करोड़', 1e7], ['अरब', 1e9]])
+const HINDI_FRACTION = foldedTable([['सवा', 1.25], ['डेढ़', 1.5], ['ढाई', 2.5]])
+const HINDI_MONEY = new Set(['रुपये', 'रुपए', 'रुपया', 'रु', '₹'].map((word) => plainForReading(word)))
+const HINDI_JOIN = '(?:,|\\band\\b|\\bor\\b|\\bto\\b|&|-|–|और|एवं|तथा|से|व)'
+const MONTH_NUMBER_WORD: Readonly<Record<string, number>> = (() => {
+  const rows: readonly (readonly [string, number])[] = [
+    ['january', 1], ['february', 2], ['march', 3], ['april', 4], ['may', 5], ['june', 6], ['july', 7],
+    ['august', 8], ['september', 9], ['october', 10], ['november', 11], ['december', 12],
+    ['jan', 1], ['feb', 2], ['mar', 3], ['apr', 4], ['jun', 6], ['jul', 7], ['aug', 8], ['sep', 9], ['sept', 9],
+    ['oct', 10], ['nov', 11], ['dec', 12],
+    ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['अप्रेल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
+    ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10], ['नवंबर', 11],
+    ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
+  ]
+  const table: Record<string, number> = {}
+  for (const [word, value] of rows) table[plainForReading(word)] = value
+  return table
+})()
+const MONTH_ALT = Object.keys(MONTH_NUMBER_WORD).sort((a, b) => b.length - a.length).join('|')
+const MONTH_WORD = `(?<![\\p{L}\\p{M}])(${MONTH_ALT})(?![\\p{L}\\p{M}])`
+const DAY_LIST_DATE = new RegExp(`(\\d{1,2}(?:\\s*${HINDI_JOIN}\\s*\\d{1,2})*)\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
+const SPACED_DATE = /(?<!\d)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4})(?!\d)/gu
+const HINDI_DAY_ALT = [...HINDI_NUMBER.entries()].filter(([, value]) => value >= 1 && value <= 31)
+  .map(([word]) => word).sort((a, b) => b.length - a.length).join('|')
+const HINDI_DAY_DATE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${HINDI_DAY_ALT})\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
+const validCalendar = (day: number, month: number, year: number): boolean =>
+  day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 1800 && year <= 2200
+// The dates this reader adds: "2 to 5 March 2030", "12 and 15 March 2030", "12. 03. 2030" and a Hindi number word
+// before a month. Each is placed in the folded line and mapped back to the line.
+const extraDates = (masked: string, fold: { folded: string; map: number[] }): { start: number; end: number; key: string; written: string }[] => {
+  const { folded, map } = fold
+  const back = (from: number, to: number): { start: number; end: number } => ({
+    start: map[from] ?? masked.length,
+    end: to >= folded.length ? masked.length : map[to] ?? masked.length,
+  })
+  const found: { start: number; end: number; key: string; written: string }[] = []
+  for (const hit of folded.matchAll(SPACED_DATE)) {
+    const day = Number(hit[1] ?? 0)
+    const month = Number(hit[3] ?? 0)
+    const year = Number(hit[4] ?? 0)
+    if (!validCalendar(day, month, year)) continue
+    const span = back(hit.index, hit.index + hit[0].length)
+    found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
+  }
+  for (const hit of folded.matchAll(DAY_LIST_DATE)) {
+    const year = Number(hit[3] ?? 0)
+    const month = MONTH_NUMBER_WORD[(hit[2] ?? '').toLowerCase()] ?? 0
+    if (!validCalendar(1, month, year)) continue
+    for (const dayMatch of (hit[1] ?? '').matchAll(/\d{1,2}/g)) {
+      const day = Number(dayMatch[0])
+      const at = hit.index + (dayMatch.index ?? 0)
+      const span = back(at, at + dayMatch[0].length)
+      if (!validCalendar(day, month, year)) continue
+      found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
+    }
+  }
+  for (const hit of folded.matchAll(HINDI_DAY_DATE)) {
+    const day = HINDI_NUMBER.get(hit[1] ?? '') ?? 0
+    const month = MONTH_NUMBER_WORD[(hit[2] ?? '').toLowerCase()] ?? 0
+    const year = Number(hit[3] ?? 0)
+    if (!validCalendar(day, month, year)) continue
+    const span = back(hit.index, hit.index + hit[0].length)
+    found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
+  }
+  return found
+}
+// The sums written in Hindi number words ("पच्चीस हजार रुपये", "सवा लाख रुपये", "साढ़े तीन लाख रुपये"), by value.
+const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { start: number; end: number; value: number; written: string }[] => {
+  const { folded, map } = fold
+  const tokens: { word: boolean; text: string; start: number; end: number }[] = []
+  for (const hit of folded.matchAll(/\d+(?:[.,]\d+)*|[\p{L}\p{M}]+/gu)) {
+    tokens.push({ word: /^[\p{L}\p{M}]/u.test(hit[0]), text: hit[0].toLowerCase(), start: hit.index, end: hit.index + hit[0].length })
+  }
+  const out: { start: number; end: number; value: number; written: string }[] = []
+  for (let at = 0; at < tokens.length; at += 1) {
+    const first = tokens[at]
+    if (first === undefined || !first.word) continue
+    if (!HINDI_NUMBER.has(first.text) && !HINDI_FRACTION.has(first.text) && first.text !== 'साढे') continue
+    let total = 0
+    let current = 0
+    let currentSet = false
+    let scale = false
+    let scaleSeen = false
+    let lastScale = 0
+    let any = false
+    let last = at - 1
+    let i = at
+    while (i < tokens.length) {
+      const tok = tokens[i]
+      if (tok === undefined) break
+      if (i > at) {
+        const prev = tokens[i - 1]
+        if (prev === undefined || !/^[\s-]*$/.test(folded.slice(prev.end, tok.start))) break
+      }
+      if (tok.word) {
+        const name = tok.text
+        if (name === 'साढे') {
+          const next = tokens[i + 1]
+          const quantity = next !== undefined && next.word ? HINDI_NUMBER.get(next.text) : undefined
+          if (quantity === undefined || !/^[\s-]*$/.test(folded.slice(tok.end, next.start))) break
+          current += quantity + 0.5
+          currentSet = true
+          any = true
+          last = i + 1
+          i += 2
+          continue
+        }
+        const fraction = HINDI_FRACTION.get(name)
+        if (fraction !== undefined) { current += fraction; currentSet = true; any = true; last = i; i += 1; continue }
+        const number = HINDI_NUMBER.get(name)
+        if (number !== undefined) { current += number; currentSet = true; any = true; last = i; i += 1; continue }
+        const weight = HINDI_SCALE.get(name)
+        if (weight !== undefined) {
+          if (weight >= 1000) {
+            const base = currentSet ? current : 1
+            if (scaleSeen && weight > lastScale) total = (total + current) * weight
+            else total += base * weight
+            current = 0
+            currentSet = false
+            scaleSeen = true
+            lastScale = Math.max(lastScale, weight)
+          } else {
+            current = (currentSet ? current : 1) * weight
+            currentSet = true
+          }
+          scale = true
+          any = true
+          last = i
+          i += 1
+          continue
+        }
+        break
+      }
+      if (currentSet) break
+      const value = Number(tok.text.replace(/,/g, ''))
+      if (!Number.isFinite(value)) break
+      current = value
+      currentSet = true
+      any = true
+      last = i
+      i += 1
+    }
+    if (!any || last < at) continue
+    const after = tokens[last + 1]
+    const moneyAfter = after !== undefined && after.word && /^\s*$/.test(folded.slice(tokens[last].end, after.start))
+      && HINDI_MONEY.has(plainForReading(after.text))
+    const endToken = moneyAfter ? last + 1 : last
+    if (!scale && !moneyAfter) continue
+    const value = Math.round((total + current) * 100)
+    if (!Number.isFinite(value) || value <= 0) continue
+    const startFolded = first.start
+    const endFolded = (tokens[endToken] as { end: number }).end
+    const start = map[startFolded] ?? masked.length
+    const end = endFolded >= folded.length ? masked.length : map[endFolded] ?? masked.length
+    out.push({ start, end, value, written: masked.slice(start, end).trim() })
+    at = endToken
+  }
+  return out
+}
+// Figures that follow an amount with a rupee mark in one list ("Rs. 500 and 700", "Rs. 10,000 to 15,000"): every one
+// of them is an amount by value.
+const LIST_FIGURE = /^\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
+const MONEY_MARKED = /₹|[Rr]s\.?|(?<![\p{L}])INR|रु|रुपय|rupees?/u
+const listedAmounts = (work: string, from: number): { start: number; end: number; value: number; written: string }[] => {
+  const out: { start: number; end: number; value: number; written: string }[] = []
+  let cursor = from
+  for (;;) {
+    const hit = LIST_FIGURE.exec(work.slice(cursor))
+    if (hit === null) break
+    const figure = hit[1] ?? ''
+    const at = cursor + hit[0].indexOf(figure)
+    const end = cursor + hit[0].length
+    const value = Math.round(Number(asAscii(figure).replace(/,/g, '')) * 100)
+    if (!Number.isFinite(value) || value <= 0) break
+    out.push({ start: at, end, value, written: work.slice(at, end).trim() })
+    cursor = end
+  }
+  return out
+}
+
+const AMOUNT_HEADING = /^(?:(?:amount|amt)(?:\s*\(.*\))?|(?:rs|inr)\.?(?:\s*\(.*\))?|₹|रु\.?|राशि|धनराशि|रकम|रुपये|रुपए)\.?$/iu
+// In a table read one cell a line, a column whose heading names an amount makes every figure under it an amount.
+// The column is found from the heading row and the spacing of its value cells; a row moved gives no finding.
+const tableAmountCells = (lines: readonly ReadLine[]): Set<number> => {
+  const cells = new Set<number>()
+  const valueLike = (line: ReadLine): boolean => /^[\d\u0966-\u096F][\d\u0966-\u096F,]*(?:\.[\d\u0966-\u096F]+)?(?:\s*\/-)?$/.test(line.display.trim())
+  const headingLike = (line: ReadLine): boolean => {
+    const text = line.display.trim()
+    if (text === '' || text.length > 30) return false
+    if (valueLike(line)) return false
+    if (/[.!?।]$/u.test(text) && !/(?:no|nos|sr|sl|rs|amt|qty)\.$/iu.test(text)) return false
+    if (findCitations(text).length > 0) return false
+    return statedDates(text).length === 0 && statedSums(text).length === 0
+  }
+  for (let head = 0; head < lines.length; head += 1) {
+    if (!AMOUNT_HEADING.test((lines[head] as ReadLine).display.trim())) continue
+    let start = head
+    while (start > 0 && headingLike(lines[start - 1] as ReadLine)) start -= 1
+    const column = head - start
+    let end = lines.length
+    for (let at = head + 1; at < lines.length && at < head + 300; at += 1) {
+      const line = lines[at] as ReadLine
+      if (line.display.trim() === '' || line.display.length > 80) { end = at; break }
+    }
+    const values: number[] = []
+    for (let at = head + 1; at < end; at += 1) if (valueLike(lines[at] as ReadLine)) values.push(at)
+    if (values.length === 0) continue
+    const gaps = values.slice(1).map((at, k) => at - (values[k] as number)).filter((gap) => gap > 0).sort((a, b) => a - b)
+    let width = gaps[Math.floor(gaps.length / 2)] ?? 0
+    if (width === 0) {
+      // One row only: the first width above the column that reaches the value cell with no remainder.
+      const reach = (values[0] as number) - start - column
+      for (let tryIt = column + 1; tryIt <= 12 && width === 0; tryIt += 1) if (reach % tryIt === 0) width = tryIt
+    }
+    if (width < 1 || width > 12) continue
+    for (let at = head + 1; at < end; at += 1) {
+      if ((at - start) % width === column && valueLike(lines[at] as ReadLine)) cells.add(at)
+    }
+  }
+  return cells
+}
+
 const readValues = (lines: ReadLine[]): Occurrence[] => {
   const found: Occurrence[] = []
   const cache = new Map<string, { kind: FinalWordValueKind; key: string; words: string; pos: number }[]>()
@@ -439,13 +698,58 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
       const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : masked.slice(span.at, span.end)
       items.push({ kind: 'date', key: value, words, pos: span.at })
     }
+    // Dates the grounding reader leaves unread: a day range, a spaced dotted date and a Hindi number word.
+    const extras = extraDates(masked, folded)
+    const seenDates = new Set(items.filter((one) => one.kind === 'date').map((one) => one.key))
+    for (const extra of extras) {
+      const span = { at: extra.start, end: extra.end }
+      // A month and year read out of a Hindi day date ("बारह मार्च 2030" read in part as "मार्च 2030") is that date's tail.
+      if (span.at > 0) {
+        for (let at = stated.length - 1; at >= 0; at -= 1) {
+          const was = stated[at] as { at: number; end: number }
+          if (was.at > span.at && was.end <= span.end) {
+            const index = items.findIndex((one) => one.kind === 'date' && one.pos === was.at)
+            if (index >= 0) items.splice(index, 1)
+            stated.splice(at, 1)
+          }
+        }
+      }
+      stated.push(span)
+      if (seenDates.has(extra.key)) continue
+      seenDates.add(extra.key)
+      items.push({ kind: 'date', key: extra.key, words: extra.written, pos: span.at })
+    }
+    const hiSums = hindiSums(masked, folded)
     const amountCursors = new Map<string, number>()
+    const amountPlaced: { span: Span; written: string }[] = []
     for (const item of statedSums(masked)) {
       const span = inLine(place(folded.folded, item.written, amountCursors))
+      // A Hindi sum in number words that holds this span is the fuller reading, and is used instead.
+      if (hiSums.some((sum) => span.at < sum.end && sum.start < span.end)) continue
       stated.push(span)
       // The words are cut from the line's own text, so Devanagari digits stay as the file writes them.
       const words = span.at === Number.MAX_SAFE_INTEGER ? item.written : masked.slice(span.at, span.end)
+      amountPlaced.push({ span, written: words })
       items.push({ kind: 'amount', key: String(item.value), words, pos: span.at })
+    }
+    // Hindi sums in number words, and further figures of an amount list ("Rs. 500 and 700"), which grounding does not read.
+    const overlaps = (at: number, end: number): boolean => stated.some((one) => at < one.end && one.at < end)
+    for (const sum of hiSums) {
+      if (overlaps(sum.start, sum.end)) continue
+      const span = { at: sum.start, end: sum.end }
+      stated.push(span)
+      items.push({ kind: 'amount', key: String(sum.value), words: sum.written, pos: sum.start })
+    }
+    // The figures of dates and amounts already read are blanked before an amount list is followed.
+    const work = stated.reduce((text, one) => blankSpan(text, one.at, one.end), masked)
+    for (const placed of amountPlaced) {
+      if (placed.span.at === Number.MAX_SAFE_INTEGER || !MONEY_MARKED.test(placed.written)) continue
+      for (const extra of listedAmounts(work, placed.span.end)) {
+        if (overlaps(extra.start, extra.end)) continue
+        const span = { at: extra.start, end: extra.end }
+        stated.push(span)
+        items.push({ kind: 'amount', key: String(extra.value), words: extra.written, pos: extra.start })
+      }
     }
     // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
     for (const span of stated) {
@@ -473,6 +777,7 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
     }
     return items
   }
+  const amountCells = tableAmountCells(lines)
   lines.forEach((line, at) => {
     const text = line.display
     const key = line.norm
@@ -487,6 +792,10 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
     const signing = isSigningLineText(text)
     for (const item of items) {
       if (signing && item.kind === 'number') continue
+      if (amountCells.has(at) && item.kind === 'number' && /^\d+(?:\.\d+)?$/.test(item.key)) {
+        found.push({ kind: 'amount', key: String(Math.round(Number(item.key) * 100)), words: item.words, line: at, pos: item.pos, text, norm: key })
+        continue
+      }
       found.push({ kind: item.kind, key: item.key, words: item.words, line: at, pos: item.pos, text, norm: key })
     }
   })
@@ -548,7 +857,7 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: reado
         if (occs.length === 0) continue
         occs.sort((a, b) => a.pos - b.pos)
         const skeleton = skeletonOf(occs)
-        if (skeleton === null) continue
+        if (skeleton === null || !/\p{L}/u.test(skeleton)) continue
         out.push({ occs, skeleton, sig: occs.map((one) => one.key).join('\u0000') })
       }
       return out
@@ -577,6 +886,35 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: reado
         const theirs = theirLeft[at]!
         if (mine.sig !== theirs.sig) pairs.push({ mine, theirs })
       }
+    }
+    // Lines that hold the same values in another order and can be recognised by their other words, though a word
+    // was added or changed: the values match as a set and enough of the other words are shared.
+    const pairedOccs = new Set<Occurrence>()
+    for (const pair of pairs) for (const one of [...pair.mine.occs, ...pair.theirs.occs]) pairedOccs.add(one)
+    const unpaired = (list: Occurrence[]): { occs: Occurrence[]; skeleton: string; sig: string }[] =>
+      linesOf(list).filter((one) => one.occs.every((occ) => !pairedOccs.has(occ)))
+    const wordsOf = (one: { occs: Occurrence[] }): Set<string> => contentWords(one.occs[0]?.norm ?? '')
+    const candidates: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] }; score: number }[] = []
+    const freeDraft = unpaired(draft)
+    for (const theirs of unpaired(edited)) {
+      const theirWords = wordsOf(theirs)
+      for (const mine of freeDraft) {
+        if (mine.occs.length !== theirs.occs.length || mine.sig === theirs.sig) continue
+        const mineWords = wordsOf(mine)
+        let common = 0
+        for (const word of mineWords) if (theirWords.has(word)) common += 1
+        const score = mineWords.size + theirWords.size === 0 ? 0 : (2 * common) / (mineWords.size + theirWords.size)
+        if (common >= 2 && score >= 0.7) candidates.push({ mine, theirs, score })
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score)
+    const takenMine = new Set<Occurrence>()
+    const takenTheirs = new Set<Occurrence>()
+    for (const one of candidates) {
+      if (one.mine.occs.some((occ) => takenMine.has(occ)) || one.theirs.occs.some((occ) => takenTheirs.has(occ))) continue
+      for (const occ of one.mine.occs) takenMine.add(occ)
+      for (const occ of one.theirs.occs) takenTheirs.add(occ)
+      pairs.push({ mine: one.mine, theirs: one.theirs })
     }
     if (pairs.length === 0) continue
     // A value whose count differs between the two texts is a change, not a swap; its lines stay out of the swap check.

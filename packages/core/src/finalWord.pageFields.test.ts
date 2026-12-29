@@ -139,7 +139,7 @@ describe('numbers outside a page column are still named', () => {
     )
     const findings = (await checkBodies(p('Details.') + table('5000'), p('Details.') + table('6000'))).findings
     expect(findings.map((one) => [one.kind, 'change' in one ? one.change : '', one.words])).toEqual([
-      ['number', 'gone', '5000'], ['number', 'added', '6000'],
+      ['amount', 'gone', '5000'], ['amount', 'added', '6000'],
     ])
   })
 
