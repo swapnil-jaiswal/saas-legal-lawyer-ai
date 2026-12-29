@@ -36,7 +36,7 @@ import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize 
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
 import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
-import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
@@ -182,6 +182,9 @@ import { useSettled } from './useSettled';
 import { undoneFactDelete } from './undoFactDelete';
 import type { FactDelete } from './undoFactDelete';
 import { useAnswerMarks } from './answerMarks';
+import { usePartyMarks } from './partyMarks';
+import { withOldNamesHeld, withPartyMarkEnded } from '../drafting/partyNames';
+import { namesParty } from '@arzi/core/staleReasons';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -1577,6 +1580,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [document, setDocument] = useState<DocumentId>(docType);
   // Answers changed in the Questions step mark what was drafted with them, in the same edit.
   const answerMarks = useAnswerMarks(docType);
+  const partyMarks = usePartyMarks();
 
   // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
   // screen to scroll that paragraph into view and give it the focus.
@@ -1758,7 +1762,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Save changes on a revision instruction keeps it with this draft, in this account's part of this browser only.
   const keptInstructionStore = useMemo(() => createKeptInstructionStore(accountKey, safeStorage('local')), [accountKey]);
+  // The register as this draft was opened. A reload forgets it; nothing of it is stored.
+  const [openedParties] = useState(() => realParties(matter.parties));
+  // Sections already marked for a name when the draft was opened: what they were marked for is not known any more.
+  const [heldAtOpen] = useState(() => new Set(Object.entries(matter.sections)
+    .filter(([, section]) => section?.status === 'stale' && namesParty(section.staleBecause)).map(([id]) => id)));
   const drafting = useDrafting({
+    openedParties,
     matterId: draftId,
     matter,
     docType,
@@ -2071,10 +2081,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // An edit of the register never loses a hidden word: they are written back after the real parties, and no order
   // number is shared.
+  const { editWith: editRegister } = autosave;
   const writeRegister = useCallback((real: readonly Party[]): void => {
-    const next = withRealParties(matter.parties, real);
-    edit({ ...matter, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
-  }, [edit, matter]);
+    // The sections that still name a party the old way are marked in this same edit, made on the newest body.
+    editRegister((current) => {
+      const next = withRealParties(current.parties, real);
+      return partyMarks.mark(current,
+        { ...current, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
+    });
+  }, [editRegister, partyMarks]);
 
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
   // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
@@ -2484,6 +2499,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // changes nothing. Without this the words would stay held for a paragraph no longer on screen, and Back to drafts
   // would ask about them with no way to save them. The change is made on the newest matter, so a Save just made is
   // kept in the revision it was typed in.
+  // After a hand change or a chosen version: an old name brought in is marked, and a mark whose old names are all gone
+  // ends, where this page still knows them.
+  const afterTextChange = useCallback((next: MatterBodyV1, sectionId: SectionId, was: SectionDraft | undefined,
+    sides: boolean): MatterBodyV1 => {
+    const known = [...openedParties, ...partyMarks.seen()];
+    const marked = withOldNamesHeld(next, sectionId, known, was, sides);
+    return heldAtOpen.has(sectionId) ? marked : withPartyMarkEnded(marked, sectionId, known);
+  }, [openedParties, heldAtOpen, partyMarks]);
+
   const onSelectRevision = useCallback((sectionId: SectionId, rev: number): void => {
     guard(() => {
       autosave.editWith((current) => {
@@ -2491,11 +2515,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         if (draft === undefined) return current;
         // Choosing a version redrafts nothing, so an out-of-date section stays out of date with its reason: the
         // reason is what holds the download after a change in the case register.
-        const status = draft.status === 'stale' ? 'stale' : 'drafted';
-        return { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
+        const status: SectionDraft['status'] = draft.status === 'stale' ? 'stale' : 'drafted';
+        const chosen = { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
+        // An earlier version may bring back a name changed since the draft was opened.
+        return afterTextChange(chosen, sectionId, draft, true);
       });
     }, undefined, sectionEdits(sectionId));
-  }, [guard, autosave]);
+  }, [guard, autosave, afterTextChange]);
 
   // A paragraph of a conflict copy, added to the section as a new revision: one more revision, nothing removed.
   // Asked about first in the same way. The panel is told when the paragraph is taken: at once (true), or later, after
@@ -2541,24 +2567,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       rev = revisionInForce(current.sections[sectionId])?.rev ?? 0;
       after = revisionInForce(outcome.matter.sections[sectionId])?.paragraphs
         .find((one) => one.id === paragraphId)?.text ?? '';
-      return outcome.matter;
+      return afterTextChange(outcome.matter, sectionId, current.sections[sectionId], false);
     });
     const kept: ParagraphSnapshot | null = changed ? before : null;
     if (kept !== null) {
       setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev, after }));
     }
     return kept;
-  }, [autosave, now]);
+  }, [autosave, now, afterTextChange]);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
-    autosave.editWith((current) => undoEdit(current, sectionId, paragraphId, before));
+    // Undo may bring back a name that was corrected and approved meanwhile.
+    autosave.editWith((current) => afterTextChange(undoEdit(current, sectionId, paragraphId, before), sectionId,
+      current.sections[sectionId], false));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [autosave]);
+  }, [autosave, afterTextChange]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));
@@ -3276,7 +3304,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     {
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
-      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType} />,
+      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
+        onSheetClose={partyMarks.close} />,
     },
     {
       id: 'questions' as const,

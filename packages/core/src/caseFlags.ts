@@ -1,4 +1,5 @@
 // C6a: what changed since a paper took its words. Pure. Contract: caseTypes.ts.
+import { takesReason, withReason } from './staleReasons'
 import type { CaseMatter, CaseRecord, CaseStamp, CaseItemLink, CaseVersion, EntryContent, EntryKind, FlagChoice } from './caseTypes'
 import { CASE_STALE_REASON } from './caseTypes'
 import type { ChronologyEntry, Fact, MatterBodyV1, SectionDraft } from './matter'
@@ -227,8 +228,8 @@ export const markRestingOn = (matter: CaseMatter, itemKind: EntryKind, itemId: s
   for (const [key, section] of Object.entries(matter.sections ?? {})) {
     if (section === undefined) continue
     if (!Array.isArray(section.revisions) || section.revisions.length === 0) continue
-    if (section.status === 'stale') continue
-    sections[key] = { ...section, status: 'stale', staleBecause: CASE_STALE_REASON }
+    if (!takesReason(section)) continue
+    sections[key] = withReason(section, CASE_STALE_REASON)
     touched = true
   }
   if (!touched) return matter

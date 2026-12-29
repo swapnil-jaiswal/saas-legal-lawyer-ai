@@ -114,6 +114,8 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     case 'party_unnamed':
       return t(note.detail === 'sender' ? 'notes_before_download.kind.party_unnamed.sender'
         : 'notes_before_download.kind.party_unnamed.addressee')
+    case 'section_party':
+      return t('notes_before_download.kind.section_party')
     case 'section_stale': {
       // The reason of an answered question holds the question's internal id, which is never shown.
       const why = note.detail === '' || note.detail.startsWith('answered question ') ? null : staleWords(note.detail, t)
@@ -137,7 +139,7 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
  */
 export const notePlace = (t: T, note: DownloadNote): string => {
   // A part named on its own is a title of the screen, so it is said in the reader's language as well.
-  if (note.kind === 'part_missing' || note.kind === 'section_stale') return partName(t, note.place)
+  if (note.kind === 'part_missing' || note.kind === 'section_stale' || note.kind === 'section_party') return partName(t, note.place)
   if (note.sectionId === 'party_register') {
     const row = note.place.replace(/[^0-9]/g, '')
     return row === '' ? t('design_m.party_register') : t('notes_before_download.party_row', { row })
