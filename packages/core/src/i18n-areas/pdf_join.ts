@@ -210,8 +210,8 @@ export const pdfJoinWords: UiCatalogue = {
   },
   // A sound PDF that holds no page: not damaged, and not opened as a failure of the reader.
   'pdf_join.cannot_open.no_pages': {
-    en: 'This file has no pages. Choose the file again or take it out.',
-    hi: 'इस फ़ाइल में कोई पृष्ठ नहीं है। फ़ाइल फिर से चुनें या उसे हटा दें।', // translator: check
+    en: '“{file}” has no pages. Choose the file again or take it out.',
+    hi: '“{file}” में कोई पृष्ठ नहीं है। फ़ाइल फिर से चुनें या उसे हटा दें।', // translator: check
   },
   'pdf_join.device': { en: 'This device can join up to {mb} MB in one go.', hi: 'यह डिवाइस एक बार में {mb} एमबी तक जोड़ सकता है।' },
 

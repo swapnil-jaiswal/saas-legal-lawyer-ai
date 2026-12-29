@@ -1356,7 +1356,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
               {unreadable.map((part) => (
                 <p style={lineStyle} role="alert" key={part.key}>
                   {part.why === 'no_pages'
-                    ? t('pdf_join.cannot_open.no_pages')
+                    ? t('pdf_join.cannot_open.no_pages', { file: part.name })
                     : t('pdf_join.cannot_open', { file: part.name, why: t(`pdf_join.cannot_open.${part.why}`) })}
                 </p>
               ))}

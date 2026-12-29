@@ -104,7 +104,7 @@ describe('PdfJoinPanel, a file the reader could not open', () => {
     await userEvent.upload(screen.getByLabelText(mainBox), file('matter.pdf'))
     await userEvent.upload(boxOf('a1'), file('a1-empty.pdf'))
     await waitFor(() => expect(make().disabled).toBe(true))
-    expect(screen.getByText('This file has no pages. Choose the file again or take it out.')).toBeTruthy()
+    expect(screen.getByText(/^“.+” has no pages\. Choose the file again or take it out\.$/)).toBeTruthy()
     cleanup()
   })
 
@@ -123,7 +123,7 @@ describe('PdfJoinPanel, a file the reader could not open', () => {
     expect(screen.getByText(
       'The file Annexure a1 Notice to Zorvan Quillfeather a1 could not be opened. It is damaged, or it is not really a PDF.',
     )).toBeTruthy()
-    expect(screen.getByText('This file has no pages. Choose the file again or take it out.')).toBeTruthy()
+    expect(screen.getByText(/^“.+” has no pages\. Choose the file again or take it out\.$/)).toBeTruthy()
     cleanup()
   })
 
@@ -134,7 +134,7 @@ describe('PdfJoinPanel, a file the reader could not open', () => {
     await userEvent.upload(screen.getByLabelText('तैयार वर्ड फ़ाइल, पीडीएफ में सहेजी हुई'), file('matter.pdf'))
     const button = screen.getByRole('button', { name: 'पीडीएफ बनाएँ' }) as HTMLButtonElement
     await waitFor(() => expect(button.disabled).toBe(true))
-    expect(screen.getByText('इस फ़ाइल में कोई पृष्ठ नहीं है। फ़ाइल फिर से चुनें या उसे हटा दें।')).toBeTruthy()
+    expect(screen.getByText(/^“.+” में कोई पृष्ठ नहीं है। फ़ाइल फिर से चुनें या उसे हटा दें।$/)).toBeTruthy()
     cleanup()
   })
 })
