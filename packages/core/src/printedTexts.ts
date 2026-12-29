@@ -131,13 +131,13 @@ export const unconfirmedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
 /**
  * The date one row of the list of dates prints: the words the advocate wrote when that box is filled, and otherwise
  * the date chosen in the calendar, written the way this document writes the dates it makes itself (its date style,
- * draft language and numerals). One rule for the file and for every reader of the printed texts.
+ * draft language and numerals), as 01.04.2020 when no style was chosen: never the stored 2020-04-01. One rule for the file and for every reader of the printed texts.
  */
 export const chronologyDateText = (entry: ChronologyEntry, style: PaperDateStyle | undefined,
   lang: 'en' | 'hi', numerals: NumeralScript): string => {
   if (hasVisibleText(entry.dateText)) return entry.dateText;
   const date = entry.date;
-  return typeof date === 'string' && isIsoDate(date) ? formatPaperDate(date, style, lang, numerals) : '';
+  return typeof date === 'string' && isIsoDate(date) ? formatPaperDate(date, style ?? 'dmy_dot', lang, numerals) : '';
 };
 
 // ---- the written forms of one date -------------------------------------------------------------------------------

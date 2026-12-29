@@ -28,8 +28,8 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 // the stored role is the same. An application follows the main petition (causeTitleContext.ts), so it is not here.
 export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
   const family = paper === undefined ? undefined : definitionFor(paper)?.family;
-  if (family === 'notice' && role === 'petitioner') return 'parties.side.sender';
-  if (family === 'notice' && role === 'respondent') return 'parties.side.addressee';
+  if (family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
+  if (family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
   if (family === 'appeal' && role === 'petitioner') return 'parties.side.appellant';
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };

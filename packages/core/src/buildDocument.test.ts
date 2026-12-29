@@ -965,9 +965,10 @@ describe('buildCaseDocument: the date a row of the list of dates prints', () => 
     expect(listCells(dated(row('2030-01-02', ''), 'dmy_slash'))).toContain('02/01/2030')
   })
 
-  it('leaves the stored date as it stands when the draft asks for no date style', () => {
+  it('prints a calendar date as 02.01.2030, never as it is stored, when the draft asks for no date style', () => {
     const cells = listCells(dated(row('2030-01-02', '')))
-    expect(cells).toContain('2030-01-02')
+    expect(cells).toContain('02.01.2030')
+    expect(cells).not.toContain('2030-01-02')
     expect(cells).not.toContain('2 January 2030')
   })
 
