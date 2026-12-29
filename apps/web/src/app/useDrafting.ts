@@ -1233,7 +1233,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = false;
     publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
       askJudgments: false });
-  }, [buildBatchOne, chosenDocType, deps, possibleNamesOf, publishBatch, sendPreview, stopped, t]);
+  }, [buildBatchOne, chosenDocType, deps, passageText, possibleNamesOf, publishBatch, sendPreview, stopped, t]);
 
   const addJudgmentsDraftAll = useCallback((): void => {
     const b = batchRef.current;
