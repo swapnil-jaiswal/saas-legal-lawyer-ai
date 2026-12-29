@@ -126,14 +126,54 @@ describe('a signatory who acts in an office', () => {
       .toEqual(['Ram Prakash (attorney)'])
   })
 
-  it('falls back to the single party that has signingAs set when no name matches', () => {
+  it('prints DEPONENT when no party owns the printed name, even when one party has signingAs set', () => {
     const m: MatterBodyV1 = {
       ...matter({ signingAs: 'next_friend' }),
       caseDetails: { deponent: 'Asha Imaginary' },
     }
-    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
-      .toEqual(['Asha Imaginary (next friend)'])
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).not.toContain('duly authorised')
   })
+
+  it('prints DEPONENT when a respondent who owns the printed name signs in an office on a petition', () => {
+    const m: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+        party('r1', 'respondent', 1, 'Asha Imaginary', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+      ],
+      caseDetails: { deponent: 'Asha Imaginary' },
+    }
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain('I, Asha Imaginary')
+    expect(opening[0]).not.toContain('duly authorised')
+  })
+
+  it.each(['counter_affidavit', 'interim_order_application'])(
+    'prints the office when a respondent who owns the printed name signs on %s', (docTypeId) => {
+      const m: MatterBodyV1 = {
+        ...matter(),
+        docTypeId,
+        parties: [
+          party('p1', 'petitioner', 1, 'Mirel Tandakar'),
+          party('r1', 'respondent', 1, 'Asha Imaginary', { age: '40', parentage: 'son of Invented Father',
+            address: 'Invented Lane', signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        ],
+        caseDetails: { deponent: 'Asha Imaginary' },
+      }
+      expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
+        .toEqual(['Asha Imaginary (guardian of the minor Zorvan Minor)'])
+      const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
+      expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
+    })
 
   it.each([
     ['attorney', { signingAs: 'attorney' }],
