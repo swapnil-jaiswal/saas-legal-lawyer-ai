@@ -3493,7 +3493,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // drawn there.
   const continueIsOpen = openRecord !== null && lastDraft !== null && lastDraft.id === openRecord.meta.id;
   const stillOpenBar =
-    openRecord === null || draftShown || (view === 'due' && continueIsOpen) ? null : (
+    openRecord === null || deletedElsewhere || draftShown || (view === 'due' && continueIsOpen) ? null : (
       <div className="app-banner app-banner--info" role="status">
         <p style={{ margin: 0 }}>{t('drafts.still_open', { title: openRecord.meta.title })}</p>
         <button type="button" className="btn-primary" onClick={bringDraftToFront}>
