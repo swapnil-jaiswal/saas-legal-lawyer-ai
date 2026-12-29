@@ -219,6 +219,14 @@ interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: st
 const surnamesIn = (shown: Shown | null): string[] =>
   shown === null || !Array.isArray(shown.surnameWords) ? [] : shown.surnameWords.filter((one) => typeof one === 'string' && one !== '')
 
+/** Two previews of the same pages, warnings and map: what was shown still describes what is sent. */
+const sameShown = (a: Shown | null, b: Shown | null): boolean => {
+  if (a === null || b === null) return a === b
+  return JSON.stringify({ pages: a.pages, unmaskedHits: a.unmaskedHits, surnames: surnamesIn(a),
+    map: a.maskMap ?? null }) === JSON.stringify({ pages: b.pages, unmaskedHits: b.unmaskedHits,
+    surnames: surnamesIn(b), map: b.maskMap ?? null })
+}
+
 // Final design check, item 8: in the Brief the "Read a document" button sits in one column with "Check what will be
 // sent", 8 px under it, so the caller may draw the button and let the panel draw only its open card.
 export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => {
@@ -367,7 +375,24 @@ export function ReadingPanel({
 
   // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
   // One just made again after a card answer is made again here, with the words the paper now holds.
+  // When the paper itself was updated while the preview was being made (the guard adding a hidden word), the preview
+  // prop changes in the same update as the preview it made: that preview is made once more and kept when it reads the
+  // same, or replaced by the new guarded text with its tick cleared.
+  const prevPreview = useRef(preview)
+  const prevShown = useRef<Shown | null>(null)
+  const prevRefShown = useRef<Shown | null>(null)
   useEffect(() => {
+    const sameUpdate = prevPreview.current !== preview
+      && (prevShown.current !== shown || prevRefShown.current !== refShown)
+    if (sameUpdate && doc !== null) {
+      if (shown !== null || refShown !== null) {
+        pendingAnswer.current = false
+        setShownRev((was) => was + 1)
+        const pair = previewPair(preview, doc, docHidden, task, refDoc, focus, retryAfterAnswer)
+        if (!pair.held && !(sameShown(pair.shown, shown) && sameShown(pair.refShown, refShown))) applyPair(pair)
+        return
+      }
+    }
     setShown(null)
     setRefShown(null)
     setShownRev((was) => was + 1)
@@ -375,7 +400,14 @@ export function ReadingPanel({
       pendingAnswer.current = false
       showPreviewRef.current()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview])
+  // What the last commit held, so the effect above tells a prop change made together with a preview from one made later.
+  useEffect(() => {
+    prevPreview.current = preview
+    prevShown.current = shown
+    prevRefShown.current = refShown
+  })
 
   // The hook asks for a new preview when Try again would send text that was not the one previewed and ticked.
   useEffect(() => {
