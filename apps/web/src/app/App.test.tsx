@@ -36,6 +36,7 @@ import { App } from './App';
 import { createSyncSession } from './syncSession';
 import { getDeviceId } from './deviceId';
 import { createApprovalStore } from './approval';
+import { loadMyDetails, myDetailsKey, saveMyDetails } from '../features/settings/myDetails';
 import type { ApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, sessionB, settle, trackUnhandled } from './appFakes';
 
@@ -239,6 +240,16 @@ describe('App', () => {
     renderApp({ auth, relay: fakeRelay({ ok: false, status: 401, code: 'unauthenticated', message: 'Expired' }) });
     await vi.waitFor(() => expect(auth.signOut).toHaveBeenCalled());
     await vi.waitFor(() => expect(auth.renderButton).toHaveBeenCalled());
+  });
+
+  it('clears My details when /v1/me returns 401', async () => {
+    saveMyDetails(sessionA.sub, { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '',
+      phone: '', court: 'Delhi High Court', bench: '' });
+    const { auth } = fakeAuth(sessionA);
+    renderApp({ auth, relay: fakeRelay({ ok: false, status: 401, code: 'unauthenticated', message: 'Expired' }) });
+    await vi.waitFor(() => expect(auth.signOut).toHaveBeenCalled());
+    expect(window.localStorage.getItem(myDetailsKey(sessionA.sub))).toBeNull();
+    expect(loadMyDetails(sessionA.sub).name).toBe('');
   });
 
   describe('editing drafts', () => {
