@@ -168,19 +168,27 @@ export const SectionsScreen = ({
   const draftBasisId = useId();
   const oneBasis = oneBasisOfSections(sections);
   // Every paragraph the draft-wide choice covers: those in a section that asks for a basis and that state none of
-  // their own. Its full text is shown beside the choice so the advocate can confirm the basis with the deponent.
-  const covered = oneBasis === null ? [] : catalogue.flatMap((spec) => {
-    if (!sectionAsksBasis(spec.document, spec.id)) return [];
-    const current = revisionInForce(sections[spec.id]);
-    if (current === null) return [];
-    return current.paragraphs
-      .filter((paragraph) => paragraph.basis === null && paragraph.text.trim() !== '')
-      .map((paragraph) => ({
-        key: `${spec.id}-${paragraph.id}`,
-        label: labels.get(paragraph.id),
-        text: render(paragraph.text),
-      }));
-  });
+  // their own. The catalogue names the same section in several definitions, so the sections are gathered once by id
+  // before their paragraphs are read. Its full text is shown beside the choice so the advocate can confirm the basis
+  // with the deponent.
+  const covered = oneBasis === null ? [] : (() => {
+    const asking = new Map<string, SectionSpec>();
+    for (const spec of catalogue) {
+      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      asking.set(spec.id, spec);
+    }
+    return [...asking.values()].flatMap((spec) => {
+      const current = revisionInForce(sections[spec.id]);
+      if (current === null) return [];
+      return current.paragraphs
+        .filter((paragraph) => paragraph.basis === null && paragraph.text.trim() !== '')
+        .map((paragraph) => ({
+          key: `${spec.id}-${paragraph.id}`,
+          label: labels.get(paragraph.id),
+          text: render(paragraph.text),
+        }));
+    });
+  })();
   const basisOptions: readonly { value: Basis; labelKey: string }[] = [
     { value: 'personal_knowledge', labelKey: 'sections.basis.personal_knowledge' },
     { value: 'records', labelKey: 'sections.basis.records' },
