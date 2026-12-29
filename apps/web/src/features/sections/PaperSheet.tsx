@@ -31,6 +31,7 @@ import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfi
 import { paperChoicesOf } from '@arzi/core/paperChoices';
 import { draftNumerals } from '@arzi/core/draftLanguage';
 import { revisionInForce } from '@arzi/core/sections';
+import { basisOf, oneBasisOfSections } from '@arzi/core/oneBasis';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
@@ -283,6 +284,8 @@ export function PaperSheet({
   view, onView, onViewCitations,
 }: PaperSheetProps) {
   const t = useT();
+  // The draft-wide basis the workspace remembered for this sections map; a paragraph without its own shows it.
+  const oneBasis = oneBasisOfSections(sections);
   // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
   const [outlineOpen, setOutlineOpen] = useState(false);
   // The section an outline row asked for: jumped to once the sheet is closed and the focus is back on the paper.
@@ -566,7 +569,7 @@ export function PaperSheet({
                     </label>
                     {/* Round 2, item 7: a 16 px field, 8 px 12 px inside, 44 px on a laptop and 48 px on a phone. */}
                     <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 'var(--tap-target, 44px)' }}
-                      value={paragraph.basis ?? ''} disabled={busy === spec.id}
+                      value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''} disabled={busy === spec.id}
                       onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
                         event.target.value === '' ? null : event.target.value as Basis)}>
                       <option value="">{t('polish_paper.choose_basis')}</option>

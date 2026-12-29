@@ -50,6 +50,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { rememberOneBasis } from '@arzi/core/oneBasis';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
@@ -395,7 +396,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
   const [matter, setMatterState] = useState<MatterBodyV1>(() =>
-    (opened.ok ? withStoredGroundsRule(opened.matter, initial.meta) : emptyMatter()));
+    rememberOneBasis(opened.ok ? withStoredGroundsRule(opened.matter, initial.meta) : emptyMatter()));
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
@@ -404,7 +405,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const [unreadable, setUnreadableState] = useState(!opened.ok);
   const [movedToCopy, setMovedToCopyState] = useState(false);
   // State updates from an async write can land after an unmount; each setter is guarded by mountedRef.
-  const setMatter = useCallback((v: MatterBodyV1): void => { if (mountedRef.current) setMatterState(v); }, []);
+  const setMatter = useCallback((v: MatterBodyV1): void => {
+    rememberOneBasis(v);
+    if (mountedRef.current) setMatterState(v);
+  }, []);
   const setSaving = useCallback((v: boolean): void => { if (mountedRef.current) setSavingState(v); }, []);
   const setPending = useCallback((v: boolean): void => { if (mountedRef.current) setPendingState(v); }, []);
   const setNotice = useCallback((v: string | null): void => { if (mountedRef.current) setNoticeState(v); }, []);

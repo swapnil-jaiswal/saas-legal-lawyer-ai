@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
+import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
+import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
@@ -162,6 +163,13 @@ export const SectionsScreen = ({
   & SectionsScreenFocusProps & SectionsScreenEditorProps & SectionsScreenStayTitleProps
   & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
+  const draftBasisId = useId();
+  const oneBasis = oneBasisOfSections(sections);
+  const basisOptions: readonly { value: Basis; labelKey: string }[] = [
+    { value: 'personal_knowledge', labelKey: 'sections.basis.personal_knowledge' },
+    { value: 'records', labelKey: 'sections.basis.records' },
+    { value: 'legal_advice', labelKey: 'sections.basis.legal_advice' },
+  ];
   // A document choice the workspace sends carries its own label, which is data and is never translated.
   const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
     ('labelKey' in entry ? t(entry.labelKey) : entry.label);
@@ -279,6 +287,35 @@ export const SectionsScreen = ({
         ))}
       </div>
 
+      {/* One choice for the whole draft: empty until the advocate picks, used for every sworn paragraph with no basis
+          of its own, and the verification words that choice produces stand beside it. */}
+      <div style={{ marginBottom: 12, maxWidth: 420 }}>
+        <label style={{ display: 'block', fontSize: 14, marginBottom: 4 }} htmlFor={draftBasisId}>
+          {t('sections.basis_draft')}
+        </label>
+        <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>{t('sections.basis_draft_hint')}</p>
+        <select
+          id={draftBasisId}
+          style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: 16 }}
+          value={oneBasis ?? ''}
+          disabled={busy !== null}
+          onChange={(event) => {
+            const value = event.target.value;
+            onSetBasis(ONE_BASIS_SECTION, null, value === '' ? null : value as Basis);
+          }}
+        >
+          <option value="">{t('sections.basis_not_set')}</option>
+          {basisOptions.map((option) => (
+            <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+          ))}
+        </select>
+        {oneBasis === null ? null : (
+          <p style={{ margin: '4px 0 0', fontSize: 13 }}>
+            {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${oneBasis}`) })}
+          </p>
+        )}
+      </div>
+
       <div style={toolbarStyle}>
         <button type="button" style={actionStyle} onClick={() => { pressed.current = true; setSaid(''); setPresses((n) => n + 1); onAnalyzeContradictions(); }}
           disabled={busy !== null}>
@@ -328,6 +365,7 @@ export const SectionsScreen = ({
               <SectionCard
               spec={spec}
               draft={sections[spec.id]}
+              oneBasis={oneBasis}
               labels={labels}
               render={render}
               busy={busy === spec.id}
