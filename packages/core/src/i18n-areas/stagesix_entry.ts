@@ -5,6 +5,7 @@ import type { UiCatalogue } from '../signaturesNext'
 export const design6EWords: UiCatalogue = {
   // The paste step heading and its two ways of giving the order (item 1 step 1, item 15).
   'stagesix_entry.heading': { en: 'The order and the facts', hi: 'आदेश और तथ्य' },
+  'stagesix_entry.heading_reply': { en: 'The petition and the facts', hi: 'याचिका और तथ्य' },
   'stagesix_entry.source_group': { en: 'How to give the order', hi: 'आदेश कैसे दें' },
   'stagesix_entry.choice_type': { en: 'Type or paste', hi: 'लिखें या चिपकाएँ' },
   'stagesix_entry.choice_file': { en: 'Choose a file', hi: 'फ़ाइल चुनें' },

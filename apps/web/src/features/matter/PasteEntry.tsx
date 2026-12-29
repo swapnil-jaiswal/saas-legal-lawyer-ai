@@ -71,7 +71,8 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   orderBoxId, paper }: PasteEntryOwnProps) => {
   // A notice challenges no order, so its box asks for whatever document it rests on.
   const notice = paper !== undefined && definitionFor(paper)?.family === 'notice';
-  const orderLabel = notice ? 'facts.notice_document' : 'facts.impugned_order';
+  const reply = paper === 'counter_affidavit';
+  const orderLabel = notice ? 'facts.notice_document' : reply ? 'facts.petition_answered' : 'facts.impugned_order';
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -125,9 +126,9 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
     <div className="card entry-flush-phone" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="copy" size={18} />
-        {t('stagesix_entry.heading')}
+        {t(reply ? 'stagesix_entry.heading_reply' : 'stagesix_entry.heading')}
       </h2>
-      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(notice ? 'facts.paste_intro_notice' : 'facts.paste_intro')}</p>
+      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(notice ? 'facts.paste_intro_notice' : reply ? 'facts.paste_intro_reply' : 'facts.paste_intro')}</p>
 
       {!registerHasParty ? (
         <div id={hintId} role="status" className="callout callout--info" style={infoStyle}>
@@ -153,7 +154,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
             <button type="button" className="btn-quiet" style={linkButtonStyle} aria-expanded={uploadOpen}
               aria-controls={uploadId} onClick={uploadPress}>
               <Icon name="upload" size={16} />
-              {t(notice ? 'facts.upload_document' : 'polish_entry.upload_order')}
+              {t(notice ? 'facts.upload_document' : reply ? 'facts.upload_petition' : 'polish_entry.upload_order')}
             </button>
           )}
         </div>
