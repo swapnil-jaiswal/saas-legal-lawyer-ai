@@ -1,5 +1,5 @@
-// The paper list of the new-paper form is grouped under headings and says "Not yet confirmed" once, not on every
-// row, at a laptop and a phone width, in English and Hindi. Invented names only.
+// The paper list of the new-paper form is grouped under headings and says "Not yet confirmed" once above the list,
+// not on every row, at a laptop and a phone width, in English and Hindi. Invented names only.
 import { expect, test } from '@playwright/test';
 import { LANGS, openCarryForm, tr, VIEWPORTS } from './fixtures/carryForm';
 
@@ -24,6 +24,11 @@ for (const { width, height } of VIEWPORTS) {
         els.map((el) => el.textContent ?? ''));
       expect(optionTexts.filter((text) => text.includes(tr(lang, 'doctype.unconfirmed')))).toEqual([]);
       await expect(dialog.getByText(tr(lang, 'doctype.unconfirmed'))).toHaveCount(1);
+      const above = await dialog.getByRole('status').evaluate((el) => {
+        const next = el.nextElementSibling;
+        return next !== null && next.tagName === 'SELECT';
+      });
+      expect(above).toBe(true);
       // The groups are named for a screen reader and the list keeps its own controls in keyboard order.
       const firstGroup = select.locator('optgroup').first();
       await expect(firstGroup).toHaveAttribute('label', tr(lang, 'doctype.group.petitions_and_suits'));
