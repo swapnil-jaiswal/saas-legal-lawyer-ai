@@ -285,6 +285,14 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     blocked: t('stagesix_unsaved.question_unsent'),
     reloadOnly: true,
   })
+  // The note typed for a Request more, or one on its way, is asked about by the Reload of the new-version line too.
+  useReportUnsaved(`note:reading:${record.id}`, note.trim() === '' && moreRequest !== 'sending' ? null : {
+    save: () => false,
+    discard: () => { setNote(''); setNoteOpen(false) },
+    label: t('reading.stopped_note_label'),
+    blocked: t('frame.new_version.unsent_request'),
+    reloadOnly: true,
+  })
   const askDisabled = busy || remaining <= 0 || asked === '' || pendingAsk !== null
   const downloadResult = first
 

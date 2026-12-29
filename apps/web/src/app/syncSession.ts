@@ -562,6 +562,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
         await runSync();
       } finally {
         checking = null;
+        // An answer that ended while this check was open found it open and read nothing: the paper is read now.
+        maybeAnswerRead();
       }
     })();
 

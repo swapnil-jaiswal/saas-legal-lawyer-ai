@@ -84,6 +84,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { versionSetAside } from './useMatterAutosave';
 import { useNewVersion } from './useNewVersion';
 import { SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
@@ -1910,8 +1911,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const save = (): void => {
       // Anything already waiting here was answered by the guard before this save began (the advocate chose to leave
       // it): only what starts while the save is on its way is looked for again before the page goes.
-      const waitingAtStart = (unsavedGuard.current?.pending('reload').length ?? 0) > 0 || formTypedRef.current
-        || allowanceUnfinishedRef.current;
+      const keptAtStart = new Set(unsavedGuard.current?.pending('reload') ?? []);
+      const typedAtStart = formTypedRef.current;
+      const noteAtStart = allowanceUnfinishedRef.current;
       void flushOpenDraft().then((saved) => {
         if (!saved) {
           onNotSaved();
@@ -1923,20 +1925,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           setLeaveAsk({ kind: 'closeAnyway', proceed: () => saveBeforeLeaveRef.current(then, onNotSaved), onNotSaved });
           return;
         }
-        if (!waitingAtStart) {
-          if (formTypedRef.current) {
-            setNewVersionTypedAsk(true);
-            return;
-          }
-          if (allowanceUnfinishedRef.current) {
-            setNewVersionNoteAsk(true);
-            return;
-          }
-          if (unsavedGuard.current?.isAsking() === true
-            || (unsavedGuard.current?.pending('reload').length ?? 0) > 0) {
-            askUnsaved(save, () => undefined, 'list', undefined, 'reload');
-            return;
-          }
+        if (formTypedRef.current && !typedAtStart) {
+          setNewVersionTypedAsk(true);
+          return;
+        }
+        if (allowanceUnfinishedRef.current && !noteAtStart) {
+          setNewVersionNoteAsk(true);
+          return;
+        }
+        if (unsavedGuard.current?.isAsking() === true
+          || (unsavedGuard.current?.pending('reload') ?? []).some((id) => !keptAtStart.has(id))) {
+          askUnsaved(save, () => undefined, 'list', undefined, 'reload');
+          return;
         }
         then();
       });
@@ -3368,7 +3368,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </button>
         <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => {
           // The list's row is what the last read or sync showed; the opened record can be older after a refused delete.
-          const shown = rows.find((meta) => meta.id === openRecord.meta.id)?.versions ?? openRecord.meta.versions;
+          // While an answer holds the paper, the list can be ahead of the words on screen: then only the opened version
+          // counts, so a delete is refused until the newer words have been shown.
+          const shown = (versionSetAside(openRecord.meta.id) ? undefined
+            : rows.find((meta) => meta.id === openRecord.meta.id)?.versions) ?? openRecord.meta.versions;
           deleteSeenRef.current = shown === undefined ? null : { ...shown };
           setDeleteAsking(true);
         }}>

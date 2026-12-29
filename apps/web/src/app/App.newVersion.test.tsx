@@ -434,6 +434,31 @@ describe('the new-version line', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   }, 30_000);
 
+  it('asks about a reading started during the save although the unsent note was already given up', async () => {
+    spy.served = NEW;
+    renderApp(false, { allowance: true });
+    await openDraft();
+    await pass(60_000);
+    await pass(5_000);
+    fireEvent.click(await screen.findByRole('button', { name: 'Request more' }));
+    fireEvent.change(screen.getAllByLabelText('Note')[0] as HTMLElement, { target: { value: 'Please allow more for an invented review.' } });
+    const reload = fakeLocation();
+    let finish: (saved: boolean) => void = () => undefined;
+    spy.flush = vi.fn()
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload anyway' }));
+    await pass(0);
+    expect(spy.flush).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await act(async () => { finish(true); await Promise.resolve(); });
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText(DOC_READING)).toBeTruthy();
+  }, 30_000);
+
   it('asks before dropping a Request more send that is on its way on Reload', async () => {
     spy.served = NEW;
     const never = new Promise<Response>(() => undefined);

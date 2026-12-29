@@ -111,6 +111,13 @@ export const subscribeAnswersOnWay = (listener: () => void): (() => void) => {
   return () => { answerOnWayListeners.delete(listener); };
 };
 
+// The papers whose newer stored version is set aside, for an answer on its way or for words still being typed: the
+// screen shows the older words.
+const versionsSetAside = new Set<string>();
+
+/** True while the store holds a version of the paper that its open editor has not taken up yet. */
+export const versionSetAside = (draftId: string): boolean => versionsSetAside.has(draftId);
+
 let answerLineSeq = 0;
 
 /**
@@ -367,6 +374,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const copiedRef = useRef<DraftRecord | null>(null);
   /** Set when a version stored elsewhere was not taken up because an answer for this paper was on its way. */
   const answerReloadRef = useRef(false);
+  /** Wakes that reload when the hold runs out by itself, for an answer that never ends. */
+  const answerReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The version on screen, and for each earlier one the copy that holds its words. */
   const lineRef = useRef(draftId);
   const linesRef = useRef(new Map<string, string>());
@@ -415,6 +424,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
    * that only drafted section text beside them (another section drafted in another tab).
    */
   const takeOther = useCallback((record: DraftRecord): void => {
+    versionsSetAside.delete(record.meta.id);
     const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions, ...rest }:
       Record<string, unknown>) => rest;
     if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))
@@ -854,12 +864,24 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       // nothing: the words on screen stay as they are, and the next save reports what the store holds.
       return;
     }
-    if (nothingNew) return;
+    if (nothingNew) {
+      versionsSetAside.delete(record.meta.id);
+      return;
+    }
     // An answer for this paper is on its way: taking another version up now would move the line the answer is
     // written into, and the paid reply would land nowhere. The stored version is read once the last answer has
     // landed or failed.
     if (answerOnWay(baseRef.current.meta.id)) {
       answerReloadRef.current = true;
+      versionsSetAside.add(record.meta.id);
+      if (answerReloadTimer.current !== null) clearTimeout(answerReloadTimer.current);
+      const until = answerOnWayUntil(record.meta.id) ?? Date.now();
+      answerReloadTimer.current = setTimeout(() => {
+        answerReloadTimer.current = null;
+        if (!mountedRef.current || !answerReloadRef.current) return;
+        answerReloadRef.current = false;
+        void reloadRef.current();
+      }, Math.max(0, until - Date.now()) + 50);
       return;
     }
     // Words typed here and not yet written are never flushed because another device stored this draft meanwhile: that
@@ -867,6 +889,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // advocate is still typing. Nothing is written and nothing is taken up here; the next save meets the change the
     // usual way and keeps these words in a copy of their own. This is the line that says the draft moved on.
     if (pendingRef.current) {
+      versionsSetAside.add(record.meta.id);
       setNotice(AUTOSAVE_ELSEWHERE);
       return;
     }
@@ -898,6 +921,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (answerReloadTimer.current !== null) clearTimeout(answerReloadTimer.current);
+      answerReloadTimer.current = null;
+      // The paper is read afresh when it is opened again.
+      versionsSetAside.delete(baseRef.current.meta.id);
     };
   }, []);
 

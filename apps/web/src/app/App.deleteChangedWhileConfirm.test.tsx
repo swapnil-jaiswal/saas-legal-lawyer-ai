@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { emptyMatter } from '@arzi/core/matterOps';
 import type { DraftRecord } from '@arzi/core/types';
 import { App } from './App';
 import { createApprovalStore } from './approval';
+import { clearAnswerOnWay, markAnswerOnWay } from './useMatterAutosave';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
 
 const TITLE = 'Invented bail plea';
@@ -69,6 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearAnswerOnWay('d1', 'test');
   cleanup();
   localStorage.clear();
 });
@@ -89,6 +92,30 @@ describe('Delete confirmation after a Drive read while it was open', () => {
     expect(fake.rows.get('d1')?.meta.deleted).toBe(false);
     // Asked again: the confirmation is offered afresh for the newer version.
     await askDelete();
+  }, 20_000);
+
+  it('while an answer holds the paper, asking again still deletes nothing until the newer words are shown', async () => {
+    const { fake, sync } = renderApp();
+    await openDraft();
+    act(() => { markAnswerOnWay('d1', 'test'); });
+    const held = fake.rows.get('d1') as DraftRecord;
+    const newer = { [DEVICE]: 1, 'dev-other': 1 };
+    fake.rows.set('d1', { ...held, meta: { ...held.meta, versions: newer, revision: 2 },
+      body: { ...emptyMatter(), bareFacts: 'Invented words of the other laptop.' } as unknown as Record<string, unknown> });
+    await act(async () => { sync.last().opts.onSynced(); });
+    await waitFor(() => expect(fake.store.list.mock.calls.length).toBeGreaterThanOrEqual(2));
+    for (let i = 0; i < 2; i += 1) {
+      await askDelete();
+      await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+      expect(await screen.findByText(CHANGED)).toBeVisible();
+      expect(fake.rows.get('d1')?.meta.deleted).toBe(false);
+    }
+    // The answer has ended: the newer words are on screen, and now the same question deletes the draft.
+    act(() => { clearAnswerOnWay('d1', 'test'); });
+    await waitFor(() => expect(screen.getByLabelText('Bare facts')).toHaveValue('Invented words of the other laptop.'));
+    await askDelete();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    await waitFor(() => expect(fake.rows.get('d1')?.meta.deleted ?? true).toBe(true));
   }, 20_000);
 
   it('does not treat a draft deleted on another device meantime as deleted by this confirmation', async () => {
