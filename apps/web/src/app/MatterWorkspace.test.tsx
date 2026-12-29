@@ -1318,6 +1318,31 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
   });
 
+  it.each(['80', '5'])('a typed margin of %s mm outside 0.25 to 3 in says why beside the field and keeps the override',
+    async (typed) => {
+      const { rows } = await open(exportable(),
+        { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+      await goTab('Check and download');
+      openPagePanel();
+      const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+      fireEvent.change(top, { target: { value: typed } });
+      fireEvent.blur(top);
+      await settle();
+      expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter 0.25 to 3 inches.');
+      expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual({
+        topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1,
+      });
+    });
+
+  it('the page settings panel stays folded when the DraftMeta override equals the standard values', async () => {
+    await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.5, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 } } });
+    await goTab('Check and download');
+    const button = screen.getByRole('button', { name: 'Page settings of this draft' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
   // Review n21 (M3): a stored margin outside 0.25 to 3 in is named on the petition/stay export screen too, as it is
   // on the document type screens, never silently dropped.
   it('names a stored margin outside 0.25 to 3 in on the petition export screen', async () => {
