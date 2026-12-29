@@ -1496,7 +1496,8 @@ const applyVisibleShields = (parties: Party[], protection: VisibleProtection, te
     const extra = additions.get(party.id)
     if (extra === undefined || party.hidden === true) return party
     const aliases = Array.isArray(party.aliases) ? party.aliases : []
-    const fresh = extra.filter((alias) => !aliases.some((one) => compareForm(one) === compareForm(alias)))
+    const held = partyNameTexts(party)
+    const fresh = extra.filter((alias) => !held.some((one) => compareForm(one) === compareForm(alias)))
     return fresh.length === 0 ? party : { ...party, aliases: [...aliases, ...fresh] }
   })
 }
@@ -1657,8 +1658,7 @@ export const devanagariRunsForHidden = (runs: readonly string[], people: readonl
   }
   for (const party of Array.isArray(parties) ? parties : []) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    addVisible(party.name)
-    for (const alias of Array.isArray(party.aliases) ? party.aliases : []) addVisible(alias)
+    for (const name of partyNameTexts(party)) addVisible(name)
   }
   const out: string[] = []
   for (const raw of Array.isArray(runs) ? runs : []) {
@@ -1700,8 +1700,7 @@ export const latinRunsForHidden = (runs: readonly string[], people: readonly Cas
   }
   for (const party of Array.isArray(parties) ? parties : []) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    addVisible(party.name)
-    for (const alias of Array.isArray(party.aliases) ? party.aliases : []) addVisible(alias)
+    for (const name of partyNameTexts(party)) addVisible(name)
   }
   const out: string[] = []
   for (const raw of Array.isArray(runs) ? runs : []) {

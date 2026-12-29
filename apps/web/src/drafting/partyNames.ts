@@ -3,6 +3,7 @@
 import type { MatterBodyV1, Paragraph, Party, PartyRole, SectionDraft, SectionId } from '@arzi/core/matter';
 import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import { realParties } from '@arzi/core/hiddenWords';
+import { partyNameTexts } from '@arzi/core/partyWords';
 import { revisionInForce } from '@arzi/core/sections';
 import { namesParty, PARTY_NAME_REASON, reasonsOf, withParty } from '@arzi/core/staleReasons';
 
@@ -29,7 +30,7 @@ const unTitled = (name: string): string => {
 const RELATION = /(?:@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक|(?:&(?:amp;)?|and) ?(?:ors|anr|others|another)|(?:व|और|एवं|तथा) अन्य|आयु|aged (?:about )?\p{N}+|c ?\/ ?o|\(minor\)|minor\)?$)(?![\p{L}\p{M}])).*$/iu;
 /** A name without honorific, parentage and closing stop, and its part before a comma: an office, or the name alone. */
 interface Spelling { full: string; head: string }
-const namesOf = (party: Party): Spelling[] => [party.name, ...party.aliases]
+const namesOf = (party: Party): Spelling[] => partyNameTexts(party)
   .map((name) => unTitled(plain(name)).replace(RELATION, '').replace(/[.,;: ]+$/, ''))
   .filter((name) => name !== '').map((full) => ({ full, head: full.split(',')[0]!.trim() || full }));
 export const nameKey = (name: string): string => name.toLowerCase();

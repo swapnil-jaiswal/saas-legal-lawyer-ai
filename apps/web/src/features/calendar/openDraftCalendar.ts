@@ -5,6 +5,7 @@ import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { isIsoDate, isIsoDateTime } from '@arzi/core/drafts';
+import { partyNameTexts } from '@arzi/core/partyWords';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
 import { safeCourtName } from './caseReference';
@@ -96,10 +97,7 @@ export const mergeCalendarMeta = (base: DraftMeta, local: DraftMeta, stored: Dra
 });
 
 const partyNamesOf = (matter: MatterBodyV1): string[] =>
-  matter.parties
-    .flatMap((party) => [party.name, ...party.aliases])
-    .map((name) => name.trim())
-    .filter((name) => name !== '');
+  matter.parties.flatMap((party) => partyNameTexts(party));
 
 /** One case for the open draft: safe by default, with the free title and party names only if the advocate chooses. */
 export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, t?: T): CalendarPanelCase[] => {
