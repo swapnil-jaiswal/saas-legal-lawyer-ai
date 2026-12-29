@@ -10,6 +10,8 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
 import { StayTitleEditor } from './StayTitleEditor';
+import { DraftAllPanel } from './DraftAllPanel';
+import { draftAllActions } from '../../app/draftAllStore';
 
 /** How much of a draft the check for contradictions reads. */
 export type ContradictionCoverage = 'full' | 'partial' | 'none';
@@ -295,7 +297,12 @@ export const SectionsScreen = ({
         {contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
           <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
         ) : null}
+        <button type="button" onClick={() => draftAllActions.start()} disabled={busy !== null}>
+          {t('sections.draft_all.button')}
+        </button>
       </div>
+
+      <DraftAllPanel />
 
       {error !== null ? (
         <p role="alert" className="callout callout--danger" style={errorStyle}>
