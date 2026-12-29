@@ -80,8 +80,10 @@ describe('the bar when the microphone is lost mid-recording', () => {
 
   it('says the microphone was lost instead of nothing heard when no words came back', async () => {
     render(harnessTree({ children: <Box /> }))
+    speech.autoText = ''
     focusBox('box-Facts')
     await startFromHeader()
+    await emitPiece(4000)
     await micLost()
 
     expect(barNow().phase).toBe('error')
