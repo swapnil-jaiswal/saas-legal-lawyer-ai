@@ -624,8 +624,30 @@ const PLACE_WORDS = [
   'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'जिला', 'तहसील', 'थाना', 'पोस्ट',
 ].join('|');
 const DESCRIPTION_WORD = new RegExp(`(?<![\\p{L}\\p{M}])(?:${PLACE_WORDS})(?![\\p{L}\\p{M}])`, 'iu');
-const DESCRIPTION_NAMED_PLACE = new RegExp(
-  '(?:\\p{Lu}[\\p{L}\\p{M}\'.-]*\\s+)+(?:Road|Street|Nagar|Colony|Vihar)(?![\\p{L}\\p{M}])', 'u');
+// A named place: a place word in any case, English or Hindi, with a word or a number beside it ("12, GANDHI ROAD",
+// "12, Gandhi Marg", "Plot 5, River Enclave", "Ram Chowk", "Near Bus Stand", "गांधी मार्ग"). A bare place word
+// ("Road contractor") or a stop word before it ("the road") is no address.
+const NAMED_PLACE_WORD = /(?<![\p{L}\p{M}])(?:roads?|streets?|lanes?|margs?|paths?|nagars?|colon(?:y|ies)|vihars?|enclaves?|chowks?|baza+r?s?|ganjs?|purams?|stands?|मार्ग|रोड|स्ट्रीट|गली|लेन|पथ|रास्ता|नगर|कॉलोनी|विहार|एन्क्लेव|चौक|बाज़ार|बाजार|गंज|पुरम|स्टैंड)(?![\p{L}\p{M}])/giu;
+const NAMED_PLACE_STOP: ReadonlySet<string> = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those', 'there', 'here', 'near', 'at', 'in', 'on', 'of', 'to', 'from',
+  'by', 'for', 'and', 'or', 'is', 'are', 'was', 'were', 'be', 'his', 'her', 'their', 'our', 'my', 'its', 'said',
+  'aforesaid', 'same', 'which', 'who',
+]);
+const hasNamedPlace = (text: string): boolean => {
+  for (const found of text.matchAll(NAMED_PLACE_WORD)) {
+    const at = found.index ?? 0;
+    const before = text.slice(0, at).replace(/[\s,;:.-]+$/u, '');
+    const last = before.match(/(?:[\p{L}\p{M}][\p{L}\p{M}'.-]*|[\p{N}]+)$/u);
+    if (last !== null && (/\p{N}/u.test(last[0]) || !NAMED_PLACE_STOP.has(last[0].toLowerCase()))) return true;
+    const after = text.slice(at + found[0].length);
+    if (/^[\s,]*(?:no\.?\s*|number\s*|नं(?:बर)?\.?\s*)?[\p{N}]+/iu.test(after)) return true;
+  }
+  return false;
+};
+// A designation ("District Basic Education Officer", "District ... अधिकारी") or a degree ("पोस्ट ग्रेजुएट") names no
+// place, whatever place word it holds.
+const DESIGNATION = /(?<![\p{L}\p{M}])(?:officer|secretary|commissioner|collector|superintendent|inspector|director|engineer|magistrate|judge|principal|teacher|professor|lecturer|doctor|advocate|pleader|manager|clerk|accountant|अधिकारी|सचिव|आयुक्त|कलेक्टर|अधीक्षक|निरीक्षक|निदेशक|अभियंता|मजिस्ट्रेट|न्यायाधीश|प्रधानाचार्य|अध्यापक|प्रोफेसर|डॉक्टर|अधिवक्ता|अभिभाषक|प्रबंधक|लिपिक)(?![\p{L}\p{M}])/iu;
+const DEGREE = /(?<![\p{L}\p{M}])(?:post[-\s]?graduat(?:e|ion)|graduat(?:e|ion)|bachelor|master|diploma|ph\.?\s*d|स्नातकोत्तर|स्नातक|ग्रेजुएट|डिप्लोमा)(?![\p{L}\p{M}])/iu;
 // A known district of Uttar Pradesh or a big Indian city named as it is ("Sitapur", "Jhansi", "Delhi", "Mumbai").
 const KNOWN_PLACES = [
   'Agra', 'Aligarh', 'Ambedkar Nagar', 'Amethi', 'Amroha', 'Auraiya', 'Ayodhya', 'Azamgarh', 'Baghpat',
@@ -657,8 +679,9 @@ const hasPin = (text: string): boolean => {
   return false;
 };
 const descriptionNamesPlace = (description: string): boolean => description !== '' && (
-  DESCRIPTION_OFFICE.test(description) || DESCRIPTION_WORD.test(description)
-  || DESCRIPTION_NAMED_PLACE.test(description) || DESCRIPTION_KNOWN.test(description) || hasPin(description));
+  DESCRIPTION_OFFICE.test(description) || hasNamedPlace(description) || DESCRIPTION_KNOWN.test(description)
+  || hasPin(description)
+  || (!DESIGNATION.test(description) && !DEGREE.test(description) && DESCRIPTION_WORD.test(description)));
 
 const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {

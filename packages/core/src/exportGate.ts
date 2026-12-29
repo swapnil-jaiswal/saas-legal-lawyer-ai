@@ -438,7 +438,8 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
       if (!unreworded.includes(one.place)) unreworded.push(one.place);
     }
     for (const id of refIdsIn(rewritten.text)) {
-      if (labels.has(id)) continue;
+      // A verification paragraph is unnumbered by design: its link is judged by the usual-sentence rule above.
+      if (labels.has(id) || verificationIds.has(id)) continue;
       counts.set(one.section, (counts.get(one.section) ?? 0) + 1);
       if (!existing.has(id) || !printing.has(id)) blocking = true;
     }

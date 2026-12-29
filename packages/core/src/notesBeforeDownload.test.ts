@@ -524,6 +524,27 @@ describe('notesBeforeDownload: a party with no address', () => {
       expect(noted.includes('p-2'), description).toBe(!holds)
     }
   })
+
+  it('counts every place word with a word or number, any case, and refuses a designation or a degree', () => {
+    const table: readonly (readonly [string, boolean])[] = [
+      ['12, GANDHI ROAD', true], ['12, Gandhi Marg', true], ['Plot 5, River Enclave', true],
+      ['Ram Chowk', true], ['Near Bus Stand', true], ['12, gandhi road', true], ['12 gandhi lane', true],
+      ['5, river path', true], ['7, shiv puram', true], ['9, nehru bazar', true], ['4, sadar ganj', true],
+      ['गांधी मार्ग', true], ['12, गांधी रोड', true], ['राम चौक', true], ['शिव नगर', true],
+      ['पोस्ट ग्रेजुएट', false], ['District Basic Education Officer', false],
+    ]
+    expect(table).toHaveLength(17)
+    for (const [description, holds] of table) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(!holds)
+    }
+  })
 })
 
 describe('notesBeforeDownload: leave it, until the text changes', () => {

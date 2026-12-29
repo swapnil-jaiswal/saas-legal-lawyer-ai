@@ -85,13 +85,40 @@ describe('a reference to the verification paragraph of an old draft', () => {
       .toContain('As sworn in the verification.')
   })
 
-  it('stops the download on any other sentence and names the paragraph to reword', () => {
+  it('reads a sub-paragraph, a determiner and a plural as one whole sentence, never half replaced', () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ['As sworn in sub-paragraph {{para:v1}} of the verification.', 'As sworn in the verification.'],
+      ['As sworn in sub-para {{para:v1}} of the verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraph {{para:v1}} of this verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraph {{para:v1}} of the said verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraphs {{para:v1}} of the verification.', 'As sworn in the verification.'],
+      ['सत्यापन अनुच्छेद {{para:v1}} के अनुसार कहा गया है।', 'सत्यापन के अनुसार कहा गया है।'],
+    ]
+    for (const [reply, expected] of cases) {
+      const m = matter(reply)
+      const text = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
+      expect(text, reply).toContain(expected)
+      expect(text, reply).not.toContain('sub-the')
+      expect(text, reply).not.toContain('the verification the verification')
+      expect(gate(m).items.find((one) => one.id === 'refs_missing')?.status, reply).toBe('pass')
+    }
+  })
+
+  it('stops the download on any other sentence and leaves the text as typed, in English and Hindi', () => {
     const m = matter('As sworn in paragraph {{para:v1}} above.')
     const g = gate(m)
     const item = g.items.find((one) => one.id === 'refs_missing')
     expect(item?.status).toBe('block')
     expect(item?.detail).toEqual(['Para-wise reply to the writ petition, paragraph 1'])
     expect(g.blockedBy).toContain('refs_missing')
-    expect(textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')).not.toContain(BLANK_DETAIL)
+    const built = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
+    expect(built).not.toContain(BLANK_DETAIL)
+    expect(built).toContain('As sworn in paragraph {{para:v1}} above.')
+    expect(built).not.toContain('paragraph the verification')
+    const hindi = matter('सत्यापन के साथ अनुच्छेद {{para:v1}} देखें।')
+    const hindiBuilt = textsOf(build(hindi, 'counter_affidavit'), 'para_wise_reply').join('\n')
+    expect(hindiBuilt).toContain('अनुच्छेद {{para:v1}}')
+    expect(hindiBuilt).not.toContain('the verification')
+    expect(gate(hindi).blockedBy).toContain('refs_missing')
   })
 })
