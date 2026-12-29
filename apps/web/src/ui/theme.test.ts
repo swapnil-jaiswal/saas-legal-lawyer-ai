@@ -96,16 +96,19 @@ describe('theme and global styles', () => {
     const stepperCss = await readCss('../app/workspace/stageStepper.css');
     const block = atBlockBodies(theme, 'screen and (max-width: 1023.98px)')[0] ?? '';
     expect(block).toMatch(/\.draft-header\s*\{[^}]*position:\s*sticky;/);
-    expect(block).toMatch(/top:\s*calc\(\s*48px \+ env\(safe-area-inset-top, 0px\) - var\(--draft-header-h, 0px\)\s*\);/);
+    expect(block).toMatch(/top:\s*calc\(\s*var\(--stage-strip-h, 48px\) \+ env\(safe-area-inset-top, 0px\) - var\(--draft-header-h, 0px\)\s*\);/);
     expect(block).toMatch(/z-index:\s*3;/);
-    expect(block).toMatch(/html:has\(\.draft-header\)\s*\{[^}]*scroll-padding-top:\s*calc\(48px \+ env\(safe-area-inset-top, 0px\) \+ 12px\);/);
+    expect(block).toMatch(/html:has\(\.draft-header\)\s*\{[^}]*scroll-padding-top:\s*calc\(var\(--stage-strip-h, 48px\) \+ env\(safe-area-inset-top, 0px\) \+ 12px\);/);
     expect(block).toMatch(/scroll-margin-top:\s*10000px;/);
     // The tall header still flows with the page (the existing tall rule wins) and print still hides the strip.
     expect(theme).toMatch(/html\[data-draft-header-tall\] \.draft-header\s*\{\s*position:\s*static;/);
     expect(theme).not.toMatch(/@media\s*\{\s*[\s\S]*max-width: 1023\.98px/);
     const strip = stepperCss.slice(stepperCss.indexOf('@media screen and (max-width: 1023.98px)'));
     expect(strip).not.toBe('');
-    expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*height:\s*48px;/);
+    // The strip is at least 48 px and grows to hold its labels at a large text size: no fixed height, no clip.
+    expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*min-height:\s*48px;/);
+    expect(strip).not.toMatch(/\.stage-stepper\s*\{[^}]*(?<!min-|max-)height:\s*48px;/);
+    expect(strip).not.toMatch(/max-height/);
     expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*background:\s*var\(--card\);/);
   });
 
