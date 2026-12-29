@@ -16,4 +16,14 @@ describe('a Hindi PDF with a broken character map', () => {
     expect(pageStatus(`${sound} \u000c \u000c \u000b\n\u000c\n\u000c ${sound}`)).toBe('read')
     expect(pageStatus('The petition is disposed of\u0007\u0007\u0007\u0007\u0007 with no order as to costs.')).toBe('read')
   })
+  it('calls a page half broken Hindi and half English not read', () => {
+    const english = 'The petition came up for hearing before the court and the learned counsel for both sides were '
+      + 'heard at length on the question of maintainability of the appeal and the record was called for.'
+    expect(pageStatus(`${broken}\n${english}`)).toBe('unreadable')
+  })
+  it('leaves a sound Hindi and English page read', () => {
+    const english = 'The petition came up for hearing before the court and the learned counsel for both sides were '
+      + 'heard at length on the question of maintainability of the appeal and the record was called for.'
+    expect(pageStatus(`${sound}\n${english}`)).toBe('read')
+  })
 })
