@@ -14,7 +14,7 @@ Each party has seven fields.
 - "Description": who the party is, such as the office the person holds. It prints under the party's name in the memo of parties, where the paper has one, and the drafting request carries it. Do not write a private note here.
 - "Age", "Parentage (for example son of ...)" and "Address": fill in all three for the deponent. They print in the opening line of the affidavit. An address also prints under that party's name in the memo of parties, where the paper has one. These three never leave your browser for a draft.
 
-Press "Add party" for the next one. "Move up" and "Move down" set the order of the parties and "Remove" takes one away. With no party added you see "No parties yet".
+Press "Add party" for the next one. "Move up" and "Move down" set the order of the parties and "Remove" takes one away. With no party added you see "No parties yet". On a notice the roles "Petitioner" and "Respondent" are shown as "Sender" and "Addressee".
 
 ## What is hidden
 

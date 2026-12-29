@@ -8,6 +8,8 @@ Sign in, open "Settings", then press "Connect Google Drive" under the line "Goog
 
 Google asks for permission to use a folder of its own in your Drive. Say yes to that folder only. The app asks for no other file. The drafts go into a folder Drive keeps out of your normal list, so nothing of yours is moved or shared.
 
+If Google refuses the Drive access, for example after its permission was taken away, the line "Google Drive is not connected. Drafts stay on this device until you connect." comes back with "Connect Google Drive" under it.
+
 Do this once on each device, with the same Google account.
 
 ## What sync does
