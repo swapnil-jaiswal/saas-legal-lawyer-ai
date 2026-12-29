@@ -48,6 +48,10 @@ describe('readDocumentFile for a PDF', () => {
     expect(await readDocumentFile(file(new Uint8Array(1001)), limits, { loadPdfjs })).toEqual({ ok: false, reason: 'too_large' })
     expect(loadPdfjs).not.toHaveBeenCalled()
   })
+  it('a PDF with no pages is empty, not a scan', async () => {
+    const out = await readDocumentFile(file(), limits, { loadPdfjs: async () => fakePdfjs([], { numPages: 0 }) })
+    expect(out).toEqual({ ok: false, reason: 'empty' })
+  })
   it('a PDF of only scanned pages is nothing_readable, never an empty read document', async () => {
     const out = await readDocumentFile(file(), limits, { loadPdfjs: async () => fakePdfjs([[], [{ str: '4', y: 20 }]]) })
     expect(out).toEqual({ ok: false, reason: 'nothing_readable' })
