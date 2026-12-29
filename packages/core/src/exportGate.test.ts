@@ -10,7 +10,7 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'earlier_petition', 'party_role_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -438,10 +438,9 @@ describe('exportGate: the texts the file prints', () => {
     for (const refs of [[], ['A made-up earlier matter']]) {
       expect(item(answered('filed', refs), 'citations')?.detail, String(refs.length)).toEqual(['Earlier proceedings, written answer'])
     }
-    // No choice, or a choice the record contradicts: nothing prints, so nothing is read.
-    for (const choice of [undefined, 'none_filed'] as const) {
-      expect(item(answered(choice, []), 'citations')?.detail, String(choice)).toEqual([])
-    }
+    // No choice: the advocate's answer still prints. none_filed: the template statement alone prints.
+    expect(item(answered(undefined, []), 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
+    expect(item(answered('none_filed', []), 'citations')?.detail).toEqual([])
   })
 
   it('lets an earlier proceeding reference stand wherever it prints', () => {

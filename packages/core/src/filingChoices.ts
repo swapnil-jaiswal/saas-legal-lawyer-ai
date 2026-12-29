@@ -69,7 +69,8 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   const choice = earlierPetitionChoice(m);
   if (choice === null) return 'unset';
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && hasVisibleText(given.answer));
-  const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref)) || answered;
+  const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))
+    || (choice === 'filed' && answered);
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };
 
@@ -83,6 +84,9 @@ export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] =
   return (m.earlierProceedingRefs ?? []).filter((ref) => hasVisibleText(ref));
 };
 
-// The written answer about an earlier petition prints only where the advocate declared one. With no choice made it is a
-// sentence about an earlier petition that nobody made, so it stays out even where the recorded cases print.
-export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => earlierPetitionStatement(m) === 'filed';
+// The written answer about an earlier petition prints in the earlier_proceedings slot for a filed choice and with no
+// choice made; the none_filed statement prints alone.
+export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => {
+  const statement = earlierPetitionStatement(m);
+  return statement === 'filed' || statement === 'unset';
+};

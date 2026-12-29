@@ -52,7 +52,7 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 
 export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'impugned_order_missing' | 'appeal_particulars' | 'details_missing'
-  | 'filed_under_missing' | 'required_answer_missing' | 'required_date_missing' | 'party_role_missing'
+  | 'filed_under_missing' | 'required_answer_missing' | 'required_date_missing' | 'earlier_petition' | 'party_role_missing'
   | 'sections_missing' | 'verification_missing' | 'verification_numbers' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
   | 'refs_missing' | 'token_unknown' | 'placeholder_left' | 'cheque_demand_amount'
