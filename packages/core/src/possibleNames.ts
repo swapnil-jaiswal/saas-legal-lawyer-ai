@@ -174,7 +174,7 @@ export const HINDI_WORD_LIST: ReadonlySet<string> = new Set(`
 const EXTRA_COMMON: ReadonlySet<string> = new Set(`
  heir heirs widow widower minor minors nominee nominees beneficiary beneficiaries claimant claimants deponent deponents defendant defendants plaintiff plaintiffs appellant appellants respondent respondents petitioner petitioners
  applicant applicants accused complainant informant witness witnesses tribunal tribunals forum forums bench judge judges magistrate magistrates subsection subsections statute statutes ordinance decree decrees suit
- suits revision writ writs summons warrant complaint rejoinder replication quash quashed quashing allowed dismissed rejected pending served issued passed payable rupees rupee rs re inr compensation
+ suits revision writ writs summons warrant complaint rejoinder replication quash quashed quashing allowed dismissed rejected pending served issued passed payable rupees rupee inr compensation
  damages costs fee fees hearing hearings proceeding proceedings trial trials testimony deposition sworn affirm affirmed verified verification legal lawful valid invalid void null voidable
  enforceable cause ground grounds synopsis submission submissions argument arguments learned honble honourable shri sri smt kumari mr mrs ms dr prof late master india
  indian delhi mumbai kolkata chennai pune jaipur lucknow kanpur noida allahabad prayagraj uttar pradesh gautam buddh nagar district tehsil village thana police station state
@@ -275,6 +275,14 @@ const inWordList = (word: string): boolean => {
 };
 
 const isLetterWord = (word: string): boolean => LATIN.test(word) || DEVANAGARI.test(word);
+
+// The rupee marks Re and Rs are no one's name only when a number follows: "Re 1", "Re. 1/-", "Rs. 5,000", "Rs.5000",
+// with Devanagari digits too. Everywhere else ("Re:" or "In Re" at the start of a line or title, or a surname Re) the
+// word is judged like any other.
+const RUPEE_MARK = /^(?:re|rs)$/iu;
+const RUPEE_NUMBER_AFTER = /^[ \t]*\.?[ \t]*[0-9\u0966-\u096F]/u;
+const isRupeeMark = (text: string, token: Token): boolean =>
+  RUPEE_MARK.test(token.raw) && RUPEE_NUMBER_AFTER.test(text.slice(token.end, token.end + 10));
 
 const contactSpans = (text: string): [number, number][] => {
   const spans: [number, number][] = [];
@@ -415,7 +423,7 @@ export function findPossibleNames(text: string, options: PossibleNameOptions = {
     if (UPPER_WORD.test(token.raw)) continue;
     const raw = token.raw;
     const key = wordKey(raw);
-    const known = excluded.has(key) || isExcludedWord(raw) || inWordList(raw);
+    const known = excluded.has(key) || isExcludedWord(raw) || inWordList(raw) || isRupeeMark(text, token);
     const isLatin = LATIN.test(raw);
     if (isLatin && LATIN_CUE_BEFORE.test(text.slice(Math.max(0, token.at - 48), token.at))) cueRemaining = 3;
     let mark = false;
