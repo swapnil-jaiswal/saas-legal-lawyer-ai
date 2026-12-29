@@ -200,6 +200,19 @@ describe('DraftPagePanel', () => {
     expect(screen.getByText('[pages_draft.using_standard]')).toBeInTheDocument()
   })
 
+  it.each(['80', '5'])('names a margin of %s mm outside 0.25 to 3 in beside the field and keeps the previous value',
+    (typed) => {
+      const onChange = vi.fn()
+      render(<DraftPagePanel {...base} settings={fromA} onChange={onChange} />)
+      const top = screen.getByLabelText('[pages_form.top]') as HTMLInputElement
+      fireEvent.change(top, { target: { value: typed } })
+      fireEvent.blur(top)
+      expect(top.value).toBe('30')
+      expect(screen.getByText('[export_panel.margin_range]')).toBeInTheDocument()
+      expect(top).toHaveAttribute('aria-invalid', 'true')
+      expect(onChange).not.toHaveBeenCalled()
+    })
+
   it('reads in Hindi with no English left but the data', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)
     const { container } = renderHindi(<DraftPagePanel {...base} t={hi} settings={fromA} />)

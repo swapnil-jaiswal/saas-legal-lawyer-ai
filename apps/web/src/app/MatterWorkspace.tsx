@@ -226,6 +226,7 @@ import { applyNumeralScript } from '@arzi/core/devanagari';
 import { draftNumerals, languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
 import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat';
+import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import {
@@ -664,6 +665,16 @@ function StagePanel({ id, shown, children, foot }: { id: Stage; shown: boolean; 
  */
 const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
   gate.items.some((item) => item.id === 'citations' && item.status === 'warn' && item.detail.length > 0);
+
+// Two page values are the same when every field of the one is the field of the other. A paper choice is an object.
+const samePageValue = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => samePageValue(left[key], right[key]));
+};
 
 /**
  * The Export screen of a draft whose type is not a version 1 document. It is the same set of steps as the version 1
@@ -1663,10 +1674,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
   // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
   // Once the advocate folds or unfolds it, that stands until the draft is closed.
+  const panelAtStandard = useMemo(() => {
+    if (panelPages === null || pageStandard === null) return false;
+    const standardValues = standardPageValues(pageStandard, paperSize);
+    const shown = effectivePageValues(panelPages);
+    return PAGE_VALUE_KEYS.every((key) => samePageValue(shown[key] ?? standardValues[key], standardValues[key]));
+  }, [panelPages, pageStandard, paperSize]);
+  const panelOpenByDefault = pageLibrary.sets.length > 0 || (panelPages !== null && !panelAtStandard);
   const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(
-    () => (panelPages !== null || pageLibrary.sets.length > 0 ? true : null),
+    () => (panelOpenByDefault ? true : null),
   );
-  const pagePanelOpen = pagePanelChoice ?? (panelPages !== null || pageLibrary.sets.length > 0);
+  const pagePanelOpen = pagePanelChoice ?? panelOpenByDefault;
   // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
   // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
   // put the older stored margins back over the optimizer value the advocate just typed.
