@@ -331,18 +331,31 @@ export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: Matter
 // numbers the named respondents (from 1 within the side). The number is left as the app's blank when the register
 // does not settle which respondent it is: nobody named, more than one named and none matching the deponent.
 export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
-  const make = (num: string): string => `COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`;
-  const respondents = realParties(Array.isArray(m.parties) ? m.parties : [])
-    .filter((p) => p.role === 'respondent' && typeof p.name === 'string' && p.name.trim() !== '')
+  const make = (num: string): string => printLanguageOf(m) === 'hi'
+    // translator: check
+    ? `प्रतिवादी संख्या ${num} की ओर से प्रति शपथपत्र`
+    : `COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`;
+  // The same register rules as the cause title: a party whose role is not chosen yet is no party, and the named
+  // respondents are numbered first, then the named proforma respondents continuing their numbers.
+  const register = realParties(Array.isArray(m.parties) ? m.parties : []).filter((p) => p.roleChosen !== false);
+  const named = (role: 'respondent' | 'proforma_respondent') => register
+    .filter((p) => p.role === role && typeof p.name === 'string' && p.name.trim() !== '')
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (respondents.length === 1) return make('1');
+  const otherSide = [...named('respondent'), ...named('proforma_respondent')];
+  if (otherSide.length === 0) return make(BLANK_DETAIL);
   const deponent = typeof m.caseDetails?.deponent === 'string' ? m.caseDetails.deponent.trim().toLowerCase() : '';
   if (deponent !== '') {
-    const at = respondents.findIndex((p) => p.name.trim().toLowerCase() === deponent);
+    const at = otherSide.findIndex((p) => p.name.trim().toLowerCase() === deponent);
     if (at >= 0) return make(String(at + 1));
   }
+  if (otherSide.length === 1) return make('1');
   return make(BLANK_DETAIL);
 };
+
+/** The word before a notice's subject line: Hindi on a Hindi draft, English otherwise. */
+export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
+  // translator: check
+  printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
 
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
@@ -559,6 +572,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const headingTitle = (sectionId: SectionId): string | null => {
     // A notice prints "LEGAL NOTICE" at the top, its subject as one line "Subject: ...", and no heading above its body.
     if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
+    // A title variant prints as the title heading in the place of the first section's own heading: the generic
+    // section heading is left out so the paper does not name the application twice (a type with an answers table
+    // between the title and the section keeps its section heading).
+    if (definition.titleHeading === true && definition.answersTable === undefined
+      && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
+      return null;
+    }
     // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
@@ -591,7 +611,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (texts.length > 0) {
         blocks.push({
           kind: 'paragraph', id: i.newId(), label: null,
-          runs: [runFor(`Subject: ${texts.join(' ')}`, null, sectionId)],
+          runs: [runFor(`${noticeSubjectLabelFor(m)} ${texts.join(' ')}`, null, sectionId)],
           align: t.body.alignment, keepWithNext: false, bookmark: claimBookmark(`${sectionId}_line`),
         });
       }

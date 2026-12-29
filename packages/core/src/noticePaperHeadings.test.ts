@@ -1,6 +1,7 @@
 // The paper headings of notices, counter affidavit, applications and appeals, and the interview topics each paper
 // no longer asks. Made-up words and data only.
 import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import { buildCaseDocument, definitionFor } from './buildDocument'
 import { interviewAsksTopic } from './interviewTopics'
 import { paragraphLabels } from './paragraphLabels'
@@ -78,6 +79,36 @@ describe('notice paper', () => {
     expect(interviewAsksTopic('notice_tpa_106', topic)).toBe(false)
     expect(interviewAsksTopic('notice_ni_138', topic)).toBe(false)
   })
+
+  it('prints the Hindi title and subject word on a Hindi notice', () => {
+    const m = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['First subject para.', 'Second subject para.']),
+      notice_body: sec('notice_body', ['Body one.']),
+    }, { draftLanguage: 'hi', docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    const doc = build(m, 'notice_tpa_106')
+    expect(headings(doc)).toEqual(['विधिक नोटिस'])
+    const lines = blocks(doc).map(text)
+    expect(lines).toContain('विषय: First subject para. Second subject para.')
+    expect(lines.join('\n')).not.toContain('LEGAL NOTICE')
+    expect(lines.join('\n')).not.toContain('Subject:')
+  })
+
+  it('reads each notice subject paragraph under its own id in printedTexts', () => {
+    const one = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['Vacate as stated in paragraph {{para:notice_body-1}} of this notice.']),
+      notice_body: sec('notice_body', ['Body one.']),
+    })
+    const single = printedTexts(one, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    expect(single.map((entry) => entry.itemId)).toEqual(['notice_subject-1'])
+    expect(single[0]?.text).toBe('Subject: Vacate as stated in paragraph {{para:notice_body-1}} of this notice.')
+    const two = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['First subject para.', 'Second subject para.']),
+      notice_body: sec('notice_body', ['Body one.']),
+    })
+    const split = printedTexts(two, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    expect(split.map((entry) => entry.itemId)).toEqual(['notice_subject-1', 'notice_subject-2'])
+    expect(split[1]?.text).toBe('Subject: Second subject para.')
+  })
 })
 
 describe('counter affidavit paper', () => {
@@ -110,6 +141,30 @@ describe('counter affidavit paper', () => {
     expect(headings(doc).some((h) => /^COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO\. _+$/.test(h))).toBe(true)
     expect(interviewAsksTopic('counter_affidavit', 'urgency')).toBe(false)
   })
+
+  it('numbers the heading as the cause title numbers the named respondents (unchosen role dropped)', () => {
+    const m = make('counter_affidavit', sections(), { parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r0', role: 'respondent', order: 2, name: 'Unchosen Roleparty', aliases: [], description: '',
+        roleChosen: false },
+      { id: 'r1', role: 'respondent', order: 3, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ], caseDetails: { deponent: 'Mirel Tandakar', place: 'Invented Town', date: '2030-01-10' } })
+    const lines = blocks(build(m, 'counter_affidavit')).map(text)
+    expect(lines).toContain('1. Mirel Tandakar')
+    expect(headings(build(m, 'counter_affidavit'))).toContain('COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. 1')
+  })
+
+  it('continues the respondent numbers through a named proforma respondent', () => {
+    const m = make('counter_affidavit', sections(), { parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      { id: 'pr1', role: 'proforma_respondent', order: 3, name: 'Kavren Solwick', aliases: [], description: '' },
+    ], caseDetails: { deponent: 'Kavren Solwick', place: 'Invented Town', date: '2030-01-10' } })
+    const lines = blocks(build(m, 'counter_affidavit')).map(text)
+    expect(lines).toContain('1. Mirel Tandakar')
+    expect(lines).toContain('2. Kavren Solwick')
+    expect(headings(build(m, 'counter_affidavit'))).toContain('COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. 2')
+  })
 })
 
 describe('applications, appeals and writ petitions', () => {
@@ -136,7 +191,7 @@ describe('applications, appeals and writ petitions', () => {
     }
   })
 
-  it('keeps the writ petition printing as before', () => {
+  it('keeps the writ petition text byte for byte as recorded at the base', () => {
     expect(definitionFor('petition')?.titleHeading).toBeUndefined()
     const m = make('petition', {
       synopsis: sec('synopsis', ['Invented synopsis.']), facts: sec('facts', ['Invented fact.']),
@@ -145,6 +200,8 @@ describe('applications, appeals and writ petitions', () => {
     })
     const doc = build(m, 'petition')
     expect(headings(doc)).not.toContain('Writ petition')
+    expect(createHash('sha256').update(JSON.stringify(doc)).digest('hex'))
+      .toBe('2f5f8a39cef3664db95aa827d71b7f7f3daa3efb74ffd01c9abddd159e5c9c35')
     expect(printedTexts(m, 'petition', tpl()).length).toBeGreaterThan(0)
   })
 
