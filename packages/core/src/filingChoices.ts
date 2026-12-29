@@ -84,9 +84,9 @@ export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] =
   return (m.earlierProceedingRefs ?? []).filter((ref) => hasVisibleText(ref));
 };
 
-// The written answer about an earlier petition prints in the earlier_proceedings slot for a filed choice and with no
-// choice made; the none_filed statement prints alone.
+// The written answer about an earlier petition prints in the earlier_proceedings slot with a filed choice, with the
+// none_filed statement, and with no choice made; a conflicting choice prints nothing.
 export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => {
   const statement = earlierPetitionStatement(m);
-  return statement === 'filed' || statement === 'unset';
+  return statement !== 'conflict';
 };
