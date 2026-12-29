@@ -393,3 +393,15 @@ describe('a card with no one to save for', () => {
     expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
   });
 });
+
+// The Undo button goes once it has been used: the focus moves to Edit, not to the page.
+describe('focus after Undo on the card', () => {
+  it('goes to the Edit button of the paragraph', async () => {
+    setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    fireEvent.change(box(), { target: { value: 'Other words {{cite:au1#p1}}.' } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
+    expect(card('Grounds').getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
+});

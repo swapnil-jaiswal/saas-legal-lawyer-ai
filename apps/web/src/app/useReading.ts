@@ -44,6 +44,7 @@ import { indiaTimeText as indiaTimeOf } from '../i18n/indiaTimeText'
 import { needsCostNotice } from './CostNotice'
 import type { CostNoticeProps } from './CostNotice'
 import { useUiLang } from '../i18n/language'
+import { STOP_WAITING_AFTER_MS } from './useDrafting'
 
 /** The sentences of a failed run. The panel has its own words for a file it could not read at all. */
 const RUN_FAILED = 'reading.run_failed'
@@ -193,6 +194,8 @@ export interface ReadingController {
   open: boolean
   onToggle(): void
   busy: boolean
+  /** Set once a request has gone 150 seconds with no answer: gives it up, frees the panel and drops a late answer. */
+  stopWaiting: (() => void) | null
   /** The catalogue key of the sentence to show when a run failed, or null. */
   noticeKey: string | null
   /** The values that sentence fills in (a limit's name and time), or null when it takes none. */
@@ -582,6 +585,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
 
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Set once one request has been waited for too long, and what gives that request up.
+  const [waitedLong, setWaitedLong] = useState(false)
+  const giveUp = useRef<(() => void) | null>(null)
+  const stopWaiting = useCallback((): void => { giveUp.current?.() }, [])
   const [noticeKey, setNoticeKey] = useState<string | null>(null)
   const [noticeParams, setNoticeParams] = useState<Readonly<Record<string, string | number>> | null>(null)
   const showNotice = useCallback((key: string | null, params: Readonly<Record<string, string | number>> | null = null): void => {
@@ -758,32 +765,54 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         if (token === null || token === '') {
           return { ok: false, status: 401, code: 'unauthenticated', message: 'Sign in again.' }
         }
-        let response: Response
-        try {
-          response = await fetchImpl(url, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify(body),
-          })
-        } catch {
-          // The thrown error may quote the request, so it is not passed on.
-          return { ok: false, status: 0, code: 'network', message: 'Could not reach the relay' }
-        }
-        const parsed = await readJson(response)
-        if (response.ok) {
-          if (!isReadingResponse(parsed)) {
-            return { ok: false, status: response.status, code: 'invalid_output', message: 'The relay sent a reply the client could not read' }
+        // One request at a time, with an abort of its own: "Stop waiting" gives up this one and no other. Its answer,
+        // whenever it comes, is never looked at.
+        const own = new AbortController()
+        const send = async (): ReturnType<ReadingTransport['post']> => {
+          let response: Response
+          try {
+            response = await fetchImpl(url, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify(body),
+              signal: own.signal,
+            })
+          } catch {
+            // The thrown error may quote the request, so it is not passed on.
+            return { ok: false, status: 0, code: 'network', message: 'Could not reach the relay' }
           }
-          return { ok: true, body: parsed }
+          const parsed = await readJson(response)
+          if (response.ok) {
+            if (!isReadingResponse(parsed)) {
+              return { ok: false, status: response.status, code: 'invalid_output', message: 'The relay sent a reply the client could not read' }
+            }
+            return { ok: true, body: parsed }
+          }
+          const failure = asErrorBody(parsed)
+          if (failure === null) {
+            // The parsed body rides beside the failure so a limit_reached answer can be read in full.
+            return Object.assign({ ok: false as const, status: response.status, code: 'internal',
+              message: response.statusText || 'The relay refused the request' }, { body: parsed })
+          }
+          return Object.assign({ ok: false as const, status: response.status, code: failure.error.code,
+            message: failure.error.message || 'The relay refused the request' }, { body: parsed })
         }
-        const failure = asErrorBody(parsed)
-        if (failure === null) {
-          // The parsed body rides beside the failure so a limit_reached answer can be read in full.
-          return Object.assign({ ok: false as const, status: response.status, code: 'internal',
-            message: response.statusText || 'The relay refused the request' }, { body: parsed })
+        const late = new Promise<Awaited<ReturnType<ReadingTransport['post']>>>((resolve) => {
+          giveUp.current = () => {
+            own.abort()
+            resolve({ ok: false, status: 0, code: 'upstream_timeout', message: 'No answer came.' })
+          }
+        })
+        // The clock is read on each tick, as for a section: timers stand still while a laptop sleeps.
+        const from = Date.now()
+        const clock = setInterval(() => { if (Date.now() - from >= STOP_WAITING_AFTER_MS) setWaitedLong(true) }, 1000)
+        try {
+          return await Promise.race([send(), late])
+        } finally {
+          clearInterval(clock)
+          giveUp.current = null
+          setWaitedLong(false)
         }
-        return Object.assign({ ok: false as const, status: response.status, code: failure.error.code,
-          message: failure.error.message || 'The relay refused the request' }, { body: parsed })
       },
     }
   }, [relayBaseUrl, getIdToken, fetchImpl])
@@ -1570,7 +1599,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [uiLang, showNotice])
 
   return {
-    open, onToggle, busy, noticeKey, noticeParams, fault,
+    open, onToggle, busy, stopWaiting: busy && waitedLong ? stopWaiting : null, noticeKey, noticeParams, fault,
     costNotice: costNotice === null ? null : { ...costNotice, onGoOn: onCostGoOn, onCancel: onCostCancel },
     retryNotice, canGoOn, goOn, maxPages, warnAt,
     readFile, preview, onHeld: showBlocked, onRun, onAsk, onCopy, onDownload,

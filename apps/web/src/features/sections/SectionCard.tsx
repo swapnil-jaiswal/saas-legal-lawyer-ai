@@ -548,6 +548,9 @@ export const SectionCard = ({
               const asked = askReplace;
               askedFrom.current = null;
               setAskReplace(null);
+              // This button goes with the question: the one that asked takes the focus first, so the send preview
+              // has a place to give it back to.
+              (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
               if (asked === 'generate') onGenerate();
               else onRevise(instruction.trim());
             }}>
