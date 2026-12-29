@@ -666,7 +666,7 @@ describe('the forum and High Court leftovers', () => {
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
       notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
-      replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
+      replication: '34897a0cc0cc5a76f5e13c44040f33dbc72b9c883212119723c8bcbef2f0658e',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
       first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
