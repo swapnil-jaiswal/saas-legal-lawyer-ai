@@ -1,6 +1,6 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
 import type { ExportGateFn } from './signatures45';
-import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
+import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId, PartValues } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
@@ -33,6 +33,7 @@ import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister, deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
+import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { chequeDemand } from './amountWords';
@@ -614,6 +615,10 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
       // that blank is filled by the register and not named here.
       const fromRegister = field === 'deponent' ? deponentOnRegisterFor(m, definition) : null;
       if (fromRegister !== null && hasVisibleText(fromRegister.name)) continue;
+      // The affidavit's opening line and a replication's signature print the deponent the file names with no
+      // deponent detail typed (a deponent-role party, or in a replication the named plaintiff), so that blank is
+      // filled by the file itself and not named here.
+      if (field === 'deponent' && printedDeponentFor(m, {} as PartValues, document) !== BLANK_DETAIL) continue;
       detail.push(label);
     }
   }
