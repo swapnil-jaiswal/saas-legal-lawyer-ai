@@ -7,6 +7,7 @@ import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { exportGate } from './exportGate'
+import { notesBeforeDownload } from './notesBeforeDownload'
 import { emptyMatter } from './matterOps'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
@@ -91,6 +92,30 @@ describe('notice opening and closing', () => {
     const out = lines(doc).join('\n')
     expect(out).toContain('Address: ________')
     expect(doc.warnings.some((w) => w.code === 'placeholder_missing')).toBe(true)
+  })
+
+  it.each(['en', 'hi'] as const)('blocks and notes missing sender and addressee addresses before download (%s)', (lang) => {
+    const m = make('notice_ni_138', { draftLanguage: lang, parties: [
+      party('s1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('a1', 'respondent', 2, 'Mirel Tandakar'),
+    ] })
+    const gate = exportGate({ matter: m, documentId: 'notice_ni_138', template: tpl(), unconfirmed: [],
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+      importPending: false, defects: [] } as never)
+    expect(gate.canExport).toBe(false)
+    expect(gate.items.find((one) => one.id === 'details_missing')).toMatchObject({
+      status: 'block', detail: expect.arrayContaining(['sender address', 'addressee address']),
+    })
+    const notes = notesBeforeDownload({ matter: m, document: 'notice_ni_138', template: tpl(), left: [] })
+    expect(notes.filter((one) => one.kind === 'party_address')).toHaveLength(2)
+  })
+
+  it.each(['en', 'hi'] as const)('prints one Dated line and no Date line at the foot even when a case date is held (%s)', (lang) => {
+    const m = make('notice_ni_138', { draftLanguage: lang,
+      caseDetails: { advocateName: 'A. Counsel', advocateEnrolment: 'UP/12345/2020', place: 'Lucknow', date: '2026-11-10' } })
+    const out = lines(build(m)).map((line) => line.trim())
+    expect(out.filter((line) => /^(?:Dated|दिनांक)\s*:/.test(line))).toEqual([lang === 'hi' ? 'दिनांक: 10 नवंबर 2026' : 'Dated: 10 November 2026'])
+    expect(out.some((line) => /^Date\s*:/.test(line))).toBe(false)
   })
 
   it('uses the notice_address answer on the section 106 notice when the register has no address', () => {
