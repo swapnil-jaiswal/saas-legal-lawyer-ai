@@ -72,10 +72,10 @@ describe('printed paragraph places carry the printed number', () => {
       .toEqual([{ label: 'Annexure A', place: 'Facts, paragraph 2', sectionId: 'facts', paragraphId: 'f2' }])
   })
 
-  it('keeps no number for a paragraph with no label', () => {
+  it('names a place by its printed position when the template has no numbering rule for the section', () => {
     const m = matter({ stay_application: sec('stay_application', [para('s1', 'The applicant states the facts.')]) })
     expect(paragraphLabels(m, 'stay', template().numbering).get('s1')).toBeUndefined()
     const texts = printedTexts(m, 'stay', template())
-    expect(texts.find((one) => one.itemId === 's1')?.place).toBe('Application for stay, paragraph')
+    expect(texts.find((one) => one.itemId === 's1')?.place).toBe('Application for stay, paragraph 1')
   })
 })
