@@ -82,7 +82,7 @@ describe('the filed_under question and its UNDER line', () => {
           guidance: 'Section 151 is optional; it asks the court to use its inherent power.' }
         : d.family === 'notice'
           ? { key: 'filed_under', label: LABEL, interviewKey: null,
-            screenDefault: NOTICE_DEFAULT[d.id as keyof typeof NOTICE_DEFAULT] }
+            screenDefault: NOTICE_DEFAULT[d.id as keyof typeof NOTICE_DEFAULT], notAName: true }
           : { key: 'filed_under', label: LABEL, interviewKey: null })
     }
   })
