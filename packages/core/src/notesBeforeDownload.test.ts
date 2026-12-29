@@ -525,6 +525,20 @@ describe('notesBeforeDownload: a party with no address', () => {
     }
   })
 
+  it('still asks for an address when the place word is only part of a designation, a relation or a degree', () => {
+    for (const description of ['House Officer', 'Extension Officer', 'Near Relative', 'District Cooperative Bank',
+      'जिला सहकारी बैंक', 'पोस्ट डॉक्टरेट']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(true)
+    }
+  })
+
   it('counts opposite and behind a named landmark as a place, like near', () => {
     for (const description of ['Opposite Zorvan Temple', 'Behind Zorvan Temple', 'Near Zorvan Stand']) {
       const paper = matter({
