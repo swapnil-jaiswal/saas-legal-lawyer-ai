@@ -102,7 +102,7 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.msg.register_moved': {
     en: 'Nothing was sent. Names or hidden words were changed on another device, or this draft could not be read. Check the preview and send again.',
-    hi: 'कुछ भी नहीं भेजा गया। किसी दूसरे उपकरण पर नाम या छिपाए गए शब्द बदले गए हैं, या यह ड्राफ़्ट पढ़ा नहीं जा सका। पूर्वावलोकन देखें और फिर भेजें।',
+    hi: 'कुछ भी नहीं भेजा गया। किसी दूसरे उपकरण पर नाम या छिपाए गए शब्द बदले गए हैं, या यह ड्राफ़्ट पढ़ा नहीं जा सका। पूर्वावलोकन देखें और दोबारा भेजें।',
   },
   'workspace.msg.preview_out_of_date': {
     en: 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.',
@@ -210,7 +210,7 @@ export const workspaceWords: UiCatalogue = {
     hi: '{what}। जाँचने के लिए “तथ्य और तारीखें जाँचें” खोलें।',
   },
   'workspace.msg.try_again': { en: 'Try again.', hi: 'फिर से कोशिश करें।' },
-  'workspace.msg.try_generate': { en: 'Try Generate again.', hi: 'फिर से बनाएँ दबाएँ।' },
+  'workspace.msg.try_generate': { en: 'Try Generate again.', hi: 'फिर से तैयार करें दबाएँ।' },
   'workspace.msg.question_added_one': {
     en: '1 question was added to the questions in the Draft stage.',
     hi: 'मसौदा चरण के प्रश्नों में 1 प्रश्न जोड़ा गया।',
