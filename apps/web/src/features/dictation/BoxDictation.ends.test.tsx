@@ -36,3 +36,62 @@ describe('dictated words that end in a sign', () => {
     expect(insertDictatedText('the claim\n', 9, 9, 'is dismissed.').value).toBe('the claim is dismissed.\n')
   })
 })
+
+describe('a dictated piece joins the typed text only inside one number (40 cases)', () => {
+  const atEnd = (
+    value: string, dictated: string, expected: string,
+  ): [string, number, number, string, string] => [value, value.length, value.length, dictated, expected]
+  const cases: Array<[string, number, number, string, string]> = [
+    // Comma-grouped numbers join both ways, and a word piece gets normal spacing.
+    atEnd('1,', '50', '1,50'),
+    atEnd('12,', '345', '12,345'),
+    atEnd('1,', '5.', '1,5.'),
+    atEnd('1,', '50 days', '1, 50 days'),
+    ['50', 0, 0, '1,', '1,50'],
+    atEnd('१,', '५०', '१,५०'),
+    // Decimal points join when the typed sign precedes the dictated digits.
+    atEnd('3.', '5', '3.5'),
+    ['5', 0, 0, '3.', '3.5'],
+    ['35', 1, 1, '.', '3.5'],
+    atEnd('4.', '25', '4.25'),
+    atEnd('3.', '5 percent', '3. 5 percent'),
+    ['25', 1, 1, ',', '2,5'],
+    ['५', 0, 0, '२.', '२.५'],
+    // A sign other than . or , never joins digits.
+    ['35', 1, 1, '?', '3? 5'],
+    ['35', 1, 1, '!', '3! 5'],
+    ['35', 1, 1, ';', '3; 5'],
+    ['35', 1, 1, ':', '3: 5'],
+    ['35', 1, 1, '।', '3। 5'],
+    ['35', 1, 1, '॥', '3॥ 5'],
+    // A reference word before the number keeps a full stop as a sentence end.
+    atEnd('Section 138.', '15', 'Section 138. 15'),
+    atEnd('Sec. 4.', '5', 'Sec. 4. 5'),
+    atEnd('No. 12.', '5', 'No. 12. 5'),
+    atEnd('para 7.', '5', 'para 7. 5'),
+    atEnd('Rule 15.', '5', 'Rule 15. 5'),
+    atEnd('Article 19.', '5', 'Article 19. 5'),
+    atEnd('Order 21.', '5', 'Order 21. 5'),
+    atEnd('धारा 138.', '5', 'धारा 138. 5'),
+    atEnd('नियम 7.', '5', 'नियम 7. 5'),
+    atEnd('सं. 4.', '5', 'सं. 4. 5'),
+    // An ordinary word before a decimal point leaves the number open, but a digit glued to a letter is no number.
+    atEnd('amount 3.', '5', 'amount 3.5'),
+    atEnd('A1.', '5', 'A1. 5'),
+    // A closed sentence keeps its space before a new piece that starts with digits.
+    atEnd('The notice is dated 12.05.2024.', '5 persons signed it', 'The notice is dated 12.05.2024. 5 persons signed it'),
+    atEnd('138।', '15 दिन', '138। 15 दिन'),
+    // A new piece that starts with a sign or a word still gets normal spacing.
+    atEnd('section 3', '. next', 'section 3. next'),
+    atEnd('section 3', '.5', 'section 3.5'),
+    atEnd('Done.', 'next', 'Done. next'),
+    ['shall pay', 0, 0, 'The suit is dismissed.', 'The suit is dismissed. shall pay'],
+    ['the claim)', 9, 9, 'is dismissed.', 'the claim is dismissed.)'],
+    atEnd('the claim', 'is dismissed.', 'the claim is dismissed.'),
+    ['the claim\n', 9, 9, 'is dismissed.', 'the claim is dismissed.\n'],
+  ]
+
+  it.each(cases)('%#: %s with dictated "%s"', (value, start, end, dictated, expected) => {
+    expect(insertDictatedText(value, start, end, dictated).value).toBe(expected)
+  })
+})

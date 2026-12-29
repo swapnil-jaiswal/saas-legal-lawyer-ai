@@ -554,6 +554,27 @@ const wantsSpaceAfter = (insert: string, after: string): boolean =>
   ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/iu.test(after)
 // A dictated sentence or clause ending in a sign of punctuation is followed by one space before the next word.
 const ENDS_SIGN = /[.,:;?!।॥]$/u
+// A dictated piece joins typed text without a space only inside one number: digits + "." or "," + digits, where
+// nothing but digits stands before the sign and no reference word (Section, Sec., No., para, Rule, Article, Order,
+// धारा, नियम, सं.) stands before the number when the sign is a full stop. Every other sign or word gets normal spacing.
+const NUMBER_PIECE = /^(?:[.,]|[.,]?\p{N}+(?:[.,]\p{N}*)?)$/u
+const REFERENCE_WORD = /(?:^|[^\p{L}\p{M}])(?:section|sec\.?|no\.?|para|rule|article|order|धारा|नियम|सं\.?)\s*$/iu
+const joinsInsideNumber = (left: string, right: string, dictated: string): boolean => {
+  if (!NUMBER_PIECE.test(dictated)) return false
+  let sign: string
+  let beforeDigits: string
+  if (/\p{N}[.,]$/u.test(left) && /^\p{N}/u.test(right)) {
+    sign = left[left.length - 1] ?? ''
+    beforeDigits = left.slice(0, -1).replace(/\p{N}+$/u, '')
+  } else if (/\p{N}$/u.test(left) && /^[.,]\p{N}/u.test(right)) {
+    sign = right[0] ?? ''
+    beforeDigits = left.replace(/\p{N}+$/u, '')
+  } else {
+    return false
+  }
+  if (/[\p{L}\p{M}]$/u.test(beforeDigits)) return false
+  return sign !== '.' || !REFERENCE_WORD.test(beforeDigits)
+}
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
@@ -574,18 +595,15 @@ export const insertDictatedText = (
   // An even number of double marks before the words means that the last one closes.
   const prevCloses = /[^\s([{/“‘:=–—"'-]["']$/.test(before) && (prevChar !== '"' || (before.split('"').length - 1) % 2 === 0)
   const nextOpens = nextChar === '"' && isWordChar(after[1])
-  // A dictated number stays against a sign only within one number: a decimal point after a digit, with the new
-  // piece only digits ("3." with "5" is "3.5"); a sentence that closed with a sign starts the next piece after one
-  // space ("Section 138." with "15 days" is "Section 138. 15 days").
-  const againstPrev = /^\p{N}+$/u.test(insert) && /\p{N}\.$/u.test(before)
+  const againstPrev = joinsInsideNumber(before, insert, text)
   if (prevChar !== undefined && !isSpace(prevChar) && !againstPrev
     && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
     insert = ` ${insert}`
   }
   // "No. |/2024", "Rs |/-" and "@ |%": the figure dictated into the blank stays against its stroke or percent sign.
-  // A lone sign put between the digits of a typed number ("35" with "." is "3.5") stays against the digit after it.
+  // A number join on the far side is decided by the same rule as on the near side.
   const againstNext = (nextChar === '/' && /^\/\S/u.test(after)) || (nextChar === '%' && /\p{N}$/u.test(insert))
-    || (/^\p{N}/u.test(after) && insert.length === 1 && ENDS_SIGN.test(insert) && /\p{N}/u.test(prevChar ?? ''))
+    || joinsInsideNumber(`${before}${insert}`, after, text)
   if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || ENDS_SIGN.test(insert) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }
