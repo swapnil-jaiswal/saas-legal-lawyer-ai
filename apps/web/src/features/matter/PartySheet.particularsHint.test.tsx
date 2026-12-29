@@ -57,4 +57,10 @@ describe('the particular hint on the party sheet', () => {
     expect(text).toContain('माता-पिता का नाम');
     expect(text).not.toContain('पिता या पति');
   });
+
+  it('shows the particulars hint before the address fold is opened', () => {
+    vi.stubEnv('VITE_NEW_PAPERS', '');
+    render(<PartySheet open party={zorvan} onPatch={() => {}} onClose={() => {}} />);
+    expect(screen.getByText(/memo of parties/)).toBeVisible();
+  });
 });
