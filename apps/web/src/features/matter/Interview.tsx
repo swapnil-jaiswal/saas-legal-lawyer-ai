@@ -211,7 +211,7 @@ InterviewProps & {
     return true
   })
 
-  const current = topics[index] ?? TOPICS[0];
+  const current = topics[index];
 
   // A step that takes the focused control away still keeps the keyboard in the interview. "Answer later" goes with
   // its topic, so the next question's answer box takes the focus; a Next that reaches the last topic and is drawn
@@ -341,22 +341,25 @@ InterviewProps & {
                 </button>
               ))}
             </nav>
-            {renderWideTopic(current)}
+            {current === undefined ? null : renderWideTopic(current)}
             <div style={buttonRowStyle}>
               <button type="button" ref={previousRef} onClick={stepPrevious} disabled={index === 0}>
                 {t('stagesix_questions.previous_topic')}
               </button>
-              <button type="button" ref={nextRef} onClick={stepNext} disabled={index === topics.length - 1}>
+              <button type="button" ref={nextRef} onClick={stepNext}
+                disabled={topics.length === 0 || index === topics.length - 1}>
                 {t('stagesix_questions.next_topic')}
               </button>
             </div>
           </div>
         ) : (
           <div style={{ marginTop: 12 }}>
-            <p className="muted" style={progressStyle}>
-              {t('interview.topic_of', { current: index + 1, total: topics.length })}
-            </p>
-            {renderTopic(current)}
+            {topics.length === 0 ? null : (
+              <p className="muted" style={progressStyle}>
+                {t('interview.topic_of', { current: index + 1, total: topics.length })}
+              </p>
+            )}
+            {current === undefined ? null : renderTopic(current)}
             <div style={buttonRowStyle}>
               <button type="button" ref={previousRef} onClick={stepPrevious} disabled={index === 0}>
                 {t('interview.previous')}
@@ -365,7 +368,7 @@ InterviewProps & {
                 type="button"
                 ref={nextRef}
                 onClick={stepNext}
-                disabled={index === topics.length - 1}
+                disabled={topics.length === 0 || index === topics.length - 1}
               >
                 {t('interview.next')}
               </button>
