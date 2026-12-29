@@ -36,11 +36,6 @@ const BASE_WORDS: UiCatalogue = {
   'tracker.week_of': { en: 'Week of {monday} to {sunday}', hi: '{monday} से {sunday} तक का सप्ताह' },
   'tracker.overdue_heading': { en: 'Overdue drafts', hi: 'अतिदेय मसौदे' },
   'tracker.nothing_this_day': { en: 'Nothing is due on this day.', hi: 'इस दिन कुछ भी देय नहीं है।' },
-  'tracker.untitled_draft': { en: 'Untitled draft', hi: 'बिना नाम का मसौदा' },
-  'tracker.untitled_draft_number': {
-    en: 'Untitled draft {number}',
-    hi: 'बिना नाम का मसौदा {number}',
-  },
   'tracker.weekday.mon': { en: 'Mon', hi: 'सोम' },
   'tracker.weekday.tue': { en: 'Tue', hi: 'मंगल' },
   'tracker.weekday.wed': { en: 'Wed', hi: 'बुध' },

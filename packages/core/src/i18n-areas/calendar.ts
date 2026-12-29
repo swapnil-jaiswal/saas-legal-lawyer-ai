@@ -25,11 +25,6 @@ export const calendarWords: UiCatalogue = {
 
   // The dates to save: one of them, or every coming date.
   'calendar.dates_question': { en: 'Dates to save', hi: 'सहेजने की तिथियाँ' },
-  'calendar.untitled_draft': { en: 'Untitled draft', hi: 'बिना नाम का मसौदा' },
-  'calendar.untitled_draft_number': {
-    en: 'Untitled draft {number}',
-    hi: 'बिना नाम का मसौदा {number}',
-  },
   'calendar.kind.hearing': { en: 'hearing', hi: 'सुनवाई' },
   'calendar.kind.next_date': { en: 'next date', hi: 'अगली तिथि' },
   'calendar.kind.due_date': { en: 'due date', hi: 'देय तिथि' },
