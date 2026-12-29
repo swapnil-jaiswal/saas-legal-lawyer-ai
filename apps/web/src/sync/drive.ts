@@ -1,7 +1,7 @@
 // Drive REST client for the hidden app folder: one JSON file per draft, with
 // draftId, revision and updatedAt kept in appProperties so listing needs one call.
 import type { DraftRecord } from '@arzi/core/types';
-import { DriveAccountError, type CreateDriveApi, type RemoteDraftFile } from '../contract';
+import { DriveAccountError, DrivePermissionError, type CreateDriveApi, type RemoteDraftFile } from '../contract';
 import { cancelTokenRequest } from './driveToken';
 
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
@@ -29,13 +29,33 @@ interface DriveFilePage {
   files?: DriveFileResource[];
 }
 
+// Google also answers 403 for rate limits, a full Drive and domain rules: only these say the permission is missing.
+const NO_PERMISSION: ReadonlySet<unknown> = new Set([
+  'insufficientPermissions',
+  'insufficientScopes',
+  'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+]);
+
+interface DriveErrorBody {
+  message?: string;
+  status?: string;
+  errors?: unknown;
+  details?: unknown;
+}
+
+const lacksPermission = (error: DriveErrorBody | undefined): boolean =>
+  [error?.errors, error?.details].some(
+    (list) => Array.isArray(list) && list.some((one: { reason?: unknown } | null) => NO_PERMISSION.has(one?.reason)),
+  ) || (error?.status === 'PERMISSION_DENIED' && /insufficient.*scope/i.test(String(error.message)));
+
 const failure = async (action: string, response: Response): Promise<Error> => {
-  // 401 means Google refused the token: its own reason, so the session forgets the token. Other statuses
-  // leave the token in hand.
+  // 401 means Google refused the token: its own reason, so the session forgets the token. So does a 403 for
+  // missing permission. Everything else leaves the token in hand.
   if (response.status === 401) return new DriveAccountError('unauthorized');
   let detail = '';
   try {
-    const body = (await response.json()) as { error?: { message?: string } } | null;
+    const body = (await response.json()) as { error?: DriveErrorBody } | null;
+    if (response.status === 403 && lacksPermission(body?.error)) return new DrivePermissionError();
     detail = body?.error?.message ?? '';
   } catch {
     // A body that is not JSON adds nothing to the message.

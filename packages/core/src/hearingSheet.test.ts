@@ -549,7 +549,8 @@ describe('hearingSheet round four: raw marks, cleared dates and prayers lost in 
     }
     const sheet = hearingSheet(input({ authorities: withEmpty, sections },
       { renderText: (text) => resolveExportRefs(text, labels, withEmpty).text }))
-    expect(sheet.relief).toBe('Quash it, see 12, __________, Invented Reports 1, , __________')
+    // A judgment with no law report citation prints its title, as the paper does.
+    expect(sheet.relief).toBe('Quash it, see 12, __________, Invented Reports 1, Only Title, __________')
     // A cited authority with no title and a citation, inside brackets the advocate typed, prints the paper's brackets once.
     const untitled = [{ authority: { id: 'au3', ikDocId: '', title: '', citation: '2020 SCC 5', court: '', date: null, fetchedAt: '' },
       source: 'search', addedAt: '', identity: 'pending', passages: [] }] as never[]

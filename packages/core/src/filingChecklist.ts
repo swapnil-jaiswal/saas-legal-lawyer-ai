@@ -50,6 +50,10 @@ const EFILING_IDS = [
 // section gains the point without a second list to keep in step.
 const isSworn = (definition: DocTypeDefinition): boolean => definition.sections.some((section) => section.sworn)
 
+// A notice is sent, not filed: the points of a court's counter and of e-filing are no points of it. A tick stored under
+// one of these ids by an earlier version stays in the matter and is simply not shown.
+const COURT_ONLY_IDS: readonly string[] = ['court_fee_checked', ...EFILING_IDS]
+
 const idsFor = (definition: DocTypeDefinition): string[] => {
   const [first, ...rest] = BASE_IDS
   return [
@@ -59,7 +63,7 @@ const idsFor = (definition: DocTypeDefinition): string[] => {
     ...(FAMILY_IDS[definition.family] ?? []),
     ...(TYPE_IDS[definition.id] ?? []),
     ...EFILING_IDS,
-  ]
+  ].filter((id) => definition.family !== 'notice' || !COURT_ONLY_IDS.includes(id))
 }
 
 const item = (id: string): FilingItem => Object.freeze({ id, labelKey: `filing.item.${id}`, confirmed: false })

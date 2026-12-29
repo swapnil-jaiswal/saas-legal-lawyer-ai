@@ -303,6 +303,32 @@ const holdsNothingMore = (damaged: DraftRecord, sound: DraftRecord): boolean =>
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+// Two tabs of one browser sync the same store, and both run when the connection returns. Settling a draft reads it,
+// writes the conflict copies under new ids and then the merged record, so two tabs doing that together kept one copy
+// each of the same words. One tab settles a draft at a time; the next one reads the merged record and finds nothing to
+// copy. Only the store is worked on inside the lock, never Drive. A browser without locks settles as before, and so
+// does a tab that waited too long: a second copy is better than a sync that a frozen tab holds up.
+const LOCK_WAIT_MS = 5_000;
+const oneTabAtATime = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (locks === undefined) return work();
+  const wait = new AbortController();
+  const timer = setTimeout(() => { wait.abort(); }, LOCK_WAIT_MS);
+  let begun = false;
+  try {
+    return (await locks.request(`arzi-sync-draft:${id}`, { signal: wait.signal }, () => {
+      begun = true;
+      clearTimeout(timer);
+      return work();
+    })) as T;
+  } catch (error) {
+    if (begun) throw error;
+    return await work();
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
   const report: SyncReport = { uploaded: 0, downloaded: 0, conflictCopies: [] };
   // This browser's own device id, so a local record its own counter in Drive is ahead of can be told apart.
@@ -518,7 +544,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
           throw error;
         });
         if (aborted()) break;
-        const plan = await settleOne(id, downloaded);
+        const plan = await oneTabAtATime(id, () => settleOne(id, downloaded));
         if (plan !== null) planned.push(plan);
       } catch (error) {
         // A token of another account stops the whole run, not just this draft: the session revokes it.

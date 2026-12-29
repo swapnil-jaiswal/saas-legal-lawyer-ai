@@ -127,9 +127,9 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
-import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
+import { moveRowToItsPlace, IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
@@ -181,6 +181,7 @@ import type { DraftTool } from './DraftTools';
 import { useSettled } from './useSettled';
 import { undoneFactDelete } from './undoFactDelete';
 import type { FactDelete } from './undoFactDelete';
+import { useAnswerMarks } from './answerMarks';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -220,7 +221,8 @@ import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import type { HindiShushaTyping } from './useHindiShusha';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
-import { languageSettingsFor } from '@arzi/core/draftLanguage';
+import { applyNumeralScript } from '@arzi/core/devanagari';
+import { draftNumerals, languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
 import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
@@ -1573,6 +1575,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
+  // Answers changed in the Questions step mark what was drafted with them, in the same edit.
+  const answerMarks = useAnswerMarks(docType);
 
   // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
   // screen to scroll that paragraph into view and give it the focus.
@@ -1829,6 +1833,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const edit = useCallback((next: MatterBodyV1): void => {
     autosave.edit(next);
   }, [autosave]);
+  // Made on the newest body, not the one last drawn, so fast typing loses neither a letter nor a mark.
+  const editAnswer = (change: (current: MatterBodyV1) => MatterBodyV1): void => {
+    autosave.editWith((current) => answerMarks.mark(current, change(current)));
+  };
 
   // Every name the register holds, hidden words included: a name or a place already there is never offered again.
   const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
@@ -2372,6 +2380,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const restoreNote = useCallback((note: DownloadNote): void => {
     autosave.editWith((current) => setLeftNote(current, note.key, note.fingerprint, false));
   }, [autosave]);
+  // A row noted as earlier than the row above it moves up on the advocate's press, on the newest body, so a second
+  // press finds it in place and does nothing. The line that says so stays until the list changes again.
+  const [movedRow, setMovedRow] = useState<{ list: MatterBodyV1['chronology']; row: number; focus: boolean } | null>(null);
+  const movedLineFocus = useRef<object | null>(null);
+  const moveNotedRow = useCallback((note: DownloadNote, byKeyboard: boolean): void => {
+    autosave.editWith((current) => {
+      const list = moveRowToItsPlace(current.chronology, note.itemId ?? '');
+      if (list === current.chronology) return current;
+      setMovedRow({ list, focus: byKeyboard, row: printedChronology({ ...current, chronology: list })
+        .findIndex((entry) => entry.id === note.itemId) + 1 });
+      return { ...current, chronology: list };
+    });
+  }, [autosave]);
+  // The pressed button goes with its note, so a keyboard goes to the line that says where the row went, once drawn.
+  useEffect(() => {
+    if (movedRow === null || !movedRow.focus || movedLineFocus.current === movedRow) return;
+    const line = globalThis.document.getElementById(MOVED_LINE_ID);
+    if (line === null) return;
+    movedLineFocus.current = movedRow;
+    line.focus();
+  });
   // The link of a note: the tab the place is edited at, then the place itself once that tab is drawn, so a note about
   // a paragraph brings the paragraph into sight and puts the keyboard at it.
   const [placeToOpen, setPlaceToOpen] = useState<string | null>(null);
@@ -2419,6 +2448,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const renderText = useCallback((text: string): string =>
     citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
     [labels, matter.authorities, t]);
+  // The reading view numbers as the file does: a Hindi draft that chose Devanagari numerals shows them on the paper
+  // and in its references to paragraphs (buildCaseDocument applies the same rule to the same labels).
+  const paperLabels = useMemo(() => {
+    const numerals = draftNumerals(matter);
+    return numerals === 'latin' ? labels
+      : new Map([...labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
+  }, [labels, matter]);
+  const paperText = useCallback((text: string): string =>
+    citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities, t('workspace.citation_unknown')),
+    [paperLabels, matter.authorities, t]);
   // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
   const sheetRenderText = useCallback((text: string): string =>
     resolveExportRefs(text, labels, matter.authorities).text,
@@ -3239,12 +3278,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             answers={matter.interview}
             mode={matter.entryMode}
             onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
-            onAnswer={(answer) => edit({
-              ...matter,
-              interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
-            })}
+            onAnswer={(answer) => editAnswer((current) => ({
+              ...current,
+              interview: [...current.interview.filter((entry) => entry.key !== answer.key), answer],
+            }))}
             stay={matter.stay}
-            onStayChange={(stay) => edit({ ...matter, stay })}
+            onStayChange={(stay) => editAnswer((current) => ({ ...current, stay }))}
             {...(ownAsks === null ? {} : { asks: ownAsks })}
             {...(askingPaper === null ? {} : { paper: askingPaper.id })}
           />
@@ -3252,10 +3291,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DocQuestionsPanel
               definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
-              onChange={(key, value) => edit({
-                ...matter,
-                docAnswers: { ...(matter.docAnswers ?? {}), [key]: value },
-              })}
+              onChange={(key, value) => editAnswer((current) => ({
+                ...current,
+                docAnswers: { ...(current.docAnswers ?? {}), [key]: value },
+              }))}
             />
           )}
         </>
@@ -3332,6 +3371,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             const after = undone !== null ? { ...next, sections: undone }
               : changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed');
             if (changedIds.length > 0) {
+              answerMarks.forget();
               factDeleteRef.current = gone === undefined ? null : { fact: gone, before: matter.sections, after };
             }
             edit(after);
@@ -3441,6 +3481,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       onOpen={openNote}
       onLeave={leaveNote}
       onRestore={restoreNote}
+      onMoveUp={moveNotedRow}
+      movedTo={movedRow !== null && movedRow.list === matter.chronology ? movedRow.row : null}
     />
   );
   const exportFileTools = (
@@ -3768,8 +3810,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               catalogue={ALL_CATALOGUE}
               document={document}
               sections={matter.sections}
-              labels={labels}
-              render={renderText}
+              labels={paperLabels}
+              render={paperText}
               wide={wide}
               chronology={printedChronology(matter)}
               listOfDates={paperListOfDates(matter, exporter.template, definition)}

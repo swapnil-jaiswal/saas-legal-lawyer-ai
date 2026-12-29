@@ -312,9 +312,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (ownSave) onSaved?.(record);
   }, [onSaved, setMatter]);
 
-  /** Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. */
+  /**
+   * Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. The
+   * case details and the hearing diary are no words an answer is made into, so a change of those alone (an advocate's
+   * name or a next date typed in another tab) keeps the version, and the paid answer is still added.
+   */
   const takeOther = useCallback((record: DraftRecord): void => {
-    if (!sameBody(record.body, bodyOf(matterRef.current))) lineRef.current = `${lineRef.current}+`;
+    const words = ({ caseDetails: _details, diary: _diary, ...rest }: Record<string, unknown>) => rest;
+    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
   }, [adopt]);
 

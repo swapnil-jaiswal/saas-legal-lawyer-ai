@@ -756,7 +756,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     // One sign-in in redirect mode without the Drive grant cannot open a token pop-up: the page leaves for Google
     // instead. The open draft is checked to be in its store first, so leaving loses no typed text; a store that
     // cannot answer keeps the page here and says so.
-    if (one !== null && one.mode() === 'redirect' && !one.driveGranted()) {
+    // The same when Google answered that the permission is missing, though the sign-in still holds a grant.
+    const refused = (syncRef.current?.snapshot() as { needsPermission?: boolean } | undefined)?.needsPermission === true;
+    if (one !== null && one.mode() === 'redirect' && (!one.driveGranted() || refused)) {
       const current = accountRef.current;
       const id = openIdRef.current;
       if (current === null || id === null) {

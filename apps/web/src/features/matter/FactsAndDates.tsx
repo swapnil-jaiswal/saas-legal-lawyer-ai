@@ -84,7 +84,15 @@ const putBack = <R extends { id: string }>(rows: readonly R[], above: readonly s
   return [...rows.slice(0, at), row, ...rows.slice(at)];
 };
 /** A row the advocate deleted, and the ids of the rows that stood above it. */
-type DeletedRow = { kind: 'fact'; row: Fact; above: string[] } | { kind: 'date'; row: ChronologyEntry; above: string[] };
+type DeletedRow = ({ kind: 'fact'; row: Fact } | { kind: 'date'; row: ChronologyEntry })
+  & { above: string[]; held?: readonly string[] };
+const factWords = (row: Fact): string => row.text;
+const dateWords = (row: ChronologyEntry): string => JSON.stringify([row.date, row.dateText, row.event]);
+// A reading made between Delete and Undo may have proposed the deleted words once more. The row brought back takes the
+// place of that proposal, so the words do not stand twice. A row that was there at the delete, or is confirmed, stays.
+const withoutTwin = <R extends Fact | ChronologyEntry>(rows: readonly R[], held: readonly string[], row: R,
+  words: (row: R) => string): R[] => rows.filter((one) => held.includes(one.id) || one.status !== 'proposed'
+  || words(one) !== words(row));
 // The Confirm button goes away with the press. The focus stays on the same row, so a keyboard goes on from there and
 // not from the top of the page. The row itself takes it, not its text box: an Enter held a little too long would type
 // line breaks into the words just confirmed. Only for a keyboard, so a tap or a click draws no frame round the row.
@@ -198,7 +206,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   const deleteRow = (row: DeletedRow, button: HTMLButtonElement): void => {
     // The pressed button goes with its row. The keyboard goes to the note in its place, whose next stop is Undo.
     focusNote.current = byKeyboard(button);
-    setDeleted(row);
+    setDeleted({ ...row, held: rowsOf(row.kind).map((one) => one.id) });
     if (row.kind === 'fact') onChange({ facts: facts.filter((f) => f.id !== row.row.id) });
     else onChange({ chronology: chronology.filter((e) => e.id !== row.row.id) });
   };
@@ -209,9 +217,9 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     if (list !== null && byKeyboard(button)) focusRestored.current = { list, at: placeAmong(rowsOf(deleted.kind), deleted.above) };
     setDeleted(null);
     if (deleted.kind === 'fact') {
-      if (!facts.some((f) => f.id === deleted.row.id)) onChange({ facts: putBack(facts, deleted.above, deleted.row) });
+      if (!facts.some((f) => f.id === deleted.row.id)) onChange({ facts: putBack(withoutTwin(facts, deleted.held ?? [], deleted.row, factWords), deleted.above, deleted.row) });
     } else if (!chronology.some((e) => e.id === deleted.row.id)) {
-      onChange({ chronology: putBack(chronology, deleted.above, deleted.row) });
+      onChange({ chronology: putBack(withoutTwin(chronology, deleted.held ?? [], deleted.row, dateWords), deleted.above, deleted.row) });
     }
   };
   const rowsOf = (kind: DeletedRow['kind']): readonly { id: string }[] => (kind === 'fact' ? facts : chronology);

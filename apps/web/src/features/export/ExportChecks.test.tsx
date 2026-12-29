@@ -219,7 +219,7 @@ describe('the repair link of a blocked check', () => {
       item('revision_missing', 'block', ['Facts']),
       item('placeholder_left', 'block', ['Grounds, paragraph 1']),
       item('import_pending', 'block'),
-      item('token_unknown', 'block', ['Grounds, paragraph 2']),
+      item('token_unknown', 'block', ['Party register, row 2, name']),
       item('dates_unconfirmed', 'block', ['1 date not confirmed']),
       item('annexures', 'block', ['an-1']),
       item('citations', 'block', ['List of dates, row 3']),

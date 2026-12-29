@@ -8,7 +8,10 @@ import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, Sec
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
+import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1DefinitionOf } from '@arzi/core/sections';
+import { docAnswerLines } from '@arzi/core/docAnswers';
+import { V1_DOC_TYPES } from '@arzi/core/apiNext';
+import { EXTRACT_NOTICES } from '@arzi/core/clientQuestions';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -52,23 +55,36 @@ const questionKey = (question: Question): string =>
 const sameWords = (text: string | null | undefined): string => (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const factKey = (fact: Fact): string => JSON.stringify([fact.source, sameWords(fact.text)]);
+/** The words of a row of dates. A row without written words has only its calendar date to tell it by. */
 const entryKey = (entry: ChronologyEntry): string =>
-  JSON.stringify([entry.date, sameWords(entry.dateText), sameWords(entry.event)]);
+  JSON.stringify([sameWords(entry.dateText) || entry.date, sameWords(entry.event)]);
+/** Written words that name their year settle the day; "5th January" does not. */
+const NAMES_YEAR = /\p{Nd}{4}|\p{Nd}\s*[./-]\s*\p{Nd}{1,2}\s*[./-]\s*\p{Nd}{2}/u;
+/**
+ * Two rows with the same words are one row, whatever day the advocate chose in the calendar since. Only when the words
+ * name no year and each row has another calendar day are they two: "5th January" of two years.
+ */
+const sameDay = (one: ChronologyEntry, other: ChronologyEntry): boolean =>
+  one.date === null || other.date === null || one.date === other.date || NAMES_YEAR.test(one.dateText);
 
 /**
  * The rows that say something no row of `before` says, each once. A second reading of the same facts brings the same
  * rows under new ids. A row the advocate reworded no longer matches, so the reading's words come back beside it; a row
  * removed before the reading was asked for is no longer in `before`, so it comes back as proposed.
  */
-const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T[], key: (row: T) => string): T[] => {
-  const seen = new Set(before.map(key));
+const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T[], key: (row: T) => string,
+  alike: (one: T, other: T) => boolean = () => true): T[] => {
+  const seen = new Map<string, T[]>();
+  const add = (row: T): void => { seen.set(key(row), [...(seen.get(key(row)) ?? []), row]); };
+  before.forEach(add);
   return rows.filter((row) => {
-    const words = key(row);
-    if (seen.has(words)) return false;
-    seen.add(words);
+    if ((seen.get(key(row)) ?? []).some((one) => alike(one, row))) return false;
+    add(row);
     return true;
   });
 };
+
+const READING_NOTES: readonly string[] = Object.values(EXTRACT_NOTICES);
 
 /**
  * The answer's questions that the newest body does not already hold, by id and by the question itself: the same
@@ -76,7 +92,8 @@ const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T
  * of a question the advocate already answered, and two identical questions of one answer land as one.
  */
 const freshQuestions = (before: readonly Question[], after: readonly Question[]): Question[] => {
-  const seen = new Set(before.map(questionKey));
+  // A note about what one reading left out or cut off is about that reading: only one still open stands for it.
+  const seen = new Set(before.filter((row) => row.status === 'open' || !READING_NOTES.includes(row.text)).map(questionKey));
   const kept: Question[] = [];
   for (const question of after) {
     if (before.some((row) => row.id === question.id)) continue;
@@ -92,7 +109,7 @@ const freshQuestions = (before: readonly Question[], after: readonly Question[])
 export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDelta => ({
   kind: 'extract',
   facts: unsaid(sent.facts, added(sent.facts, answer.facts), factKey),
-  chronology: unsaid(sent.chronology, added(sent.chronology, answer.chronology), entryKey),
+  chronology: unsaid(sent.chronology, added(sent.chronology, answer.chronology), entryKey, sameDay),
   questions: added(sent.questions, answer.questions),
 });
 
@@ -160,6 +177,24 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  */
 type PassageText = (authorityId: string, passageId: string) => string | null;
 
+/**
+ * The interview, stay and document-type answers one section's drafting request carries, as one comparable text. The
+ * interview and the stay travel with every section; a document type's answers go where its request builder puts them.
+ * The order of the interview entries, an empty entry and the space around an answer say nothing, so none of them counts.
+ */
+export const answersSentTo = (m: MatterBodyV1, sectionId: SectionId,
+  docType: DocTypeId | undefined = m.docTypeId): string => {
+  const view = toPromptMatter(m);
+  const definition = docType !== undefined && !V1_DOC_TYPES.includes(docType)
+    ? definitionFor(docType) : v1DefinitionOf(sectionId);
+  return JSON.stringify([
+    view.interview.map((entry) => ({ ...entry, answer: entry.answer.trim() })).filter((entry) => entry.answer !== '')
+      .sort((a, b) => a.key.localeCompare(b.key)),
+    { ...view.stay, interimRelief: view.stay.interimRelief.trim() },
+    definition === null ? [] : docAnswerLines(definition, m.docAnswers),
+  ]);
+};
+
 const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: ModelSectionId,
   passageText?: PassageText): string => {
   const spec = SECTION_CATALOGUE.find((row) => row.id === sectionId);
@@ -183,6 +218,7 @@ const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: 
     language: m.draftLanguage === 'hi' ? 'hi' : null,
     context,
     authorities,
+    answers: answersSentTo(m, sectionId, docType ?? m.docTypeId),
   });
 };
 
@@ -252,7 +288,7 @@ export const withExtractAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     facts: [...current.facts,
       ...unsaid(current.facts, added(current.facts, adding.facts), factKey)],
     chronology: [...current.chronology,
-      ...unsaid(current.chronology, added(current.chronology, adding.chronology), entryKey)],
+      ...unsaid(current.chronology, added(current.chronology, adding.chronology), entryKey, sameDay)],
     questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };

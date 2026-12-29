@@ -122,6 +122,12 @@ export class DriveAccountError extends Error {
     this.reason = reason
   }
 }
+/** A 403 for missing Drive permission: handled as a refused token, and connecting again has to ask for Drive. */
+export class DrivePermissionError extends DriveAccountError {
+  constructor() {
+    super('unauthorized', 'Drive permission is missing')
+  }
+}
 export interface SyncReport { uploaded: number; downloaded: number; conflictCopies: string[] }
 // A run has three phases. Phase 1, for each draftId in this order:
 // 0. A device's own counter in Drive is never ahead of its own local record, unless the browser profile was copied or

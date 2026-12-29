@@ -1859,13 +1859,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const marker = occurrences.find((occurrence) => occurrence.key === key);
     if (marker !== undefined) {
       const entry = byId(marker.authorityId);
-      const written = entry?.authority.citation.trim() ?? '';
-      if (written !== '') return written;
-      const paragraph = allParagraphs(matter).find((candidate) => candidate.id === marker.paragraphId);
-      return paragraph === undefined ? '' : paragraph.text.slice(marker.start, marker.end);
+      // A judgment with no law report citation is named by its title, as the paper prints it.
+      return entry?.authority.citation.trim() || entry?.authority.title.trim() || '';
     }
     return plainOccurrences.find((occurrence) => occurrence.key === key)?.text ?? '';
-  }, [occurrences, byId, matter, plainOccurrences]);
+  }, [occurrences, byId, plainOccurrences]);
 
   const selfCheckParagraph = useCallback((key: string): string =>
     (occurrences.find((occurrence) => occurrence.key === key)
@@ -1895,7 +1893,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const fingerprint = await selfCheckFingerprint({
         key,
         paragraphId: paragraph.id,
-        citation: marker === undefined ? plain?.text ?? '' : selfCheckCitation(key),
+        // The same words the current fingerprint hashes: the list's citation, empty when it has none. The title the
+        // form shows is not a citation, so it is never hashed.
+        citation: marker === undefined ? plain?.text ?? '' : byId(marker.authorityId)?.authority.citation ?? '',
         start: one.start,
         end: one.end,
       }, paragraph.text);
@@ -1910,7 +1910,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         selfChecks: [...(current.selfChecks ?? []).filter((kept) => kept.key !== key), record],
       }));
     })();
-  }, [occurrences, plainOccurrences, matter, selfCheckCitation, now, editWith, stopped]);
+  }, [occurrences, plainOccurrences, matter, byId, now, editWith, stopped]);
 
   const confirmManually = useCallback(async (citation: string, entry: ManualConfirmationEntry): Promise<ManualConfirmResult> => {
     const verdict = validateManualConfirmation(entry);

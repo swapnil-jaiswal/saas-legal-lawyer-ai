@@ -49,12 +49,20 @@ describe('filingChecklistFor', () => {
       'page_numbers_checked', 'documents_attached', 'pdf_signed_digital_signature', 'court_fee_paid'])
   })
 
-  it('adds the two e-filing points after every earlier point, for every document type', () => {
-    for (const definition of ALL_DEFINITIONS) {
+  it('gives a notice, which is sent and never filed, no court fee and no e-filing point', () => {
+    for (const id of ['notice_tpa_106', 'notice_ni_138']) {
+      for (const court of ['court_fee_checked', 'pdf_signed_digital_signature', 'court_fee_paid']) {
+        expect(ids(id)).not.toContain(court)
+      }
+      expect(ids(id).slice(-1)).toEqual(['dispatch_proof_kept'])
+    }
+  })
+
+  it('adds the two e-filing points after every earlier point, for every type that is filed', () => {
+    for (const definition of ALL_DEFINITIONS.filter((one) => one.family !== 'notice')) {
       const list = ids(definition.id)
       expect(list.slice(-2)).toEqual(['pdf_signed_digital_signature', 'court_fee_paid'])
     }
-    expect(ids('notice_tpa_106').slice(-3)).toEqual(['dispatch_proof_kept', 'pdf_signed_digital_signature', 'court_fee_paid'])
     expect(ids('first_appeal').slice(-3)).toEqual(['order_copy_attached', 'pdf_signed_digital_signature', 'court_fee_paid'])
   })
 
