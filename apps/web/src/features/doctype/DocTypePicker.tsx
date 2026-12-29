@@ -44,6 +44,12 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
       <label htmlFor={selectId} style={styles.label}>
         {t('doctype.label')}
       </label>
+      {/* One line above the list: the options carry plain names and the groups carry the headings. */}
+      {unconfirmed ? (
+        <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
+          {t('doctype.unconfirmed')}
+        </p>
+      ) : null}
       <select
         id={selectId}
         value={matched ? value : ''}
@@ -69,12 +75,6 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
           </option>
         ))}
       </select>
-      {/* One line for the list: the options carry plain names and the groups carry the headings. */}
-      {unconfirmed ? (
-        <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
-          {t('doctype.unconfirmed')}
-        </p>
-      ) : null}
     </div>
   );
 };
