@@ -1,7 +1,7 @@
 // A fold: a heading with a button that opens and closes the part below it, and an optional one-line summary that
 // stays in sight while it is closed. Shared by Entry groups, the new-draft form, the filters, the typing options and
 // long lists in Export. Contract written first; piece U finishes it (looks, tests). Props must not change.
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Icon } from './Icon';
 
@@ -29,6 +29,11 @@ export function Fold({ title, summary, status, defaultOpen = false, open, onTogg
   const bodyId = id ?? `${own}-fold`;
   const buttonId = `${own}-fold-button`;
   const [held, setHeld] = useState(defaultOpen);
+  // A fold whose condition becomes true after mount (a new party chosen as Respondent) opens then; a later press
+  // can still close it while that condition stays true.
+  useEffect(() => {
+    if (defaultOpen) setHeld(true);
+  }, [defaultOpen]);
   const isOpen = open ?? held;
   const toggle = (): void => {
     if (open === undefined) setHeld(!isOpen);
