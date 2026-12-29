@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChronologyEntry } from './matter'
-import { moveRowToItsPlace } from './notesBeforeDownload'
+import { moveRowToItsPlace, readWrittenDate } from './notesBeforeDownload'
 
 const row = (id: string, dateText: string, date: string | null = null): ChronologyEntry =>
   ({ id, date, dateText, event: 'A made-up event.', factIds: [], annexureId: null, quote: null, status: 'confirmed' })
@@ -18,6 +18,13 @@ describe('moveRowToItsPlace', () => {
     expect(ids(moveRowToItsPlace(rows, 'd'))).toBe('adbc')
     expect(moveRowToItsPlace(rows, 'a')).toBe(rows)
     expect(moveRowToItsPlace(rows, 'c')).toBe(rows)
+  })
+
+  it('reads a date written with अप्रेल and puts the row in its place', () => {
+    expect(readWrittenDate('१५ अप्रेल २०२१')).toBe('2021-04-15')
+    expect(readWrittenDate('15 अप्रेल 2021')).toBe('2021-04-15')
+    const rows = [row('a', '1 May 2020'), row('b', '1 July 2021'), row('c', '15 अप्रेल 2021')]
+    expect(ids(moveRowToItsPlace(rows, 'c'))).toBe('acb')
   })
 
   it('hands back the same list for a row in place or gone', () => {

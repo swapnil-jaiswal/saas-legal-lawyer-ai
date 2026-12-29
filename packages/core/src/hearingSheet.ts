@@ -11,6 +11,7 @@ import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask }
 import { readWrittenDate } from './notesBeforeDownload'
 import type { CaseDetails, Annexure, ChronologyEntry, DocumentId, MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import { asciiDigits, printedChronology, sectionsOf } from './printedTexts'
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
 import { revisionInForce } from './sections'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingDate, HearingGap, HearingSheet, HearingSheetInput } from './hearingSheetTypes'
@@ -103,15 +104,12 @@ export { restoreNamesIn as restoreNames }
 // The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-// The month names a row's words may hold: the full and short English forms and the Hindi months.
-const MONTH_NUMBER: Record<string, number> = {
-  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
-  july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
-  november: 11, nov: 11, december: 12, dec: 12,
-  'जनवरी': 1, 'फ़रवरी': 2, 'फरवरी': 2, 'मार्च': 3, 'अप्रैल': 4, 'अप्रेल': 4, 'मई': 5, 'जून': 6, 'जुलाई': 7,
-  'अगस्त': 8, 'सितंबर': 9, 'सितम्बर': 9, 'अक्टूबर': 10, 'अक्तूबर': 10, 'नवंबर': 11, 'नवम्बर': 11,
-  'दिसंबर': 12, 'दिसम्बर': 12,
-}
+// The month names a row's words may hold: the full and short English forms and the Hindi months (one shared list,
+// monthNames.ts).
+const MONTH_NUMBER: Record<string, number> = Object.fromEntries([
+  ...MONTH_NAMES.flatMap((names, at) => names.map((name) => [name, at + 1] as const)),
+  ...MONTH_NAMES_HI.flatMap((names, at) => names.map((name) => [name, at + 1] as const)),
+])
 const MONTH_WORDS_IN_TEXT = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.length).join('|')
 const pad2 = (value: number): string => String(value).padStart(2, '0')
 // Every full date the words hold, in text order: day first numbers, year-first, day month year and month day year.

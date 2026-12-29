@@ -989,4 +989,15 @@ describe('buildCaseDocument: the date a row of the list of dates prints', () => 
     const read = printedTexts(m, 'petition', tpl()).filter((p) => p.section === 'List of dates')
     expect(read.map((p) => p.text)).toContain('2 January 2030')
   })
+
+  it('prints no list of dates and no blank row for a row left empty, alone or beside a dated row', () => {
+    const proposed = { quote: null, status: 'proposed' } as const
+    const empty = { id: 'c1', date: null, dateText: '', event: '', factIds: [], annexureId: null, ...proposed } as ChronologyEntry
+    const alone = build({ m: fullMatter({ chronology: [empty] }), d: realDeps() })
+    expect(alone.sections.some((x) => x.sectionId === 'list_of_dates')).toBe(false)
+    const beside = build({ m: fullMatter({ chronology: [empty, row('2030-01-02', '')] }), d: realDeps() })
+    const table = beside.sections.find((x) => x.sectionId === 'list_of_dates')?.blocks.find((b) => b.kind === 'table')
+    expect(table?.kind === 'table' ? table.rows.length : -1).toBe(1)
+    expect(listCells(beside)).toContain('02.01.2030')
+  })
 })
