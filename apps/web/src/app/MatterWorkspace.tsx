@@ -162,7 +162,7 @@ import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/pap
 import { applySetAside, decide, deleteSetAside, undecide } from '@arzi/core/referencePapers/paperDecisions';
 import { blockLine } from '@arzi/core/referencePapers/coverageText';
 import { CostNotice } from './CostNotice';
-import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
+import { REQUEST_MORE_PATH } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
@@ -172,6 +172,7 @@ import type { HostPaper } from './caseHost/contract';
 import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { LOOKUP_WAIT_MS, STOP_WAITING_AFTER_MS, useDrafting } from './useDrafting';
+import { askMoreRequest } from './moreRequestWait';
 import { messageIn } from '@arzi/core/messages';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
@@ -1897,6 +1898,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // note, so the reading asks for a note as the banner does; a failed answer says so, and a late answer is dropped.
   const [readingMore, setReadingMore] = useState<{ id: string; state: 'sending' | 'sent' | 'failed'; date: string } | null>(null);
   const readingMoreSeq = useRef(0);
+  const readingMoreAsk = useRef<{ stop(): void } | null>(null);
+  // A request more still on its way when the workspace goes is aborted quietly: its timer stops and its answer is
+  // dropped.
+  useEffect(() => () => {
+    readingMoreSeq.current += 1;
+    readingMoreAsk.current?.stop();
+  }, []);
   const requestMoreForReading = useCallback((recordId: string, limit: string, note: string): void => {
     const seq = readingMoreSeq.current + 1;
     readingMoreSeq.current = seq;
@@ -1906,18 +1914,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       setReadingMore({ id: recordId, state: 'failed', date: '' });
       return;
     }
-    const root = relayBaseUrl.replace(/\/+$/, '');
-    void guardedFetch(`${root}${REQUEST_MORE_PATH}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ limit, note }),
-    }).then(async (response) => {
-      if (readingMoreSeq.current !== seq) return;
-      if (!response.ok) {
-        setReadingMore({ id: recordId, state: 'failed', date: '' });
-        return;
-      }
-      const parsed = parseMoreRequestResponse(await response.json().catch(() => null));
+    const url = `${relayBaseUrl.replace(/\/+$/, '')}${REQUEST_MORE_PATH}`;
+    // A request that never answers is given up after the same wait as the app's other short relay calls: only this
+    // request is aborted, what answers later is dropped, and the reading offers another try with its note kept.
+    readingMoreAsk.current?.stop();
+    const ask = askMoreRequest(readingFetch, url, token, limit, note, LOOKUP_WAIT_MS);
+    readingMoreAsk.current = ask;
+    void ask.done.then((parsed) => {
       if (readingMoreSeq.current !== seq) return;
       if (parsed === null) {
         setReadingMore({ id: recordId, state: 'failed', date: '' });
@@ -1927,10 +1930,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // Hindi writes the date with hi-IN.
       const date = indiaDateText(parsed.askedMs, langRef.current) ?? '';
       setReadingMore({ id: recordId, state: 'sent', date });
-    }).catch(() => {
-      if (readingMoreSeq.current === seq) setReadingMore({ id: recordId, state: 'failed', date: '' });
     });
-  }, [binding, guardedFetch, relayBaseUrl]);
+  }, [binding, readingFetch, relayBaseUrl]);
   // A damaged readings field is dropped once, when the draft opens, so it never comes back in a later save. A draft
   // whose readings are already clean, and one that has none, writes exactly the bytes it wrote before.
   const readingsChecked = useRef(false);
