@@ -23,6 +23,8 @@ export interface SideSheetProps {
   onClose(): void;
   /** Width on a wide screen, in px. Default 480. */
   width?: number;
+  /** The id of the sheet itself, so a trigger can point at it with aria-controls. */
+  id?: string;
   closeLabel: string;
   children: ReactNode;
 }
@@ -70,7 +72,7 @@ const openerIsHidden = (opener: HTMLElement): boolean => {
   return layoutExists && opener.getClientRects().length === 0;
 };
 
-export function SideSheet({ open, title, onClose, width = 480, closeLabel, children }: SideSheetProps) {
+export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, children }: SideSheetProps) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -93,15 +95,20 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
 
   // The element that held the focus before the sheet opened gets it back when the sheet closes or unmounts.
   // This runs before the inert effect below: a browser blurs the focused element when its ancestor turns inert, so
-  // the opener must be read while it still holds the focus.
+  // the opener must be read while it still holds the focus. A dialog already standing in front of the sheet keeps the
+  // focus: the sheet takes no opener from it and does not pull the focus away.
   useEffect(() => {
     if (!open) return undefined;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const inFront = active !== null && active !== document.body
+      && sheetRef.current?.contains(active) !== true
+      && active.closest('[role="dialog"][aria-modal="true"]') !== null;
+    const opener = inFront ? null : active;
     openerRef.current = opener;
     const bar = document.querySelector('.app-layout__header');
     const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
     setTop(Math.max(0, bottom));
-    headingRef.current?.focus();
+    if (!inFront) headingRef.current?.focus();
     return () => {
       // The background must be focusable again before the focus returns to the opener.
       for (const element of inertedRef.current) element.removeAttribute('inert');
@@ -112,7 +119,8 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
   }, [open]);
 
   // Below 1024 px everything behind the modal sheet is inert: every sibling branch from the sheet up to <body>.
-  // A branch that was already inert is left alone.
+  // A branch that was already inert is left alone, and a modal dialog standing beside the sheet (a card in front of
+  // it) is not behind the sheet and stays as it is.
   useEffect(() => {
     if (!open || wide) return undefined;
     const sheet = sheetRef.current;
@@ -123,6 +131,7 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
       const parent: HTMLElement = node.parentElement;
       for (const sibling of Array.from(parent.children)) {
         if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+        if (sibling.matches('[role="dialog"][aria-modal="true"]')) continue;
         if (!sibling.hasAttribute('inert')) {
           sibling.setAttribute('inert', '');
           changed.push(sibling);
@@ -205,6 +214,7 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
   return (
     <div
       ref={sheetRef}
+      id={id}
       role="dialog"
       aria-modal={wide ? 'false' : 'true'}
       aria-labelledby={headingId}

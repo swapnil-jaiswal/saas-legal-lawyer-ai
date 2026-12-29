@@ -245,12 +245,17 @@ describe('PaperSheet', () => {
     const barButtons = within(bar as HTMLElement).getAllByRole('button');
     expect(barButtons.map((b) => b.textContent)).toEqual(['Reading', 'Edit', 'Outline']);
     expect(barButtons[2]).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(barButtons[2]).toHaveAttribute('aria-expanded', 'false');
+    const outlineSheetId = barButtons[2]!.getAttribute('aria-controls');
+    expect(outlineSheetId).toBeTruthy();
     expect(barButtons[2]).toHaveStyle({ minHeight: '48px' });
     expect(document.querySelector('.paper-sheet-layout')?.getAttribute('data-wide')).toBe('false');
     // The note is no longer above the words: it waits at the foot of the outline sheet.
     expect(screen.queryByText('Reading view, not the final Word layout')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await userEvent.click(barButtons[2] as HTMLElement);
+    expect(barButtons[2]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('dialog', { name: 'Outline' })).toHaveAttribute('id', outlineSheetId!);
     const dialog = within(screen.getByRole('dialog', { name: 'Outline' }));
     const outline = dialog.getByRole('navigation', { name: 'Outline' });
     const rows = within(outline).getAllByRole('button');

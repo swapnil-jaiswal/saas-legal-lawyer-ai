@@ -86,23 +86,56 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
     words?.[Math.min(at, words.length - 1)]?.focus();
   }, [open]);
 
-  // Focus moves to the title when the card opens and goes back where it was when it closes. Tab stays inside the
-  // card and Escape means Cancel.
+  // The card is the one modal in front while the questions are open: the page behind it, a preview sheet included, is
+  // inert, the title takes the focus and gets it back from anywhere behind, Tab stays inside, Escape means Cancel
+  // from wherever the focus is, and the focus goes back where it was when the card closes.
   useEffect(() => {
     if (!hasRows) return undefined;
     const opener = document.activeElement;
+    const root = rootRef.current;
+    const changed: HTMLElement[] = [];
+    if (root !== null) {
+      let node: HTMLElement | null = root;
+      while (node !== null && node !== document.body && node.parentElement !== null) {
+        const parent: HTMLElement = node.parentElement;
+        for (const sibling of Array.from(parent.children)) {
+          if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+          if (sibling.hasAttribute('aria-live')) continue;
+          if (!sibling.hasAttribute('inert')) {
+            sibling.setAttribute('inert', '');
+            changed.push(sibling);
+          }
+        }
+        node = parent;
+      }
+    }
     titleRef.current?.focus();
+    // A focus that lands behind the card is brought back: inert holds in a browser, and this holds where it does not.
+    const onFocusIn = (event: FocusEvent): void => {
+      const card = rootRef.current;
+      if (card === null) return;
+      const target = event.target;
+      if (target instanceof Node && card.contains(target)) return;
+      // A dialog standing in front of this card keeps its own focus; what sits behind is inert and gets none.
+      if (target instanceof Element && target.closest('[inert]') === null
+        && target.closest('[role="dialog"][aria-modal="true"]') !== null) return;
+      titleRef.current?.focus();
+    };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        // Only for the card itself: a sheet or menu that stands over it closes by its own Escape.
+        if (event.isComposing || event.keyCode === 229) return;
+        // A dialog standing in front of the card closes by its own Escape.
         const at = document.activeElement;
-        if (at !== null && at !== document.body && rootRef.current?.contains(at) !== true) return;
+        if (at instanceof HTMLElement && rootRef.current?.contains(at) !== true
+          && at.closest('[inert]') === null && at.closest('[role="dialog"][aria-modal="true"]') !== null) return;
         event.preventDefault();
         event.stopPropagation();
         cancelRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
+      // The card owns Tab while it is open: a sheet behind it must not pull the focus back.
+      event.stopPropagation();
       const card = rootRef.current;
       if (card === null) return;
       const items = focusableIn(card);
@@ -124,9 +157,12 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
         first.focus();
       }
     };
+    document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('keydown', onKeyDown, true);
+      for (const element of changed) element.removeAttribute('inert');
       if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
     };
   }, [hasRows]);

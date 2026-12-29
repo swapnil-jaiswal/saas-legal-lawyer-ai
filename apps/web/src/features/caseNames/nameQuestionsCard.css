@@ -120,6 +120,23 @@
   white-space: normal;
 }
 
+@media (max-width: 1023.98px) {
+  /* Below 1024 px the questions stand in front of a full-screen side sheet as a full-screen layer of their own:
+     above the sheet, scrolling inside and opaque, so the sheet behind is neither seen nor reached. */
+  .name-questions {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    margin: 0;
+    overflow-y: auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+      max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+}
+
 @media (max-width: 360px) {
   .name-questions {
     padding: 12px;
