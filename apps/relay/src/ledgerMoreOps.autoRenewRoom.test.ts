@@ -4,7 +4,9 @@ import { indiaDay } from '@arzi/core/indiaTime'
 import type { Limits } from '@arzi/core/types'
 import type { PeriodPlan, PeriodRecord } from '@arzi/core/period'
 import { planOf } from '@arzi/core/period'
+import { capCheck } from '@arzi/core/capCheck'
 import { applyMoreOp } from './ledgerMoreOps'
+import { periodOnClaim } from './ledgerPeriod'
 
 const ACC = 'sub-0001'
 const NOW = Date.UTC(2030, 0, 15, 6, 0, 0)
@@ -39,6 +41,40 @@ describe('allowance read with autoRenew on', () => {
     const view = out.result as { leftMicroUsd: number | null; pct: number }
     // The hour limit leaves 2_000_000; the period's own 500_000 renews on the next claim instead of stopping it.
     expect(view.leftMicroUsd).toBe(2_000_000)
+  })
+
+  it('autoRenew: the room is the fresh period full amount, joined with the hour limit', () => {
+    const oneM = { ...SETTING, microUsd: 1_000_000, drafts: 0, days: 0, perDocumentMicroUsd: 0,
+      perHourMicroUsd: 2_000_000, perDayMicroUsd: 0, draftsPerDay: 0, autoRenew: true }
+    const l: Limits = { ...base, draftPeriod: { rule: 'on', ...oneM } }
+    const plan = planOf(l.draftPeriod, {})
+    const values = new Map<string, unknown>([
+      [`period:${ACC}`, period({ plan, settledMicroUsd: 400_000 })],
+    ])
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: l, nowMs: NOW })
+    const view = out.result as { leftMicroUsd: number | null }
+    expect(view.leftMicroUsd).toBe(1_000_000)
+    // The real claim code accepts a call of exactly that room and refuses one micro-USD more.
+    const need = { matterId: 'm5', paper: 'other' as const, max: 1_000_000 }
+    const accepted = periodOnClaim(values, ACC, need, l, NOW)
+    expect(capCheck({ period: accepted.caps, paper: { reservedMicroUsd: 0, settledMicroUsd: 0 }, slots: [], day: null },
+      { maxMicroUsd: need.max, matterId: need.matterId }, accepted.plan, NOW).first).toBeNull()
+    const more = { ...need, max: 1_000_001 }
+    const refused = periodOnClaim(values, ACC, more, l, NOW)
+    expect(capCheck({ period: refused.caps, paper: { reservedMicroUsd: 0, settledMicroUsd: 0 }, slots: [], day: null },
+      { maxMicroUsd: more.max, matterId: more.matterId }, refused.plan, NOW).first?.limit).toBe('period_dollars')
+  })
+
+  it('autoRenew: with no hour or day limit the room is the fresh period full amount, never null', () => {
+    const oneM = { ...SETTING, microUsd: 1_000_000, drafts: 0, days: 0, perDocumentMicroUsd: 0,
+      perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0, autoRenew: true }
+    const l: Limits = { ...base, draftPeriod: { rule: 'on', ...oneM } }
+    const plan = planOf(l.draftPeriod, {})
+    const values = new Map<string, unknown>([
+      [`period:${ACC}`, period({ plan, settledMicroUsd: 400_000 })],
+    ])
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: l, nowMs: NOW })
+    expect((out.result as { leftMicroUsd: number | null }).leftMicroUsd).toBe(1_000_000)
   })
 
   it('still measures the period room without autoRenew', () => {
