@@ -15,6 +15,7 @@ import { sideOfDetail } from '@arzi/core/partySides';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
@@ -524,10 +525,12 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; definition?: DocTypeDefinition | null;
+  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
   item,
   sentence,
   note,
+  definition,
   onRepair,
 }) => {
   const t = useT();
@@ -544,7 +547,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
     return lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
   };
   const sideLine = (line: string): string => {
-    const one = sideOfDetail(line);
+    const one = sideOfDetail(line, definition);
     if (one === null) return shownLabel(lang, t, line);
     const side = sideWord(one.side);
     return one.kind === 'missing'
@@ -554,7 +557,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const sideAction = (item: ExportGateItem, line: string):
     { label: string; fieldId: string } | null => {
     if (item.id !== 'party_side_missing') return null;
-    const one = sideOfDetail(line);
+    const one = sideOfDetail(line, definition);
     if (one === null) return null;
     const side = sideWord(one.side);
     const addKey = lang === 'en' && /^[aeiou]/i.test(side) ? 'parties.side_missing.add_side_an' : 'parties.side_missing.add_side';
@@ -750,6 +753,8 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
 export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
+  /** The paper's own definition: its side words name their roles, not another paper's. */
+  definition?: DocTypeDefinition | null;
   selfChecked?: boolean;
   onRepair?(target: string, fold?: string, fieldId?: string): void;
   hideVerdict?: boolean;
@@ -757,6 +762,7 @@ export const ExportChecks: FC<{
 }> = ({
   gate,
   gateText,
+  definition,
   selfChecked,
   onRepair,
   hideVerdict,
@@ -781,7 +787,7 @@ export const ExportChecks: FC<{
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
-            <CheckRow key={item.id} item={item} sentence={gateText(item.id)}
+            <CheckRow key={item.id} item={item} sentence={gateText(item.id)} definition={definition}
               note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} />
           ))}
         </ul>

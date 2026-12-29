@@ -731,7 +731,8 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} definition={definition}
+          selfChecked={selfChecked} onRepair={onRepair} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ExportGate, ExportGateItem } from '@arzi/core/export';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { ExportChecks } from './ExportChecks';
 import { PartyRegister } from '../matter/PartyRegister';
 import type { Party } from '@arzi/core/matter';
@@ -38,6 +40,18 @@ describe('the first and second party check', () => {
       gateText={() => ''} onRepair={onRepair} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add an applicant' }));
     expect(onRepair).toHaveBeenCalledWith('entry', 'parties', 'party-add:petitioner');
+  });
+
+  it('reads a side word by the paper\'s own definition when another paper uses that word first', async () => {
+    const onRepair = vi.fn();
+    const petition = definitionFor('petition')!;
+    // A paper whose second side is another paper's first-side word: here "Petitioner" is the second side.
+    const swapped: DocTypeDefinition = { ...petition, parties: [
+      { role: 'petitioner', label: 'Applicant' }, { role: 'respondent', label: 'Petitioner' }] };
+    render(<ExportChecks gate={gate(item('party_side_missing', 'block', ['No petitioner is named yet']))}
+      definition={swapped} gateText={() => ''} onRepair={onRepair} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add a petitioner' }));
+    expect(onRepair).toHaveBeenCalledWith('entry', 'parties', 'party-add:respondent');
   });
 });
 

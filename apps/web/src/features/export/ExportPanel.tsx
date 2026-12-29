@@ -8,6 +8,7 @@ import type { CSSProperties, FC, ReactNode } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { DocumentId } from '@arzi/core/matter';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
 import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField } from './ExportChecks';
@@ -324,8 +325,8 @@ export const ExportPanel: FC<ExportPanelProps & {
           <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
             {t('export_panel.checks_heading')}
           </h2>
-          <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
-            hideVerdict notesCount={notesCount} />
+          <ExportChecks gate={gate} gateText={gateText} definition={definitionFor(documentId)}
+            selfChecked={selfChecked} onRepair={onRepair} hideVerdict notesCount={notesCount} />
           {!gate.canExport ? (
             <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
           ) : null}
