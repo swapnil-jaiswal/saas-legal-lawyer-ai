@@ -433,7 +433,8 @@ describe('the three necessary conditions and the court heading', () => {
       // The case applications block an empty section, each of their own sections. The rejoinder affidavit blocks an
       // empty section too (its own tests say which).
       const blocking = CASE_APPLICATION_IDS.includes(definition.id) ? definition.sections.map((section) => section.key)
-        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
+        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise']
+          : definition.id === 'replication' ? ['reply'] : []
       for (const section of definition.sections) {
         if (blocking.includes(section.key)) expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBe(true)
         else expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()

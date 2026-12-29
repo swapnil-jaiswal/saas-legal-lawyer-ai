@@ -88,9 +88,13 @@ const PRINT_TITLE_VARIANTS: Readonly<Record<string, string>> = {
     'प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन',
 };
 
-/** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */
+/**
+ * The Hindi title of a document type, or null when the catalogue holds none for print. A type whose screen title
+ * carries an English gloss has its own print-only key without the bracket.
+ */
 export const hindiDocumentTitle = (documentId: string): string | null =>
-  PRINT_DOCUMENT_TITLES[documentId] ?? catalogueHindi(`doctype.title.${documentId}`);
+  PRINT_DOCUMENT_TITLES[documentId] ?? catalogueHindi(`doctype.print_title.${documentId}`)
+  ?? catalogueHindi(`doctype.title.${documentId}`);
 
 /** The Hindi print word for a title variant's catalogue key, or null when none is marked for the paper. */
 export const hindiTitleVariant = (key: string): string | null => PRINT_TITLE_VARIANTS[key] ?? null;

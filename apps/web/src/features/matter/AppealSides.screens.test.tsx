@@ -1,5 +1,5 @@
-// Screens name an appeal's sides Appellant and Respondent, a suit's sides Plaintiff and Defendant, and keep the
-// paper's own words where the built paper prints Petitioner and Respondent. Invented names only.
+// Screens name an appeal's sides Appellant and Respondent and a suit paper's sides Plaintiff and Defendant, in
+// English and in Hindi, as the built paper prints them. Invented names only.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { translate } from '@arzi/core/i18n'
@@ -34,7 +34,7 @@ const maskProps = {
 }
 
 describe('side words on the screens', () => {
-  it('names an appeal Appellant and Respondent, a suit Plaintiff and Defendant, and keeps a replication paper’s pair', () => {
+  it('names an appeal Appellant and Respondent and a suit paper Plaintiff and Defendant in English and Hindi', () => {
     for (const id of ['first_appeal', 'second_appeal', 'fafo', 'special_appeal']) {
       expect(en(roleLabelKeyFor('petitioner', id)), id).toBe('Appellant')
       expect(en(roleLabelKeyFor('respondent', id)), id).toBe('Respondent')
@@ -42,9 +42,9 @@ describe('side words on the screens', () => {
       expect(hi(roleLabelKeyFor('respondent', id)), id).toBe('प्रतिवादी')
     }
     for (const id of ['replication', 'evidence_affidavit']) {
-      expect(en(roleLabelKeyFor('petitioner', id)), id).toBe('Petitioner')
-      expect(en(roleLabelKeyFor('respondent', id)), id).toBe('Respondent')
-      expect(hi(roleLabelKeyFor('petitioner', id)), id).toBe('याचिकाकर्ता')
+      expect(en(roleLabelKeyFor('petitioner', id)), id).toBe('Plaintiff')
+      expect(en(roleLabelKeyFor('respondent', id)), id).toBe('Defendant')
+      expect(hi(roleLabelKeyFor('petitioner', id)), id).toBe('वादी')
       expect(hi(roleLabelKeyFor('respondent', id)), id).toBe('प्रतिवादी')
     }
     expect(en(roleLabelKeyFor('petitioner', 'injunction_application'))).toBe('Plaintiff')
@@ -96,8 +96,8 @@ describe('side words on the screens', () => {
 
   it('renders the party register in Hindi without an English side word for a replication, evidence affidavit or injunction', () => {
     for (const [id, first, second] of [
-      ['replication', 'याचिकाकर्ता 1', 'प्रतिवादी 1'],
-      ['evidence_affidavit', 'याचिकाकर्ता 1', 'प्रतिवादी 1'],
+      ['replication', 'वादी 1', 'प्रतिवादी 1'],
+      ['evidence_affidavit', 'वादी 1', 'प्रतिवादी 1'],
       ['injunction_application', 'वादी 1', 'प्रतिवादी 1'],
     ] as const) {
       const view = render(

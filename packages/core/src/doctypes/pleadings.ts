@@ -12,7 +12,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
     parties: [{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' }],
     sections: [
       { key: 'reply', title: 'Reply to the written statement', source: 'model', sworn: false, required: true,
-        requiresFacts: true, contextFrom: [] },
+        requiresFacts: true, contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
       { key: 'verification', title: 'Verification', source: 'model', sworn: true, required: true,
         requiresFacts: false, contextFrom: ['reply'] },
     ],
