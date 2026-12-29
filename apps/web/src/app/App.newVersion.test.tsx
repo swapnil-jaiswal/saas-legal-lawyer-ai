@@ -459,6 +459,33 @@ describe('the new-version line', () => {
     expect(screen.getByText(DOC_READING)).toBeTruthy();
   }, 30_000);
 
+  it('asks about a second reading when the one already given up ended during the save', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    await pass(60_000);
+    await pass(5_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await pass(0);
+    const reload = fakeLocation();
+    let finish: (saved: boolean) => void = () => undefined;
+    spy.flush = vi.fn()
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave and lose the answer' }));
+    await pass(0);
+    expect(spy.flush).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await pass(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await act(async () => { finish(true); await Promise.resolve(); });
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Leave and lose the answer' })).toBeTruthy();
+  }, 30_000);
+
   it('asks before dropping a Request more send that is on its way on Reload', async () => {
     spy.served = NEW;
     const never = new Promise<Response>(() => undefined);

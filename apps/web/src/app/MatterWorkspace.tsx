@@ -1047,14 +1047,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, []);
   // Set once the draft is read, further down. A refused request says why in the interface language.
   const registerIsCurrent = useRef<(names: ReadonlySet<string>) => Promise<boolean>>(async () => false);
+  // Holds the paper for one request that leaves, a lookup too: no other version of it is taken up until the reply is in.
+  const holdForCall = useRef<() => () => void>(() => () => undefined);
   const langRef = useRef(uiLang);
   langRef.current = uiLang;
   const ifCurrent = useCallback(async <T,>(body: object, send: () => Promise<CallResult<T>>): Promise<CallResult<T>> => {
     const names = madeWith.current.get(body);
     if (names !== undefined && await registerIsCurrent.current(names)) {
-      const result = await send();
-      onRelayCallRef.current();
-      return result;
+      const landed = holdForCall.current();
+      try {
+        const result = await send();
+        onRelayCallRef.current();
+        return result;
+      } finally {
+        landed();
+      }
     }
     return { ok: false, status: 0, code: 'unmasked_name', message: translate(langRef.current, 'workspace.msg.register_moved'),
       retryable: true };
@@ -1111,10 +1118,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const inner = (own: typeof fetch) =>
       createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: own });
     type Ik = ReturnType<typeof inner>;
-    const wrap = <T,>(call: () => Promise<T>): Promise<T> => call().then((result) => {
-      onRelayCallRef.current();
-      return result;
-    });
+    const wrap = async <T,>(call: () => Promise<T>): Promise<T> => {
+      const landed = holdForCall.current();
+      try {
+        const result = await call();
+        onRelayCallRef.current();
+        return result;
+      } finally {
+        landed();
+      }
+    };
     return {
       search: (body: Parameters<Ik['search']>[0]) => ifCurrent(body, () => within((own) => inner(own).search(body), LOOKUP_WAIT_MS)),
       meta: (body: Parameters<Ik['meta']>[0]) => wrap(() => within((own) => inner(own).meta(body), LOOKUP_WAIT_MS)),
@@ -1893,6 +1906,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // closing the paper or signing out lets it go too.
   const answerOnWay = drafting.busy !== null || drafting.extracting || reading.busy
     || authorities.checksBusy || authorities.supportBusy;
+  const callsHeld = useRef(0);
+  holdForCall.current = () => {
+    const id = recordId();
+    const holder = `call-${callsHeld.current += 1}`;
+    markAnswerOnWay(id, holder);
+    // Let go in a turn of its own, once the reply has been written into the paper.
+    return () => { setTimeout(() => { clearAnswerOnWay(id, holder); }, 0); };
+  };
   const heldPapers = useRef(new Set<string>());
   holdForAnswer.current = () => {
     if (!answerOnWay) return;

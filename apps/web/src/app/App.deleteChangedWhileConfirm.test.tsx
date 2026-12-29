@@ -118,6 +118,28 @@ describe('Delete confirmation after a Drive read while it was open', () => {
     await waitFor(() => expect(fake.rows.get('d1')?.meta.deleted ?? true).toBe(true));
   }, 20_000);
 
+  it('while the editor is still reading the store, the newer version of the list is not the one shown', async () => {
+    const { fake, sync } = renderApp();
+    await openDraft();
+    const held = fake.rows.get('d1') as DraftRecord;
+    fake.rows.set('d1', { ...held, meta: { ...held.meta, versions: { [DEVICE]: 1, 'dev-other': 1 }, revision: 2 },
+      body: { ...emptyMatter(), bareFacts: 'Invented words of the other laptop.' } as unknown as Record<string, unknown> });
+    const read = fake.store.get.getMockImplementation() as (id: string) => Promise<DraftRecord | null>;
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { go = resolve; });
+    fake.store.get.mockImplementation(async (id: string) => { await gate; return read(id); });
+    await act(async () => { sync.last().opts.onSynced(); });
+    await waitFor(() => expect(fake.store.list.mock.calls.length).toBeGreaterThanOrEqual(2));
+    await askDelete();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    await askDelete();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    expect(fake.rows.get('d1')?.meta.deleted).toBe(false);
+    await act(async () => { go(); await Promise.resolve(); });
+    await waitFor(() => expect(screen.getByLabelText('Bare facts')).toHaveValue('Invented words of the other laptop.'));
+    expect(fake.rows.get('d1')?.meta.deleted).toBe(false);
+  }, 20_000);
+
   it('does not treat a draft deleted on another device meantime as deleted by this confirmation', async () => {
     const { fake, sync } = renderApp();
     await openDraft();

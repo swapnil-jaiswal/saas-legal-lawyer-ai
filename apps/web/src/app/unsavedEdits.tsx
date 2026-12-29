@@ -173,6 +173,12 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   // summary or a review). Kept apart from `dueRef`, so the other ways of leaving ask exactly what they asked before.
   const reloadRef = useRef(answerDue || reloadDue);
   reloadRef.current = answerDue || reloadDue;
+  // How many answers have been waited for so far, so the one asked about is told from a later one of the same kind.
+  const waits = useRef({ answer: false, reading: false, count: 0 });
+  if (answerDue && !waits.current.answer) waits.current.count += 1;
+  if (reloadDue && !waits.current.reading) waits.current.count += 1;
+  waits.current.answer = answerDue;
+  waits.current.reading = reloadDue;
   // The leave-while-drafting question, when it is open.
   const [leaving, setLeaving] = useState<(Pick<Asking, 'action' | 'onKeep' | 'from'> & { document?: boolean }) | null>(null);
   const leavingRef = useRef(leaving);
@@ -298,7 +304,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
       dropLeaving,
       pending: (leaves = false) => {
         if (leaves === 'reload') {
-          const reload = reloadRef.current ? [ANSWER_DUE] : [];
+          const reload = reloadRef.current ? [`${ANSWER_DUE}:${waits.current.count}`] : [];
           return [...edits.pending(), ...reloadEntries.current.keys(), ...reload];
         }
         const due = leaves === true ? dueRef.current : false;

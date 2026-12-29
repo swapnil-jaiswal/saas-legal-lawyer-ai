@@ -18,15 +18,14 @@ const openReadingView = async (page: Page, title: string, width: number): Promis
   await expect(page.locator('article.paper-sheet')).toBeVisible();
 };
 
-// The browser's own names, for code that runs in the page: this project is typed without the DOM.
-interface PageElement { parentElement: PageElement | null; className: unknown; tagName: string }
+// The browser's own words these page functions use; the tests are typed without the browser's library.
+interface Drawn { parentElement: Drawn | null; tagName: string; className: unknown }
 declare const getComputedStyle: (el: unknown) => { display: string; visibility: string };
 
 /** Every ancestor of `el` (itself included) whose computed style takes it off the page. */
-const hiddenChain = (node: unknown): { display: string; off: string[] } => {
-  const el = node as PageElement;
+const hiddenChain = (el: unknown): { display: string; off: string[] } => {
   const off: string[] = [];
-  for (let n: PageElement | null = el; n !== null; n = n.parentElement) {
+  for (let n = el as Drawn | null; n !== null; n = n.parentElement) {
     const style = getComputedStyle(n);
     if (style.display === 'none' || style.visibility === 'hidden') {
       const cls = String(n.className).trim() === '' ? '' : `.${String(n.className).trim().split(/\s+/).join('.')}`;

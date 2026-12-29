@@ -11,6 +11,7 @@ import { contextText, sha256Hex } from '@arzi/core/checks';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
+import { papersWithAnswerOnWay } from './useMatterAutosave';
 
 // The run is held here until the test lets it finish, so the automatic check is still going when the test looks.
 const ctl = vi.hoisted(() => ({
@@ -224,5 +225,32 @@ describe('Check citations while the automatic check runs', () => {
     // The automatic run does real hashing before its finally clears the line: give it the time it needs.
     await until(() => screen.queryByText(ALREADY_RUNNING) === null);
     expect(screen.queryByText(ALREADY_RUNNING)).toBeNull();
+  });
+});
+
+describe('a judgment looked up for the paper', () => {
+  it('holds the paper until its reply is in, and no longer', async () => {
+    const answer = ikFetch();
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { go = resolve; });
+    let asked = 0;
+    const held = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/ik/doc')) {
+        asked += 1;
+        await gate;
+      }
+      return answer(input, init);
+    }) as unknown as typeof fetch;
+    mount(await citationMatter(), held);
+    await flush();
+    await openTab('Authorities');
+    if (asked === 0) {
+      fireEvent.click(checkButton());
+    }
+    await until(() => asked > 0);
+    expect(papersWithAnswerOnWay()).toEqual(['d1']);
+    go();
+    await flush();
+    await until(() => papersWithAnswerOnWay().length === 0);
   });
 });
