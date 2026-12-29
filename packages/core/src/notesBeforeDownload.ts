@@ -773,7 +773,7 @@ const readable = (m: MatterBodyV1): boolean => {
 export const LEFT_NOTES_KEY = 'notesLeftBeforeDownload'
 
 const PLACE_SEPARATOR = '\u001f'
-const KEY_TEXT = /^[\w.@#|/ -]{1,300}$/u
+const KEY_TEXT = /^[^\p{Cc}]{1,300}$/u
 const FINGERPRINT = /^[0-9a-f]{16}$/
 
 const entryOf = (key: string, fingerprint: string): string => `${key}${PLACE_SEPARATOR}${fingerprint}`
