@@ -122,7 +122,7 @@ describe('a document type other than version 1 comes from its definition', () =>
       const at = laid.map((part, i) => (PAPER_ORDER_KEYS.includes(part as PaperOrderKey) ? i : -1)).filter((i) => i >= 0)
       const ranked = at.map((i) => laid[i] as PaperOrderKey)
         .sort((a, b) => DEFAULT_PAPER_ORDER.indexOf(a) - DEFAULT_PAPER_ORDER.indexOf(b))
-      at.forEach((slot, i) => { parts[slot] = ranked[i] })
+      at.forEach((slot, i) => { parts[slot] = ranked[i] ?? null })
       expect(doc.sections.map((s) => s.part)).toEqual(parts)
       // Each required section is named once, in layout order, and nothing else is missing.
       const missing = doc.warnings.filter((w) => w.code === 'section_missing').map((w) => w.detail)
