@@ -38,7 +38,7 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   };
   // Only an appeal, a bail application and the five general applications print their own side pair; an excluded
   // application keeps the template's (see causeLabels.ts).
-  const causeLabels = causeSideLabelsFor(definition);
+  const causeLabels = causeSideLabelsFor(definition, m);
   const followsMainPetition = definition.family === 'application'
     && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only

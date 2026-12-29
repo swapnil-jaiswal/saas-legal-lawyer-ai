@@ -64,6 +64,7 @@ import { LEFT_NOTES_KEY } from '@arzi/core/notesBeforeDownload';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { bodyHasTypedWords } from '@arzi/core/draftRepair';
+import { applicationSidesChosen, hasApplicantSideLabels, rememberOpenDraftApplicationSides } from '@arzi/core/causeLabels';
 import { planRefusedSave } from './autosavePlan';
 import { STOP_WAITING_AFTER_MS } from './useDrafting';
 
@@ -133,6 +134,17 @@ let answerLineSeq = 0;
 const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
   meta.groundsNumbering === 'roman' && matter.groundsNumbering !== 'roman' && bodyHasTypedWords(matter)
     ? { ...matter, groundsNumbering: 'roman' } : matter;
+
+// A new general application keeps its Applicant/Opposite party side words in the draft; a draft saved before that
+// rule keeps Petitioner/Respondent until the advocate chooses a side role in the party sheet.
+const withStoredApplicationSidesRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 => {
+  const chosen = hasApplicantSideLabels(matter) || meta.applicationSides === 'applicant'
+    || matter.parties.some((party) => applicationSidesChosen(party));
+  return chosen && !hasApplicantSideLabels(matter) ? { ...matter, applicationSides: 'applicant' } : matter;
+};
+
+const withStoredRules = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
+  withStoredApplicationSidesRule(withStoredGroundsRule(matter, meta), meta);
 
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
@@ -395,7 +407,11 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
   const [matter, setMatterState] = useState<MatterBodyV1>(() =>
-    (opened.ok ? withStoredGroundsRule(opened.matter, initial.meta) : emptyMatter()));
+    (opened.ok ? withStoredRules(opened.matter, initial.meta) : emptyMatter()));
+  // The party sheet reads the same side words as the paper; this is set before the child renders and cleared when
+  // the draft closes.
+  rememberOpenDraftApplicationSides(matter.applicationSides === 'applicant');
+  useEffect(() => () => { rememberOpenDraftApplicationSides(null); }, []);
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
@@ -479,7 +495,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const adopt = useCallback((record: DraftRecord, ownSave: boolean): void => {
     baseRef.current = record;
     noteShown(record);
-    const next = withStoredGroundsRule(matterOf(record.body), record.meta);
+    const next = withStoredRules(matterOf(record.body), record.meta);
     matterRef.current = next;
     setMatter(next);
     // The fields the app patches beside the body belong to this editor's own saves. A record taken up from another
@@ -497,7 +513,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
    * questions are judged by onlyDrafted, and every other field moves the line as before.
    */
   const takeOther = useCallback((record: DraftRecord): void => {
-    const stored = withStoredGroundsRule(matterOf(record.body), record.meta);
+    const stored = withStoredRules(matterOf(record.body), record.meta);
     if (!sameBody(answerWords(bodyOf(stored)), answerWords(bodyOf(matterRef.current)))
       || !onlyDrafted(matterRef.current, stored)) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
@@ -644,7 +660,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // A change back to what is already stored needs no write.
         if (sameBody(snapshot, base.body)) continue;
 
-        const next = markDiarySave(base, { ...base, meta: bumpVersion(base.meta, deviceId, now()), body: snapshot }, deviceId);
+        const meta = snapshot.applicationSides === 'applicant' ? { ...base.meta, applicationSides: 'applicant' as const } : base.meta;
+        const next = markDiarySave(base, { ...base, meta: bumpVersion(meta, deviceId, now()), body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
         // second tab sharing this device id. replaceIf compares the counts alone, so a write on these counts would
         // put this editor's words over that one in silence. It is met as another editor's change instead, below.
@@ -878,7 +895,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (unreadableRef.current) return;
     droppedRef.current = false;
     lostReportedRef.current = false;
-    const ruled = withStoredGroundsRule(next, baseRef.current.meta);
+    const ruled = withStoredRules(next, baseRef.current.meta);
     matterRef.current = ruled;
     genRef.current += 1;
     setMatter(ruled);
@@ -1061,7 +1078,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const body = bodyOf(withStoredGroundsRule(change(matterOf(copy.body)), copy.meta));
+        const body = bodyOf(withStoredRules(change(matterOf(copy.body)), copy.meta));
         if (sameBody(body, copy.body)) return 'copy';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
