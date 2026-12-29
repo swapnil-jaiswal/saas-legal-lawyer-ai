@@ -37,7 +37,10 @@ export const withDraftCourt = (matter: MatterBodyV1): MatterBodyV1 => {
   if (picked === null) return matter;
   const d = matter.caseDetails ?? {};
   const court = neverWritten(d.court) && picked.court !== '' ? picked.court : undefined;
-  const bench = neverWritten(d.bench) && picked.bench !== '' ? picked.bench : undefined;
+  // The template's bench belongs to the template's own court only: a draft saved with another court keeps its
+  // bench as it stands (empty when never written), so opening it never adds a bench of a different court.
+  const ownCourt = neverWritten(d.court) || d.court === picked.court;
+  const bench = ownCourt && neverWritten(d.bench) && picked.bench !== '' ? picked.bench : undefined;
   if (court === undefined && bench === undefined) return matter;
   return {
     ...matter,

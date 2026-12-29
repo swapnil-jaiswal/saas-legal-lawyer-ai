@@ -36,4 +36,18 @@ describe('the court and bench picked when a draft was made', () => {
     const cleared = { ...emptyMatter(), caseDetails: { court: '', bench: '' } };
     expect(withDraftCourt(cleared)).toBe(cleared);
   });
+
+  it('adds no bench to a draft saved with another court and no bench', () => {
+    // My details Court "Delhi High Court", blank bench: the new draft stores the court alone, and opening it
+    // must not hand it the default template's Lucknow Bench.
+    const saved = { ...emptyMatter(), caseDetails: { court: 'Delhi High Court' } };
+    expect(withDraftCourt(saved)).toBe(saved);
+    const forum = { ...emptyMatter(), caseDetails: { court: 'Invented Forum' } };
+    expect(withDraftCourt(forum)).toBe(forum);
+  });
+
+  it('fills the bench when the court is the template\'s own', () => {
+    const own = { ...emptyMatter(), caseDetails: { court: 'Allahabad High Court' } };
+    expect(withDraftCourt(own).caseDetails?.bench).toBe('Lucknow Bench');
+  });
 });
