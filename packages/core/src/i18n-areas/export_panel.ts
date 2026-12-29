@@ -63,7 +63,10 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.import_pending': { en: 'Imported text', hi: 'आयातित पाठ' },
   // translator: check
   'export_panel.check.cheque_demand_missing': { en: 'Demand for payment within 15 days', hi: '15 दिन के भीतर भुगतान की माँग' },
+  // translator: check
+  'export_panel.check.cheque_demand_unclear': { en: 'Demand for payment within 15 days (check)', hi: '15 दिन के भीतर भुगतान की माँग (जाँचें)' },
   'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
+  'export_panel.message.enter_cheque_amount': { en: 'Enter the cheque amount', hi: 'चेक की राशि भरें' }, // translator: check
   'export_panel.action.add_demand': { en: 'Add the demand paragraph', hi: 'माँग वाला अनुच्छेद जोड़ें' }, // translator: check
   'export_panel.message.cheque_demand_other': { en: 'The demand paragraph names Rs. {other} while the cheque amount is Rs. {cheque}.', hi: 'माँग वाले अनुच्छेद में रु. {other} लिखा है, जबकि चेक की राशि रु. {cheque} है।' }, // translator: check
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },

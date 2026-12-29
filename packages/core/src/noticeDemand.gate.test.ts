@@ -27,6 +27,16 @@ const gate = (m: MatterBodyV1) => exportGate({
   annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'notice_ni_138',
 })
 const item = (m: MatterBodyV1, id: string) => gate(m).items.find((one) => one.id === id)
+const withAnswers = (m: MatterBodyV1, docAnswers: Record<string, string | boolean>): MatterBodyV1 => ({ ...m, docAnswers })
+const paras = (texts: readonly string[]): MatterBodyV1 => {
+  const base = body(texts[0] ?? '')
+  const draft = base.sections.notice_body
+  if (draft === undefined) return base
+  const first = draft.revisions[0]
+  if (first === undefined) return base
+  return { ...base, sections: { ...base.sections, notice_body: { ...draft, revisions: [{ ...first,
+    paragraphs: texts.map((text, at) => ({ id: `nb-${String(at + 1)}`, text, factIds: [], basis: null })) }] } } }
+}
 
 describe('the section 138 notice demand', () => {
   it('stops a notice whose body has no demand for payment within 15 days', () => {
@@ -43,5 +53,65 @@ describe('the section 138 notice demand', () => {
     const m = body('You are hereby called upon to pay the amount of the cheque, Rs. 1,30,000, to my client within 15 days of the receipt of this notice.')
     expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn',
       detail: ['1,25,000', '1,30,000'] })
+  })
+})
+
+describe('the section 138 notice demand: clear, unclear and none', () => {
+  it('warns without stopping when the wording is unclear', () => {
+    const m = body('If you fail to pay within 15 days of receipt of this notice, my client will file a complaint.')
+    const g = gate(m)
+    expect(item(m, 'cheque_demand_missing')?.status).toBe('pass')
+    expect(item(m, 'cheque_demand_unclear')?.status).toBe('warn')
+    expect(g.blockedBy).not.toContain('cheque_demand_missing')
+  })
+
+  it('stopped only when the body holds no demand at all, an unclear one not stopping', () => {
+    const m = body('You are requested to reply within 15 days of this notice why you did not pay.')
+    expect(item(m, 'cheque_demand_unclear')?.status).toBe('warn')
+    expect(item(m, 'cheque_demand_missing')?.status).toBe('pass')
+  })
+})
+
+describe('the section 138 notice amount: values, the demand sentence and an empty box', () => {
+  const clearBody = (amount: string): string =>
+    `You are hereby called upon to pay the amount of the cheque, ${amount}, to my client within 15 days of the receipt of this notice.`
+
+  it('compares values, so 5 lakh and 5,00,000 agree', () => {
+    const m = withAnswers(paras([clearBody('Rs. 5,00,000')]), { cheque_amount: '₹5 lakh',
+      filed_under: 'Section 138 of the Negotiable Instruments Act' })
+    expect(item(m, 'cheque_demand_amount')?.status).toBe('pass')
+    const back = withAnswers(paras([clearBody('Rs. 5 lakh')]), { cheque_amount: 'Rs. 5,00,000',
+      filed_under: 'Section 138 of the Negotiable Instruments Act' })
+    expect(item(back, 'cheque_demand_amount')?.status).toBe('pass')
+  })
+
+  it('still reads the body when both answers agree, and warns on another sum in the demand sentence', () => {
+    const m = withAnswers(paras([clearBody('Rs. 9,00,000')]), { cheque_amount: '5,00,000', demand_amount: '5,00,000',
+      filed_under: 'Section 125 of the Negotiable Instruments Act'.replace('125', '138') })
+    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn',
+      detail: ['5,00,000', '9,00,000'] })
+  })
+
+  it('reads Hindi रु. and the 1, 25, 000 form by value', () => {
+    const hi = withAnswers(paras([clearBody('रु. 9,00,000')]), { cheque_amount: '5,00,000',
+      filed_under: 'Section 138 of the Negotiable Instruments Act' })
+    expect(item(hi, 'cheque_demand_amount')?.status).toBe('warn')
+    const spaced = withAnswers(paras([clearBody('Rs. 1, 25, 000')]), { cheque_amount: '1,25,000',
+      filed_under: 'Section 138 of the Negotiable Instruments Act' })
+    expect(item(spaced, 'cheque_demand_amount')?.status).toBe('pass')
+  })
+
+  it('never reads a loan figure standing elsewhere in the body', () => {
+    const m = withAnswers(paras(['The loan of Rs. 9,00,000 remains outstanding.', clearBody('Rs. 1,25,000')]),
+      { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
+    expect(item(m, 'cheque_demand_amount')?.status).toBe('pass')
+  })
+
+  it('blocks with the enter-cheque-amount point when the box is empty', () => {
+    const m = withAnswers(paras([clearBody('Rs. __________')]), { cheque_amount: '',
+      filed_under: 'Section 138 of the Negotiable Instruments Act' })
+    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
+      detail: ['enter_cheque_amount'] })
+    expect(gate(m).blockedBy).toContain('cheque_demand_amount')
   })
 })

@@ -37,7 +37,6 @@ import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
-import { hasDemand } from '@arzi/core/noticeDemand';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -912,9 +911,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (where !== 'gone') publishSectionSuccess(matterId);
       const last = calls.at(-1) ?? null;
       const added = last?.added === true;
-      const bodyOf = (m: MatterBodyV1): string[] => revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? [];
-      const demandAdded = added && (chosenDocType ?? sending.basedOn.docTypeId) === 'notice_ni_138'
-        && sending.sectionId === 'notice_body' && hasDemand(bodyOf(answer)) && !hasDemand(bodyOf(sending.basedOn));
+      // Said only when the runner itself added the paragraph, never when the model wrote the demand.
+      const demandAdded = added && result.demandAdded === true;
       const removedCitations = citationsTakenOut(sending.basedOn, answer);
       const leftOut = leftOutKeys(sending.basedOn, answer);
       if (where === 'gone') {

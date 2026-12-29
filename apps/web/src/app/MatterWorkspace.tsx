@@ -41,7 +41,7 @@ import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
-import { demandParagraph, hasDemand } from '@arzi/core/noticeDemand';
+import { insertDemandParagraph } from '@arzi/core/noticeDemand';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -2737,23 +2737,29 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     return kept;
   }, [autosave, now, afterTextChange]);
 
-  // Adds the section 138 demand paragraph to the notice body as an ordinary editable paragraph, before a closing
-  // paragraph that keeps a copy or reserves rights. Never twice, and the section stays "drafted".
+  // Adds the section 138 demand paragraph to the notice body as an ordinary editable paragraph, after the last
+  // paragraph that is not a closing one. It goes the way any change of paragraphs goes, with one step of Undo beside
+  // the paragraph it stands with, and a stale section keeps its stale mark and reason. Never twice.
   const onAddDemand = useCallback((): void => {
-    autosave.editWith((current) => {
-      const draft = current.sections.notice_body;
-      const rev = revisionInForce(draft);
-      if (draft === undefined || rev === null) return current;
-      if (hasDemand(rev.paragraphs.map((p) => p.text))) return current;
-      const closing = /\b(?:keep(?:s|ing)?\s+a\s+copy|copy\s+of\s+this\s+notice|file\s+copy|for\s+(?:your\s+)?records?|reserv(?:e|es|ing)\s+(?:the\s+)?right|all\s+rights?\s+reserved)\b|प्रति|अधिकार/iu;
-      const lastText = rev.paragraphs[rev.paragraphs.length - 1]?.text ?? '';
-      const at = closing.test(lastText) ? rev.paragraphs.length - 1 : rev.paragraphs.length;
-      const added = { id: newId(), text: demandParagraph(current), factIds: [], basis: null };
-      const paragraphs = [...rev.paragraphs.slice(0, at), added, ...rev.paragraphs.slice(at)];
-      const revisions = draft.revisions.map((one) => one.rev === rev.rev ? { ...one, paragraphs } : one);
-      return { ...current, sections: { ...current.sections, notice_body: { ...draft, status: 'drafted', revisions } } };
+    let hostId: string | null = null;
+    let before: ParagraphSnapshot | null = null;
+    let rev = 0;
+    let after = '';
+    const changed = autosave.editWith((current) => {
+      const outcome = insertDemandParagraph(current, { id: newId(), at: now() });
+      if (outcome === null) return current;
+      hostId = outcome.hostId;
+      before = outcome.before;
+      const inForce = revisionInForce(outcome.matter.sections.notice_body);
+      rev = inForce?.rev ?? 0;
+      after = inForce?.paragraphs.find((one) => one.id === outcome.hostId)?.text ?? '';
+      return outcome.matter;
     });
-  }, [autosave, newId]);
+    if (changed && hostId !== null && before !== null) {
+      setUndos((map) => new Map(map).set(paragraphKey('notice_body', hostId), { before, rev, after }));
+    }
+  }, [autosave, newId, now]);
+  const noticeBodyDrafted = revisionInForce(matter.sections.notice_body)?.paragraphs.some((p) => p.text.trim() !== '') ?? false;
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
@@ -4224,7 +4230,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 marginError={marginErrorByDoc[document] === true}
                 marginNotes={marginNotes}
-                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} onAddDemand={onAddDemand} />
+                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} onAddDemand={noticeBodyDrafted ? onAddDemand : undefined} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}

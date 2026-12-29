@@ -269,7 +269,7 @@ export interface DraftingCore { buildMaskMapFromParties: typeof K.buildMaskMapFr
 // signal: the workspace's own AbortController signal (one per workspace). It is checked before a request is built
 // and after every wait; once aborted, no request is sent and nothing is returned for the caller to apply.
 export interface DraftingDeps { client: ModelClient; build: BuildOutgoing; core: DraftingCore; now(): IsoDateTime; newId(): string; signal?: AbortSignal }
-export type DraftingResult = { ok: true; matter: M.MatterBodyV1; usage: ModelUsage; addedQuestions: number }
+export type DraftingResult = { ok: true; matter: M.MatterBodyV1; usage: ModelUsage; addedQuestions: number; demandAdded?: boolean }
   | { ok: false; code: ClientErrorCode; message: string; retryable: boolean; stop?: LimitStop };
 // Empty register → unmasked_name before any call. Grounding runs on the masked output; ungrounded text becomes a
 // question. Save real names only after unmaskDeep. A new revision holds the whole section.

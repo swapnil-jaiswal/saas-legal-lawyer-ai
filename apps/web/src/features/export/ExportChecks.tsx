@@ -361,6 +361,8 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   impugned_order_missing: 'entry',
   required_answer_missing: 'entry',
   cheque_demand_amount: 'entry',
+  cheque_demand_missing: 'sections',
+  cheque_demand_unclear: 'sections',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
   appeal_particulars: 'entry',
@@ -454,7 +456,9 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: stri
     ? filedUnderField
     : item.id === 'required_answer_missing'
       ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
-      : null;
+      : item.id === 'cheque_demand_amount' && item.detail[0] === 'enter_cheque_amount'
+        ? (pane: HTMLElement) => pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]')
+        : null;
   const pane = find === null ? null : globalThis.document.getElementById('step-questions');
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
@@ -520,7 +524,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
-  const repair = item.status === 'block' ? repairOf(item) : undefined;
+  const repair = item.status === 'block' || item.id === 'cheque_demand_unclear' ? repairOf(item) : undefined;
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
       {item.detail.map((label) => (
@@ -557,8 +561,22 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
             {detailList}
           </Fold>
         ) : detailList}
-        {item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
-          <button type="button" style={linkButtonStyle} onClick={onAddDemand}>{t('export_panel.action.add_demand')}</button>
+        {(item.id === 'cheque_demand_missing' || item.id === 'cheque_demand_unclear') ? (
+          <>
+            {repair !== undefined && onRepair !== undefined
+              && (item.id === 'cheque_demand_unclear' || onAddDemand === undefined) ? (
+              <button
+                type="button"
+                style={linkButtonStyle}
+                onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
+              >
+                {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
+              </button>
+            ) : null}
+            {onAddDemand === undefined ? null : (
+              <button type="button" style={linkButtonStyle} onClick={onAddDemand}>{t('export_panel.action.add_demand')}</button>
+            )}
+          </>
         ) : repair !== undefined && onRepair !== undefined ? (
         <button
           type="button"

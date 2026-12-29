@@ -10,7 +10,7 @@ import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
-import { demandParagraph, hasDemand } from '@arzi/core/noticeDemand';
+import { demandInsertIndex, demandParagraph, demandState } from '@arzi/core/noticeDemand';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
@@ -176,15 +176,15 @@ export const runSection: RunSection = async (input, deps) => {
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
   let savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map);
-  // A section 138 notice without a demand for payment within 15 days of receipt is worth nothing: the app adds the
-  // paragraph itself as an ordinary paragraph, before a closing paragraph that keeps a copy or reserves rights.
+  // A section 138 notice with no demand at all is worth nothing: the app adds the paragraph itself as an ordinary
+  // paragraph, after the last paragraph that is not a closing one. An unclear wording is left for the advocate.
+  let appAddedDemand = false;
   if (draftType === 'notice_ni_138' && sectionId === 'notice_body' && savedParagraphs.length > 0
-      && !hasDemand(savedParagraphs.map((p) => p.text))) {
-    const closing = /\b(?:keep(?:s|ing)?\s+a\s+copy|copy\s+of\s+this\s+notice|file\s+copy|for\s+(?:your\s+)?records?|reserv(?:e|es|ing)\s+(?:the\s+)?right|all\s+rights?\s+reserved)\b|प्रति|अधिकार/iu;
-    const at = savedParagraphs.length > 0 && closing.test(savedParagraphs[savedParagraphs.length - 1]?.text ?? '')
-      ? savedParagraphs.length - 1 : savedParagraphs.length;
+      && demandState(savedParagraphs.map((p) => p.text)) === 'none') {
+    const at = demandInsertIndex(savedParagraphs.map((p) => p.text));
     const added = { id: deps.newId(), text: demandParagraph(matter), factIds: [], basis: null };
     savedParagraphs = [...savedParagraphs.slice(0, at), added, ...savedParagraphs.slice(at)];
+    appAddedDemand = true;
   }
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
@@ -203,5 +203,6 @@ export const runSection: RunSection = async (input, deps) => {
       at,
     });
 
-  return { ok: true, matter: next, usage: answer.data.usage, addedQuestions: questions.length };
+  return { ok: true, matter: next, usage: answer.data.usage, addedQuestions: questions.length,
+    ...(appAddedDemand ? { demandAdded: true } : {}) };
 };

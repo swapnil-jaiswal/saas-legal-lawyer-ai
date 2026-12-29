@@ -220,6 +220,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
             </label>
             <textarea
               id={boxId}
+              data-question-key={question.key}
               style={controlStyle}
               rows={3}
               value={typeof held === 'string' ? held : (question.defaultAnswer ?? '')}

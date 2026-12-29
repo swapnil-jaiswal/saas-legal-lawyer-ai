@@ -300,3 +300,28 @@ describe('runSection', () => {
     expect(call).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the app-added demand', () => {
+  const noticeMatter = () => ({ ...matter(), docTypeId: 'notice_ni_138', docAnswers: { cheque_amount: '1,25,000' } }) as M.MatterBodyV1;
+  const call = (m: M.MatterBodyV1) => ({ ...input(m, null), sectionId: 'notice_body' as M.SectionId });
+
+  it('adds the demand and says the app added it when the words hold no demand', async () => {
+    const { deps } = setup({ output: { paragraphs: [
+      { id: 'new-1', text: '[[PARTY_1]] received the cheque on 2026-01-05 and it was dishonoured.', factIds: ['f1'] }],
+      questions: [] } });
+    const r = await runSection(call(noticeMatter()) as unknown as Parameters<typeof runSection>[0], deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.demandAdded).toBe(true);
+    expect(r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs).toHaveLength(2);
+  });
+
+  it('adds nothing and says nothing when the model wrote the demand itself', async () => {
+    const { deps } = setup({ output: { paragraphs: [{ id: 'new-1',
+      text: '[[PARTY_1]] is called upon to pay Rs. 1,25,000 within 15 days of receipt of this notice.', factIds: ['f1'] }],
+      questions: [] } });
+    const r = await runSection(call(noticeMatter()) as unknown as Parameters<typeof runSection>[0], deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.demandAdded).toBeUndefined();
+    expect(r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs).toHaveLength(1);
+  });
+});

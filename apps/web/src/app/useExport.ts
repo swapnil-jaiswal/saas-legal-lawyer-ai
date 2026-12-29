@@ -283,6 +283,10 @@ export const useExport = (o: ExportOptions): ExportState => {
       if (open > 0) return t(open === 1 ? 'workspace.export.citation_question_one' : 'workspace.export.citation_question_many',
         { count: open });
     }
+    if (id === 'cheque_demand_unclear') return t('export_panel.message.cheque_demand_unclear');
+    if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail[0] === 'enter_cheque_amount') {
+      return t('export_panel.message.enter_cheque_amount');
+    }
     if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 2) {
       return t('export_panel.message.cheque_demand_other', { cheque: String(item.detail[0] ?? ''),
         other: String(item.detail[1] ?? '') });
