@@ -169,13 +169,16 @@ export const SectionsScreen = ({
   const t = useT();
   const draftBasisId = useId();
   const oneBasis = oneBasisOfSections(sections);
-  // Every paragraph the draft-wide choice covers: those in a section that asks for a basis and that state none of
-  // their own. The catalogue names the same section in several definitions, so the sections are gathered once by id
-  // before their paragraphs are read. Its full text is shown beside the choice so the advocate can confirm the basis
-  // with the deponent.
+  // Catalogue order is the order on the page: filter, never sort. The same section key appears in many definitions,
+  // so the open paper's own specs are the ones the screen reads below.
+  const shown = catalogue.filter((spec) => spec.document === document);
+  // Every paragraph the draft-wide choice covers: those in a section of the open paper that asks for a basis and
+  // that state none of their own. The catalogue names the same section in several definitions, so the sections are
+  // gathered once by id before their paragraphs are read. Its full text is shown beside the choice so the advocate
+  // can confirm the basis with the deponent.
   const covered = oneBasis === null ? [] : (() => {
     const asking = new Map<string, SectionSpec>();
-    for (const spec of catalogue) {
+    for (const spec of shown) {
       if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
       asking.set(spec.id, spec);
     }
@@ -199,8 +202,6 @@ export const SectionsScreen = ({
   // A document choice the workspace sends carries its own label, which is data and is never translated.
   const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
     ('labelKey' in entry ? t(entry.labelKey) : entry.label);
-  // Catalogue order is the order on the page: filter, never sort.
-  const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   // The words of the last answer, set once after each press of the check.
   const pressed = useRef(false);
