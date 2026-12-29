@@ -93,19 +93,67 @@ const readRawQuestions = (raw: unknown): { text: string }[] | null => {
 // from the order)', '(वर्ष आदेश से लिया गया)' — is no part of the event. It is taken out when the answer is read in so
 // it can never print, while a bracket that tells the event ('(Annexure 2)', '(in 2031 the post was abolished)',
 // '(year 2031 batch)') stays.
-// A bracket is a year note only when it names the year itself — 'year', 'वर्ष', 'सन्' or a four-digit year — and says
-// where it came from; a bracket about the event or the amount holds no year word and stays.
-const YEAR_NOTE_YEAR = /\byear\b|वर्ष|सन्/u
-const YEAR_NOTE_NUMBER = /(?<![\d./-])\d{4}(?![\d./-])/u
-const YEAR_NOTE_SOURCE = /\b(?:material|order|orders|quote|quotation|text|record|records|document|documents|notice|paper|papers|pleading|pleadings|judg?ments?|annexure|file|source|reply|petition|affidavit|statement|plaint)\b|सामग्री|आदेश|उद्धरण|पाठ|रिकॉर्ड|दस्तावेज़|दस्तावेज|नोटिस|कागज़|कागज|अभिलेख|याचिका|शपथपत्र/u
-const YEAR_NOTE_PHRASE = new RegExp([
-  String.raw`\b(?:stated|taken|derived|borrowed|inferred|read|sourced|drawn|given|added|supplied|mentioned|found|shown|noted)\b[^()]{0,28}\b(?:in|from|as per|according to|of)\b[^()]{0,20}\b(?:material|order|quote|quotation|text|record|document|notice|paper|pleading|judg?ments?|annexure|file|source)\b`,
-  String.raw`(?:सामग्री|आदेश|उद्धरण|पाठ|रिकॉर्ड|दस्तावेज़|दस्तावेज|नोटिस|कागज़|कागज|अभिलेख)[^()]{0,20}(?:से\s+लि|में\s+बताय|में\s+दि|में\s+उल्लि|के\s+अनुसार|से\s+लिय|से\s+प्रा)`,
-].join('|'), 'u')
+// A bracket is a year note only when it says nothing but where a year comes from: take out one year (1900 to 2200),
+// the word 'year' ('वर्ष', 'सन्'), a verb of saying or taking, and a source with its joining word ('in the notice',
+// 'from the order', 'आदेश से'), and no word may be left but an article. A bracket that still holds any other word —
+// 'for Rs 5000 given in the notice', 'the 2031 sale mentioned in the order', '2031 batch stated in the order' — tells
+// the event or the amount and stays.
+const YEAR_NOTE_ARTICLES = new Set(['the', 'a', 'an'])
+const YEAR_NOTE_YEARS = new Set(['year', 'वर्ष', 'सन्'])
+const YEAR_NOTE_CONNECTORS = new Set([
+  'in', 'from', 'by', 'of', 'to', 'as', 'per', 'according', 'into', 'through',
+  'से', 'में', 'के', 'का', 'की', 'द्वारा', 'अनुसार',
+])
+const YEAR_NOTE_VERBS = new Set([
+  'stated', 'taken', 'derived', 'borrowed', 'inferred', 'read', 'sourced', 'drawn', 'given', 'added', 'supplied',
+  'mentioned', 'found', 'shown', 'noted', 'obtained', 'secured', 'recorded', 'written', 'printed', 'cited', 'quoted',
+  'picked', 'adopted', 'assumed', 'entered', 'seen', 'appearing', 'appears', 'occurring', 'occurs',
+  'was', 'were', 'is', 'are', 'be', 'been', 'being', 'has', 'have', 'had',
+  'बताया', 'लिया', 'लिय', 'ली', 'दिया', 'दी', 'उल्लिखित', 'लिखा', 'कहा', 'निकाला', 'प्राप्त', 'उद्धृत', 'दर्ज', 'साभार',
+  'किया', 'बताई',
+  'गया', 'गई', 'गए', 'है', 'हैं', 'हूँ', 'हुआ', 'हुई', 'हुए', 'था', 'थी', 'थे',
+])
+const YEAR_NOTE_SOURCES = new Set([
+  'material', 'order', 'orders', 'quote', 'quotation', 'text', 'record', 'records', 'document', 'documents', 'notice',
+  'paper', 'papers', 'pleading', 'pleadings', 'judgment', 'judgments', 'judgement', 'judgements', 'annexure', 'file',
+  'source', 'reply', 'petition', 'affidavit', 'statement', 'plaint', 'letter', 'letters', 'cheque', 'cheques', 'deed',
+  'deeds', 'agreement', 'agreements', 'bill', 'bills', 'invoice', 'invoices', 'receipt', 'receipts', 'report', 'reports',
+  'application', 'applications', 'complaint', 'complaints', 'email', 'emails',
+  'सामग्री', 'आदेश', 'उद्धरण', 'पाठ', 'रिकॉर्ड', 'दस्तावेज़', 'दस्तावेज', 'नोटिस', 'कागज़', 'कागज', 'अभिलेख', 'याचिका',
+  'शपथपत्र', 'पत्र', 'चेक', 'रिपोर्ट', 'बिल', 'रसीद', 'समझौता',
+])
+const YEAR_NOTE_NUMBER = /(?<![\d./-])\d{4}(?![\d./-])/gu
 
-const isYearNote = (inner: string): boolean =>
-  ((YEAR_NOTE_YEAR.test(inner) || YEAR_NOTE_NUMBER.test(inner)) && YEAR_NOTE_PHRASE.test(inner))
-  || (YEAR_NOTE_YEAR.test(inner) && YEAR_NOTE_SOURCE.test(inner))
+const isYearNote = (inner: string): boolean => {
+  const plain = plainForReading(inner)
+  const years: string[] = []
+  const rest = plain.replace(YEAR_NOTE_NUMBER, (run) => {
+    const value = Number(run)
+    if (value < FIRST_PLAUSIBLE_YEAR || value > LAST_PLAUSIBLE_YEAR) return run
+    years.push(run)
+    return ' '
+  })
+  if (years.length > 1) return false
+  let yearWords = 0
+  let verbs = 0
+  let sources = 0
+  // A Devanagari vowel sign or virama is a mark, not a letter, so a mark stays inside its word.
+  const tokens = rest.split(/[^\p{L}\p{N}\p{M}]+/u).filter((token) => token !== '')
+  for (let at = 0; at < tokens.length; at += 1) {
+    const word = (tokens[at] ?? '').toLowerCase()
+    if (YEAR_NOTE_ARTICLES.has(word)) continue
+    if (YEAR_NOTE_YEARS.has(word)) { yearWords += 1; continue }
+    if (YEAR_NOTE_VERBS.has(word)) { verbs += 1; continue }
+    if (YEAR_NOTE_SOURCES.has(word)) { sources += 1; continue }
+    if (YEAR_NOTE_CONNECTORS.has(word)) continue
+    // 'the case file' names one source; 'case' alone anywhere else is a word of the event and keeps the bracket.
+    if (word === 'case' && (tokens[at + 1] ?? '').toLowerCase() === 'file') { at += 1; sources += 1; continue }
+    // 'नोट किया' is the Hindi of 'noted'; 'नोट' alone (a note) is a word of the event.
+    if (word === 'नोट' && (tokens[at + 1] ?? '').toLowerCase() === 'किया') { at += 1; verbs += 1; continue }
+    return false
+  }
+  return years.length + yearWords > 0 && sources > 0 && (verbs > 0 || yearWords > 0)
+}
 
 /** The text with any note in brackets about where a year came from taken out; any other words are left as they stand. */
 export const withoutYearNote = (text: string): string => {

@@ -29,6 +29,14 @@ describe('a bracket about where the year came from is taken out when the answer 
     'आदेश पारित हुआ (वर्ष आदेश से लिया गया)',
     'आदेश पारित हुआ (वर्ष आदेश में उल्लिखित)',
     'आदेश पारित हुआ (आदेश से लिया गया वर्ष)',
+    'The order was passed (year from the letter)',
+    'The order was passed (2031 mentioned in the cheque)',
+    'The order was passed (year recorded in the notice)',
+    'The order was passed (year was stated in the notice)',
+    'The order was passed (1900, taken from the order)',
+    'The order was passed (as 2200 stated in the notice)',
+    'आदेश पारित हुआ (वर्ष पत्र में बताया गया है)',
+    'आदेश पारित हुआ (२०३१ चेक में उल्लिखित)',
   ]
   it.each(go)('takes it out of "%s"', (event) => {
     const out = read(event)
@@ -72,6 +80,15 @@ describe('a bracket that belongs to the event stays as written', () => {
     'The cheque amount (stated in the notice) was fifty thousand rupees.',
     'The cheque amount was fifty thousand rupees (amount noted in the order).',
     'The notice was served (as stated in the notice).',
+    'The cheque was issued (for Rs 5000 given in the notice) to the company.',
+    'The land was sold (the 2031 sale mentioned in the order).',
+    'The order was passed (2031 batch stated in the order).',
+    'The order was passed (year 5000 stated in the order).',
+    'The order was passed (year 1899 stated in the order).',
+    'The order was passed (year 2201 stated in the order).',
+    'The order was passed (year 2031 or 2032 stated in the order).',
+    'The order was passed (order of 2031).',
+    'The order was passed (year stated in the sale notice).',
   ]
   it.each(stay)('keeps "%s"', (event) => {
     expect(read(event)).toBe(event)
