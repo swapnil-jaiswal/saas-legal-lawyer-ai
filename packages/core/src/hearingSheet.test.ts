@@ -606,3 +606,126 @@ describe('the court and number a paper asks for as its own questions', () => {
     expect([sheet.court, sheet.caseNumber]).toEqual(['High Court', ''])
   })
 })
+
+describe('the hearing sheet for an ordinary matter', () => {
+  const authorityOf = (id: string, title: string, citation: string, paragraph?: string) => ({
+    authority: { id, ikDocId: '', title, citation, court: '', date: null, fetchedAt: '' },
+    source: 'search', addedAt: '', identity: 'pending', passages: [],
+    ...(paragraph === undefined ? {} : { manualConfirmation: { authorityId: id, paragraphNumber: paragraph, sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }),
+  })
+  const matter = {
+    docTypeId: 'petition',
+    parties: [
+      party('p1', 'petitioner', 'Asha Verma', { order: 1 }),
+      party('p2', 'petitioner', 'Dev Verma', { order: 2 }),
+      party('p3', 'respondent', 'Bhanu Rao', { order: 3 }),
+      party('p4', 'respondent', 'Chand Iqbal', { order: 4 }),
+    ],
+    caseDetails: { court: 'Invented High Court', caseNumber: 'WP 44 of 2030', counselFor: 'the petitioners' },
+    impugnedOrder: { text: 'Long words.', date: '2030-02-02', authority: 'Invented Board', reference: 'R-4' },
+    annexures: [
+      { id: 'x1', label: 'P-1', description: 'Impugned order dated 2 February 2030', date: null, attached: true, scanned: false },
+    ] as Annexure[],
+    chronology: [
+      row('c1', '2030-02-02', { dateText: '2 February 2030', event: 'Impugned order passed.', annexureId: 'x1' }),
+      row('c2', '2030-03-10', { dateText: '10 March 2030', event: 'Stay application moved.' }),
+    ],
+    sections: {
+      prayer: sec('prayer', ['Quash the impugned order.', 'Direct the respondent to restore the service.']),
+    },
+    authorities: [
+      authorityOf('au1', 'Asha v. Bhanu', 'Invented Reports 1', '7'),
+      authorityOf('au2', 'Chand v. Dev', 'Invented Reports 2'),
+      authorityOf('au3', 'Ela v. Farid', 'Invented Reports 3'),
+    ],
+    stay: { sought: true, interimRelief: 'Stay the operation of the impugned order until the next hearing.' },
+    diary: [
+      entry('h1', '2030-03-10', 'Time granted to file a reply.', { courtOrJudge: 'Court 4', nextDate: '2030-05-05',
+        createdAt: '2030-03-10T10:00:00.000Z', updatedAt: '2030-03-10T10:00:00.000Z' }),
+      entry('h2', '2030-05-05', 'Stay granted until the next hearing.', { courtOrJudge: 'Court 4', nextDate: '2030-06-20',
+        createdAt: '2030-05-05T10:00:00.000Z', updatedAt: '2030-05-05T10:00:00.000Z' }),
+    ],
+  }
+  const sheet = hearingSheet(input(matter as never, { title: 'Writ Petition No. 44 of 2030', nextDate: '2030-05-05' }))
+
+  it('keeps every field the sheet returns for the ordinary matter', () => {
+    expect(sheet).toEqual({
+      title: 'Writ Petition No. 44 of 2030',
+      sides: { first: ['Asha Verma', 'Dev Verma'], second: ['Bhanu Rao', 'Chand Iqbal'] },
+      court: 'Invented High Court',
+      caseNumber: 'WP 44 of 2030',
+      counselFor: 'the petitioners',
+      nextDate: '2030-06-20',
+      lastOrder: { date: '2030-05-05', text: 'Stay granted until the next hearing.', court: 'Court 4' },
+      impugned: { date: '2030-02-02', authority: 'Invented Board', reference: 'R-4' },
+      dates: [
+        { id: 'c1', dateText: '2 February 2030', event: 'Impugned order passed.', annexure: 'P-1' },
+        { id: 'c2', dateText: '10 March 2030', event: 'Stay application moved.', annexure: null },
+      ],
+      relief: 'Quash the impugned order.\nDirect the respondent to restore the service.',
+      reliefNote: '',
+      interim: 'Stay the operation of the impugned order until the next hearing.',
+      interimNote: '',
+      annexures: [{ label: 'P-1', description: 'Impugned order dated 2 February 2030' }],
+      authorities: [
+        { title: 'Asha v. Bhanu', citation: 'Invented Reports 1', paragraph: '7' },
+        { title: 'Chand v. Dev', citation: 'Invented Reports 2', paragraph: '' },
+        { title: 'Ela v. Farid', citation: 'Invented Reports 3', paragraph: '' },
+      ],
+      missing: [],
+    })
+  })
+
+  it('keeps the plain lines of the ordinary sheet in English and in Hindi', () => {
+    const english = [
+      'Writ Petition No. 44 of 2030',
+      'Asha Verma, Dev Verma versus Bhanu Rao, Chand Iqbal',
+      'Court: Invented High Court',
+      'Case number: WP 44 of 2030',
+      'Counsel for: the petitioners',
+      'Next date: 20.06.2030',
+      'Last order: 05.05.2030, Court 4, Stay granted until the next hearing.',
+      'Impugned order: 02.02.2030, Invented Board, R-4',
+      'Relief sought',
+      'Quash the impugned order.',
+      'Direct the respondent to restore the service.',
+      'Interim relief',
+      'Stay the operation of the impugned order until the next hearing.',
+      'Key dates',
+      '2 February 2030: Impugned order passed. (P-1)',
+      '10 March 2030: Stay application moved.',
+      'Annexures',
+      'P-1: Impugned order dated 2 February 2030',
+      'Judgments',
+      'Asha v. Bhanu, Invented Reports 1, paragraph 7',
+      'Chand v. Dev, Invented Reports 2',
+      'Ela v. Farid, Invented Reports 3',
+    ].join('\n')
+    expect(hearingSheetText(sheet, en)).toBe(english)
+    const hindi = [
+      'Writ Petition No. 44 of 2030',
+      'Asha Verma, Dev Verma बनाम Bhanu Rao, Chand Iqbal',
+      'न्यायालय: Invented High Court',
+      'मुकदमा संख्या: WP 44 of 2030',
+      'किसकी ओर से अधिवक्ता: the petitioners',
+      'अगली तारीख: 20.06.2030',
+      'पिछला आदेश: 05.05.2030, Court 4, Stay granted until the next hearing.',
+      'आक्षेपित आदेश: 02.02.2030, Invented Board, R-4',
+      'माँगी गई राहत',
+      'Quash the impugned order.',
+      'Direct the respondent to restore the service.',
+      'अंतरिम राहत',
+      'Stay the operation of the impugned order until the next hearing.',
+      'मुख्य तारीखें',
+      '2 February 2030: Impugned order passed. (P-1)',
+      '10 March 2030: Stay application moved.',
+      'संलग्नक',
+      'P-1: Impugned order dated 2 February 2030',
+      'निर्णय',
+      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7',
+      'Chand v. Dev, Invented Reports 2',
+      'Ela v. Farid, Invented Reports 3',
+    ].join('\n')
+    expect(hearingSheetText(sheet, hiT)).toBe(hindi)
+  })
+})
