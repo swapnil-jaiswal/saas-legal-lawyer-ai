@@ -80,4 +80,58 @@ describe('a signatory who acts in an office', () => {
     expect(deponent?.signingAs).toBe('guardian')
     expect(deponent?.signingFor).toBe('Zorvan Minor')
   })
+
+  it('prints the office when the petitioner signs through a guardian on an ordinary petition', () => {
+    const m: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane', signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('r1', 'respondent', 1, 'Mirel Tandakar'),
+      ],
+      caseDetails: { deponent: 'Ram Prakash' },
+    }
+    expect(texts(run('deponent_signature', m).blocks)).toEqual(['Ram Prakash (guardian of the minor Zorvan Minor)'])
+    const opening = texts(run('affidavit_opening', m).blocks)
+    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
+  })
+
+  it.each([
+    ['parentage', 'Ram Prakash S/o Invented Father'],
+    ['a title', 'Shri Ram Prakash'],
+  ])('finds the office when Case Details holds the deponent name with %s', (_kind, printed) => {
+    const m: MatterBodyV1 = {
+      ...matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+      caseDetails: { deponent: printed },
+    }
+    expect(texts(run('deponent_signature', m, { deponent: printed }).blocks))
+      .toEqual([`${printed} (guardian of the minor Zorvan Minor)`])
+    const opening = texts(run('affidavit_opening', m, { deponent: printed }).blocks)
+    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
+  })
+
+  it('finds the office when Case Details holds an older spelling kept in the party aliases', () => {
+    const m: MatterBodyV1 = {
+      ...matter({ signingAs: 'attorney' }),
+      parties: [
+        party('p1', 'petitioner', 1, 'Ram Prakash'),
+        party('r1', 'respondent', 1, 'Mirel Tandakar'),
+        party('d1', 'deponent', 2, 'Ram Prakash Verma', { aliases: ['Ram Prakash'],
+          signingAs: 'attorney' }),
+      ],
+      caseDetails: { deponent: 'Ram Prakash' },
+    }
+    expect(texts(run('deponent_signature', m, { deponent: 'Ram Prakash' }).blocks))
+      .toEqual(['Ram Prakash (attorney)'])
+  })
+
+  it('falls back to the single party that has signingAs set when no name matches', () => {
+    const m: MatterBodyV1 = {
+      ...matter({ signingAs: 'next_friend' }),
+      caseDetails: { deponent: 'Asha Imaginary' },
+    }
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
+      .toEqual(['Asha Imaginary (next friend)'])
+  })
 })

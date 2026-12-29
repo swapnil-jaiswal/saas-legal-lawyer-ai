@@ -396,47 +396,43 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
               />
             </div>
           ))}
-          {party.role === 'deponent' ? (
-            <>
-              <div style={fieldStyle}>
-                <label style={labelStyle} htmlFor={`${roleId}-signing-as`}>
-                  {t('parties.register.signing_as')}
-                </label>
-                <select
-                  id={`${roleId}-signing-as`}
-                  style={controlStyle}
-                  value={party.signingAs ?? ''}
-                  aria-describedby={`${roleId}-signing-hint`}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value === '') onPatch({ signingAs: undefined, signingFor: undefined });
-                    else onPatch({ signingAs: value as NonNullable<Party['signingAs']> });
-                  }}
-                >
-                  <option value="">{t('parties.register.signing_as_none')}</option>
-                  <option value="guardian">{t('parties.register.signing_as_guardian')}</option>
-                  <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option>
-                  <option value="attorney">{t('parties.register.signing_as_attorney')}</option>
-                </select>
-                <span className="muted" style={labelStyle} id={`${roleId}-signing-hint`}>
-                  {t('parties.register.signing_hint')}
-                </span>
-              </div>
-              {party.signingAs === 'guardian' ? (
-                <div style={fieldStyle}>
-                  <label style={labelStyle} htmlFor={`${roleId}-signing-for`}>
-                    {t('parties.register.signing_for')}
-                  </label>
-                  <input
-                    id={`${roleId}-signing-for`}
-                    style={controlStyle}
-                    type="text"
-                    value={party.signingFor ?? ''}
-                    onChange={(event) => onPatch({ signingFor: event.target.value })}
-                  />
-                </div>
-              ) : null}
-            </>
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={`${roleId}-signing-as`}>
+              {t('parties.register.signing_as')}
+            </label>
+            <select
+              id={`${roleId}-signing-as`}
+              style={controlStyle}
+              value={party.signingAs ?? ''}
+              aria-describedby={`${roleId}-signing-hint`}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === '') onPatch({ signingAs: undefined, signingFor: undefined });
+                else onPatch({ signingAs: value as NonNullable<Party['signingAs']> });
+              }}
+            >
+              <option value="">{t('parties.register.signing_as_none')}</option>
+              <option value="guardian">{t('parties.register.signing_as_guardian')}</option>
+              <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option>
+              <option value="attorney">{t('parties.register.signing_as_attorney')}</option>
+            </select>
+            <span className="muted" style={labelStyle} id={`${roleId}-signing-hint`}>
+              {t('parties.register.signing_hint')}
+            </span>
+          </div>
+          {party.signingAs === 'guardian' ? (
+            <div style={fieldStyle}>
+              <label style={labelStyle} htmlFor={`${roleId}-signing-for`}>
+                {t('parties.register.signing_for')}
+              </label>
+              <input
+                id={`${roleId}-signing-for`}
+                style={controlStyle}
+                type="text"
+                value={party.signingFor ?? ''}
+                onChange={(event) => onPatch({ signingFor: event.target.value })}
+              />
+            </div>
           ) : null}
         </Fold>
 
