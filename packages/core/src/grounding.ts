@@ -89,6 +89,32 @@ const readRawQuestions = (raw: unknown): { text: string }[] | null => {
   return questions
 }
 
+// A bracket the model writes about where it took a year from — '(year stated in the material as 2031)', '(year taken
+// from the order)', '(वर्ष आदेश से लिया गया)' — is no part of the event. It is taken out when the answer is read in so
+// it can never print, while a bracket that tells the event ('(Annexure 2)', '(in 2031 the post was abolished)',
+// '(year 2031 batch)') stays.
+const YEAR_NOTE_WORD = /\byear\b|वर्ष|साल/u
+const YEAR_NOTE_SOURCE = /\b(?:material|order|orders|quote|quotation|text|record|records|document|documents|notice|paper|papers|pleading|pleadings|judg?ments?|annexure|file|source|reply|petition|affidavit|statement|plaint)\b|सामग्री|आदेश|उद्धरण|पाठ|रिकॉर्ड|दस्तावेज़|दस्तावेज|नोटिस|कागज़|कागज|अभिलेख|याचिका|शपथपत्र/u
+const YEAR_NOTE_PHRASE = new RegExp([
+  String.raw`\b(?:stated|taken|derived|borrowed|inferred|read|sourced|drawn|given|added|supplied|mentioned|found|shown|noted)\b[^()]{0,28}\b(?:in|from|as per|according to|of)\b[^()]{0,20}\b(?:material|order|quote|quotation|text|record|document|notice|paper|pleading|judg?ments?|annexure|file|source)\b`,
+  String.raw`(?:सामग्री|आदेश|उद्धरण|पाठ|रिकॉर्ड|दस्तावेज़|दस्तावेज|नोटिस|कागज़|कागज|अभिलेख)[^()]{0,20}(?:से\s+लि|में\s+बताय|में\s+दि|में\s+उल्लि|के\s+अनुसार|से\s+लिय|से\s+प्रा)`,
+].join('|'), 'u')
+
+const isYearNote = (inner: string): boolean =>
+  YEAR_NOTE_PHRASE.test(inner) || (YEAR_NOTE_WORD.test(inner) && YEAR_NOTE_SOURCE.test(inner))
+
+/** The text with any note in brackets about where a year came from taken out; any other words are left as they stand. */
+export const withoutYearNote = (text: string): string => {
+  let changed = false
+  const stripped = text.replace(/\(\s*([^()]*?)\s*\)/gu, (whole, inner: string) => {
+    if (!isYearNote(inner)) return whole
+    changed = true
+    return ' '
+  })
+  if (!changed) return text
+  return stripped.replace(/[ \t]+/gu, ' ').replace(/\s+([.,;:!?।])/gu, '$1').trim()
+}
+
 export const parseExtractOutput: ParseExtractOutputFn = (raw) => {
   const value = asObject(raw)
   if (value === null) return null
@@ -100,7 +126,7 @@ export const parseExtractOutput: ParseExtractOutputFn = (raw) => {
     if (!isRecord(item)) return null
     if (typeof item.text !== 'string' || !isFilled(item.text)) return null
     if (typeof item.quote !== 'string' || !isFilled(item.quote)) return null
-    facts.push({ text: item.text, quote: item.quote })
+    facts.push({ text: withoutYearNote(item.text), quote: item.quote })
   }
 
   const rawChronology = value.chronology
@@ -111,7 +137,9 @@ export const parseExtractOutput: ParseExtractOutputFn = (raw) => {
     if (typeof item.dateText !== 'string' || !isFilled(item.dateText)) return null
     if (typeof item.event !== 'string' || !isFilled(item.event)) return null
     if (typeof item.quote !== 'string' || !isFilled(item.quote)) return null
-    chronology.push({ dateText: item.dateText, event: item.event, quote: item.quote })
+    const event = withoutYearNote(item.event)
+    if (!isFilled(event)) return null
+    chronology.push({ dateText: withoutYearNote(item.dateText), event, quote: item.quote })
   }
 
   const questions = readRawQuestions(value.questions)
@@ -486,6 +514,66 @@ const dateOpposesQuote = (dateText: string, quote: string): boolean => {
   const written = statedDates(dateText).flatMap((stated) => (stated.date === null ? [] : [stated.date]))
   if (written.length === 0) return false
   return !written.some((date) => holdsDate(quoted, date))
+}
+
+// ---- the date an extracted row gives in words, with its year from the same quote ---------------------------------
+const fullDateOf = (date: ParsedDate): string | null => {
+  const { day, month, year } = date
+  if (day === null || year === null || month < 1 || month > 12 || day < 1) return null
+  if (day > daysInMonth(month, year)) return null
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+const DEVA_DIGITS = /[\u0966-\u096F]/u
+const toDevaDigits = (text: string): string => text.replace(/[0-9]/g, (digit) => String.fromCharCode(0x0966 + Number(digit)))
+
+// A day, its month's name and its year as a person writes it, in the script the row was written in.
+const writtenFullDate = (day: number, month: number, year: number, like: string): string => {
+  const hindi = /[\u0900-\u097F]/u.test(like)
+  const deva = DEVA_DIGITS.test(like)
+  const word = (hindi ? MONTH_NAMES_HI[month - 1]?.[0] : MONTH_NAMES[month - 1]?.[0]) ?? ''
+  const name = hindi ? word : word.charAt(0).toUpperCase() + word.slice(1)
+  const digits = (value: number): string => (deva ? toDevaDigits(String(value)) : String(value))
+  return `${digits(day)} ${name} ${digits(year)}`
+}
+
+const YEARS_STANDING_ALONE = /(?<![\d./-])(\d{4})(?![\d./-])/gu
+const yearsStatedIn = (text: string): number[] => {
+  const years = new Set<number>()
+  for (const match of plainForReading(text).matchAll(YEARS_STANDING_ALONE)) {
+    const year = Number(match[1])
+    if (year >= 1000 && year <= 9999) years.add(year)
+  }
+  return [...years]
+}
+
+// The calendar date and the written date of an extracted row. A day and month written without a year take the one
+// year the quote gives, when it can mean only one; a quote that may mean two years fills nothing, and a row whose
+// date already reads whole keeps its words and only gains the calendar date the Date box needs.
+export const extractedDate = (dateText: string, quote: string): { dateText: string; date: string | null } => {
+  const iso = isoDay(dateText)
+  if (iso !== null) return { dateText, date: iso }
+  const stated = statedDates(dateText)
+  const dated = stated.filter((entry) => entry.date !== null && entry.date.day !== null && entry.date.month !== null)
+  if (dated.length !== 1) return { dateText, date: null }
+  const found = dated[0]?.date
+  if (found === undefined || found === null || found.day === null) return { dateText, date: null }
+  if (found.year !== null) {
+    const full = fullDateOf(found)
+    return full === null ? { dateText, date: null } : { dateText, date: full }
+  }
+  const quoteDates = datesInQuote(quote).filter((date) => date.day !== null && date.year !== null)
+  const years = new Set<number>(quoteDates.map((date) => date.year as number))
+  const quoteYears = years.size > 0 ? years : new Set<number>(yearsStatedIn(quote))
+  if (quoteYears.size !== 1) return { dateText, date: null }
+  const year = [...quoteYears][0] as number
+  if (yearsStatedIn(dateText).some((one) => one !== year)) return { dateText, date: null }
+  const namesThatDay = quoteDates.some((date) => date.day === found.day && date.month === found.month)
+    || statedDates(quote).some((entry) => entry.date !== null && entry.date.day === found.day && entry.date.month === found.month)
+  if (!namesThatDay) return { dateText, date: null }
+  const full = fullDateOf({ day: found.day, month: found.month, year })
+  if (full === null) return { dateText, date: null }
+  return { dateText: writtenFullDate(found.day, found.month, year, dateText), date: full }
 }
 
 const factDates = (texts: readonly string[]): ParsedDate[] =>
@@ -1262,10 +1350,11 @@ export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newI
         })
         continue
       }
+      const resolved = extractedDate(entry.dateText, entry.quote)
       chronology.push({
         id: newId(),
-        date: isoDay(entry.dateText),
-        dateText: entry.dateText,
+        date: resolved.date,
+        dateText: resolved.dateText,
         event: entry.event,
         factIds: [],
         annexureId: null,
