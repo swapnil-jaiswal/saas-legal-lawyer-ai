@@ -534,17 +534,30 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 }
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
-const quoteCount = (text: string): number =>
-  (text.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+const quoteCount = (text: string, open = false): number => {
+  // An inch mark behind a figure ("6\"", "12 \"") is no quotation mark.
+  let clean = text.replace(/(?<=[0-9\u0966-\u096F])\s*"/gu, '')
+  // A paragraph that opens with a curly quote inside an open quotation does not open a second one.
+  if (open) clean = clean.replace(/^\s*“/u, '')
+  return (clean.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+}
 
 const leavesQuoteOpen = (line: string, open: boolean): boolean =>
-  ((open ? 1 : 0) + quoteCount(line)) % 2 === 1
+  ((open ? 1 : 0) + quoteCount(line, open)) % 2 === 1
+
+// A heading of the paper, where an open quotation ends at the latest.
+const isHeadingLine = (line: string): boolean => {
+  const text = line.trim()
+  if (text === '' || isNumberedParagraph(text)) return false
+  if (/^(?:verification|prayer|synopsis|grounds|facts|contents?|affidavit|सत्यापन|प्रार्थना|आधार|संक्षिप्त\s+विवरण)\b/iu.test(text)) return true
+  return /\p{L}/u.test(text) && /[A-Z]/.test(text) && !/[a-z]/.test(text)
+}
 
 const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = false): boolean => {
   const hit = line.slice(at, end)
   if (!/^(?:\.(?:\s*\.){2,}|…)$/u.test(hit)) return false
   const before = line.slice(0, at)
-  const quotes = (openAtStart ? 1 : 0) + quoteCount(before)
+  const quotes = (openAtStart ? 1 : 0) + quoteCount(before, openAtStart)
   if (quotes % 2 === 1) return true
   const window = line.slice(Math.max(0, at - 40), at)
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
@@ -940,6 +953,7 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
   let quoteOpen = false
   editedLines.forEach((line, at) => {
+    if (quoteOpen && (isNumberedParagraph(line.display) || isHeadingLine(line.display))) quoteOpen = false
     findings.push(...blanksIn(line.display, quoteOpen, inSigningBlock(editedLines, at)))
     quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
   })
