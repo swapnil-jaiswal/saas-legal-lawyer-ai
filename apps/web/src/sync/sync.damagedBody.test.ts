@@ -149,14 +149,6 @@ describe.each(LOCAL_DAMAGE)("this device's own record with %s", (_name, body, re
     const copies = await others(a.store);
     expect(copies.map(words)).toEqual(readableContent ? [{ damagedBody: body }] : []);
   });
-
-  // A missing body with no Drive file holds nothing: it goes up empty (tested below).
-  it.skipIf(!readableContent)('is not uploaded when Drive holds no sound copy', async () => {
-    const shared = sharedDrive([]);
-    const a = await device(shared.drive, 'devA', [draft('d1', {}, body)]);
-    await expect(a.sync()).rejects.toThrow('1 skipped draft(s): d1');
-    expect(shared.files.size).toBe(0);
-  });
 });
 
 describe('an empty body an older version made from a damaged file', () => {
@@ -326,5 +318,47 @@ describe('a damaged text body here and a deletion elsewhere', () => {
     await a.sync();
     expect((await a.store.get('d1'))?.meta.deleted).toBe(true);
     expect((await others(a.store)).map(words)).toEqual(kept);
+  });
+});
+
+describe('words, empty bodies and deletions together', () => {
+  it('no device loses its words when only the sum of the others is ahead of the empty body', async () => {
+    const mine = { kind: 'matter', version: 1, note: 'words of A' };
+    const theirs = { kind: 'matter', version: 1, note: 'words of B' };
+    const shared = sharedDrive([at({ versions: { devA: 2, devB: 1 } }), at({ versions: { devA: 1, devB: 2 } }, theirs)]);
+    const a = await device(shared.drive, 'devA', [at({ versions: { devA: 2 } }, mine)]);
+    await settle(a);
+    const kept = [...shared.files.values()].map(words);
+    expect(kept).toContainEqual(mine);
+    expect(kept).toContainEqual(theirs);
+    expect(words(await a.store.get('d1'))).not.toEqual({});
+  });
+
+  it('a newer deletion leaves no copy of the words it had seen or of others', async () => {
+    const shared = sharedDrive([
+      at({ versions: { devA: 2 } }, WORDS), at({ versions: { devA: 3 } }), at({ versions: { devA: 4, devB: 1 }, deleted: true }),
+    ]);
+    const b = await device(shared.drive, 'devB', [at({ versions: { devA: 1, devB: 1 } }, { kind: 'matter', version: 1, note: 'words of B' })]);
+    await settle(b);
+    expect((await b.store.get('d1'))?.meta.deleted).toBe(true);
+    expect(await others(b.store)).toEqual([]);
+  });
+
+  it('words that a deletion in Drive had seen do not come back into an empty draft', async () => {
+    const shared = sharedDrive([at({ versions: { devA: 1, devB: 2 }, deleted: true }), at({ versions: { devA: 2 }, title: 'Renamed' })]);
+    const c = await device(shared.drive, 'devC', [at({ versions: { devA: 1, devB: 1 } }, WORDS)]);
+    await settle(c);
+    expect((await c.store.all()).map(words)).not.toContainEqual(WORDS);
+    expect([...shared.files.values()].map(words)).not.toContainEqual(WORDS);
+  });
+});
+
+// A missing body with no Drive file holds nothing: it goes up empty (tested below).
+describe.each([['a number', 7], ['an empty list', []], ['text', 'kept as text']])('a record here with %s and no sound copy in Drive', (_name, body) => {
+  it('is not uploaded', async () => {
+    const shared = sharedDrive([]);
+    const a = await device(shared.drive, 'devA', [draft('d1', {}, body)]);
+    await expect(a.sync()).rejects.toThrow('1 skipped draft(s): d1');
+    expect(shared.files.size).toBe(0);
   });
 });
