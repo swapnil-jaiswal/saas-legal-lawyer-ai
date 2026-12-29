@@ -217,6 +217,6 @@ describe('the same results on 200 seeded drafts', () => {
     // without a template" and 052732b2 "Notes keep their paragraph numbers": a note's place names the paragraph's
     // printed label (Grounds, paragraph C) in place of its position (Grounds, paragraph 3); every other value is
     // byte for byte the same.
-    expect((digest >>> 0).toString(16)).toBe('34dd44cc');
+    expect((digest >>> 0).toString(16)).toBe('a55ba4fa');
   }, 120000);
 });
