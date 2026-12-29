@@ -103,11 +103,16 @@ describe('cause-title side labels', () => {
       { docAnswers: { court: 'Invented Court', suit_number: 'Invented Suit 1' } }), 'injunction_application'));
     expect(injunctionEn).toContain('Plaintiff');
     expect(injunctionEn).toContain('Defendant');
-    for (const id of ['replication', 'evidence_affidavit']) {
+    for (const id of ['replication']) {
       const en = causeTexts(build(matter(id, 'en'), id));
       expect(en, id).toContain('…Petitioner(s)');
       expect(en, id).toContain('…Respondent(s)');
     }
+    // gf40: the evidence affidavit is a suit paper like the injunction application and prints Plaintiff and Defendant.
+    const evidenceEn = causeTexts(build(matter('evidence_affidavit', 'en',
+      { docAnswers: { court: 'Invented Court', suit_number: 'Invented Suit 1' } }), 'evidence_affidavit'));
+    expect(evidenceEn).toContain('Plaintiff');
+    expect(evidenceEn).toContain('Defendant');
     for (const id of ['injunction_application', 'replication', 'evidence_affidavit']) {
       const hi = causeTexts(build(matter(id, 'hi',
         { docAnswers: { court: 'काल्पनिक न्यायालय', suit_number: 'काल्पनिक वाद १' } }), id));

@@ -280,7 +280,8 @@ describe('Hindi buildDocument', () => {
     notice_ni_138: ['विधिक नोटिस'],
     replication: ['लिखित कथन का उत्तर', 'सत्यापन'],
     rejoinder: ['प्रत्युत्तर का उत्तर', 'पुनः उत्तर के समर्थन में शपथपत्र', 'सत्यापन'],
-    evidence_affidavit: ['शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
+    // gf40: the evidence affidavit prints its title heading (English until a translator confirms a Hindi one).
+    evidence_affidavit: ['EVIDENCE AFFIDAVIT', 'शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
       'शपथपत्र का समापन', 'सत्यापन'],
     first_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     second_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
@@ -390,12 +391,16 @@ describe('Hindi buildDocument', () => {
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
       notice_tpa_106: '406490b774ccf3a0de6ee72789295fe1c9fd0a6e3b89f68295d79a7a5455e841',
       notice_ni_138: '0b2d264fba9f828ac684f5bead66bb14873d2e2220a84b87d57d14ab7f08425b',
-      replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
+      // gf40: no bench line for a district court paper.
+      replication: '985aaa1f5ab28f1f175163217c7ad1032ced7037639643d45e13bea6309a470a',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
-      evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: '2f240a7d42fb994c5bba99ca96aedd9003f07b321fbf65cbf3e039cc6b6e2c11',
+      // gf40: title heading, court and suit number answers, Plaintiff and Defendant, no bench line.
+      evidence_affidavit: '73b8a0a7e0c7dee6363aa3728f1d481307351969716559d05da1388ba01ef2cb',
+      // gf40: no bench line for an appellate court below the High Court.
+      first_appeal: '381170cdd27548b835d32da58abad92defb3fc92ac4c7583a1c0beb50c539f76',
       second_appeal: '59376209f76c57f2d740d0f13e79307660fa4354e50555a9dbde3c0fe87fbd2b',
-      fafo: '65b3591f8a7aba6711ab3b43790fb23231a161ceb4284c6ab51284e5944c47a0',
+      // gf40: no bench line for an appellate court below the High Court.
+      fafo: '7a9903ace7054603524deac2b9cd137a1f3db78fb7a823828a5736c9d389967e',
       special_appeal: '0ae854121f6fbbc539e5f2311b27fd663921a972ec512746132b807111b31c5d',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.

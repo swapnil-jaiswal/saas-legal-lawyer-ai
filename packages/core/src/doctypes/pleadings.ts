@@ -68,8 +68,11 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1,
     id: 'evidence_affidavit',
-    title: 'Evidence affidavit',
-    family: 'affidavit', forum: 'district_court', confirmed: false, parent: null,
+    title: 'EVIDENCE AFFIDAVIT',
+    family: 'affidavit', forum: 'district_court', confirmed: false, parent: null, titleHeading: true,
+    // A suit paper, as the injunction application is: the cause title prints the court and the suit number the
+    // advocate types into the paper's own questions, and no bench line (a district court has no bench).
+    causeTitleQuestions: { court: 'court', suitNumber: 'suit_number' },
     parties: [{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' },
       { role: 'deponent', label: 'Witness' }],
     sections: [
@@ -92,6 +95,8 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
+      { key: 'court', label: 'Court', interviewKey: null },
+      { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null },
       { key: 'deponent_knowledge', label: 'How the deponent knows the facts', interviewKey: null },
     ],
     dateFields: [],

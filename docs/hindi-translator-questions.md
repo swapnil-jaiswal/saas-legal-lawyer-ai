@@ -12,6 +12,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | LEGAL NOTICE | Notice title heading | विधिक नोटिस — printed on a Hindi paper, translator: check | |
 | Subject: | Notice subject line | विषय: — printed on a Hindi paper, translator: check | |
 | MEMO OF APPEAL | Appeal title heading | अपील का ज्ञापन — printed on a Hindi paper, translator: check | |
+| EVIDENCE AFFIDAVIT | Evidence affidavit title heading | none — the English title prints on a Hindi paper until a translator confirms the Hindi word | |
 | COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |
 | Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |
 | Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |

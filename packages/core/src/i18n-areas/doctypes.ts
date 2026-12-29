@@ -50,7 +50,8 @@ export const doctypeWords: UiCatalogue = {
     en: 'Rejoinder to a replication',
     hi: 'पुनः उत्तर (Rejoinder to a replication)',
   },
-  'doctype.title.evidence_affidavit': { en: 'Evidence affidavit', hi: 'साक्ष्य शपथपत्र (Evidence affidavit)' },
+  // gf40: the printed paper title is EVIDENCE AFFIDAVIT (the catalogue's en names the title the paper prints).
+  'doctype.title.evidence_affidavit': { en: 'EVIDENCE AFFIDAVIT', hi: 'साक्ष्य शपथपत्र (Evidence affidavit)' },
   'doctype.title.first_appeal': { en: 'First appeal', hi: 'प्रथम अपील (First appeal)' },
   'doctype.title.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.title.fafo': { en: 'First appeal from order', hi: 'आदेश के विरुद्ध प्रथम अपील (First appeal from order)' },
@@ -220,6 +221,17 @@ export const doctypeWords: UiCatalogue = {
     hi: 'न्यायालय (Court)',
   },
   'doctype.question.injunction_application.suit_number': {
+    en: 'Suit number and date of filing',
+    hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',
+  },
+  // gf40: the evidence affidavit asks its own court and suit number, as the injunction application does.
+  // translator: check
+  'doctype.question.evidence_affidavit.court': {
+    en: 'Court',
+    hi: 'न्यायालय (Court)',
+  },
+  // translator: check
+  'doctype.question.evidence_affidavit.suit_number': {
     en: 'Suit number and date of filing',
     hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',
   },

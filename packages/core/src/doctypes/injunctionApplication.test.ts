@@ -656,7 +656,8 @@ describe('the forum and High Court leftovers', () => {
       notice_ni_138: '41724efc4a83f67dba264b84c77b509df876ccef048e08c864521bf66fa7ab27',
       replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
-      evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
+      // gf40: the evidence affidavit asks court and suit number as cause-title questions, prints its title and no bench.
+      evidence_affidavit: 'dd650ac7bf146a2e826f65e4ac31ef50c48d76ab04b19c1310474842660cbf10',
       first_appeal: '8d04c174981a894f0f87770ddbbbca182c63dea4192c14beb1caf884097b5b58',
       second_appeal: '88ef24e98c43bfac033f67aa0f8f52f644bbddc30680d7b309b63a78bc267273',
       fafo: '58c692f998dde763b1e6a01c6e23535b8f82380cd839ae7c8630f5946af177b9',
