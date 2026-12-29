@@ -115,6 +115,9 @@ describe('a reference to the verification paragraph of an old draft', () => {
     const cases: readonly (readonly [string, string])[] = [
       ['As sworn in paragraph {{para:v1}} above.', 'As sworn in paragraph the verification above.'],
       ['The paragraph {{para:v1}} says so.', 'The paragraph the verification says so.'],
+      ['See para.{{para:v1}} above.', 'See para. the verification above.'],
+      ['As sworn in paragraph {{para:v1}} above, the deponent राम said.',
+        'As sworn in paragraph the verification above, the deponent राम said.'],
       ['See {{para:v1}} of the verification.', 'See the verification.'],
     ]
     for (const [reply, expected] of cases) {

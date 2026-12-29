@@ -9,6 +9,7 @@ import type { AuthorityEntry } from './citations';
 import type { CitationRender, ExportRefsResult } from './export';
 import type { ResolveExportRefsFn } from './signatures45';
 import { BLANK_DETAIL } from './parts';
+import { splitSentences } from './sentences';
 
 const PARA_MARKER_SOURCE = '\\{\\{para:([A-Za-z0-9_-]+)\\}\\}';
 const MARKER_SOURCE = `${PARA_MARKER_SOURCE}|${CITE_MARKER_SOURCE}`;
@@ -73,6 +74,26 @@ const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAP
 // (Hindi "सत्यापन"), the id is reported in `unusual` so a note asks the advocate to read that sentence, and the
 // download is not stopped. No determiner is doubled and no raw mark or blank ever prints.
 export interface VerificationRefRewrite { readonly text: string; readonly unusual: readonly string[] }
+// The language of each sentence, so a Hindi name in an English sentence never makes the mark Hindi.
+interface SentenceSpan { readonly from: number; readonly to: number; readonly hindi: boolean }
+const sentenceSpans = (text: string): SentenceSpan[] => {
+  const spans: SentenceSpan[] = [];
+  let cursor = 0;
+  for (const sentence of splitSentences(text)) {
+    const at = text.indexOf(sentence, cursor);
+    if (at < 0) continue;
+    const to = at + sentence.length;
+    const piece = sentence;
+    const hindi = (piece.match(/[\u0900-\u097F]/gu) ?? []).length > (piece.match(/[A-Za-z]/gu) ?? []).length;
+    spans.push({ from: at, to, hindi });
+    cursor = to;
+  }
+  return spans;
+};
+const targetAt = (spans: readonly SentenceSpan[], offset: number): string => {
+  const span = spans.find((one) => offset >= one.from && offset < one.to);
+  return span?.hindi === true ? 'सत्यापन' : 'the verification';
+};
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
   let out = text.replace(
     /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
@@ -81,31 +102,39 @@ export const rewriteVerificationRefs = (text: string, isVerification: (id: strin
     /(?<![\p{L}\p{M}])(?:(?:इस|उक्त|कथित)\s+)?(सत्यापन)\s+(?:(?:के|का|की)\s+)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\s+\{\{para:([A-Za-z0-9_-]+)\}\}/gu,
     (whole: string, word: string, id: string) => (isVerification(id) ? word : whole));
   const unusual: string[] = [];
-  const hindi = /[\u0900-\u097F]/u.test(text);
-  const target = hindi ? 'सत्यापन' : 'the verification';
   // A mark with a verification phrase after it, with no paragraph word before it: the whole phrase becomes the
   // verification (never "the verification of the verification") and the sentence is reported.
-  out = out.replace(
-    /(?:(?:the\s+said\s+|the\s+|said\s+))?\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
-    (whole: string, id: string) => {
-      if (!isVerification(id)) return whole;
-      if (!unusual.includes(id)) unusual.push(id);
-      return target;
-    });
+  {
+    const spans = sentenceSpans(out);
+    out = out.replace(
+      /(?:(?:the\s+said\s+|the\s+|said\s+))?\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
+      (whole: string, id: string, offset: number) => {
+        if (!isVerification(id)) return whole;
+        if (!unusual.includes(id)) unusual.push(id);
+        return targetAt(spans, offset);
+      });
+  }
   // "the mark" with its own determiner directly before it: the determiner is taken too, so no word is doubled.
-  out = out.replace(/(?<![\p{L}\p{M}])(?:the\s+said\s+|the\s+|said\s+)\{\{para:([A-Za-z0-9_-]+)\}\}/giu,
-    (whole: string, id: string) => {
+  {
+    const spans = sentenceSpans(out);
+    out = out.replace(/(?<![\p{L}\p{M}])(?:the\s+said\s+|the\s+|said\s+)\{\{para:([A-Za-z0-9_-]+)\}\}/giu,
+      (whole: string, id: string, offset: number) => {
+        if (!isVerification(id)) return whole;
+        if (!unusual.includes(id)) unusual.push(id);
+        return targetAt(spans, offset);
+      });
+  }
+  // Any other mark of the verification, even one typed against the word before it: the mark alone is replaced.
+  {
+    const spans = sentenceSpans(out);
+    out = out.replace(/\{\{para:([A-Za-z0-9_-]+)\}\}/g, (whole: string, id: string, offset: number, full: string) => {
       if (!isVerification(id)) return whole;
       if (!unusual.includes(id)) unusual.push(id);
-      return target;
+      const before = full[offset - 1] ?? '';
+      const target = targetAt(spans, offset);
+      return /[\p{L}\p{M}.,;:!?]/u.test(before) ? ` ${target}` : target;
     });
-  // Any other mark of the verification, even one typed against the word before it: the mark alone is replaced.
-  out = out.replace(/\{\{para:([A-Za-z0-9_-]+)\}\}/g, (whole: string, id: string, offset: number, full: string) => {
-    if (!isVerification(id)) return whole;
-    if (!unusual.includes(id)) unusual.push(id);
-    const before = full[offset - 1] ?? '';
-    return /[\p{L}\p{M}]/u.test(before) ? ` ${target}` : target;
-  });
+  }
   return { text: out, unusual };
 };
 
