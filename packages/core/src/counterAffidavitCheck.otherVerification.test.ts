@@ -38,6 +38,8 @@ const rejoinder = (verification: string): string[] =>
   counterAffidavitVerificationWarnings(matter(verification, 'writ_rejoinder_affidavit'), 'writ_rejoinder_affidavit', tpl())
 const counter = (verification: string): string[] =>
   counterAffidavitVerificationWarnings(matter(verification, 'counter_affidavit'), 'counter_affidavit', tpl())
+const COUNTER_STALE = ['Preliminary submissions: 1-2', 'Para-wise reply to the writ petition: 3-4']
+const REJOINDER_STALE = ['Reply to the preliminary submissions: 1-2', 'Para-wise reply to the counter affidavit: 3-4']
 
 describe('another paper\'s or person\'s verification named before the paragraph word', () => {
   it('says nothing when the rejoinder names the counter affidavit\'s verification', () => {
@@ -53,5 +55,47 @@ describe('another paper\'s or person\'s verification named before the paragraph 
   it('says nothing when the counter affidavit names the petitioner\'s verification', () => {
     expect(counter('I deny the petitioner\'s verification paragraph 2.')).toEqual([])
     expect(counter('In the petitioner\'s verification, paragraph 2 is false.')).toEqual([])
+  })
+
+  it('says nothing when the counter affidavit names the petitioner\'s verification in Hindi', () => {
+    expect(counter('याचिकाकर्ता के सत्यापन का पैरा 2 सही नहीं है।')).toEqual([])
+  })
+
+  it('says nothing when the rejoinder names the respondent\'s or the petition\'s verification in Hindi', () => {
+    expect(rejoinder('प्रतिवादी के सत्यापन का पैरा 2 असत्य है।')).toEqual([])
+    expect(rejoinder('याचिका के सत्यापन का पैरा 2 असत्य है।')).toEqual([])
+  })
+})
+
+describe('this paper\'s own verification is still checked', () => {
+  it('warns about the counter affidavit\'s own verification named before the paragraph word', () => {
+    expect(counter('I deny the counter affidavit\'s verification paragraph 2.')).toEqual(COUNTER_STALE)
+    expect(counter('In the counter affidavit\'s verification, paragraph 2 is false.')).toEqual(COUNTER_STALE)
+    expect(counter('In the counter affidavit verification paragraph 2 is false.')).toEqual(COUNTER_STALE)
+  })
+
+  it('warns about the counter affidavit\'s own verification named after the paragraph word', () => {
+    expect(counter('Paragraph 2 of the verification of the counter affidavit is false.')).toEqual(COUNTER_STALE)
+    expect(counter('Paragraph 2 of the verification of the respondent is false.')).toEqual(COUNTER_STALE)
+  })
+
+  it('warns about the counter affidavit\'s own verification in Hindi', () => {
+    expect(counter('प्रतिवादी के सत्यापन का पैरा 2 सही नहीं है।')).toEqual(COUNTER_STALE)
+  })
+
+  it('warns about the rejoinder\'s own verification named before the paragraph word', () => {
+    expect(rejoinder('I deny the petitioner\'s verification paragraph 2.')).toEqual(REJOINDER_STALE)
+    expect(rejoinder('याचिकाकर्ता के सत्यापन का पैरा 2 असत्य है।')).toEqual(REJOINDER_STALE)
+  })
+})
+
+describe('another paper\'s or person\'s verification named after the paragraph word', () => {
+  it('says nothing when the rejoinder names the counter affidavit\'s verification', () => {
+    expect(rejoinder('I deny paragraph 2 of the verification in the counter affidavit.')).toEqual([])
+    expect(rejoinder('I deny paragraph 2 of the verification filed with the counter affidavit.')).toEqual([])
+  })
+
+  it('says nothing when the rejoinder names the respondent\'s verification', () => {
+    expect(rejoinder('I deny paragraph 2 of the verification signed by the respondent.')).toEqual([])
   })
 })

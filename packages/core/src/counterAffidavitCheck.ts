@@ -27,6 +27,8 @@ interface CheckedDocument {
   // Words that name this very document. They win over the other document's words.
   readonly ownAfter: RegExp | null;
   readonly ownBefore: RegExp | null;
+  // Another paper's or person's verification, worded for this document's own side.
+  readonly otherVerification: RegExp;
 }
 const COUNTER_AFTER = /^\s*(?:(?:of|in|under|from)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:(?:respondents?|opposite\s+part(?:y|ies))(?:['’]s?)?\s+)?|(?:के|की|का|में|से)\s+)?(?:counter(?:[\s-]+affidavits?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)(?![a-z])/i;
 const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?(?:['’]s?)?)?|(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
@@ -34,6 +36,18 @@ const COUNTER_BEFORE = /(?:\bcounter(?:[\s-]+affidavits?(?:['’]s?)?)?|(?:प�
 const OWN_AFTER = /^\s*(?:of|in)\s+(?:this|the\s+(?:present|instant))\s+(?:rejoinder(?:\s*\(\s*affidavit\s*\))?|affidavit)(?![a-z])/i;
 // "इस प्रत्युत्तर (शपथपत्र) के", "इस शपथपत्र में" and the like, before the paragraph word.
 const OWN_BEFORE = /इस\s+(?:प्रत्युत्तर(?:\s*\(?\s*शपथपत्र\s*\)?)?|शपथपत्र)\s*(?:के|में)\s*[:,:-]?\s*$/;
+// Another paper's or person's verification, named on either side of the word: "the verification of the petitioner",
+// "the petitioner's verification", "प्रति शपथ पत्र के सत्यापन". Each document lists the papers and persons that are
+// other to it, so words naming this paper or its deponent ("counter affidavit" and "respondent" in a counter
+// affidavit, "petitioner" in a rejoinder) are still checked against this paper's own verification.
+const VERIFIER_END = String.raw`(?![a-z\u0900-\u097F])`;
+const OTHER_PAPERS = String.raw`writ\s+petitions?|plaints?|complaints?|suits?|written\s+statements?|(?:रिट\s+)?याचिका`;
+const COUNTER_OTHER_VERIFIER = String.raw`petition(?:er|ers)?|opposite\s+part(?:y|ies)|${OTHER_PAPERS}|याचिकाकर्ता`;
+const REJOINDER_OTHER_VERIFIER = String.raw`counter(?:[\s-]+affidavits?)?|affidavits?|respondents?|opposite\s+part(?:y|ies)|${OTHER_PAPERS}|प्रतिवादी|(?:प्रति|जवाबी|काउंटर)\s*शपथ\s*पत्र`;
+const buildOtherVerification = (verifier: string): RegExp => new RegExp(
+  String.raw`(?:^\s+(?:(?:of|for|by|in|from)\s+|(?:filed|signed|sworn|made|given|submitted|verified)\s+(?:with|by|in|of|before)\s+)(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:${verifier})${VERIFIER_END}`
+  + String.raw`|(?<!this\s+)(?<!present\s+)(?:the\s+)?(?:${verifier})${VERIFIER_END}(?:['’]s)?\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$)`,
+  'i');
 const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
   ['counter_affidavit', {
     preliminaryKey: 'preliminary_submissions',
@@ -44,6 +58,7 @@ const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
     otherBefore: null,
     ownAfter: null,
     ownBefore: null,
+    otherVerification: buildOtherVerification(COUNTER_OTHER_VERIFIER),
   }],
   ['writ_rejoinder_affidavit', {
     preliminaryKey: 'rejoinder_preliminary',
@@ -54,6 +69,7 @@ const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
     otherBefore: COUNTER_BEFORE,
     ownAfter: OWN_AFTER,
     ownBefore: OWN_BEFORE,
+    otherVerification: buildOtherVerification(REJOINDER_OTHER_VERIFIER),
   }],
 ]);
 
@@ -81,13 +97,6 @@ const OTHER_PAPER = /^\s*(?:of|in)\s+(?:(?:the|a|an|his|her|their|said|aforesaid
 const BARE_REPLY = /^\s*(?:of|in|from)\s+(?:the\s+)?reply\b/i;
 // The verification keeps its own run, starting at 1, so "paragraph 2 of the verification" is not a narrative number.
 const VERIFICATION_AFTER = /^\s*(?:(?:of|in|from)\s+(?:(?:the|this|said|aforesaid)\s+)?verification\b|(?:इस\s+|उक्त\s+)?सत्यापन\s*(?:का|की|के|में|से))/i;
-// Another paper's or person's verification, named on either side of the word: "the verification of the petitioner",
-// "the petitioner's verification", "प्रति शपथ पत्र के सत्यापन".
-const OTHER_VERIFIER = String.raw`(?:counter(?:[\s-]+affidavits?)?|affidavits?|petition(?:er|ers)?|respondents?|opposite\s+part(?:y|ies)|writ\s+petitions?|plaints?|complaints?|suits?|written\s+statements?)(?![a-z])`;
-const OTHER_VERIFICATION = new RegExp(
-  String.raw`(?:^\s+(?:of|for|by)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?${OTHER_VERIFIER}`
-  + String.raw`|(?<!this\s+)(?<!present\s+)(?:(?:the\s+)?${OTHER_VERIFIER}(?:['’]s)?|(?:प्रति|जवाबी|काउंटर)\s*शपथ\s*पत्र)\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$)`,
-  'i');
 // The verification named before the paragraph word: "the verification paragraph 2", "सत्यापन के पैरा 2".
 const VERIFICATION_BEFORE = /(?:\bverification|सत्यापन)\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$/i;
 const DATE_THING = /^\s*(?:dated|on|w\.e\.f\.?|अंकित|दिनांक)\b/i;
@@ -180,8 +189,8 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
   else {
     const verificationAfter = VERIFICATION_AFTER.exec(after);
     const verificationBefore = VERIFICATION_BEFORE.exec(before);
-    if (verificationAfter !== null && OTHER_VERIFICATION.test(after.slice(verificationAfter[0].length))) return null;
-    if (verificationBefore !== null && OTHER_VERIFICATION.test(before.slice(0, verificationBefore.index))) return null;
+    if (verificationAfter !== null && checked.otherVerification.test(after.slice(verificationAfter[0].length))) return null;
+    if (verificationBefore !== null && checked.otherVerification.test(before.slice(0, verificationBefore.index))) return null;
     if (verificationAfter !== null || verificationBefore !== null) part = VERIFICATION;
   }
   return { spans, part };
