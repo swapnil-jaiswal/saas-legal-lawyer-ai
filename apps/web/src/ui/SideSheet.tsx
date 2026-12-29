@@ -11,6 +11,7 @@
 import { createContext, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { pushSheetEntry } from '../app/navHistory';
+import { isTopModalLayer, pushModalLayer } from './modalStack';
 import { useWide } from './useWide';
 import './sideSheet.css';
 
@@ -77,7 +78,6 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const inertedRef = useRef<HTMLElement[]>([]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const wide = useWide();
@@ -93,56 +93,44 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
     return pushSheetEntry(() => onCloseRef.current());
   }, [open, wide]);
 
-  // The element that held the focus before the sheet opened gets it back when the sheet closes or unmounts.
-  // This runs before the inert effect below: a browser blurs the focused element when its ancestor turns inert, so
-  // the opener must be read while it still holds the focus. A dialog already standing in front of the sheet keeps the
-  // focus: the sheet takes no opener from it and does not pull the focus away.
+  // On a wide screen the sheet is not a modal layer: its heading takes the focus and the opener gets it back when
+  // the sheet closes or unmounts. Below 1024 px the sheet joins the modal stack: only the top layer is reachable, the
+  // stack inerts everything behind the sheet, the heading takes the focus and the opener gets it back on close.
+  // The opener is read before the inert effect: a browser blurs the focused element when its ancestor turns inert,
+  // so the opener must be read while it still holds the focus.
   useEffect(() => {
     if (!open) return undefined;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const inFront = active !== null && active !== document.body
-      && sheetRef.current?.contains(active) !== true
-      && active.closest('[role="dialog"][aria-modal="true"]') !== null;
-    const opener = inFront ? null : active;
-    openerRef.current = opener;
+    openerRef.current = active;
     const bar = document.querySelector('.app-layout__header');
     const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
     setTop(Math.max(0, bottom));
-    if (!inFront) headingRef.current?.focus();
-    return () => {
-      // The background must be focusable again before the focus returns to the opener.
-      for (const element of inertedRef.current) element.removeAttribute('inert');
-      inertedRef.current = [];
-      if (opener !== null && document.contains(opener)) returnFocus(opener);
-      openerRef.current = null;
-    };
-  }, [open]);
-
-  // Below 1024 px everything behind the modal sheet is inert: every sibling branch from the sheet up to <body>.
-  // A branch that was already inert is left alone, and a modal dialog standing beside the sheet (a card in front of
-  // it) is not behind the sheet and stays as it is.
-  useEffect(() => {
-    if (!open || wide) return undefined;
+    if (wide) {
+      headingRef.current?.focus();
+      return () => {
+        if (active !== null && document.contains(active)) returnFocus(active);
+        openerRef.current = null;
+      };
+    }
     const sheet = sheetRef.current;
     if (sheet === null) return undefined;
-    const changed: HTMLElement[] = [];
-    let node: HTMLElement | null = sheet;
-    while (node !== null && node !== document.body && node.parentElement !== null) {
-      const parent: HTMLElement = node.parentElement;
-      for (const sibling of Array.from(parent.children)) {
-        if (sibling === node || !(sibling instanceof HTMLElement)) continue;
-        if (sibling.matches('[role="dialog"][aria-modal="true"]')) continue;
-        if (!sibling.hasAttribute('inert')) {
-          sibling.setAttribute('inert', '');
-          changed.push(sibling);
-        }
-      }
-      node = parent;
-    }
-    inertedRef.current = changed;
+    // A card or other modal dialog already holding the focus stands in front: this sheet opens behind it and comes
+    // to the top when that layer closes. A second sheet opens on top of the first.
+    const inFront = active !== null && active !== document.body
+      && active.closest('[role="dialog"][aria-modal="true"]') !== null
+      && active.closest('.side-sheet') === null;
+    const handle = pushModalLayer({
+      element: sheet,
+      heading: () => headingRef.current,
+      behindTop: inFront,
+      restoreFocus: (opener) => {
+        if (opener !== null && document.contains(opener)) returnFocus(opener);
+      },
+    });
+    openerRef.current = handle.opener();
     return () => {
-      for (const element of changed) element.removeAttribute('inert');
-      inertedRef.current = [];
+      handle.close();
+      openerRef.current = null;
     };
   }, [open, wide]);
 
@@ -176,6 +164,7 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
     const onKeyDown = (event: KeyboardEvent): void => {
       const sheet = sheetRef.current;
       if (sheet === null) return;
+      if (!wide && !isTopModalLayer(sheet)) return;
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && sheet.contains(active);
       if (event.key === 'Escape') {

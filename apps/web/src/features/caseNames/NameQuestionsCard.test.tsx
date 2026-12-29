@@ -332,8 +332,75 @@ describe('NameQuestionsCard', () => {
     expect(bg.closest('[inert]')).not.toBeNull();
     bg.focus();
     expect(document.activeElement).not.toBe(bg);
-    fireEvent.keyDown(bg, { key: 'Escape' });
+    // Escape with the focus on <body> (not inside the card) still closes it.
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(handlers.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing the card over an open preview sheet leaves the sheet in front, reachable and focused', () => {
+    const handlers = { onHide: vi.fn(), onLeave: vi.fn(), onHideAll: vi.fn(), onCancel: vi.fn() };
+    const onClose = vi.fn();
+    const view = render(
+      <UiLangProvider value="en">
+        <div>
+          <button type="button">Bg</button>
+          <NameQuestionsCard key="card" open={[KANWAL]} {...handlers} />
+          <SideSheet key="sheet" open title="Preview" closeLabel="Close" onClose={onClose}>
+            <button type="button">Confirm</button>
+          </SideSheet>
+        </div>
+      </UiLangProvider>,
+    );
+    const sheet = screen.getByRole('dialog', { name: 'Preview' });
+    view.rerender(
+      <UiLangProvider value="en">
+        <div>
+          <button type="button">Bg</button>
+          <SideSheet key="sheet" open title="Preview" closeLabel="Close" onClose={onClose}>
+            <button type="button">Confirm</button>
+          </SideSheet>
+        </div>
+      </UiLangProvider>,
+    );
+    const bg = screen.getByRole('button', { name: 'Bg' });
+    expect(bg.closest('[inert]')).not.toBeNull();
+    expect(sheet.closest('[inert]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Preview' })).toHaveFocus();
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Tab to a dialog standing in front of the card', () => {
+    const handlers = { onHide: vi.fn(), onLeave: vi.fn(), onHideAll: vi.fn(), onCancel: vi.fn() };
+    render(
+      <UiLangProvider value="en">
+        <div>
+          <button type="button">Bg</button>
+          <NameQuestionsCard open={[KANWAL]} {...handlers} />
+        </div>
+      </UiLangProvider>,
+    );
+    const front = document.createElement('div');
+    front.setAttribute('role', 'dialog');
+    front.setAttribute('aria-modal', 'true');
+    const front1 = document.createElement('button');
+    front1.textContent = 'Front1';
+    const front2 = document.createElement('button');
+    front2.textContent = 'Front2';
+    front.append(front1, front2);
+    document.body.appendChild(front);
+    front1.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab' && !event.defaultPrevented) front2.focus();
+    });
+    front1.focus();
+    expect(document.activeElement).toBe(front1);
+    const notCancelled = fireEvent.keyDown(front1, { key: 'Tab' });
+    expect(notCancelled).toBe(true);
+    expect(document.activeElement).toBe(front2);
+    expect(screen.getByRole('button', { name: 'Hide in this case: KANWAL' })).not.toHaveFocus();
+    front.remove();
   });
 
   it('says on the row that a left word is asked about again', () => {
