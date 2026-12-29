@@ -35,7 +35,7 @@ import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
-import { marginsForDocument, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
+import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -231,6 +231,7 @@ import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '@arzi/core/templ
 import {
   effectivePageValues, readDraftPageSettings, setOwnPageValue, withDraftPageSettings,
 } from '@arzi/core/pageSets';
+import { standardPageValues } from '@arzi/core/pageSettings';
 import {
   defaultStayTitleLines, readStayTitleOverride, stayTitlePlaceholdersFor, withStayTitleOverride,
 } from '@arzi/core/stayTitle';
@@ -1682,8 +1683,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
   // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
   // Once the advocate folds or unfolds it, that stands until the draft is closed.
-  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
-  const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
+  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(
+    () => (panelPages !== null || pageLibrary.sets.length > 0 ? true : null),
+  );
+  const pagePanelOpen = pagePanelChoice ?? (panelPages !== null || pageLibrary.sets.length > 0);
   // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
   // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
   // put the older stored margins back over the optimizer value the advocate just typed.
@@ -2351,7 +2354,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       edit(withDraftPageSettings(matter, next));
     } else if (next === null) {
       // Back to standard: the draft's own margins in DraftMeta are cleared with the body page settings, so the panel,
-      // the stored draft and the printed file all return to the standard values.
+      // the stored draft and the printed file all return to the standard values. The panel stays shown for the choice.
+      setPagePanelChoice(true);
       writeMargins(null);
       edit(withDraftPageSettings(matter, null));
     } else {
@@ -2359,6 +2363,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // the saved draft and the file all use the typed value. A return to the set's values (no own margin left in the
       // panel settings) clears the override so the set's or standard margins print again.
       const values = effectivePageValues(next);
+      const standardMm = pageStandard === null ? null : standardPageValues(pageStandard, paperSize);
       const marginKeys = ['topMm', 'bottomMm', 'leftMm', 'rightMm'] as const;
       const hasOwnMargin = marginKeys.some((key) => Object.prototype.hasOwnProperty.call(next.own, key));
       if (!hasOwnMargin) {
@@ -2367,14 +2372,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         const side = (key: typeof marginKeys[number]): number => {
           const shown = values[key];
           if (typeof shown === 'number') return mmToInches(shown);
+          // An emptied field means the standard value for that side, never the old DraftMeta override.
+          if (standardMm !== null) return mmToInches(standardMm[key]);
           const fallback = { topMm: 'topIn', bottomMm: 'bottomIn', leftMm: 'leftIn', rightMm: 'rightIn' } as const;
           return marginOverride[fallback[key]];
         };
         const wanted: MarginOverride = {
           topIn: side('topMm'), bottomIn: side('bottomMm'), leftIn: side('leftMm'), rightIn: side('rightMm'),
         };
-        if (wanted.topIn !== marginOverride.topIn || wanted.bottomIn !== marginOverride.bottomIn
-          || wanted.leftIn !== marginOverride.leftIn || wanted.rightIn !== marginOverride.rightIn) {
+        const overrideKeys = ['topIn', 'bottomIn', 'leftIn', 'rightIn'] as const;
+        const wantedValid = overrideKeys.every((key) => marginRangeProblem(wanted[key]) === null);
+        if (wantedValid && (wanted.topIn !== marginOverride.topIn || wanted.bottomIn !== marginOverride.bottomIn
+          || wanted.leftIn !== marginOverride.leftIn || wanted.rightIn !== marginOverride.rightIn)) {
           writeMargins(wanted);
         }
       }
@@ -2393,7 +2402,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     if (named === undefined || named.size === 'custom' || named.size === paperSize) return;
     setPaperSize(named.size);
     writePaperSize(named.size);
-  }, [edit, matter, paperSize, writePaperSize, marginOverride, writeMargins]);
+  }, [edit, matter, paperSize, writePaperSize, marginOverride, writeMargins, pageStandard]);
 
   // The stay application's title lines are edited for this draft only and stored with the matter body, the same
   // way page settings are; reset removes the key and the court default prints again.
