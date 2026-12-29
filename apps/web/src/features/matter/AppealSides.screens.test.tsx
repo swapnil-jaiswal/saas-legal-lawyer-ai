@@ -68,7 +68,7 @@ describe('side words on the screens', () => {
     } as unknown as DocTypeDefinition
     expect(en(roleLabelKeyFor('petitioner', revision))).toBe('Revisionist')
     expect(en(roleLabelKeyFor('respondent', revision))).toBe('Opposite party')
-    expect(hi(roleLabelKeyFor('petitioner', revision))).toBe('पुनर्विलोकनार्थी')
+    expect(hi(roleLabelKeyFor('petitioner', revision))).toBe('पुनरीक्षणकर्ता')
     expect(hi(roleLabelKeyFor('respondent', revision))).toBe('प्रत्यर्थी')
   })
 
