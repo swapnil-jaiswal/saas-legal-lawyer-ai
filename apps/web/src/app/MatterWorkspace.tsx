@@ -1486,11 +1486,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
   // register holds is not sent.
+  const holdForAnswer = useRef<() => void>(() => undefined);
   registerIsCurrent.current = async (names): Promise<boolean> => {
     try {
       // A name changed here a moment ago is stored first, so the stored register is the newest one.
       await writeTyped();
-      if (await holdsStoredNames(names)) return true;
+      if (await holdsStoredNames(names)) {
+        // Only now does the request leave. Held any sooner, the reload just below would be put off with it.
+        holdForAnswer.current();
+        return true;
+      }
       await takeUpStored();
       return false;
     } catch {
@@ -1884,14 +1889,25 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // While an answer for this paper is on its way (a section drafted or revised, the facts read, a document read,
   // a check), the paper is held: Drive's read of it waits and another version of it is not taken up, so the paid
   // reply is written into the words it was asked from (syncSession.ts, useMatterAutosave.ts). Other papers sync as
-  // ever. Closing the paper or signing out lets the hold go with it.
+  // ever. The hold begins when a request really leaves (registerIsCurrent above) and ends with the work it belongs to;
+  // closing the paper or signing out lets it go too.
   const answerOnWay = drafting.busy !== null || drafting.extracting || reading.busy
     || authorities.checksBusy || authorities.supportBusy;
+  const heldPapers = useRef(new Set<string>());
+  holdForAnswer.current = () => {
+    if (!answerOnWay) return;
+    const id = recordId();
+    heldPapers.current.add(id);
+    markAnswerOnWay(id, 'workspace');
+  };
   useEffect(() => {
     if (!answerOnWay) return undefined;
-    markAnswerOnWay(draftId, 'workspace');
-    return () => { clearAnswerOnWay(draftId, 'workspace'); };
-  }, [answerOnWay, draftId]);
+    const held = heldPapers.current;
+    return () => {
+      for (const id of held) clearAnswerOnWay(id, 'workspace');
+      held.clear();
+    };
+  }, [answerOnWay]);
   // Reference papers (docs/REFERENCE_PAPERS.md): on only when the build switch and the admin's switch are both on. Off,
   // the hook returns an empty view, reads nothing and writes nothing, and the list panel is not drawn.
   const papersOn = readReferencePapersSetting().enabled && p.referencePapers === true;
