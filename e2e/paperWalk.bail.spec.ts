@@ -9,6 +9,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { translate, UI_CATALOGUE } from '../packages/core/src/i18n';
+import { BAIL_APPLICATION_DEFINITIONS, BAIL_TABLE } from '../packages/core/src/doctypes/bailApplication';
 import {
   BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, expectNoHorizontalScroll, fakeWorld, openSettings, openStep, openTab,
   readDocxPart, reopenDraft, signIn, showDrafts, wordText, type World,
@@ -36,6 +37,30 @@ const SECTION_TITLES = ['Application', 'Prayer', 'Affidavit in support'] as cons
 
 const en = (key: string, params?: Record<string, string | number>): string => translate('en', key, params);
 const hi = (key: string, params?: Record<string, string | number>): string => translate('hi', key, params);
+
+/** The visible text of each Word paragraph in word/document.xml, in file order (one line per paragraph). */
+const paraLines = (xml: string): string[] =>
+  Array.from(xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g), (para) =>
+    Array.from(para[0].matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g), (m) => m[1] ?? '').join('')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'))
+    .filter((line) => line !== '');
+
+const bailQuestionLabel = (key: string): string =>
+  BAIL_APPLICATION_DEFINITIONS[0]?.questions.find((q) => q.key === key)?.label ?? key;
+
+/** Each section heading is followed by its drafted body before the next heading (or the closing verification). */
+const expectSectionBodies = (lines: readonly string[], headings: readonly string[],
+  body: string, closingHeading: string): void => {
+  for (let i = 0; i < headings.length; i += 1) {
+    const heading = headings[i] as string;
+    const at = lines.indexOf(heading);
+    expect(at, `section heading ${heading}`).toBeGreaterThanOrEqual(0);
+    const nextHeading = i + 1 < headings.length ? headings[i + 1] as string : closingHeading;
+    const next = lines.indexOf(nextHeading, at + 1);
+    expect(next, `heading after ${heading}`).toBeGreaterThan(at);
+    expect(lines.slice(at + 1, next).join('\n'), `drafted body under ${heading}`).toContain(body);
+  }
+};
 
 test.skip((process.env.VITE_NEW_PAPERS ?? '').trim().toLowerCase() !== 'on', 'the new papers are switched off in this build');
 test.use({ deviceScaleFactor: 1 });
@@ -391,12 +416,15 @@ test('the bail application walks from a new draft to its Word file with its side
   const { name, xml, text } = await downloadXml(page);
   await page.screenshot({ path: `${SHOTS}/1-download.png`, fullPage: true });
   for (const part of NAME_PARTS) expect(name, 'no party name in the file name').not.toContain(part);
+  const lines = paraLines(xml);
 
-  expect(text, 'the paper title').toMatch(/Bail application/);
+  expect(lines, 'the paper title').toContain('Bail application');
   expect(text, 'the first side of the cause title').toContain('Applicant');
   expect(text, 'the other side of the cause title').toContain('Opposite party');
   expect(text, 'the English side words are the paper\'s own').not.toContain('Petitioner');
-  for (const heading of SECTION_TITLES) expect(text, `section heading ${heading}`).toContain(heading);
+  for (const heading of SECTION_TITLES) expect(lines, `section heading ${heading}`).toContain(heading);
+  expectSectionBodies(lines, SECTION_TITLES, BARE_FACTS, 'VERIFICATION');
+  expect(lines, 'the verification heading prints').toContain('VERIFICATION');
   expect(text.indexOf(ADVOCATE), 'the advocate block stands after the verification')
     .toBeGreaterThan(text.indexOf('VERIFICATION'));
   // The advocate's own block is the tail of the file; the verification above it prints its own place and date.
@@ -408,6 +436,16 @@ test('the bail application walks from a new draft to its Word file with its side
   }
   expect(text, 'the typed provision prints').toContain(FILED_UNDER_ANSWER);
   expect(text, 'a typed answer of the bail table prints').toContain(ANSWERS['FIR number and date']);
+  for (const row of BAIL_TABLE.rows) {
+    const label = row.label;
+    const at = lines.indexOf(label);
+    expect(at, `the bail table ${row.kind} label ${label}`).toBeGreaterThanOrEqual(0);
+    if (row.kind === 'answer') {
+      const answer = ANSWERS[bailQuestionLabel(row.question)] ?? '';
+      expect(answer, `the spec answers ${row.question}`).not.toBe('');
+      expect(lines[at + 1], `the bail table answer under ${label}`).toBe(answer);
+    }
+  }
   expect(xml).not.toContain('{{');
   expect(xml).not.toContain('[[');
   expect(text).not.toContain('{{');
@@ -464,19 +502,33 @@ test('the bail application in Hindi prints its Hindi side words and headings in 
 
   const { xml, text } = await downloadXmlHi(page);
   await page.screenshot({ path: `${SHOTS}/2-hindi-download.png`, fullPage: true });
+  const lines = paraLines(xml);
 
   // The title of a Hindi draft whose catalogue title carries its English in brackets prints in English until a
   // translator confirms the Hindi word (hindiPrint.ts); the sides and the section headings print in Hindi.
-  expect(text, 'the printed title of the Hindi paper').toContain(en(`doctype.title.${DOCTYPE}`));
-  expect(text, 'the first side in Hindi').toContain(hi('doctype.side.criminal_application.applicant'));
-  expect(text, 'the other side in Hindi').toContain(hi('doctype.side.criminal_application.opposite_party'));
-  expect(text, 'the English side words are not printed in a Hindi paper').not.toContain('…Applicant');
-  expect(text, 'the English side words are not printed in a Hindi paper').not.toContain('…Opposite party');
+  expect(lines, 'the printed title of the Hindi paper').toContain(en(`doctype.title.${DOCTYPE}`));
+  expect(lines, 'the first side in the cause title in Hindi').toContain('…आवेदक(गण)');
+  expect(lines, 'the other side in the cause title in Hindi').toContain('…प्रत्यर्थी');
+  expect(text, 'the English side words are not printed in a Hindi paper').not.toMatch(/Applicant/);
+  expect(text, 'the English side words are not printed in a Hindi paper').not.toMatch(/Opposite party/);
   for (const title of SECTION_TITLES) {
-    expect(text, `Hindi section heading for ${title}`).toContain(sectionHi(title));
+    expect(lines, `Hindi section heading for ${title}`).toContain(sectionHi(title));
     expect(text, `English section heading ${title} is not printed`).not.toContain(title);
   }
+  expectSectionBodies(lines, SECTION_TITLES.map(sectionHi), hindiFacts, hi('sections.title.verification'));
+  expect(lines, 'the Hindi verification heading prints').toContain(hi('sections.title.verification'));
   expect(text, 'a Hindi typed answer of the bail table prints').toContain(answers.which_application);
+  expect(text, 'the Hindi typed provision prints').toContain(answers.filed_under);
+  for (const row of BAIL_TABLE.rows) {
+    const label = row.labelHi;
+    const at = lines.indexOf(label);
+    expect(at, `the bail table ${row.kind} label ${label}`).toBeGreaterThanOrEqual(0);
+    if (row.kind === 'answer') {
+      const answer = answers[row.question] ?? '';
+      expect(answer, `the spec answers ${row.question}`).not.toBe('');
+      expect(lines[at + 1], `the bail table answer under ${label}`).toBe(answer);
+    }
+  }
   expect(text, 'the advocate name prints').toContain('अधि. काल्पनिक नामांकन');
   expect(text, 'the advocate enrolment prints').toContain('काल्पनिक नामांकन संख्या');
   expect(text, 'the counsel line prints').toContain('काल्पनिक पक्ष');
@@ -511,11 +563,14 @@ test('the bail application at 390 px has no sideways scroll through the walk', a
   await expectNoHorizontalScroll(page, 390, 'the sections of the draft');
   await page.screenshot({ path: `${SHOTS}/3-phone-sections.png`, fullPage: true });
 
-  const { text } = await downloadXml(page);
+  const { xml, text } = await downloadXml(page);
   await expectNoHorizontalScroll(page, 390, 'the Check and download tab');
   await page.screenshot({ path: `${SHOTS}/3-phone-download.png`, fullPage: true });
-  expect(text).toContain('Bail application');
-  for (const heading of SECTION_TITLES) expect(text).toContain(heading);
+  const lines = paraLines(xml);
+  expect(lines, 'the paper title').toContain('Bail application');
+  for (const heading of SECTION_TITLES) expect(lines, `section heading ${heading}`).toContain(heading);
+  expectSectionBodies(lines, SECTION_TITLES, BARE_FACTS, 'VERIFICATION');
+  expect(text).not.toContain('{{');
   expect(world.escaped, 'no real network').toEqual([]);
 });
 
