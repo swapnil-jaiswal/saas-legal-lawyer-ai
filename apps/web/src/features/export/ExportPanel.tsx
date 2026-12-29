@@ -23,7 +23,7 @@ const NOTES_OPEN: NotesFraming = { blocked: false, headingInFold: false };
 const NOTES_BLOCKED: NotesFraming = { blocked: true, headingInFold: false };
 const NOTES_BLOCKED_FOLD: NotesFraming = { blocked: true, headingInFold: true };
 
-/** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
+/** The two documents a petition draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
   { value: 'petition', key: 'export_panel.document.petition' },
   { value: 'stay', key: 'export_panel.document.stay' },
@@ -237,7 +237,9 @@ export const ExportPanel: FC<ExportPanelProps & {
             onDocument(event.target.value as DocumentId);
           }}
         >
-          {DOCUMENT_OPTIONS.map((option) => (
+          {/* A "Stay application only" draft holds no petition: its Petition choice wrote an empty one. */}
+          {DOCUMENT_OPTIONS.filter((option) => severalPapers !== false || option.value === 'stay'
+            || option.value === documentId).map((option) => (
             <option key={option.value} value={option.value}>
               {t(option.key)}
             </option>

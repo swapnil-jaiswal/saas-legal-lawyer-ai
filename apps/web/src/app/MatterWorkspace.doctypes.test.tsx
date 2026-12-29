@@ -356,6 +356,18 @@ describe('a version 1 draft', () => {
     expect(clicks[0]?.download).toBe(exportFileName('Invented writ', 'petition', NOW.slice(0, 10)));
   });
 
+  it('offers no petition in the Document box of a "Stay application only" draft', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented stay', docType: 'stay' },
+      matter({ docTypeId: 'stay' }))]);
+    mount({ store, fetchImpl: modelFetch('unused.').impl });
+    await opened();
+    await goTab('Check and download');
+    const box = screen.getByRole('combobox', { name: 'Document' }) as HTMLSelectElement;
+    expect([...box.options].map((option) => option.value)).toEqual(['stay']);
+    await clickDownload();
+    expect(clicks[0]?.download).toBe(exportFileName('Invented stay', 'stay', NOW.slice(0, 10)));
+  });
+
   it('offers the optional Filed under field on the companion stay application and saves it', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented writ' })]);
     mount({ store, fetchImpl: modelFetch('unused.').impl });
