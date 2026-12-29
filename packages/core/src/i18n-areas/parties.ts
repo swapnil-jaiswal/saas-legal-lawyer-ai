@@ -109,6 +109,24 @@ export const partiesWords: UiCatalogue = {
   'parties.register.age': { en: 'Age', hi: 'आयु' },
   'parties.register.parentage': { en: 'Parentage (for example son of ...)', hi: 'माता-पिता का नाम (जैसे पुत्र श्री ...)' },
   'parties.register.address': { en: 'Address', hi: 'पता' },
+  // The office a deponent signs in for another person, and the words the paper prints for that office.
+  'parties.register.signing_as': { en: 'Signs as', hi: 'किस रूप में हस्ताक्षर करता है' }, // translator: check
+  'parties.register.signing_as_none': { en: 'In own person', hi: 'स्वयं' }, // translator: check
+  'parties.register.signing_as_guardian': { en: 'Guardian of a minor', hi: 'नाबालिग का संरक्षक' }, // translator: check
+  'parties.register.signing_as_next_friend': { en: 'Next friend', hi: 'निकट मित्र' }, // translator: check
+  'parties.register.signing_as_attorney': { en: 'Attorney (power of attorney)', hi: 'मुख्तार (अधिकारपत्र)' }, // translator: check
+  'parties.register.signing_for': { en: 'Signs for (name)', hi: 'किसके लिए हस्ताक्षर करता है (नाम)' }, // translator: check
+  'parties.register.signing_hint': {
+    en: 'When the deponent signs for a minor, a person of unsound mind or under a power of attorney, the office prints in brackets beside the signature and in the affidavit.',
+    hi: 'जब शपथकर्ता किसी नाबालिग, विकलांग मन वाले व्यक्ति या अधिकारपत्र के तहत हस्ताक्षर करता है, तो वह पद हस्ताक्षर के पास कोष्ठक में और शपथपत्र में छपता है।', // translator: check
+  },
+  'parties.office.guardian': { en: 'guardian of the minor', hi: 'नाबालिग का संरक्षक' }, // translator: check
+  'parties.office.next_friend': { en: 'next friend', hi: 'निकट मित्र' }, // translator: check
+  'parties.office.attorney': { en: 'attorney', hi: 'मुख्तार' }, // translator: check
+  'parties.office.authority': {
+    en: 'I, {deponent}, the deponent, state that I am duly authorised to sign this affidavit as {office}.',
+    hi: 'मैं, {deponent}, शपथकर्ता, घोषणा करता/करती हूँ कि मैं {office} के रूप में इस शपथपत्र पर हस्ताक्षर करने के लिए विधिवत अधिकृत हूँ।', // translator: check
+  },
   'parties.register.particulars_hint': {
     en: 'Description and address print under the party\'s name in the memo of parties, where the paper has one. Age, parentage and address print in the deponent\'s affidavit line.',
     hi: 'काग़ज़ में पक्षकारों का ज्ञापन हो तो विवरण और पता वहाँ पक्षकार के नाम के नीचे छपते हैं। आयु, माता-पिता का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं।',

@@ -158,6 +158,24 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
   };
 }
 
+// The office a deponent signs in, read from the register entry the file names. The paper prints the office in
+// brackets beside the signature and states the authority in the affidavit; an ordinary deponent prints as before.
+const OFFICE_KEY = {
+  guardian: 'parties.office.guardian',
+  next_friend: 'parties.office.next_friend',
+  attorney: 'parties.office.attorney',
+} as const;
+type SigningOffice = NonNullable<Party['signingAs']>;
+function deponentOffice(m: MatterBodyV1, printedName: string | null):
+  { phrase(lang: 'en' | 'hi'): string } | null {
+  const entry = deponentEntry(m, printedName ?? deponentOnRegister(m)?.name ?? null);
+  const office: SigningOffice | undefined = entry?.signingAs;
+  if (office === undefined) return null;
+  const word = (lang: 'en' | 'hi'): string => translate(lang, OFFICE_KEY[office]);
+  const forName = office === 'guardian' ? (entry?.signingFor ?? '').trim() : '';
+  return { phrase: (lang) => (forName === '' ? word(lang) : `${word(lang)} ${forName}`) };
+}
+
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
   const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
@@ -464,12 +482,29 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     }
 
     // A line of template wording set inside a drafted section. A template written before these blocks prints none.
-    case 'affidavit_opening':
-      return done(t.parts.affidavitOpening === undefined ? [] : block(t.parts.affidavitOpening));
+    case 'affidavit_opening': {
+      const spec = t.parts.affidavitOpening;
+      if (spec === undefined) return done([]);
+      const deponentName = values.deponent ?? null;
+      const office = deponentOffice(ctx.matter, deponentName);
+      const extra = office === null ? [] : [paragraph(
+        translate(hindiDraft ? 'hi' : 'en', 'parties.office.authority',
+          { deponent: deponentName ?? BLANK_DETAIL, office: office.phrase(hindiDraft ? 'hi' : 'en') }),
+        spec.align)];
+      return done(block(spec, extra));
+    }
 
     case 'deponent_signature': {
       const spec = t.parts.deponentSignature;
       if (spec === undefined) return done([]);
+      const deponentName = values.deponent ?? null;
+      const office = deponentOffice(ctx.matter, deponentName);
+      if (office !== null) {
+        const name = deponentName === null || !hasVisibleText(deponentName) ? BLANK_DETAIL : deponentName.trim();
+        const line = `${name} (${office.phrase(hindiDraft ? 'hi' : 'en')})`;
+        return done(block({ ...spec, lines: spec.lines.map((raw) =>
+          (raw.trim().toLowerCase() === 'deponent' || raw.trim() === (hindiRoleLabel('deponent') ?? '') ? line : raw)) }));
+      }
       const word = hindiDraft ? hindiRoleLabel('deponent') : null;
       const lines = word === null ? spec.lines
         : spec.lines.map((line) => (line.trim().toLowerCase() === 'deponent' ? word : line));
