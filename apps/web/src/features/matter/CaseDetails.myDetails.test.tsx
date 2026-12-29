@@ -40,6 +40,16 @@ describe('Case details and My details', () => {
     expect(screen.queryByText('Keep these for your next draft')).toBeNull();
   });
 
+  it('keeps on Keep only what the advocate typed here, never a court or bench that came from the template', () => {
+    saveMyDetails('sub-a', { ...loadMyDetails('sub-a'), court: 'Delhi High Court' });
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Place' }), { target: { value: 'Zentapur' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(loadMyDetails('sub-a').place).toBe('Zentapur');
+    expect(loadMyDetails('sub-a').court).toBe('Delhi High Court');
+    expect(loadMyDetails('sub-a').bench).toBe('');
+  });
+
   it('Not now keeps nothing and dismisses the line', () => {
     render(<Controlled initial={{}} accountKey="sub-a" />);
     fireEvent.change(screen.getByRole('textbox', { name: 'Place' }), { target: { value: 'Zentapura' } });

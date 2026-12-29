@@ -153,6 +153,9 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
   // kept unless Keep is pressed. Not now dismisses the line for this draft only.
   const [typedHere, setTypedHere] = useState(false);
+  // The My details fields the advocate themself changed in this draft: only these are ever saved on Keep, so a court
+  // or bench that came from the template (never typed here) is never written into My details.
+  const [typedFields, setTypedFields] = useState<ReadonlySet<keyof CaseDetailsValue>>(() => new Set());
   const [offerClosed, setOfferClosed] = useState(false);
   const fromSet = new Set(fromMyDetails ?? []);
   // A press on another control blurs the opened field while the pointer is still down. Closing the field then would
@@ -189,6 +192,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const saved = accountKey === null || accountKey === '' ? null : loadMyDetails(accountKey);
   const typedDiffers = saved !== null && (
     ['court', 'bench', 'advocateName', 'advocateEnrolment', 'place'] as const).some((field) => {
+    if (!typedFields.has(field)) return false;
     const typed = rawOf(field).trim();
     const held = saved[field === 'advocateName' ? 'name' : field === 'advocateEnrolment' ? 'enrolment' : field];
     return typed !== '' && typed !== held;
@@ -197,13 +201,14 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const keepForNext = (): void => {
     if (accountKey === null || accountKey === '') return;
     const held = loadMyDetails(accountKey);
+    const typed = (field: keyof CaseDetailsValue): string => (typedFields.has(field) ? rawOf(field).trim() : '');
     saveMyDetails(accountKey, {
       ...held,
-      name: rawOf('advocateName').trim() || held.name,
-      enrolment: rawOf('advocateEnrolment').trim() || held.enrolment,
-      place: rawOf('place').trim() || held.place,
-      court: rawOf('court').trim() || held.court,
-      bench: rawOf('bench').trim() || held.bench,
+      name: typed('advocateName') || held.name,
+      enrolment: typed('advocateEnrolment') || held.enrolment,
+      place: typed('place') || held.place,
+      court: typed('court') || held.court,
+      bench: typed('bench') || held.bench,
     });
     setOfferClosed(true);
   };
@@ -279,7 +284,10 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
           onChange={(event) => {
             const value = event.target.value;
             if (editing?.field !== field) setEditing({ field, inGroup: isBlank(field) });
-            if (MY_DETAILS_FIELDS.has(field)) setTypedHere(true);
+            if (MY_DETAILS_FIELDS.has(field)) {
+              setTypedHere(true);
+              setTypedFields((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
+            }
             onChange({ ...details, [field]: value });
           }}
         />
