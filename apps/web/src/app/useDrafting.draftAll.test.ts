@@ -278,6 +278,18 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().message).toContain('Ramesh');
     expect(t.runSectionFn).toHaveBeenCalledTimes(1);
     expect(t.current().sections.grounds).toBeUndefined();
+    // Registering the name as a respondent lets Go on and Confirm send Grounds as the next call.
+    const matter = t.current();
+    t.rerender({ matter: { ...matter,
+      parties: [...matter.parties, { id: 'pb', role: 'respondent', order: 2, name: 'Ramesh', aliases: [],
+        description: '' }] } });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[1]?.[0].sectionId).toBe('grounds');
+    expect(getDraftAll().message ?? '').not.toContain('Ramesh');
   });
 
   it('asks once before Grounds when no judgment has a marked passage, and Go on without carries on', async () => {
