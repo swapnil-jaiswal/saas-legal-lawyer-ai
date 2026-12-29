@@ -369,10 +369,12 @@ export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: Matter
 // The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title
 // numbers the named respondents (from 1 within the side). The number is left as the app's blank when the register
 // does not settle which respondent it is: nobody named, more than one named and none matching the deponent.
-export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
+export const counterAffidavitHeadingFor = (m: MatterBodyV1, hindiLines = false): string => {
+  // Decision: with the switch on the heading names the side with the word the petition papers print, प्रत्यर्थी;
+  // with the switch off it keeps the catalogue word प्रतिवादी, as the cause title does.
   const make = (num: string): string => printLanguageOf(m) === 'hi'
     // translator: check
-    ? `प्रतिवादी संख्या ${num} की ओर से प्रति शपथपत्र`
+    ? `${hindiLines ? 'प्रत्यर्थी' : 'प्रतिवादी'} संख्या ${num} की ओर से प्रति शपथपत्र`
     : `COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`;
   // The same register rules as the cause title: a party whose role is not chosen yet is no party, and the named
   // respondents are numbered first, then the named proforma respondents continuing their numbers.
@@ -1022,7 +1024,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const oathAt = body.findIndex((section) => section.part === 'affidavit_opening');
     if (oathAt >= 0) {
       const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
-        blocks: [heading(counterAffidavitHeadingFor(m), null, 'counter_affidavit_title')] };
+        blocks: [heading(counterAffidavitHeadingFor(m, i.hindiLines === true), null, 'counter_affidavit_title')] };
       body.splice(oathAt, 0, titleSection);
     }
   }

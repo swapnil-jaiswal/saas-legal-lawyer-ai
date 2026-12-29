@@ -12,7 +12,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | LEGAL NOTICE | Notice title heading | विधिक नोटिस — printed on a Hindi paper, translator: check | |  |
 | Subject: | Notice subject line | विषय: — printed on a Hindi paper, translator: check | |  |
 | MEMO OF APPEAL | Appeal title heading | अपील का ज्ञापन — printed on a Hindi paper, translator: check | |  |
-| COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |  |
+| COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रत्यर्थी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper with the switch on (प्रतिवादी with the switch off), translator: check | |  |
 | Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |  |
 | Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |  |
 | Early hearing application | Early hearing application document title | शीघ्र सुनवाई आवेदन — printed on a Hindi paper, translator: check | |  |
@@ -40,7 +40,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | | विपक्षी |
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | | अपीलार्थी |
 | Revisionist | Moving-side party label in the cause title and memo of parties of a revision | none | | पुनरीक्षणकर्ता |
-| Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | | प्रत्यर्थी (old form: प्रतिवादी; विपक्षी also used) |
+| Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; with the switch on in a petition or writ paper it prints प्रत्यर्थी; with the switch off the same label prints प्रतिवादी | प्रतिवादी | | प्रत्यर्थी (old form: प्रतिवादी; विपक्षी also used) |
 | Sender | Notice: party label of the side that sends the notice | none | | प्रेषक |
 | Addressee | Notice: party label of the side that receives the notice | none | | प्रेषिती |
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | | साक्षी |

@@ -161,6 +161,23 @@ describe('point 8: the table party labels reach a built paper with the switch on
   })
 })
 
+describe('point 3: the counter affidavit heading prints the petition word प्रत्यर्थी with the switch on', () => {
+  it('prints प्रत्यर्थी संख्या in the heading and the cause title, never प्रतिवादी', () => {
+    const sec = (sectionId: string) => ({ sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: '2030-01-10T10:00:00.000Z', instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: `${sectionId}-1`, text: 'काल्पनिक पाठ।', factIds: [], basis: 'records' }] }] })
+    const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'counter_affidavit',
+      sections: { preliminary_submissions: sec('preliminary_submissions'), para_wise_reply: sec('para_wise_reply'),
+        verification: sec('verification') },
+      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Tavish Cordal', aliases: [], description: '' }] } as unknown as MatterBodyV1,
+      'counter_affidavit', true))
+    expect(all.some((line) => line.startsWith('प्रत्यर्थी संख्या 1 की ओर से प्रति शपथपत्र'))).toBe(true)
+    expect(all).toContain('…प्रत्यर्थी(गण)')
+    expect(all.some((line) => line.includes('प्रतिवादी'))).toBe(false)
+  })
+})
+
 describe('point 9: the index and memo of parties headings print in Hindi on a built paper', () => {
   it('prints the index title, its column labels and the memo heading in Hindi with the switch on', () => {
     const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
