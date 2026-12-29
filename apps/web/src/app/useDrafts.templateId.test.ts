@@ -46,7 +46,7 @@ describe('useDrafts and the chosen court template', () => {
     const written = store.put.mock.calls[0]?.[0];
     if (written === undefined) throw new Error('nothing was stored');
     expect(Object.hasOwn(written.body, 'templateId')).toBe(false);
-    expect(written.body).toEqual({ groundsNumbering: 'roman' });
+    expect(written.body).toEqual({});
   });
 
   it('types the template id as the known court template ids only', () => {

@@ -19,13 +19,14 @@ const openHook = (store = fakeStore().store) => {
 };
 
 describe('a new draft and its grounds numbering', () => {
-  it('stores the roman grounds rule on a new writ petition and nothing else', async () => {
+  it('keeps the roman grounds rule beside an empty body on a new writ petition', async () => {
     const { hook, store } = openHook();
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
     await act(() => hook.result.current.createDraft({ title: 'Invented writ', paperSize: 'A4', docType: 'petition' }));
     const written = store.put.mock.calls[0]?.[0];
     if (written === undefined) throw new Error('nothing was stored');
-    expect(written.body).toEqual({ groundsNumbering: 'roman' });
+    expect(written.body).toEqual({});
+    expect(written.meta.groundsNumbering).toBe('roman');
   });
 
   it('stores no grounds rule on a stay application', async () => {

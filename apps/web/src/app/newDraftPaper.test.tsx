@@ -227,6 +227,6 @@ describe('the new draft form and the paper of the default set', () => {
 
     const stored = storedRecord(store);
     expect(stored.meta.paperSize).toBe('legal');
-    expect(stored.body).toEqual({ groundsNumbering: 'roman' });
+    expect(stored.body).toEqual({});
   });
 });
