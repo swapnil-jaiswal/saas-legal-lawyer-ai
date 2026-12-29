@@ -66,7 +66,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },
   'export_panel.check.refs_missing': { en: 'References to other paragraphs', hi: 'दूसरे अनुच्छेदों के संदर्भ' },
   'export_panel.check.token_unknown': { en: 'Name codes in the text', hi: 'पाठ में नाम के कूट' },
-  'export_panel.check.placeholder_left': { en: 'Brace marks and removed citations', hi: 'कोष्ठक चिह्न और हटाए गए हवाले' },
+  'export_panel.check.placeholder_left': { en: 'Leftover codes and removed citations', hi: 'बचे हुए कोड और हटाए गए हवाले' },
   'export_panel.check.register_undecided': { en: 'Case register flags', hi: 'मुकदमे के रजिस्टर के चिह्न' },
   'export_panel.check.register_redraft': { en: 'Sections resting on replaced words', hi: 'बदले शब्दों पर टिके खंड' },
   // translator: check

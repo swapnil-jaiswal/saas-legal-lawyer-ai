@@ -27,7 +27,7 @@ describe('a passed check is named by what it checked', () => {
     ['revision_missing', 'Chosen version of each section', 'Approved text of each section'],
     ['dates_not_printed', 'Entered dates found in the text', 'Dates in the text'],
     ['token_unknown', 'Name codes in the text', 'Names in the text'],
-    ['placeholder_left', 'Brace marks and removed citations', 'Placeholders in the text'],
+    ['placeholder_left', 'Leftover codes and removed citations', 'Placeholders in the text'],
   ] as const)('%s', (id, name, wider) => {
     expect(gate.items.find((item) => item.id === id)?.status).toBe('pass')
     render(<ExportChecks gate={gate} gateText={() => ''} />)
