@@ -8,6 +8,7 @@ import type { CasePaperState } from './caseTypes'
 import { HIDDEN_WORD_DESCRIPTION } from './hiddenWords'
 import { buildMaskMapFromParties, compareForm, isCommonWord, visibleNameParts } from './masking'
 import { hiddenPeople } from './casePeople'
+import { partyNameTexts } from './partyWords'
 import { paperStateOf, withPaperState } from './caseMembership'
 import { HINDI_COMMON_WORDS, HINDI_FIXED_EXPRESSIONS, isOrdinaryHindiWord, isOrdinaryNameWord, isOrdinaryWordAlsoName } from './hindiOrdinaryWords'
 import { isCommonTableName, soundKeysOf, strictSoundKeysOf } from './caseSoundKeys'
@@ -41,7 +42,7 @@ const ownKeysOf = (person: CasePerson): string[] => {
 const partyKeys = (parties: readonly Party[]): Set<string> => {
   const keys = new Set<string>()
   for (const party of parties) {
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+    for (const raw of partyNameTexts(party)) {
       const key = compareForm(typeof raw === 'string' ? raw : '')
       if (key !== '') keys.add(key)
     }
@@ -1054,7 +1055,7 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
   for (const party of Array.isArray(parties) ? parties : []) {
     if (party === null || typeof party !== 'object' || party.hidden !== true) continue
     addHidden(party.name, true)
-    for (const alias of Array.isArray(party.aliases) ? party.aliases : []) addHidden(alias, false)
+    for (const alias of partyNameTexts(party).slice(1)) addHidden(alias, false)
   }
   const uniqueHiddenWords = [...new Set(hiddenWords)]
   const hiddenKeys = new Set<string>()
@@ -1113,7 +1114,7 @@ const visibleProtectionOf = (parties: readonly Party[], hidden: readonly CasePer
   }
   for (const party of Array.isArray(parties) ? parties : []) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+    for (const raw of partyNameTexts(party)) {
       if (typeof raw !== 'string' || raw === '') continue
       const key = compareForm(raw)
       if (key === '') continue

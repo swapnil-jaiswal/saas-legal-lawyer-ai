@@ -5,6 +5,7 @@ import { hiddenPeople } from './casePeople'
 import { ENDINGS, findPieces, foldName, wordsOfForms, type FormsPerson } from './caseNameForms'
 import { readNameChoices, type CaseNameChoices } from './nameChoices'
 import type { Party } from './matter'
+import { partyNameTexts } from './partyWords'
 
 /** One word the advocate has to decide for this paper, with every sentence it stands in. */
 export interface OpenNameWord {
@@ -168,7 +169,7 @@ const firstStanding = (tokens: readonly RawToken[][], folded: string, forms: rea
 const visiblePartyOf = (word: string, parties: readonly Party[], visiblePeople: readonly CasePerson[]): string | null => {
   for (const party of parties) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+    for (const raw of partyNameTexts(party)) {
       if (typeof raw !== 'string' || raw === '') continue
       const folded = foldName(raw)
       if (folded === word || wordsOfFolded(folded).includes(word)) return party.name
@@ -189,7 +190,7 @@ const alreadyHiddenWords = (parties: readonly Party[]): Set<string> => {
   const out = new Set<string>()
   for (const party of parties) {
     if (party === null || typeof party !== 'object' || party.hidden !== true) continue
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+    for (const raw of partyNameTexts(party)) {
       if (typeof raw !== 'string') continue
       const folded = foldName(raw)
       const words = wordsOfFolded(folded)
@@ -205,7 +206,7 @@ const hiddenExactWords = (parties: readonly Party[]): Set<string> => {
   const out = new Set<string>()
   for (const party of parties) {
     if (party === null || typeof party !== 'object' || party.hidden !== true) continue
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+    for (const raw of partyNameTexts(party)) {
       if (typeof raw !== 'string') continue
       const folded = foldName(raw).trim()
       if (folded !== '') out.add(folded)
@@ -247,7 +248,7 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   const partyForms = new Set<string>()
   for (const party of parties) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    for (const raw of [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])]) {
+    for (const raw of partyNameTexts(party)) {
       if (typeof raw === 'string' && raw.trim() !== '') partyForms.add(foldName(raw))
     }
   }
@@ -272,7 +273,7 @@ export const decideNames = (input: NameDecisionInput): NameDecision => {
   }
   for (const party of parties) {
     if (party === null || typeof party !== 'object' || party.hidden === true) continue
-    formsPeople.push({ id: `party:${party.id}`, name: party.name, aliases: Array.isArray(party.aliases) ? party.aliases : [], visible: true })
+    formsPeople.push({ id: `party:${party.id}`, name: party.name, aliases: partyNameTexts(party).slice(1), visible: true })
   }
 
   const choices = choicesOf(hidden, input.choices)

@@ -7,6 +7,7 @@ import type { MaskEntry, MaskMap } from './masking'
 import { compareForm, mask, suggestNames } from './masking'
 import { changesInForce } from './caseState'
 import { isHiddenWord } from './hiddenWords'
+import { partyNameTexts } from './partyWords'
 
 const fold = (text: string): string => (typeof text === 'string' ? text.replace(/\s+/gu, ' ').trim() : '')
 
@@ -41,8 +42,7 @@ export const peopleWithParties = (people: readonly CasePerson[], parties: readon
     if (party === null || typeof party !== 'object') continue
     const typed = fold(party.name ?? '')
     if (typed === '') continue
-    const partyAliases: readonly string[] = Array.isArray(party.aliases) ? party.aliases : []
-    const rawAliases = partyAliases.map((alias: string) => fold(alias ?? '')).filter((alias: string) => alias !== '')
+    const rawAliases = partyNameTexts(party).slice(1).map((alias) => fold(alias)).filter((alias) => alias !== '')
     const key = compareForm(typed)
     const held = next.find((person) => nameKeys(person).includes(key))
     if (held !== undefined) {

@@ -37,6 +37,7 @@ import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
 import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import { partyNameTexts } from '@arzi/core/partyWords';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
@@ -1349,7 +1350,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // A hidden word the paper already holds under that very name is never added twice: two roads may guard the same
       // press before the first save has drawn again. Another spelling is its own word, so each comes back as typed.
       const hiddenNames = new Set(current.parties.filter((party) => party.hidden === true)
-        .flatMap((party) => [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])])
+        .flatMap((party) => partyNameTexts(party))
         .map((name) => (typeof name === 'string' ? name.trim() : '')));
       const added = guarded.parties.filter((party) => party.hidden === true && !known.has(party.id)
         && !hiddenNames.has(party.name.trim()));
@@ -1922,7 +1923,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   };
 
   // Every name the register holds, hidden words included: a name or a place already there is never offered again.
-  const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
+  const registerNames = useMemo(() => matter.parties.flatMap((party) => partyNameTexts(party)),
     [matter.parties]);
   const maskMap = useMemo(() => buildMaskMapFromParties(matter.parties), [matter.parties]);
   // The rule the body builder refuses a search with, read here so the screen can say it: a register with no name in it
