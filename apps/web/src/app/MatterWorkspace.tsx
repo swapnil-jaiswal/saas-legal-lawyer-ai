@@ -65,6 +65,7 @@ import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { CONTRADICTION_SECTIONS, findContradictions } from '@arzi/core/consistency';
 import { listOfDates, markStale } from '@arzi/core/matterOps';
+import { withDraftCourt } from '@arzi/core/draftCourt';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
@@ -1282,11 +1283,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const hostCopy = holdsNoCase && copiedRecord !== undefined
     && (copiedRecord === 'missing' ? saysInCase : copiedRecord === null || !copiedRecord.deleted);
   // The marks of the name guard count only while the paper stands in a case and the switch is on.
-  const matter = useMemo(() => {
+  const storedMatter = useMemo(() => {
     if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
     return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
       ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
   }, [stored, caseSwitchOn, hostRoot]);
+  // The court and bench chosen when the draft was made (its court template) stand in the Court and Bench fields of
+  // the Brief's Court and counsel step from the moment it opens, also on a draft saved before this rule. A field
+  // the advocate typed is never replaced (draftCourt.ts); nothing is written until the draft is saved.
+  const matter = useMemo(() => withDraftCourt(storedMatter), [storedMatter]);
 
   const [caseOpen, setCaseOpen] = useState(false);
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
