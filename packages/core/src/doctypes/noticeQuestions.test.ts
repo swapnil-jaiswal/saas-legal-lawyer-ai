@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from '../buildDocument'
 import { docAnswerLines } from '../docAnswers'
 import { translate } from '../i18n'
-import { emptyMatter } from '../matterOps'
+import { emptyMatter, parseMatterBody } from '../matterOps'
 import { buildIndexPlan } from '../indexPlan'
 import { buildPart } from '../parts'
 import { resolveExportRefs } from '../exportRefs'
@@ -72,5 +72,29 @@ describe('the section 138 notice questions', () => {
       .toContainEqual({ question: 'Why the cheque was returned', answer: 'Invented reason' })
     expect(translate('hi', 'doctype.question.return_reason')).toMatch(/[ऀ-ॿ]/)
     expect(translate('hi', 'doctype.guidance.notice_ni_138.return_reason')).toMatch(/[ऀ-ॿ]/)
+  })
+
+  it('asks for the cheque number, bank and branch, and keeps and sends an old draft particulars answer', () => {
+    const definition = definitionFor('notice_ni_138')!
+    const keys = definition.questions.map((question) => question.key)
+    expect(keys).toContain('cheque_number')
+    expect(keys).toContain('cheque_bank')
+    expect(keys).toContain('cheque_branch')
+    const old = definition.questions.find((question) => question.key === 'cheque_particulars')
+    expect(old?.hidden).toBe(true)
+    expect(old?.showStored).toBe(true)
+    expect(docAnswerLines(definition, { cheque_particulars: 'Invented old particulars' }))
+      .toContainEqual({ question: 'The particulars of the cheque', answer: 'Invented old particulars' })
+    expect(docAnswerLines(definition, { cheque_number: 'Invented 45', cheque_bank: 'Invented Bank',
+      cheque_branch: 'Invented Branch' })).toEqual(expect.arrayContaining([
+      { question: 'The cheque number', answer: 'Invented 45' },
+      { question: 'The bank the cheque is drawn on', answer: 'Invented Bank' },
+      { question: 'The branch of the bank', answer: 'Invented Branch' },
+    ]))
+    const body = { ...emptyMatter(), docTypeId: 'notice_ni_138',
+      docAnswers: { cheque_particulars: 'Invented old particulars' } }
+    const parsed = parseMatterBody(JSON.parse(JSON.stringify(body)) as Record<string, unknown>)
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) expect(parsed.matter.docAnswers).toEqual({ cheque_particulars: 'Invented old particulars' })
   })
 })
