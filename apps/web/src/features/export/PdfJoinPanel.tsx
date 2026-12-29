@@ -233,13 +233,16 @@ const annexureNameOf = (annexure: Annexure): string => {
   return label !== '' && own !== '' ? `${label} ${own}` : label || own;
 };
 
-/** An application's name on the screen: its own words, else the document type's title. The main part is the petition. */
+/** An application's name on the screen: its own words, else the document type's title. */
 const applicationTitleOf = (t: PdfJoinPanelProps['t'], id: string): string => {
-  if (id === MAIN_PART_KEY) return t('pdf_join.main_petition');
   const own = `pdf_join.application.${id}`;
   const text = t(own);
   return text === own ? t(`doctype.title.${id}`) : text;
 };
+
+/** The main part's name on the screen: Main petition for a petition, else the draft's own paper, by its type's name. */
+const mainPartTitleOf = (t: PdfJoinPanelProps['t'], docType: string | undefined): string =>
+  docType === undefined || docType === 'petition' ? t('pdf_join.main_petition') : applicationTitleOf(t, docType);
 
 interface Refusal {
   refused: string;
@@ -337,7 +340,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   // draft), whichever export document is selected; AnnexureList reads the same function with the same draft type.
   const annexureApplicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
   const annexureDefaultApplication = defaultApplicationFor(docType);
-  const applicationLabel = (id: string): string => applicationTitleOf(t, id);
+  const applicationLabel = (id: string): string => (id === MAIN_PART_KEY
+    ? mainPartTitleOf(t, docType) : applicationTitleOf(t, id));
 
   const deviceInUse: DeviceClass = device ?? deviceFromWindow();
 
