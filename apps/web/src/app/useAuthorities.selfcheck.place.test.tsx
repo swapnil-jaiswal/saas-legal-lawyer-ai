@@ -98,13 +98,14 @@ describe('a self-check frees one place of one paragraph, through the real hook',
     // The Prayer copy carries the same id and another sentence: no record hashed it, so nothing of it is handed over.
     expect([...hook.result.current.selfCheckedCitations]).not.toContain(selfCheckPlace('prayer', 'g1', 0));
     // The file: the Grounds copy is freed, the Prayer copy still stops the download.
+    // Places name the printed paragraph label since 36c3484a/27e9ec60/052732b2: Grounds upper-alpha, Prayer lower-alpha.
     const gate = decision(m, hook.result.current.selfCheckedCitations, undefined);
-    expect(citations(gate)).toEqual({ id: 'citations', status: 'block', detail: ['Prayer, paragraph 1'] });
+    expect(citations(gate)).toEqual({ id: 'citations', status: 'block', detail: ['Prayer, paragraph a'] });
     expect(gate.canExport).toBe(false);
     // With no record at all, both copies stop it: the place above is what lifted the one it did.
     const without = decision(m, [], undefined);
     expect(citations(without)).toEqual({ id: 'citations', status: 'block',
-      detail: ['Grounds, paragraph 1', 'Prayer, paragraph 1'] });
+      detail: ['Grounds, paragraph A', 'Prayer, paragraph a'] });
   });
 
   it('hands nothing over when the setting is off, so the row names the places that really stop the file', async () => {
@@ -117,7 +118,7 @@ describe('a self-check frees one place of one paragraph, through the real hook',
       expect([...hook.result.current.selfCheckedCitations]).toEqual([]);
       const gate = decision(m, hook.result.current.selfCheckedCitations, undefined);
       expect(citations(gate)).toEqual({ id: 'citations', status: 'block',
-        detail: ['Grounds, paragraph 1', 'Prayer, paragraph 1'] });
+        detail: ['Grounds, paragraph A', 'Prayer, paragraph a'] });
     } finally {
       vi.unstubAllEnvs();
     }

@@ -524,6 +524,7 @@ describe('a late answer after another tab saved', () => {
     ['notesLeftBeforeDownload', { notesLeftBeforeDownload: [{ id: 'n1' }] }],
     ['citationQuotationFindings', { citationQuotationFindings: [{ id: 'q1' }] }],
     ['caseRegister', { caseRegister: { version: 1, state: 'in', links: [] } }],
+    ['groundsNumbering', { groundsNumbering: 'roman' }],
     ['pdf-filing', { 'pdf-filing': { kind: 'arzi-pdf-filing', version: 1 } }],
   ];
 
