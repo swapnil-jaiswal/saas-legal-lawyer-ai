@@ -110,6 +110,44 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     expect(scrolled).toEqual([])
   })
 
+  const pane = (r: ReadingRecord, mode: 'field' | 'hidden' | 'shown') => (
+    <>
+      <input aria-label="party field" />
+      {mode === 'field' ? null : (
+        <div {...(mode === 'hidden' ? { hidden: true } : {})}><ReadingResultView {...props(r)} /></div>
+      )}
+    </>
+  )
+
+  it('moves to a result that arrives in a hidden pane while an input elsewhere has focus once the pane is shown', async () => {
+    const r = record()
+    const { rerender } = render(pane(r, 'field'))
+    const field = screen.getByLabelText('party field')
+    field.focus()
+    rerender(pane(r, 'hidden'))
+    expect(scrolled).toEqual([])
+    expect(document.activeElement).toBe(field)
+    field.blur()
+    rerender(pane(r, 'shown'))
+    await waitFor(() => expect(scrolled).toContain(heading()))
+    expect(document.activeElement).toBe(heading())
+  })
+
+  it('keeps waiting for a hidden result when a change elsewhere lands while an input has focus', async () => {
+    const r = record()
+    const { rerender } = render(pane(r, 'hidden'))
+    const field = screen.getByLabelText('party field')
+    field.focus()
+    // An unrelated class change anywhere in the document wakes the observer while the field has focus.
+    document.documentElement.className = 'changed'
+    await Promise.resolve()
+    expect(scrolled).toEqual([])
+    field.blur()
+    rerender(pane(r, 'shown'))
+    await waitFor(() => expect(scrolled).toContain(heading()))
+    expect(document.activeElement).toBe(heading())
+  })
+
   it('moves to a result that replaces a stopped result under the same record id', () => {
     const r = record({ createdAt: new Date(Date.now() - 5000).toISOString() })
     const { rerender } = render(<ReadingResultView {...props(r)} />)
