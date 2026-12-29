@@ -2,14 +2,18 @@
 // affidavit carries the authority paragraph. The capacity comes only from the deponent-role party's signingAs and
 // signingFor fields. An ordinary signatory prints exactly as before. Invented words only.
 import { describe, expect, it } from 'vitest'
+import { buildCaseDocument, definitionFor, printsDeponentSignature } from './buildDocument'
 import { buildPart } from './parts'
-import { definitionFor, printsDeponentSignature } from './buildDocument'
-import { parseMatterBody } from './matterOps'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { emptyMatter, parseMatterBody } from './matterOps'
+import { ALL_DEFINITIONS } from './doctypes'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { MatterBodyV1, Party } from './matter'
+import type { DocTypeDefinition } from './doctype'
+import type { CaseDocument, DocBlock } from './document'
+import type { MatterBodyV1, Party, SectionDraft } from './matter'
 import type { PartContext, PartValues, StandardPartId } from './export'
-import type { DocBlock } from './document'
 
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const party = (id: string, role: Party['role'], order: number, name: string, over: Partial<Party> = {}): Party =>
@@ -169,5 +173,46 @@ describe('the papers whose layout prints a deponent signature', () => {
   it.each(['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'notice_tpa_106', 'notice_ni_138'])(
     '%s prints none', (id) => {
       expect(prints(id)).toBe(false)
+    })
+
+  const GUARDIAN_SIGNATURE = 'Ram Prakash (guardian of the minor Zorvan Minor)'
+
+  const guardianPaper = (definition: DocTypeDefinition): CaseDocument => {
+    const labels = new Map<string, string>()
+    const sections: Record<string, SectionDraft> = {}
+    definition.sections.filter((s) => s.source === 'model').forEach((s, at) => {
+      const id = `${s.key}-p1`
+      labels.set(id, String(at + 1))
+      sections[s.key] = {
+        sectionId: s.key, status: 'approved', currentRev: 1, staleBecause: null,
+        revisions: [{ rev: 1, createdAt: '2030-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id, text: `Invented paragraph ${at + 1}.`, factIds: [], basis: 'records' }] }],
+      }
+    })
+    const matter: MatterBodyV1 = {
+      ...emptyMatter(),
+      docTypeId: definition.id,
+      parties: [
+        party('p1', 'petitioner', 1, 'Zorvan Minor'),
+        party('r1', 'respondent', 1, 'Mirel Tandakar'),
+        party('p2', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane', signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+      ],
+      caseDetails: { deponent: 'Ram Prakash' },
+      sections: sections as MatterBodyV1['sections'],
+    }
+    let n = 0
+    return buildCaseDocument({
+      matter, document: definition.id, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
+      title: 'Invented filing', labels, values: VALUES, now: '2030-01-10T09:00:00.000Z', newId: () => `id-${++n}`,
+    }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  }
+
+  it.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as const))(
+    '%s: printsDeponentSignature is true exactly when the built paper prints the capacity on the signature',
+    (_id, definition) => {
+      const doc = guardianPaper(definition)
+      const printed = doc.sections.some((section) => texts(section.blocks).includes(GUARDIAN_SIGNATURE))
+      expect(printsDeponentSignature(definition)).toBe(printed)
     })
 })

@@ -70,6 +70,16 @@ describe('the signing capacity controls on the party sheet', () => {
       expect(screen.getByLabelText(translate('en', 'parties.register.signing_for'))).toHaveValue('Zorvan Minor');
     });
 
+  it('evidence_affidavit: a guardian deponent is offered Signs as and Signs for with the stored capacity', async () => {
+    const stored: Party = { id: 'p2', role: 'deponent', order: 2, name: 'Ram Prakash', aliases: [], description: '',
+      age: '40', parentage: 'son of Invented Father', address: 'Invented Lane',
+      signingAs: 'guardian', signingFor: 'Zorvan Minor' };
+    render(<PartySheet open party={stored} paper="evidence_affidavit" onPatch={() => {}} onClose={() => {}} />);
+    await openDetails();
+    expect(screen.getByLabelText(translate('en', 'parties.register.signing_as'))).toHaveValue('guardian');
+    expect(screen.getByLabelText(translate('en', 'parties.register.signing_for'))).toHaveValue('Zorvan Minor');
+  });
+
   it('names a person of unsound mind in the Hindi hint with the legal word', async () => {
     renderHindi(<PartySheet open party={deponent} paper="misc_application" onPatch={() => {}} onClose={() => {}} />);
     await openDetails('hi');
