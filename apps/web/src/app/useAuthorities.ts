@@ -1275,14 +1275,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       fetchedAt: at,
     };
     const entry: AuthorityEntry = { authority, source: 'search', addedAt: at,
-      // The search answer is Indian Kanoon's own record of the judgment, so the badge is decided from it here and
-      // the row never waits at "Checking" for a lookup nothing starts.
-      identity: core.identityFromMeta(authority, { kind: 'found', meta: { docId: wanted, title: hit.title,
-        court: hit.court, date: hit.date, citations: hit.citation === null ? [] : [hit.citation] } }, at).identity,
-      passages: [] };
+      // No lookup has answered for a hit yet: the badge says Not checked yet, like a manual entry, and the button
+      // that opens the judgment runs the check that decides it. Never Found without a lookup.
+      identity: 'not_checked', passages: [] };
     editWith((current) => (alreadyListed(current.authorities, authority.ikDocId) ? current
       : { ...current, authorities: [...current.authorities, entry] }));
-  }, [now, newId, editWith, matter, core]);
+  }, [now, newId, editWith, matter]);
 
   const addLink = useCallback(async (url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode; alreadyListed?: boolean }> => {
     const parsed = parseIndianKanoonUrl(url);
