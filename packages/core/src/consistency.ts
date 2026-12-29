@@ -150,26 +150,48 @@ const shortYearDate = (dateText: string): string | null => {
   return normaliseDate(shortYearOf(year), numberAt(match, 3), numberAt(match, 1))
 }
 
-// A row that names only a day and a month, with no year anywhere in its words, matches that day in any year.
-// The key is MM-DD.
+// A row that names only days and a month, with no year anywhere in its words, matches those days in any year.
+// The key is MM-DD. A list or range beside one month ("3 and 5 June", "June 3 and 5", "3 to 5 June") is every day
+// it names. A two-digit year beside the month is a year, never a row without one.
+const YEAR_WORD = '(?:st|nd|rd|th)?'
+const MONTH_AFTER_DAYS = new RegExp(`\\b(\\d{1,2}${YEAR_WORD}(?:\\s*(?:,|and|&|to|-)\\s*\\d{1,2}${YEAR_WORD})*)\\s+(?:day\\s+of\\s+|of\\s+)?([A-Za-z]+)\\.?\\b`, 'gi')
+const DAYS_AFTER_MONTH = new RegExp(`\\b([A-Za-z]+)\\.?\\s+(\\d{1,2}${YEAR_WORD}(?:\\s*(?:,|and|&|to|-)\\s*\\d{1,2}${YEAR_WORD})*)\\b`, 'gi')
+const TWO_DIGIT_YEAR = new RegExp(`(?:\\b\\d{1,2}${YEAR_WORD}\\s+(?:day\\s+of\\s+|of\\s+)?[A-Za-z]+\\.?|\\b[A-Za-z]+\\.?\\s+\\d{1,2}${YEAR_WORD},?)\\s+\\d{2}\\b`, 'i')
 const yearlessMonthDays = (source: string): string[] => {
   const text = plain(source)
-  if (/\d{4}/.test(text)) return []
+  if (/\d{4}/.test(text) || TWO_DIGIT_YEAR.test(text)) return []
   const out: string[] = []
-  const add = (dayText: string | undefined, month: number | null | undefined): void => {
-    if (dayText === undefined || month === undefined || month === null) return
-    const day = Number(dayText)
-    const iso = normaliseDate(2000, month, day)
-    if (iso !== null) out.push(iso.slice(5))
+  const add = (daysText: string | undefined, month: number | null | undefined): void => {
+    if (daysText === undefined || month === undefined || month === null) return
+    for (const day of daysText.matchAll(/\d{1,2}/g)) {
+      const iso = normaliseDate(2000, month, Number(day[0]))
+      if (iso !== null && !out.includes(iso.slice(5))) out.push(iso.slice(5))
+    }
   }
-  for (const match of text.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:day\s+of\s+|of\s+))?\s*([A-Za-z]+)\.?\b/gi)) {
-    add(match[1], monthNumber(match[2] ?? ''))
-  }
-  for (const match of text.matchAll(/\b([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi)) {
-    add(match[2], monthNumber(match[1] ?? ''))
-  }
-  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{N}])`, 'gu'))) {
+  for (const match of text.matchAll(MONTH_AFTER_DAYS)) add(match[1], monthNumber(match[2] ?? ''))
+  for (const match of text.matchAll(DAYS_AFTER_MONTH)) add(match[2], monthNumber(match[1] ?? ''))
+  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2}(?:\\s*(?:,|और|से|तक|-)\\s*\\d{1,2})*)\\s+(${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{N}])`, 'gu'))) {
     add(match[1], HINDI_MONTH_OF[match[2] ?? ''])
+  }
+  return out
+}
+
+// A row that names a day, a month and a two-digit year beside the month ("5 June 26"): the year it names. Read from
+// the list alone, like a numeric short year, so it can only take a warning away.
+const shortYearWordDates = (source: string): string[] => {
+  const text = plain(source)
+  const out: string[] = []
+  const add = (dayText: string | undefined, monthWord: string | undefined, yearText: string | undefined): void => {
+    if (dayText === undefined || monthWord === undefined || yearText === undefined) return
+    const month = monthNumber(monthWord)
+    const iso = month === null ? null : normaliseDate(shortYearOf(Number(yearText)), month, Number(dayText))
+    if (iso !== null) out.push(iso)
+  }
+  for (const match of text.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:day\s+of\s+|of\s+)?([A-Za-z]+)\.?\s+(\d{2})\b/gi)) {
+    add(match[1], match[2], match[3])
+  }
+  for (const match of text.matchAll(/\b([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{2})\b/gi)) {
+    add(match[2], match[1], match[3])
   }
   return out
 }
@@ -187,6 +209,7 @@ const chronologyDates = (m: MatterBodyV1): ChronologyDates => {
     const short = entry.date === null ? shortYearDate(entry.dateText) : null
     if (short !== null) full.add(short)
     for (const day of yearlessMonthDays(entry.dateText)) monthDay.add(day)
+    for (const date of shortYearWordDates(entry.dateText)) full.add(date)
     if (entry.date !== null) {
       for (const date of datesIn(entry.date)) full.add(date.iso)
     }

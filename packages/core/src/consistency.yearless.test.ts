@@ -23,6 +23,25 @@ describe('a row of the list of dates without a year', () => {
     expect(kinds('5th June', 'The order was passed on 6 June 2026.')).toEqual(['date_not_in_chronology'])
   })
 
+  it('matches every day of a list or range before the month', () => {
+    for (const dateText of ['3 and 5 June', '3 to 5 June']) {
+      expect(kinds(dateText, 'The order was passed on 3 June 2026.'), dateText).toEqual([])
+      expect(kinds(dateText, 'The order was passed on 5 June 2026.'), dateText).toEqual([])
+    }
+    expect(kinds('3 and 5 June', 'The order was passed on 4 June 2026.')).toEqual(['date_not_in_chronology'])
+  })
+
+  it('matches every day of a month-first list', () => {
+    expect(kinds('June 3 and 5', 'The order was passed on 3 June 2026.')).toEqual([])
+    expect(kinds('June 3 and 5', 'The order was passed on 5 June 2026.')).toEqual([])
+    expect(kinds('June 3 and 5', 'The order was passed on 4 June 2026.')).toEqual(['date_not_in_chronology'])
+  })
+
+  it('reads a two-digit year in the row as a year, not as no year', () => {
+    expect(kinds('5 June 26', 'The order was passed on 5 June 2030.')).toEqual(['date_not_in_chronology'])
+    expect(kinds('5 June 26', 'The order was passed on 5 June 2026.')).toEqual([])
+  })
+
   it('does not match another year when the row names its year', () => {
     expect(kinds('5th June 2024', 'The order was passed on 5 June 2026.')).toEqual(['date_not_in_chronology'])
   })
