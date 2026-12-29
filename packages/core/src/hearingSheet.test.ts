@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText } from './hearingSheet'
+import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText, rowDay } from './hearingSheet'
 import type { HearingSheetCitationNote } from './hearingSheet'
 import type { AuthorityEntry } from './citations'
 import { resolveExportRefs } from './exportRefs'
@@ -64,6 +64,25 @@ describe('hearingSheet', () => {
     const unreadable = row('c', '2030-05-01', { dateText: 'early January' })
     expect(hearingSheet(input({ chronology: [withWords, noWords] })).dates.map((one) => one.id)).toEqual(['a', 'b'])
     expect(hearingSheet(input({ chronology: [withWords, noWords, unreadable] })).dates.map((one) => one.id)).toEqual(['a', 'b', 'c'])
+  })
+  it('reads the one full date inside the written words, and keeps the old rule for two dates or a range', () => {
+    expect(rowDay(row('a', '2030-05-01', { dateText: 'दिनांक ०५.०५.२०३० को आदेश' }))).toBe('2030-05-05')
+    expect(rowDay(row('x', null, { dateText: '12.03.2030 ई.' }))).toBe('2030-03-12')
+    expect(rowDay(row('y', null, { dateText: 'order dated 1st March 2030' }))).toBe('2030-03-01')
+    // The printed words decide the order even where the picker date differs.
+    const words = row('a', '2030-05-01', { dateText: 'दिनांक ०५.०५.२०३० को आदेश' })
+    const later = row('b', '2030-04-01', { dateText: '2 April 2030' })
+    expect(hearingSheet(input({ chronology: [words, later] })).dates.map((one) => one.id)).toEqual(['b', 'a'])
+    // A row whose words hold one date stands and is not reported as Key dates missing.
+    const alone = hearingSheet(input({ chronology: [row('x', null, { dateText: '12.03.2030 ई.' })] }))
+    expect(alone.dates.map((one) => one.id)).toEqual(['x'])
+    expect(alone.missing).not.toContain('dates')
+    // Two different dates or a range keep the old rule: the whole field only, else the picker date.
+    expect(rowDay(row('r', '2030-04-01', { dateText: '01.03.2030 to 05.03.2030' }))).toBe('2030-04-01')
+    expect(rowDay(row('r', null, { dateText: '01.03.2030 to 05.03.2030' }))).toBeNull()
+    expect(hearingSheet(input({ chronology: [row('r', null, { dateText: '01.03.2030 to 05.03.2030' })] })).missing).toContain('dates')
+    // Words with no full date and no picker date stay undated.
+    expect(rowDay(row('u', null, { dateText: 'early January' }))).toBeNull()
   })
   it('names the sides, without a hidden word or a party whose role is not chosen', () => {
     const parties = [party('p1', 'respondent', 'Invented Board'), party('p2', 'petitioner', 'Meena Verma'), party('p3', 'petitioner', 'Hidden', { hidden: true }), party('p4', 'petitioner', 'Undecided', { roleChosen: false }), party('p5', 'petitioner', ' ')]
