@@ -262,7 +262,10 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(text).toContain('invented tenancy');
     expect(text).not.toContain('SYNOPSIS');
     expect(text).not.toContain('GROUNDS');
-    for (const part of NAME_PARTS) expect(text).not.toContain(part); // no party name was ever typed into the matter's text
+    // The notice prints the registered Sender under the heading; no party name was typed into the drafted text.
+    expect(text).toContain(`Sender: ${NAME_A}`);
+    const drafted = text.slice(text.indexOf('Subject:'));
+    for (const part of NAME_PARTS) expect(drafted).not.toContain(part);
   });
 
   it('an appeal: its own tab, its own sections and numbering, and a downloaded file in its layout', async () => {
