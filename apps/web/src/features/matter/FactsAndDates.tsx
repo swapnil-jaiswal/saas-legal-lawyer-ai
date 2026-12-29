@@ -11,6 +11,7 @@ import type { FactsAndDatesProps as FactsAndDatesBaseProps } from '../../contrac
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
 import { contradictionIn } from '../../i18n/contradictions';
 import { readWrittenDate } from '@arzi/core/notesBeforeDownload';
+import { noSuchDate } from '@arzi/core/noSuchDate';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -50,6 +51,8 @@ const buttons: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem
 const actionButton: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 const count: CSSProperties = { margin: '0 0 0.5rem' };
 const fieldLabel: CSSProperties = { fontWeight: 600 };
+
+const quietNote: CSSProperties = { margin: 0, overflowWrap: 'anywhere' };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
 
@@ -361,6 +364,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                   </div>
                 </div>
                 {dateDiffers(entry) ? <p role="status" style={warning}>{t('facts.date_differs')}</p> : null}
+                {noSuchDate(entry.dateText) ? <p role="status" className="muted" style={quietNote}>{t('facts.date_not_in_calendar')}</p> : null}
                 <label style={fieldLabel} htmlFor={eventId}>{t('facts.event_label')}</label>
                 <DictatedTextarea id={eventId} rows={2} value={entry.event}
                   label={`${t('facts.event_label')} ${index + 1}`}

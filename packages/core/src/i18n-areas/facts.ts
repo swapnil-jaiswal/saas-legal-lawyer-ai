@@ -68,4 +68,6 @@ export const factsWords: UiCatalogue = {
     en: 'The date as written and the date chosen are different days.',
     hi: 'जैसी लिखी तिथि और चुनी गई तिथि अलग-अलग दिन हैं।',
   },
+  // translator: check
+  'facts.date_not_in_calendar': { en: 'This date is not in the calendar.', hi: 'यह तिथि कैलेंडर में नहीं है।' },
 }
