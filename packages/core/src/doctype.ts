@@ -82,6 +82,9 @@ export interface DocQuestion {
   showStored?: true
   /** Asked only when the named yes/no question has the given answer. Absent: always asked. */
   showWhen?: { question: string; answer: boolean }
+  /** An answer naming a provision or a postal address, never a person: no screen scans it for party names or masks
+   *  it as one, and the send preview offers no word of it for the register. */
+  notAName?: boolean
 }
 
 /** The two answers that print as the cause title's court line and suit number line in place of the template's. */

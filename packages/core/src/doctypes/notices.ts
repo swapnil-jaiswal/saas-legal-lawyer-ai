@@ -10,12 +10,12 @@ import { hasVisibleText } from '../visibleText'
 // editable starting answer, and printed under the opening heading once saved on the draft.
 const FILED_UNDER_LABEL = 'Filed under (section, order or rule, and the Act)'
 const filedUnderQuestion = (screenDefault: string): DocQuestion =>
-  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, screenDefault })
+  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, screenDefault, notAName: true })
 const TPA_106_FILED_UNDER = 'Section 106 of the Transfer of Property Act, 1882'
 const NI_138_FILED_UNDER = 'Section 138 of the Negotiable Instruments Act, 1881'
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
 const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null,
-  guidance: 'Check which tenancy law applies to this property before you send the notice.' }
+  guidance: 'Check which tenancy law applies to this property before you send the notice.', notAName: true }
 
 // What the notice calls the side that sends it. The advocate may edit or clear it; an empty answer still means
 // Sender, and the field is optional so it never holds the download. It is a free-text answer like the other
@@ -67,7 +67,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       filedUnderQuestion(TPA_106_FILED_UNDER),
       senderLabelQuestion('Landlord or Lessor'),
       TPA_NOTICE_MODE,
-      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null },
+      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null, notAName: true },
     ],
     dateFields: [
       { key: 'tenancy_start_date', label: 'Date the tenancy began', required: false },
