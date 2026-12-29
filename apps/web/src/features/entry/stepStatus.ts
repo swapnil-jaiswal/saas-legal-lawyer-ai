@@ -7,6 +7,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { hasNamedParty } from '../matter/partyNames';
 import { caseNumberFor } from '@arzi/core/caseNumber';
+import { BLANK_DETAIL, printedDeponentFor } from '@arzi/core/parts';
 
 export interface StepStatusExtra {
   diaryCount: number;
@@ -48,9 +49,15 @@ const questionsStatus = (matter: MatterBodyV1, paper: DocumentId): StepStatus =>
 // The same fields the download gate names for this document type: all filled is done, any one filled is started.
 const courtStatus = (matter: MatterBodyV1): StepStatus => {
   const details = matter.caseDetails ?? {};
-  const needed = neededCaseDetailsFor(matter.docTypeId ?? 'petition');
+  const document = matter.docTypeId ?? 'petition';
+  const needed = neededCaseDetailsFor(document);
+  // The deponent detail is filled by the file itself when the file prints a deponent with no detail typed (a
+  // deponent-role party, or a replication's named plaintiff), the same way the download gate reads it.
+  const printedDeponent = printedDeponentFor(matter,
+    { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    document) !== BLANK_DETAIL;
   const count = needed.filter(({ field }) => filled(field === 'caseNumber'
-    ? caseNumberFor(matter, matter.docTypeId ?? 'petition') : details[field])).length;
+    ? caseNumberFor(matter, document) : details[field]) || (field === 'deponent' && printedDeponent)).length;
   if (count === 0) return NOT_STARTED;
   return count === needed.length ? DONE : STARTED;
 };
