@@ -367,6 +367,10 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
           ) : null}
         </div>
 
+        <span className="muted" style={{ ...labelStyle, display: 'block', marginBottom: 8 }} id={`${roleId}-particulars-hint`}>
+          {t(particularsHintKey)}
+        </span>
+
         <Fold title={t('stagesix_parties.address_details')} level={3}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
@@ -392,9 +396,6 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
 
           <SpellingsEditor aliases={party.aliases} onChange={(aliases) => onPatch({ aliases })} />
 
-          <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
-            {t(particularsHintKey)}
-          </span>
           {PARTICULARS.map(({ field, labelKey }) => (
             <div style={fieldStyle} key={field}>
               <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
