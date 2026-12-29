@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, useRef, useState } from 'react'
 import { translate } from '@arzi/core/i18n'
 import { BoxDictation } from './BoxDictation'
-import { barNow, clickNamed, emitPiece, flush, focusBox, harnessTree, headerButton, resetSpeech, speech, startFromHeader } from './barTestKit'
+import { barNow, clickNamed, emitPiece, flush, focusBox, harnessTree, headerButton, reply, resetSpeech, speech, startFromHeader } from './barTestKit'
 
 vi.mock('./browserRecorder', async () => (await import('./barTestState')).browserRecorderModule())
 vi.mock('./dictationClient', async () => (await import('./barTestState')).dictationClientModule())
@@ -112,6 +112,21 @@ describe('the bar when the microphone is lost mid-recording', () => {
     expect(barNow().errorKey).toBeNull()
     expect(barNow().errorText).toBeNull()
     expect(screen.queryByText(MIC_LOST)).toBeNull()
+  })
+
+  it('shows the microphone-lost line as well when a piece failed', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Facts')
+    await startFromHeader()
+    await emitPiece(4000)
+    await reply(0, { ok: false, error: 'failed', secondsLeft: 290 })
+    await micLost()
+
+    expect(barNow().phase).toBe('review')
+    expect(barNow().gaps).toHaveLength(1)
+    expect(barNow().errorKey).toBe('dictation.error.mic_lost')
+    expect(barNow().errorText).toBe(MIC_LOST)
+    expect(screen.getByText(MIC_LOST, { selector: 'p.dictation-bar__error' })).toBeTruthy()
   })
 
   it('has the line in English and Hindi under dictation.error.mic_lost', () => {
