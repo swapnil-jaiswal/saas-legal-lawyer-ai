@@ -204,8 +204,9 @@ describe('the gate of a document type other than petition', () => {
   it("names the required sections of that type, not the petition's", () => {
     const { result } = mountFor('notice_tpa_106');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
-    // Both are advisories. The filed-under provision is a block on every notice (decided rule), so the file waits for it.
-    expect(result.current.gate.blockedBy).toEqual(['filed_under_missing']);
+    // The filed-under provision and the named sender and addressee block every notice (decided rules), so the file
+    // waits for all three.
+    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'filed_under_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 
