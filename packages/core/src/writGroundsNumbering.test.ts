@@ -6,7 +6,7 @@ import { buildCaseDocument } from './buildDocument'
 import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { MatterBodyV1, SectionDraft, SectionId } from './matter'
+import type { DocumentId, MatterBodyV1, SectionDraft, SectionId } from './matter'
 import type { DocParagraph } from './document'
 import type { BuildIndexPlanFn, BuildPartFn, ResolveExportRefsFn } from './signatures45'
 
@@ -35,9 +35,9 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...over,
 })
 
-const build = (m: MatterBodyV1) => {
+const build = (m: MatterBodyV1, document: DocumentId = 'petition') => {
   const t = tpl()
-  const labels = paragraphLabels(m, 'petition', t.numbering)
+  const labels = paragraphLabels(m, document, t.numbering)
   const refs: ResolveExportRefsFn = (text, map, authorities) => resolveExportRefs(text, map, authorities)
   const part: BuildPartFn = (id, _ctx, newId) => ({ blocks: [{ kind: 'paragraph', id: newId(), label: null,
     runs: [{ text: `part:${id}`, use: null, bold: false, italic: false }], align: 'left', keepWithNext: false,
@@ -45,7 +45,7 @@ const build = (m: MatterBodyV1) => {
   const indexPlan: BuildIndexPlanFn = () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' })
   let n = 0
   return buildCaseDocument({
-    matter: m, document: 'petition', template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    matter: m, document, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
     title: 'Invented petition', labels, values: { advocateName: null, advocateEnrolment: null, place: null,
       date: null, caseNumber: null, deponent: null }, now: NOW, newId: () => `id-${++n}`,
   }, { refs, part, indexPlan })
@@ -84,6 +84,7 @@ describe('writ petition grounds numbering', () => {
 
   it('leaves the numbering of every other document type as it was', () => {
     const m = matter({
+      groundsNumbering: 'roman',
       sections: {
         facts: sec('facts', [['f1', 'Invented fact one.']]),
         grounds_of_appeal: sec('grounds_of_appeal', [['a1', 'Invented appeal ground one.'],
@@ -94,5 +95,7 @@ describe('writ petition grounds numbering', () => {
     const labels = paragraphLabels(m, 'first_appeal', tpl().numbering)
     expect(['a1', 'a2'].map((id) => labels.get(id))).toEqual(['1', '2'])
     expect(labels.get('pr1')).toBe('a')
+    const doc = build(m, 'first_appeal')
+    expect(sectionLabels(doc, 'grounds_of_appeal')).toEqual(['1', '2'])
   })
 })

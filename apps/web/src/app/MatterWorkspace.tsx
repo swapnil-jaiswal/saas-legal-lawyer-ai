@@ -39,7 +39,7 @@ import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
-import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
+import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
@@ -2961,7 +2961,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       const cited = citedAt(paragraphs[index]?.text ?? '', quoteStart);
       const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
       const label = labels.get(paragraphId) ?? '';
-      const number = numberOfLabel(label, template.numbering[sectionId as SectionId]?.style);
+      const style = petitionGroundsRoman(matter, document, sectionId) ? 'lower_roman'
+        : template.numbering[sectionId as SectionId]?.style;
+      const number = numberOfLabel(label, style);
       back = { section: spec === undefined ? sectionId : titleInLang(t, spec.title),
         paragraph: number ?? (label === '' ? index + 1 : label),
         passageId: cited !== null && cited.authorityId === authorityId ? cited.passageId : null };
@@ -2972,7 +2974,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       authorities.open(authorityId);
       setCitationBack(back === null ? null : { authorityId, ...back, cite: `${paragraphId}:${String(quoteStart)}` });
     });
-  }, [matter.sections, labels, t, guard, setStage, authorities, template.numbering]);
+  }, [matter, document, labels, t, guard, setStage, authorities, template.numbering]);
   // Opened from a citation: once the judgment's text is in, its marked passage is brought into view when it has one.
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const viewerReady = authorities.viewer.status === 'ready';

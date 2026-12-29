@@ -735,6 +735,31 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('links a citation in a roman-numbered ground back to its paragraph number', async () => {
+    cleanup();
+    const m = await authMatter('none');
+    m.groundsNumbering = 'roman';
+    m.sections.grounds!.revisions[0]!.paragraphs = [
+      { id: 'g1', text: 'Invented ground one.', factIds: [], basis: null },
+      { id: 'g2', text: 'The order is void for want of notice. {{cite:a1#ps1}}', factIds: [], basis: null },
+    ];
+    const { store } = fakeStore([record({ id: 'd1' }, m)]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reading view' }));
+    const sheet = screen.getByRole('article', { name: 'Reading view' });
+    const link = within(sheet).getByRole('button', { name: '[Invented Board v. Invented Clerk, (2001) 1 INV 1]' });
+    await act(async () => {
+      fireEvent.click(link);
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.getByRole('button', { name: 'Back to Grounds ¶2' })).toBeTruthy();
+  });
+
   it('shows the printed paragraph label when the numbering is not arabic', async () => {
     cleanup();
     const roman: CourtTemplate = {
