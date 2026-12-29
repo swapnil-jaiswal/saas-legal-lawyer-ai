@@ -1,7 +1,8 @@
 // A written date that no calendar holds (31.02.2020), for the quiet note beside a row of the list of dates. It speaks
 // only of a box that is one clear full date and nothing else: a day, a month and a four-digit year. A short year, a
 // date among other words and a half-typed date are left alone. It stops nothing and changes no word.
-import { asciiDigits, MONTH_NAMES, MONTH_NAMES_HI } from './printedTexts';
+import { asciiDigits } from './printedTexts';
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { withoutDateLead } from './dateLeadIn';
 
 const MONTHS = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []]);

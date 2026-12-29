@@ -27,6 +27,7 @@ import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
+import { MONTH_NAMES_HI } from './monthNames'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
 import { hindiSideLabel } from './hindiPrint'
@@ -95,13 +96,8 @@ const MONTH_NUMBER: Readonly<Record<string, number>> = {
   july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
   november: 11, nov: 11, december: 12, dec: 12,
 }
-// The Hindi months, folded the same way as the text before they are matched (see fold). सितंबर and सितम्बर, अक्टूबर
-// and अक्तूबर, नवंबर and नवम्बर, दिसंबर and दिसम्बर are different letters, so both spellings are listed.
-const HINDI_MONTHS: readonly (readonly [string, number])[] = [
-  ['जनवरी', 1], ['फ़रवरी', 2], ['फरवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
-  ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10], ['नवंबर', 11], ['नवम्बर', 11],
-  ['दिसंबर', 12], ['दिसम्बर', 12],
-]
+// The Hindi months, in the usual spellings, folded the same way as the text before they are matched (see fold). One
+// shared list with every other reader of a written date (monthNames.ts).
 
 // One spelling for every keyboard and both scripts: letters decomposed, the nukta and the joiners dropped, and
 // Devanagari digits read as the digits of the same value. Only the reading uses this copy; no text is ever rewritten.
@@ -110,6 +106,8 @@ const DEVA_DIGIT = /[\u0966-\u096F]/g
 export const fold = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
   .replace(DEVA_DIGIT, (digit) => String.fromCharCode(0x30 + digit.charCodeAt(0) - 0x0966))
+const HINDI_MONTHS: readonly (readonly [string, number])[] = MONTH_NAMES_HI.flatMap((names, at) =>
+  names.map((name): readonly [string, number] => [name, at + 1]))
 
 const MONTH_WORDS: string = [
   ...Object.keys(MONTH_NUMBER), ...HINDI_MONTHS.map(([name]) => fold(name)),

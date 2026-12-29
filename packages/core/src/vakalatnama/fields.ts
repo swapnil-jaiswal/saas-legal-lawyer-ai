@@ -4,6 +4,7 @@ import type { MatterBodyV1, Party, PartyRole } from '../matter'
 import { indiaDayOf } from '../indiaTime'
 import { docAnswerOf } from '../docAnswers'
 import { isHiddenWord } from '../hiddenWords'
+import { MONTH_NAMES, MONTH_NAMES_HI } from '../monthNames'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
   type WriteVakalatnamaFieldFn } from './contract'
 
@@ -37,14 +38,10 @@ const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !==
 // age in months, weeks or days alone is a small child's. A value that looks like a date but cannot be read is unknown:
 // an unknown age is not a minor, and the check warns for it.
 
-const MONTH_WORDS: Readonly<Record<string, number>> = {
-  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,
-  jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11,
-  november: 11, dec: 12, december: 12,
-  जनवरी: 1, फ़रवरी: 2, फरवरी: 2, मार्च: 3, अप्रैल: 4, मई: 5, जून: 6, जुलाई: 7, अगस्त: 8,
-  सितंबर: 9, सितम्बर: 9, अक्तूबर: 10, अक्टूबर: 10, अक्टोबर: 10, नवंबर: 11, नवम्बर: 11,
-  दिसंबर: 12, दिसम्बर: 12,
-}
+const MONTH_WORDS: Readonly<Record<string, number>> = Object.fromEntries([
+  ...MONTH_NAMES.flatMap((names, at) => names.map((name) => [name, at + 1] as const)),
+  ...MONTH_NAMES_HI.flatMap((names, at) => names.map((name) => [name, at + 1] as const)),
+])
 const AGE_WORDS = /\b(?:years?|yrs?|months?|weeks?|days?)\b|वर्ष|साल|माह|महीन|महिन|मास|दिन|सप्ताह/iu
 
 const monthOf = (word: string): number => MONTH_WORDS[word.toLowerCase().replace(/\.$/, '')] ?? 0

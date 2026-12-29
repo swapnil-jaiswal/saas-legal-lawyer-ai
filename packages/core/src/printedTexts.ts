@@ -25,6 +25,7 @@ import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -160,15 +161,8 @@ export const asciiDigits = (text: string): string => text.replace(DEVANAGARI_DIG
   (digit) => String.fromCharCode(digit.charCodeAt(0) - DEVANAGARI_ZERO + ASCII_ZERO));
 
 // The month names a date may be written with, January first. The usual short forms of English, and the Hindi months.
-export const MONTH_NAMES: readonly (readonly string[])[] = [
-  ['january', 'jan'], ['february', 'feb'], ['march', 'mar'], ['april', 'apr'], ['may'], ['june', 'jun'],
-  ['july', 'jul'], ['august', 'aug'], ['september', 'sept', 'sep'], ['october', 'oct'], ['november', 'nov'],
-  ['december', 'dec'],
-];
-export const MONTH_NAMES_HI: readonly (readonly string[])[] = [
-  ['जनवरी'], ['फ़रवरी', 'फरवरी'], ['मार्च'], ['अप्रैल', 'अप्रेल'], ['मई'], ['जून'], ['जुलाई'], ['अगस्त'],
-  ['सितंबर', 'सितम्बर'], ['अक्टूबर', 'अक्तूबर'], ['नवंबर', 'नवम्बर'], ['दिसंबर', 'दिसम्बर'],
-];
+// One list for every reader of a written date (monthNames.ts).
+export { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** True when this text holds the date in one of the usual written forms. */
