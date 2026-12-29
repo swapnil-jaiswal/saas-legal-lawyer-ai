@@ -326,7 +326,9 @@ InterviewProps & {
       </div>
 
       {mode === 'interview' ? (
-        topics.length === 0 ? null : oneAtATime ? (
+        topics.length === 0 ? (
+          <p className="muted" style={{ margin: '12px 0 0' }}>{t('interview.no_topics')}</p>
+        ) : oneAtATime ? (
           <div style={{ marginTop: 12 }}>
             <nav aria-label={t('stagesix_questions.topics_label')} style={topicRowStyle}>
               {topics.map((entry, at) => (
@@ -373,7 +375,11 @@ InterviewProps & {
           </div>
         )
       ) : (
-        <div style={{ marginTop: 12 }}>{topics.map(renderTopic)}</div>
+        <div style={{ marginTop: 12 }}>
+          {topics.length === 0
+            ? <p className="muted" style={{ margin: 0 }}>{t('interview.no_topics')}</p>
+            : topics.map(renderTopic)}
+        </div>
       )}
 
       {askStay ? (

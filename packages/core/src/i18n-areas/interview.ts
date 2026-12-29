@@ -24,6 +24,9 @@ export const interviewWords: UiCatalogue = {
   'interview.topic.urgency': { en: 'Urgency', hi: 'तात्कालिकता' },
   'interview.topic.deponent_authority': { en: "Deponent's authority", hi: 'शपथकर्ता का अधिकार' },
 
+  // A paper for which every topic is left out says so in place of the topic row and the question.
+  'interview.no_topics': { en: 'Nothing is asked here for this paper.', hi: 'इस दस्तावेज़ के लिए यहाँ कुछ नहीं पूछा जाता।' },
+
   // Stay and the relief asked for with it.
   'interview.stay': { en: 'Stay', hi: 'स्थगन' },
   'interview.stay_sought': { en: 'Stay sought', hi: 'स्थगन माँगा गया' },
