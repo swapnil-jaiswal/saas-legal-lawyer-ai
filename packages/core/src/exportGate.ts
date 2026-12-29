@@ -456,6 +456,8 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
   if (definition === null) return [];
   return definition.questions
     .filter((question) => question.required === true)
+    .filter((question) => question.showWhen === undefined
+      || docAnswerOf(m.docAnswers, question.showWhen.question) === question.showWhen.answer)
     .filter((question) => {
       const value = docAnswerOf(m.docAnswers, question.key);
       if (question.kind === 'yes_no') return value !== true && value !== false;

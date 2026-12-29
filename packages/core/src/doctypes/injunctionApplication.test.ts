@@ -109,7 +109,7 @@ describe('the injunction application definition', () => {
     // Decision (injunction-app-2): the pending-suit question is split into a typed court line and suit number,
     // both required, because a suit is filed in a district or civil court.
     expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'court', 'suit_number', 'subject_matter',
-      'act_restrained', 'ex_parte_ad_interim', 'urgency'])
+      'act_restrained', 'ex_parte_ad_interim', 'ex_parte_reasons', 'urgency'])
     const court = d.questions.find((q) => q.key === 'court')
     expect(court?.label).toBe('Court')
     expect(court?.required).toBe(true)
@@ -539,6 +539,19 @@ describe('continuous numbering through all headings, and the verification refere
     expect(BODY.flatMap((key) => sectionLabels(key))).toEqual(['1.', '2.', '3.', '4.', '5.'])
     expect(sectionLabels('injunction_prayer')).toEqual(['1.'])
     expect(sectionLabels('application_affidavit')).toEqual(['1.'])
+  })
+
+  it('asks the advocate for the reasons for not giving notice when an ex parte order is sought', () => {
+    const base = { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+      suit_number: 'Original Suit No. 17 of 2031' }
+    const label = 'Reasons for not giving notice before seeking an ex parte order'
+    const missing = matter({ docAnswers: { ...base, ex_parte_ad_interim: true } })
+    expect(gateItem(gateOf(missing), 'required_answer_missing')?.status).toBe('block')
+    expect(gateItem(gateOf(missing), 'required_answer_missing')?.detail).toContain(label)
+    const answered = matter({ docAnswers: { ...base, ex_parte_ad_interim: true, ex_parte_reasons: 'Invented reasons.' } })
+    expect(gateItem(gateOf(answered), 'required_answer_missing')?.status).toBe('pass')
+    const no = matter({ docAnswers: { ...base, ex_parte_ad_interim: false } })
+    expect(gateItem(gateOf(no), 'required_answer_missing')?.status).toBe('pass')
   })
 
   it('prints the affidavit verification against the affidavit paragraphs, not the body numbers', () => {
