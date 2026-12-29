@@ -52,6 +52,12 @@ describe('Undo of a deleted fact and the sections drafted from it', () => {
     expect(undoneFactDelete(deleted, { ...after, sections: { facts: again } }, [SHOP, FEE])?.facts).toEqual(again);
   });
 
+  it('clears the mark when a reading proposed the deleted words again before Undo', () => {
+    const twin = { ...SHOP, id: 'a9', source: 'bare_facts' as const, status: 'proposed' as const, quote: 'q' };
+    const read = { ...after, facts: [FEE, twin] };
+    expect(undoneFactDelete(deleted, read, [SHOP, FEE])).toEqual(MATTER.sections);
+  });
+
   it('is no undo when a fact is added, changed or deleted', () => {
     expect(undoneFactDelete(null, MATTER, [SHOP])).toBeNull();
     expect(undoneFactDelete(deleted, after, [])).toBeNull();
