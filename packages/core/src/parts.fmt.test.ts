@@ -428,11 +428,12 @@ describe('FM1: the declaration on an earlier petition follows the choice alone',
       .toEqual([])   // a choice written with a space is no choice at all
   })
 
-  it('never prints the cases recorded or the answer written when the advocate chose none_filed', () => {
+  it('never prints the cases recorded when the advocate chose none_filed, and keeps the answer written', () => {
     const m = matter({ caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Zq case 1'],
       interview: [{ key: 'earlier_proceedings', answer: 'Zq answer', notApplicable: false, answeredAt: AT }] })
     const printed = texts(run('earlier_proceedings', { m }).blocks).join('\n')
-    expect(printed).not.toMatch(/Zq case 1|Zq answer/)
+    expect(printed).not.toMatch(/Zq case 1/)
+    expect(printed).toContain('Zq answer')
   })
 
   it('prints the template lines alone when the template carries no statement for none_filed', () => {
