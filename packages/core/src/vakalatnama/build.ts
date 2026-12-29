@@ -6,7 +6,7 @@ import type { CaseDocument, DocBlock, DocParagraph, DocRun, DocSection, ExportWa
 import type { Party } from '../matter'
 import { applyNumeralScript } from '../devanagari'
 import { draftNumerals } from '../draftLanguage'
-import { hindiPartyLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint'
+import { hindiPartyLabel, hindiProformaLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint'
 import { BLANK_DETAIL, partyLabel } from '../parts'
 import { realParties } from '../hiddenWords'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
@@ -94,6 +94,12 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
       return hindiPartyLabel(templateSide(sideKey(r)), build.hindiLines === true) ?? templateSide(sideKey(r))
     }
     if (sidesHindi) {
+      // With the switch on the proforma side follows the word of the respondent side of the same paper (प्रपत्र
+      // प्रत्यर्थी), as the cause-title part names it, so the caption and the appointing sentence use one word.
+      if (r === 'proforma_respondent' && build.hindiLines === true) {
+        const proforma = hindiProformaLabel(englishSide(r), ownLabel('respondent'))
+        if (proforma !== null) return proforma
+      }
       const held = hindiSides.get(r)
       if (held !== undefined) return held as string
       return hindiPartyLabel(englishSide(r), build.hindiLines === true) ?? englishSide(r)

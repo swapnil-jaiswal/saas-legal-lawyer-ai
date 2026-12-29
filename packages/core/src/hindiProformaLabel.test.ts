@@ -7,6 +7,8 @@ import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { emptyMatter } from './matterOps'
+import { buildVakalatnama } from './vakalatnama/build'
+import { readVakalatnamaFields } from './vakalatnama/fields'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
 import type { MatterBodyV1, Party } from './matter'
@@ -56,5 +58,25 @@ describe('proforma side word of a Hindi paper with the switch on', () => {
 
   it('keeps the catalogue word with the switch off', () => {
     expect(build('petition', false)).toContain('…प्रपत्र प्रतिवादी(गण)')
+  })
+
+  it('names the proforma side one way in a vakalatnama: प्रपत्र प्रत्यर्थी in its cause title and its sentence', () => {
+    const m = { ...emptyMatter(), docTypeId: 'petition', draftLanguage: 'hi', parties: PARTIES } as unknown as MatterBodyV1
+    let n = 0
+    const doc = buildVakalatnama({
+      matter: m, document: 'petition' as never,
+      template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1,
+      usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented', labels: new Map(),
+      values: { advocateName: 'काल्पनिक', advocateEnrolment: 'नामांकन-१', place: 'काल्पनिक नगर',
+        date: '2030-01-10', caseNumber: 'काल्पनिक १', deponent: 'ज़ोरवन क्विलफ़ेदर' },
+      now: '2030-01-10T10:00:00.000Z', newId: () => `id-${++n}`, hindiLines: true,
+    }, { ...readVakalatnamaFields(m), clients: ['p1', 'r1', 'pr1'] }, buildPart)
+    const lines = doc.sections.flatMap((s) => s.blocks.flatMap((b) => (b.kind === 'paragraph' || b.kind === 'heading'
+      ? [b.runs.map((r) => r.text).join('')] : [])))
+    expect(lines).toContain('…प्रपत्र प्रत्यर्थी(गण)')
+    const sentence = lines.find((line) => line.includes('अपना अधिवक्ता नियुक्त'))
+    expect(sentence, 'appointing sentence').toBeDefined()
+    expect(sentence).toContain('प्रपत्र प्रत्यर्थी')
+    expect(sentence).not.toContain('प्रतिवादी')
   })
 })
