@@ -18,6 +18,12 @@ const VISIBLE = 'Zorvan Quillfeather';
 const FULL_NAME = 'Mirel Tandakar';
 const WORD = 'Tandakar';
 
+const markedAuthority = {
+  authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
+    court: 'Invented High Court', date: '2001-01-01', fetchedAt: AT },
+  source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
+} as MatterBodyV1['authorities'][number];
+
 const baseMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'A bare fact.', reliefSought: '',
   stay: { sought: false, interimRelief: '' },
@@ -25,7 +31,7 @@ const baseMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   facts: [{ id: 'base', text: 'A confirmed fact for this draft.', source: 'bare_facts', status: 'confirmed', quote: null,
     createdAt: AT }],
   chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
-  authorities: [], confirmations: [], ...over,
+  authorities: [markedAuthority], confirmations: [], ...over,
 });
 
 const linkedMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matterOf({
@@ -33,6 +39,7 @@ const linkedMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matterO
   parties: [{ id: 'pa', role: 'petitioner', order: 1, name: VISIBLE, aliases: [], description: '' }],
   facts: [{ id: 'base', text: 'A confirmed fact for this draft.', source: 'bare_facts', status: 'confirmed', quote: null,
     createdAt: AT }],
+  authorities: [markedAuthority],
   caseLink: { root: 'c1', sourceDraftId: 'c1' },
   caseRegister: { version: 1, state: 'in', links: [] },
   ...over,
@@ -70,6 +77,7 @@ interface Setup {
   people?: readonly CasePerson[] | null;
   gate?: DraftingOptions['nameGate'];
   signal?: AbortSignal;
+  docType?: DraftingOptions['docType'];
 }
 
 const setup = (o: Setup = {}) => {
@@ -87,7 +95,7 @@ const setup = (o: Setup = {}) => {
     return 'here' as const;
   };
   const options = (matter: MatterBodyV1): DraftingOptions => ({
-    matterId: 'd1', matter, docType: 'petition', template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn,
+    matterId: 'd1', matter, docType: o.docType ?? 'petition', template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn,
     core: o.core ?? coreWith(), client: { call: vi.fn() },
     deps: { build, now: () => AT, newId: () => `id-${++n}` }, passageText: () => null, signal: o.signal,
     currentLine: () => 'line-1', editLine, people: o.people ?? null, nameGate: o.gate,
@@ -203,11 +211,7 @@ describe('useDrafting: Draft all', () => {
         return rev === null ? [] : rev.paragraphs.map((p) => p.text);
       }),
     ]) as DraftingCore;
-    const withMark = baseMatter({ authorities: [{
-      authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
-        court: 'Invented High Court', date: '2001-01-01', fetchedAt: AT },
-      source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
-    } as MatterBodyV1['authorities'][number]] });
+    const withMark = baseMatter({ authorities: [markedAuthority] });
     const t = setup({ matter: withMark, core });
     act(() => { draftAllActions.start(); });
     await act(async () => { confirmDraftAllForTest(t); });
@@ -217,6 +221,49 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().message).toContain('Ramesh');
     expect(t.result.current.preview?.sectionId).toBe('grounds');
     expect(getDraftAll().canGoOn).toBe(true);
+  });
+
+  it('asks once before Grounds when no judgment has a marked passage, and Go on without carries on', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [] }) });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    expect(getDraftAll().phase).toBe('paused');
+    expect(getDraftAll().message).toMatch(/marked passage/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+    act(() => { draftAllActions.withoutJudgments(); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[1]?.[0].sectionId).toBe('grounds');
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    expect(getDraftAll().askJudgments).toBe(false);
+  });
+
+  it('stops on Add judgments so a judgment can be added first, then Go on continues', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [] }) });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    act(() => { draftAllActions.addJudgments(); });
+    expect(getDraftAll().phase).toBe('stopped');
+    expect(getDraftAll().canGoOn).toBe(true);
+    expect(getDraftAll().askJudgments).toBe(false);
+    expect(getDraftAll().message).toMatch(/judgment/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId)).toContain('grounds');
+  });
+
+  it('does not ask about judgments for a paper without Grounds', async () => {
+    const _t = setup({ matter: baseMatter({ authorities: [], docTypeId: 'stay' as never }), docType: 'stay' });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().askJudgments).toBe(false);
   });
 
   it('stops cleanly on Stop, keeps finished sections, and Go on never sends a section twice', async () => {

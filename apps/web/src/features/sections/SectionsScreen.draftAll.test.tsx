@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); resetDraftAllStore(); });
 describe('SectionsScreen Draft all', () => {
   it('offers Draft all disabled while a call runs, and asks the registered hook to start', async () => {
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
-      previewSection: vi.fn(() => true) };
+      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn() };
     const off = registerDraftAll(control);
     setup();
     await userEvent.click(screen.getByRole('button', { name: 'Draft all' }));
@@ -38,7 +38,7 @@ describe('SectionsScreen Draft all', () => {
 
   it('shows the panel from the store and passes its presses to the hook', async () => {
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
-      previewSection: vi.fn(() => true) };
+      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn() };
     const off = registerDraftAll(control);
     setup();
     act(() => {

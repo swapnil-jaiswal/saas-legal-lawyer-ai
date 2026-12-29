@@ -7,6 +7,7 @@ import { draftAllActions, resetDraftAllStore, setDraftAll, IDLE_DRAFT_ALL } from
 vi.mock('../../app/draftAllStore', async (original) => {
   const mod = await original<typeof import('../../app/draftAllStore')>();
   return { ...mod, draftAllActions: { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
+    addJudgments: vi.fn(), withoutJudgments: vi.fn(),
     previewSection: vi.fn(() => true) } };
 });
 
@@ -38,6 +39,17 @@ describe('DraftAllPanel', () => {
     render(<DraftAllPanel />);
     expect(screen.getByText(/later sections also carry text drafted earlier in the run and marked passages/i))
       .toBeInTheDocument();
+  });
+
+  it('asks once about judgments before Grounds with Add judgments and Go on without', async () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'paused', total: 2, done: 1, askJudgments: true,
+      message: 'No judgment has a marked passage under Authorities yet.' });
+    render(<DraftAllPanel />);
+    expect(screen.getByRole('button', { name: 'Add judgments' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Go on without' }));
+    expect(draftAllActions.withoutJudgments).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Add judgments' }));
+    expect(draftAllActions.addJudgments).toHaveBeenCalledTimes(1);
   });
 
   it('shows Stop while running and Go on when stopped', async () => {

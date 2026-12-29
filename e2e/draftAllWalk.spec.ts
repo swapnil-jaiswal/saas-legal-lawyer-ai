@@ -20,7 +20,8 @@ const KEYS: Record<string, string> = {
   'Personal knowledge': 'sections.basis.personal_knowledge', Affidavit: 'sections.title.affidavit',
   'Steps of the brief': 'stagesix_brief.rail_label', 'Draft all': 'sections.draft_all.button',
   'Draft all sections': 'sections.draft_all.title', 'Confirm and send all': 'sections.draft_all.confirm',
-  'Go on': 'sections.draft_all.go_on', 'All the chosen sections are drafted.': 'sections.draft_all.done',
+  'Go on': 'sections.draft_all.go_on', 'Go on without': 'sections.draft_all.without_judgments',
+  'All the chosen sections are drafted.': 'sections.draft_all.done',
 };
 
 const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Promise<void> => {
@@ -87,6 +88,9 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   await expect(panel.getByRole('button', { name: L('Confirm and send all') })).toBeVisible();
   await expectNoHorizontalScroll(page, 1366, `${lang}-1366-preview`);
   await panel.getByRole('button', { name: L('Confirm and send all') }).click();
+  // No judgment carries a marked passage, so the run asks once before Grounds; go on without them.
+  await expect(panel.getByRole('button', { name: L('Go on without') })).toBeVisible({ timeout: 30_000 });
+  await panel.getByRole('button', { name: L('Go on without') }).click();
   // The run stops at the sworn verification because the facts and the affidavit carry no basis yet. Finished
   // sections are kept, and the panel offers the next section without sending it.
   await expect(panel.getByRole('button', { name: L('Go on') })).toBeVisible({ timeout: 30_000 });
