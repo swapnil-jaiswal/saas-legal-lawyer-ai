@@ -11,10 +11,11 @@ for (const { width, height } of VIEWPORTS) {
       await dialog.getByRole('radio', { name: tr(lang, 'stagesix_home.type.other') }).check();
       const select = dialog.getByRole('combobox', { name: tr(lang, 'doctype.label'), exact: true });
       await expect(select).toBeVisible();
+      // "Other document types" lists the definitions that are not the two named rows above it, so the petitions
+      // group (writ petition only) has no paper here; the four groups that hold one of the other definitions show.
       const groups = await select.locator('optgroup').evaluateAll((els) =>
         els.map((el) => el.getAttribute('label')));
       expect(groups).toEqual([
-        tr(lang, 'doctype.group.petitions_and_suits'),
         tr(lang, 'doctype.group.applications'),
         tr(lang, 'doctype.group.appeals'),
         tr(lang, 'doctype.group.affidavits_and_replies'),
@@ -31,7 +32,7 @@ for (const { width, height } of VIEWPORTS) {
       expect(above).toBe(true);
       // The groups are named for a screen reader and the list keeps its own controls in keyboard order.
       const firstGroup = select.locator('optgroup').first();
-      await expect(firstGroup).toHaveAttribute('label', tr(lang, 'doctype.group.petitions_and_suits'));
+      await expect(firstGroup).toHaveAttribute('label', tr(lang, 'doctype.group.applications'));
       await select.focus();
       await page.keyboard.press('Tab');
       await expect(select).not.toBeFocused();
