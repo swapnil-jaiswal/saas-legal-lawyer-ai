@@ -52,9 +52,26 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
     expect(list.map((note) => note.document)).toEqual(['petition', 'petition'])
   })
 
-  it('stays quiet when one signing party matches the deponent', () => {
-    const m = paper({ caseDetails: { deponent: 'Ram Prakash' } })
+  it('stays quiet when a deponent-role signing party matches the deponent', () => {
+    const m = paper({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Sita Devi'),
+        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+      ],
+      caseDetails: { deponent: 'Ram Prakash' },
+    })
     expect(unplaced(notes(m))).toEqual([])
+  })
+
+  it('names the office when one deponent-role party signs in an office and no party that swears the paper owns the printed name', () => {
+    const m = paper({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Sita Devi'),
+        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+      ],
+      caseDetails: { deponent: 'Asha Imaginary' },
+    })
+    expect(unplaced(notes(m)).map((note) => note.detail)).toEqual(['guardian'])
   })
 
   it('stays quiet when the printed name carries a title and the deponent entry matches by folded name', () => {

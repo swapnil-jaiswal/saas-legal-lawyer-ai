@@ -11,6 +11,7 @@ import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
+import { respondentFilesPaper } from './vakalatnama/fields';
 import { buildMaskMapFromParties, namesOnly } from './masking';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
@@ -165,10 +166,8 @@ const OFFICE_KEY = {
 } as const;
 type SigningOffice = NonNullable<Party['signingAs']>;
 interface OfficeChoice {
-  /** The register entry whose own name or alias matches the printed deponent name, if any. */
+  /** The register entry that owns the printed deponent name and swears this paper, if any. */
   owner: Party | null;
-  /** The one deponent-role party recorded as signing in an office, where no entry owns the name. */
-  fallback: Party | null;
   /** Every deponent-role party recorded as signing in an office, in register order. */
   signedDeponent: Party[];
 }
@@ -176,8 +175,8 @@ function officeChoice(m: MatterBodyV1, printedName: string | null): OfficeChoice
   const named = printedName ?? deponentOnRegister(m)?.name ?? null;
   const parties = realParties(m.parties);
   // The printed name may carry a title, a parentage or an older spelling kept in the party's aliases. Match it the
-  // way the masker matches a name (folded, without its title, over the party's own name and aliases). An entry that
-  // owns the name decides the office; a deponent-role signing party is the fallback when no entry owns it.
+  // way the masker matches a name (folded, without its title, over the party's own name and aliases). Only a party
+  // who swears this paper may decide the office: a deponent, or a party on the side that files the paper.
   const tail = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of|resident\s+of|[cr]\s?\/\s?o\.?|aged(?:\s+about)?)\s+/iu;
   const ownsName = (p: Party, printed: string): boolean => {
     const trimmed = printed.trim();
@@ -187,21 +186,22 @@ function officeChoice(m: MatterBodyV1, printedName: string | null): OfficeChoice
     const map = buildMaskMapFromParties([p]);
     return namesOnly(head, map) || namesOnly(trimmed, map);
   };
+  const respondentSide = respondentFilesPaper(m.docTypeId);
+  const swearsPaper = (p: Party): boolean => p.role === 'deponent'
+    || (respondentSide ? p.role === 'respondent' || p.role === 'proforma_respondent' : p.role === 'petitioner');
   const owner = named === null || !hasVisibleText(named) ? null
-    : (parties.filter((p) => ownsName(p, named))
+    : (parties.filter((p) => ownsName(p, named) && swearsPaper(p))
       .sort((a, b) => (a.role === 'deponent' ? 0 : 1) - (b.role === 'deponent' ? 0 : 1) || byRegisterOrder(a, b))[0]
       ?? null);
   const signedDeponent = parties.filter((p) => p.role === 'deponent' && p.signingAs !== undefined);
-  const fallback = signedDeponent.length === 1 ? signedDeponent[0] ?? null : null;
-  return { owner, fallback, signedDeponent };
+  return { owner, signedDeponent };
 }
 function deponentOffice(m: MatterBodyV1, printedName: string | null):
   { phrase(lang: 'en' | 'hi'): string } | null {
   const choice = officeChoice(m, printedName);
-  // Where a register entry owns the printed name, that entry alone decides the office: an entry that signs in its
-  // own person prints none, and no other party's office is read onto it. Otherwise only a deponent-role party's
-  // office may be read onto the deponent.
-  const entry = choice.owner ?? choice.fallback;
+  // Only the register entry that owns the printed name and swears this paper decides the office: an entry that signs
+  // in its own person prints none, and no other party's office is read onto it.
+  const entry = choice.owner;
   const office: SigningOffice | undefined = entry?.signingAs;
   if (office === undefined) return null;
   const word = (lang: 'en' | 'hi'): string => translate(lang, OFFICE_KEY[office]);
@@ -210,13 +210,13 @@ function deponentOffice(m: MatterBodyV1, printedName: string | null):
 }
 
 /**
- * The offices a paper cannot place beside the deponent's signature: no register entry owns the printed deponent name
- * and more than one deponent-role party is recorded as signing in an office. Each office is given once, in register
+ * The offices a paper cannot place beside the deponent's signature: no party that swears the paper owns the printed
+ * deponent name and a deponent-role party is recorded as signing in an office. Each office is given once, in register
  * order; the notes before the download name them. Empty where the office is placed or no deponent-role party signs.
  */
 export function unplacedSigningOffices(m: MatterBodyV1, printedName: string | null): SigningOffice[] {
   const { owner, signedDeponent } = officeChoice(m, printedName);
-  if (owner !== null || signedDeponent.length < 2) return [];
+  if (owner !== null || signedDeponent.length === 0) return [];
   const out: SigningOffice[] = [];
   for (const p of signedDeponent) {
     if (p.signingAs !== undefined && !out.includes(p.signingAs)) out.push(p.signingAs);
