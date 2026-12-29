@@ -908,7 +908,9 @@ const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string
     const still = new Set(refs.flatMap((ref) => ref.written))
     const left = old.some((ref) => ref.written.some((n) => !still.has(n) && ![...still].some((m) => renumbered(ref, n, m))))
     for (const ref of refs) {
-      const moved = left && !joined && ref.numbers.some((n) => !was.has(n) && (wasAnswered || ref.answered || answeredAnywhere.has(n))
+      // A number put into the answered list itself is a change even though the old ones stay.
+      const grown = ref.answered && ref.written.some((n) => was.has(n)) && ref.written.some((n) => !was.has(n))
+      const moved = (left || grown) && !joined && ref.numbers.some((n) => !was.has(n) && (wasAnswered || ref.answered || answeredAnywhere.has(n))
         && !(!ref.answered && old.some((one) => one.numbers.some((m) => renumbered(one, m, n)))))
       if (moved) answers.changed.push({ kind: 'reference', words: ref.words, line: line.display })
       else if (!ref.pointsHere && ref.numbers.every((n) => (partner === undefined ? answeredAnywhere.has(n) && !own.has(n)
