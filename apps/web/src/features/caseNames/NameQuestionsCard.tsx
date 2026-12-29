@@ -96,6 +96,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
     const handle = root === null ? null : pushModalLayer({
       element: root,
       heading: () => titleRef.current,
+      staysInFront: true,
       restoreFocus: (opener) => {
         if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
       },
