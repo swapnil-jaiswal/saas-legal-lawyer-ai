@@ -191,7 +191,7 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
         <span id={`${colourId}-label`} className="scans__label">{t('scans.colour_page', { n })}</span>
         <div className="scans__colour-choices">
           <label className="scans__choice">
-            <input type="radio" name={`${colourId}-colour`} value="grey" disabled={disabled || !colourReady} checked={colour === 'grey'} onChange={() => { props.onColour('grey'); }} />
+            <input type="radio" name={`${colourId}-colour`} value="grey" disabled={disabled} checked={colour === 'grey'} onChange={() => { props.onColour('grey'); }} />
             <span>{t('scans.colour_grey')}</span>
           </label>
           <label className="scans__choice">

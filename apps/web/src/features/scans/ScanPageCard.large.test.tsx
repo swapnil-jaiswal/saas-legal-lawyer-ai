@@ -143,6 +143,21 @@ describe('the large view of a page', () => {
     expect(canvas!.height).toBe(0);
   });
 
+  it('fits the page to the width of the screen, with a button for actual size and scrolling', async () => {
+    const page = pageOf('photo');
+    show(page, 'legal');
+    zoom('grey');
+    await waitFor(() => { expect(drawn).toHaveLength(1); });
+    const canvas = document.querySelector('canvas')!;
+    expect(canvas.className).toContain('scans__large-img--fit');
+    expect(document.querySelector('.scans__large-scroll')).not.toBeNull();
+    const actual = screen.getByRole('button', { name: en('scans.actual_size') });
+    expect(actual).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(actual);
+    expect(canvas.className).toContain('scans__large-img--actual');
+    expect(screen.getByRole('button', { name: en('scans.fit_width') })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('says so when the large page could not be drawn', async () => {
     const page = pageOf('typed');
     page.render = vi.fn(async () => { throw new Error('no memory'); });
