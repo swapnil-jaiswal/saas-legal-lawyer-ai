@@ -26,6 +26,7 @@ import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnd
 import { hasVisibleText } from './visibleText';
 import { showsText } from './printedText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -755,7 +756,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const answerText = (key: string): string => {
       const value = docAnswerOf(m.docAnswers, key);
       if (typeof value === 'boolean') return yesNoWord(value);
-      return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
+      return hasVisibleText(value) ? suitCourtAnswerText((value as string).trim()) : BLANK_DETAIL;
     };
     const labelText = (row: { label: string; labelHi: string }): string =>
       applyNumeralScript(hindiDraft ? row.labelHi : row.label, numerals);

@@ -3,6 +3,7 @@
 import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
 import { docAnswerOf } from './docAnswers'
+import { suitCourtAnswerText } from './civilCourts'
 import { ALL_DEFINITIONS } from './doctypes'
 import { acceptedManualConfirmation } from './exportGate'
 import { scrubExportText } from './exportRefs'
@@ -320,7 +321,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
     (key === undefined || !isRecord(matter.docAnswers) ? '' : textOf(docAnswerOf(matter.docAnswers, key)))
   const asked = openDefinition?.causeTitleQuestions
   const mainCase = openDefinition?.questions.some((one) => one.key === 'main_case') === true ? answerOf('main_case') : ''
-  const court = restoreNames(answerOf(asked?.court) || textOf(details.court) || textOf(input.courtName))
+  const court = restoreNames(suitCourtAnswerText(answerOf(asked?.court)) || textOf(details.court) || textOf(input.courtName))
   const caseNumber = restoreNames(answerOf(asked?.suitNumber) || textOf(details.caseNumber) || mainCase)
   // The next date the draft holds, already settled by the app (the diary's rule and a date cleared by hand are the
   // app's). The sheet never reads a diary entry's next date in its place: a date cleared by hand stays cleared.
