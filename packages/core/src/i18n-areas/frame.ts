@@ -83,6 +83,11 @@ export const frameWords: UiCatalogue = {
   'frame.sync.syncing': { en: 'Syncing…', hi: 'सिंक हो रहा है…' },
   'frame.sync.now': { en: 'Sync now', hi: 'अभी सिंक करें' },
   // One sign-in: the quiet line that says where drafts are saved. {time} is a time as the clock shows it.
+  'frame.sync.line_checking': { en: 'Checking Google Drive', hi: 'Google Drive जाँचा जा रहा है' },
+  'frame.sync.checking_drafts': {
+    en: 'Checking Google Drive. Drafts from your other devices will appear here.',
+    hi: 'Google Drive जाँचा जा रहा है। आपके दूसरे डिवाइसों के ड्राफ़्ट यहाँ दिखाई देंगे।',
+  },
   'frame.sync.line_saved': { en: 'Saved to Drive {time}', hi: 'Google Drive में सहेजा गया {time}' },
   'frame.sync.line_saved_plain': { en: 'Saved to Drive', hi: 'Google Drive में सहेजा गया' },
   'frame.sync.line_saving': { en: 'Saving to Drive', hi: 'Google Drive में सहेजा जा रहा है' },

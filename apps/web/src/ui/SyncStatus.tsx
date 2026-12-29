@@ -16,15 +16,27 @@ export const formatSyncTime = (iso: IsoDateTime): string => {
   return `${date} ${pad(india.getUTCHours())}:${pad(india.getUTCMinutes())} IST`;
 };
 
-export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean }> = ({
+export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean; checking?: boolean }> = ({
   state,
   lastSyncedAt,
   onSyncNow,
   onConnect,
   line,
   pending = false,
+  checking = false,
 }) => {
   const t = useT();
+
+  // Drive chosen and not yet answered: neither "this device only" nor a Connect button is true.
+  if (checking && state === 'not_connected') {
+    return (
+      <div className={line ? 'sync-line' : 'sync-status'}>
+        <p role="status" className={line ? 'sync-line__text' : undefined}>
+          {t('frame.sync.line_checking')}
+        </p>
+      </div>
+    );
+  }
 
   // One sign-in: one quiet line that says where drafts are saved, with its next step beside it.
   if (line) {

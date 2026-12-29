@@ -3159,9 +3159,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </div>
     );
 
+  // Nothing to show yet while Drive is being checked: say that, never that there are no drafts.
+  const driveOnly = drafts.driveChecking && rows.every((row) => row.deleted);
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
-      {t('drafts.loading')}
+      {t(driveOnly ? 'frame.sync.checking_drafts' : 'drafts.loading')}
     </p>
   );
   // Drafts on this device that can't be read. The app opens on Due, so they are named there too; the drafts list shows
@@ -3403,6 +3405,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             lastSyncedAt={drafts.sync.lastSyncedAt}
             onSyncNow={drafts.syncNow}
             onConnect={drafts.connectDrive}
+            checking={drafts.driveChecking}
             pending={drafts.sync.pending === true}
           />
         )}
@@ -3527,8 +3530,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             </button>
           ))}
         </div>
-        {loading || draftView !== 'list' ? damagedNote : null}
-        {loading ? loadingDrafts : draftsBody}
+        {loading || driveOnly || draftView !== 'list' ? damagedNote : null}
+        {loading || driveOnly ? loadingDrafts : draftsBody}
         {/* Every coming date of the drafts above, or the ticked ones, as a calendar file. The list holds no party
             names, so this one saves the case reference alone. */}
         {loading ? null : (
@@ -3544,14 +3547,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : (
       <section aria-labelledby="due-heading">
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
-        <ContinueCard
-          last={continueLast}
-          plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
-          onContinue={continueDraft}
-          onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
-        />
+        {driveOnly ? null : (
+          <ContinueCard
+            last={continueLast}
+            plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
+            onContinue={continueDraft}
+            onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
+          />
+        )}
         {damagedNote}
-        {loading ? loadingDrafts : (
+        {loading || driveOnly ? loadingDrafts : (
           <DueList items={rows} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
             pending={duePending} stageOf={resumeStageOf} />
         )}
@@ -3572,6 +3577,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          checking={drafts.driveChecking}
           pending={drafts.sync.pending === true}
         />
       ) : (
@@ -3580,6 +3586,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          checking={drafts.driveChecking}
           pending={drafts.sync.pending === true}
           line
         />
