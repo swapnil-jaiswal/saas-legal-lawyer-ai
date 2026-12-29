@@ -52,6 +52,18 @@ export const factsWords: UiCatalogue = {
   'facts.paste_intro_notice': {
     en: 'Paste any order or document the notice rests on, and the bare facts as you have them. The interview follows.',
     hi: 'जिस आदेश या दस्तावेज़ पर नोटिस आधारित है वह, और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे।' },
+  'facts.paste_intro_reply': {
+    en: 'Paste the written statement or reply you are answering, and the bare facts as you have them. The interview follows.',
+    hi: 'जिस लिखित कथन या जवाब का उत्तर दिया जा रहा है उसे, और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे।' },
+  'facts.paste_intro_counter_affidavit': {
+    en: 'Paste the counter affidavit you are answering, and the bare facts as you have them. The interview follows.',
+    hi: 'जिस प्रति शपथपत्र का उत्तर दिया जा रहा है उसे, और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे।' },
+  'facts.reply_document': {
+    en: 'Written statement or reply you are answering (optional)',
+    hi: 'जिस लिखित कथन या जवाब का उत्तर दिया जा रहा है (वैकल्पिक)' },
+  'facts.counter_affidavit_document': {
+    en: 'Counter affidavit you are answering (optional)',
+    hi: 'जिस प्रति शपथपत्र का उत्तर दिया जा रहा है (वैकल्पिक)' },
   'facts.notice_document': { en: 'Order or document (optional)', hi: 'आदेश या दस्तावेज़ (वैकल्पिक)' },
   'facts.upload_document': { en: 'Upload the document', hi: 'दस्तावेज़ अपलोड करें' },
   'facts.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
