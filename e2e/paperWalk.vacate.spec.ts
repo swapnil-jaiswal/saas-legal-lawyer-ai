@@ -181,11 +181,33 @@ const downloadDocx = async (page: Page, name: string, buttonName: string): Promi
   return xml ?? '';
 };
 
-/** The text of the file after the printed title, so a heading is found where the section prints it. */
-const afterTitle = (text: string, title: string): string => {
-  const at = text.indexOf(title);
-  expect(at, 'the title is printed').toBeGreaterThanOrEqual(0);
-  return text.slice(at + title.length);
+interface WordPara {
+  style: string;
+  text: string;
+}
+
+/** The paragraphs of a WordprocessingML part, each with its style and its visible text. */
+const wordParagraphs = (xml: string): WordPara[] =>
+  Array.from(xml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g), (m) => {
+    const para = m[0];
+    const style = /<w:pStyle\s+w:val="([^"]*)"/.exec(para)?.[1] ?? '';
+    const text = Array.from(para.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g), (t) => t[1] ?? '').join('')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    return { style, text };
+  });
+
+/** The index of a heading paragraph: a Heading-styled paragraph whose text is exactly the heading. */
+const headingIndex = (paras: WordPara[], heading: string): number => {
+  const index = paras.findIndex((p) => p.style === 'Heading' && p.text === heading);
+  expect(index, `heading paragraph printed: ${heading}`).toBeGreaterThanOrEqual(0);
+  return index;
+};
+
+/** The text of the paragraphs under a heading, up to the next heading. */
+const sectionBody = (paras: WordPara[], heading: string): string => {
+  const start = headingIndex(paras, heading);
+  const next = paras.findIndex((p, i) => i > start && p.style === 'Heading');
+  return paras.slice(start + 1, next < 0 ? paras.length : next).map((p) => p.text).join('\n');
 };
 
 // ---- Hindi steps, copied from e2e/injunctionHindiFlow.spec.ts --------------------------------------------------
@@ -360,6 +382,7 @@ test('the application to vacate the interim order walks from a new draft to its 
   await expect(details.getByText(`Advocate enrolment: ${ENROLMENT_EN}`)).toBeVisible();
   await expect(details.getByText(`Counsel for: ${COUNSEL_EN}`)).toBeVisible();
   await expect(details.getByText(`Place: ${PLACE_EN}`)).toBeVisible();
+  await expect(details.getByText(`Date: ${SIGN_DATE}`)).toBeVisible();
   await openStep(page, 'Questions about the case');
   for (const [label, value] of Object.entries(EN_ANSWERS)) {
     await expect(page.getByLabel(label, { exact: true }), `answer kept: ${label}`).toHaveValue(value);
@@ -373,6 +396,8 @@ test('the application to vacate the interim order walks from a new draft to its 
   const parties = page.getByRole('region', { name: 'Parties' });
   await expect(parties.getByText(NAME_A)).toBeVisible();
   await expect(parties.getByText(NAME_B)).toBeVisible();
+  await expect(parties.getByText('Petitioner 1', { exact: true })).toBeVisible();
+  await expect(parties.getByText('Respondent 1', { exact: true })).toBeVisible();
 
   await sendFacts(page, world);
   await confirmFacts(page);
@@ -381,31 +406,43 @@ test('the application to vacate the interim order walks from a new draft to its 
   await page.screenshot({ path: `${SHOTS}/2-en-export.png`, fullPage: true });
   const xml = await downloadDocx(page, 'vacate-en', en('stagesix_check.download_button'));
   const text = wordText(xml);
+  const paras = wordParagraphs(xml);
 
-  // The cause title before the title heading: the provision typed, the names and the two sides.
-  const rest = afterTitle(text, 'Application to vacate the interim order');
-  const cause = text.slice(0, text.indexOf('Application to vacate the interim order'));
+  // The title heading is a heading paragraph, after the cause title; the cause title pairs each side with its party.
+  const titleIdx = headingIndex(paras, 'Application to vacate the interim order');
+  const causeParas = paras.slice(0, titleIdx);
+  const cause = causeParas.map((p) => p.text).join('\n');
   expect(cause).toContain(FILED_UNDER_EN);
-  expect(cause).toContain(NAME_A);
-  expect(cause).toContain(NAME_B);
-  expect(cause).toContain('VERSUS');
-  expect(cause).toContain('Petitioner');
-  expect(cause).toContain('Respondent');
-  // Every section heading, in the order the paper prints them.
-  const at = (needle: string): number => rest.indexOf(needle);
-  for (const heading of ['Application', 'Prayer', 'Affidavit in support', 'VERIFICATION']) {
-    expect(at(heading), `heading printed: ${heading}`).toBeGreaterThanOrEqual(0);
+  const partyA = causeParas.findIndex((p) => p.text.includes(NAME_A));
+  const partyB = causeParas.findIndex((p) => p.text.includes(NAME_B));
+  expect(partyA, 'the first party in the cause title').toBeGreaterThanOrEqual(0);
+  expect(partyB, 'the second party in the cause title').toBeGreaterThan(partyA);
+  expect(causeParas[partyA + 1]?.text, 'the Petitioner word follows the first party').toContain('Petitioner');
+  expect(causeParas[partyB + 1]?.text, 'the Respondent word follows the second party').toContain('Respondent');
+  const versus = causeParas.findIndex((p) => p.text === 'VERSUS');
+  expect(versus, 'VERSUS between the parties').toBeGreaterThan(partyA);
+  expect(versus).toBeLessThan(partyB);
+  // Every section heading is a heading paragraph in the order the paper prints them, and prints its drafted body.
+  const headings = ['Application', 'Prayer', 'Affidavit in support'] as const;
+  const applicationAt = headingIndex(paras, headings[0]);
+  const prayerAt = headingIndex(paras, headings[1]);
+  const affidavitAt = headingIndex(paras, headings[2]);
+  expect(applicationAt).toBeGreaterThan(titleIdx);
+  expect(applicationAt).toBeLessThan(prayerAt);
+  expect(prayerAt).toBeLessThan(affidavitAt);
+  for (const heading of headings) {
+    expect(sectionBody(paras, heading), `drafted words under ${heading}`).toContain(BARE_FACTS);
   }
-  expect(at('Application')).toBeLessThan(at('Prayer'));
-  expect(at('Prayer')).toBeLessThan(at('Affidavit in support'));
-  expect(at('Affidavit in support')).toBeLessThan(at('VERIFICATION'));
   // The advocate block closing the paper: name, enrolment, counsel, place and date, after the verification.
-  const block = at(ADVOCATE_EN);
-  expect(block, 'the advocate block closes the paper').toBeGreaterThan(at('VERIFICATION'));
-  expect(rest).toContain(ENROLMENT_EN);
-  expect(rest).toContain(COUNSEL_EN);
-  expect(rest).toContain(`Place: ${PLACE_EN}`);
-  expect(rest).toMatch(/Date:\s/);
+  const verificationAt = headingIndex(paras, 'VERIFICATION');
+  expect(verificationAt).toBeGreaterThan(affidavitAt);
+  const advocateAt = paras.findIndex((p) => p.text.includes(ADVOCATE_EN));
+  expect(advocateAt, 'the advocate block closes the paper').toBeGreaterThan(verificationAt);
+  const block = paras.slice(advocateAt).map((p) => p.text).join('\n');
+  expect(block).toContain(ENROLMENT_EN);
+  expect(block).toContain(COUNSEL_EN);
+  expect(block).toContain(`Place: ${PLACE_EN}`);
+  expect(block).toContain(`Date: ${SIGN_DATE}`);
   expect(text).not.toContain('{{');
   expect(text).not.toContain('[[');
   expect(world.escaped, 'no real network').toEqual([]);
@@ -443,33 +480,52 @@ test('the same paper in Hindi prints the Hindi side words and headings and shows
   await openTabHi(page, 'export');
   const xml = await downloadDocx(page, 'vacate-hi', hi('stagesix_check.download_button'));
   const text = wordText(xml);
+  const paras = wordParagraphs(xml);
 
   // The paper's own printed title: the Hindi catalogue title carries the English in brackets, so the paper prints
   // the English title until a translator gives a Hindi title without brackets (docs/hindi-translator-questions.md).
   expect(text).toContain('Application to vacate the interim order');
-  // The cause title in Hindi, before the title heading: the provision typed, the names and the Hindi side words.
-  const titleAt = text.indexOf('Application to vacate the interim order');
-  expect(titleAt).toBeGreaterThanOrEqual(0);
-  const cause = text.slice(0, titleAt);
+  // The cause title in Hindi, before the title heading: the provision typed, the names and the paired Hindi sides.
+  const titleIdx = headingIndex(paras, 'Application to vacate the interim order');
+  const causeParas = paras.slice(0, titleIdx);
+  const cause = causeParas.map((p) => p.text).join('\n');
   expect(cause).toContain(FILED_UNDER_HI);
-  expect(cause).toContain(hi('parties.role.petitioner'));
-  expect(cause).toContain(hi('parties.role.respondent'));
-  expect(cause).toContain(HI_A);
-  expect(cause).toContain(HI_B);
-  // The Hindi section headings in their order after the title.
-  const rest = afterTitle(text, 'Application to vacate the interim order');
-  const at = (needle: string): number => rest.indexOf(needle);
-  for (const title of ['Application', 'Prayer', 'Affidavit in support']) {
-    expect(at(sectionHi(title)), `heading printed: ${sectionHi(title)}`).toBeGreaterThanOrEqual(0);
+  const partyA = causeParas.findIndex((p) => p.text.includes(HI_A));
+  const partyB = causeParas.findIndex((p) => p.text.includes(HI_B));
+  expect(partyA, 'the first party in the Hindi cause title').toBeGreaterThanOrEqual(0);
+  expect(partyB, 'the second party in the Hindi cause title').toBeGreaterThan(partyA);
+  expect(causeParas[partyA + 1]?.text, 'the petitioner word follows the first party')
+    .toContain(hi('parties.role.petitioner'));
+  expect(causeParas[partyB + 1]?.text, 'the respondent word follows the second party')
+    .toContain(hi('parties.role.respondent'));
+  const versus = causeParas.findIndex((p) => p.text === 'VERSUS');
+  expect(versus, 'VERSUS between the Hindi parties').toBeGreaterThan(partyA);
+  expect(versus).toBeLessThan(partyB);
+  // The Hindi section headings are heading paragraphs in order after the title, each with its drafted body.
+  const headings = ['Application', 'Prayer', 'Affidavit in support'] as const;
+  const applicationAt = headingIndex(paras, sectionHi(headings[0]));
+  const prayerAt = headingIndex(paras, sectionHi(headings[1]));
+  const affidavitAt = headingIndex(paras, sectionHi(headings[2]));
+  expect(applicationAt).toBeGreaterThan(titleIdx);
+  expect(applicationAt).toBeLessThan(prayerAt);
+  expect(prayerAt).toBeLessThan(affidavitAt);
+  for (const title of headings) {
+    expect(sectionBody(paras, sectionHi(title)), `drafted words under ${sectionHi(title)}`).toContain(HI_FACTS);
   }
-  expect(at(sectionHi('Application'))).toBeLessThan(at(sectionHi('Prayer')));
-  expect(at(sectionHi('Prayer'))).toBeLessThan(at(sectionHi('Affidavit in support')));
-  // The advocate block closes the Hindi paper too.
-  expect(rest).toContain(ADVOCATE_HI);
-  expect(rest).toContain(ENROLMENT_HI);
-  expect(rest).toContain(COUNSEL_HI);
-  expect(rest).toContain(`Place: ${PLACE_HI}`);
-  expect(rest).toMatch(/Date:\s/);
+  // The सत्यापन heading and the शपथकर्ता label print before the advocate block, which closes the Hindi paper.
+  const verificationAt = headingIndex(paras, hi('sections.title.verification'));
+  expect(verificationAt).toBeGreaterThan(affidavitAt);
+  expect(paras.slice(affidavitAt, verificationAt).some((p) => p.text === hi('parties.role.deponent')),
+    'the deponent label prints under the affidavit').toBe(true);
+  expect(paras.slice(verificationAt + 1).some((p) => p.text === hi('parties.role.deponent')),
+    'the deponent label prints under the verification').toBe(true);
+  const advocateAt = paras.findIndex((p) => p.text.includes(ADVOCATE_HI));
+  expect(advocateAt, 'the advocate block closes the Hindi paper').toBeGreaterThan(verificationAt);
+  const block = paras.slice(advocateAt).map((p) => p.text).join('\n');
+  expect(block).toContain(ENROLMENT_HI);
+  expect(block).toContain(COUNSEL_HI);
+  expect(block).toContain(`Place: ${PLACE_HI}`);
+  expect(block).toContain(`Date: ${SIGN_DATE}`);
   expect(text).not.toContain('{{');
   expect(text).not.toContain('[[');
   expect(world.escaped, 'no real network').toEqual([]);
