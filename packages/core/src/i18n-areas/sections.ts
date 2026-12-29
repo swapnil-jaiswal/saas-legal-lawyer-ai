@@ -169,6 +169,16 @@ export const sectionsWords: UiCatalogue = {
     en: 'Used for sworn paragraphs with no basis of their own.',
     hi: 'जिन शपथ पैराग्राफ़ों का अपना आधार नहीं है, उनके लिए।',
   },
+  'sections.basis_draft_paragraphs': {
+    en: 'Paragraphs on the draft-wide basis',
+    // translator: check
+    hi: 'पूरे प्रारूप के आधार वाले पैराग्राफ़',
+  },
+  'sections.basis_draft_confirm': {
+    en: 'Confirm this with the deponent',
+    // translator: check
+    hi: 'शपथकर्ता से इसकी पुष्टि करें',
+  },
   'sections.basis_verification_words': {
     en: 'Verification will read: {words}',
     hi: 'सत्यापन में लिखा जाएगा: {words}',
