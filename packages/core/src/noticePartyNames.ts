@@ -49,7 +49,8 @@ const sound = (word: string): string => {
   let middle = ''
   for (let at = 0; at < sounded.length; at += 1) {
     const letter = sounded[at]!
-    if (letter === 'c' && (sounded[at + 1] === 'k' || sounded[at + 1] === 'q')) { middle += 'k'; at += 1 } else if (letter === 'z') middle += 'j'
+    if (letter === 'c' && sounded[at + 1] === 'k') { middle += 'k'; at += 1 } else if (letter === 'c' || letter === 'q') middle += 'k'
+    else if (letter === 'z') middle += 'j'
     else if (letter === 'b') middle += 'v'
     else middle += letter
   }
