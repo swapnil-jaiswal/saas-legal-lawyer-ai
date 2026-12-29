@@ -25,20 +25,21 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Page No. | Index table, page column heading | none | |  |
 | MEMO OF PARTIES | Memo of parties part heading | none | |  |
 | VERSUS | Cause title and memo of parties, between the two sides | none | | बनाम |
-| UNDER | Provision line in the cause title of applications, appeals and notices | none | | अधीन |
+| UNDER | Provision line in the cause title of applications, appeals and notices | none | | अन्तर्गत (old form: अधीन) |
+| Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908 | Injunction application: the filed-under default line, printed when the advocate has not changed it | none | | आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं. |
 | Place: | Line above a signature and in the verification | स्थान (case-detail label; the printed line is English) | | स्थान: |
 | Date: | Line above a signature and in the verification | दिनांक (case-detail label; the printed line is English) | | दिनांक: |
-| Civil Misc. Stay Application No. | Stay title, first numbered line | none | | सिविल मिस. स्थगन आवेदन संख्या |
-| In re: | Stay title, line above the case number | none | | के मामले में |
-| APPLICATION FOR INTERIM RELIEF | Stay application section heading | none for this heading; the screen card of the section says Application for stay — स्थगन के लिए आवेदन, which means stay and is not used here | | अंतरिम राहत के लिए आवेदन |
+| Civil Misc. Stay Application No. | Stay title, first numbered line | none | | सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या (old form: सिविल मिस. स्थगन आवेदन संख्या) |
+| In re: | Stay title, line above the case number | none | | प्रकरण: (old form: के मामले में) |
+| APPLICATION FOR INTERIM RELIEF | Stay application section heading | none for this heading; the screen card of the section says Application for stay — स्थगन के लिए आवेदन, which means stay and is not used here | | अंतरिम राहत के लिए प्रार्थना पत्र (old form: अंतरिम राहत के लिए आवेदन) |
 | Application for temporary injunction | Injunction application document title heading | अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction) — screen text with English in brackets, so it stays English on paper | |  |
 | Application for substitution and for setting aside abatement | Substitution application title heading when the setting-aside-abatement answer is yes | प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन — printed on a Hindi paper, translator: check | |  |
 | Plaintiff | Suit-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | | वादी |
 | Defendant | Opposite-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | | प्रतिवादी |
-| Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | | आवेदक |
+| Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | | प्रार्थी (old form: आवेदक) |
 | Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | | विपक्षी |
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | | अपीलार्थी |
-| Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | | प्रतिवादी |
+| Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | | प्रत्यर्थी (old form: प्रतिवादी; विपक्षी also used) |
 | Sender | Notice: party label of the side that sends the notice | none | | प्रेषक |
 | Addressee | Notice: party label of the side that receives the notice | none | | प्रेषिती |
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | | साक्षी |
@@ -52,10 +53,10 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र (Rejoinder affidavit): choose प्रत्युत्तर शपथपत्र or another word, since जवाबी शपथपत्र clashes with the counter affidavit | |  |
 | Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | | प्रारंभिक प्रस्तुतियों का उत्तर |
 | Para-wise reply to the counter affidavit | Rejoinder affidavit section heading | प्रति शपथपत्र का पैरा-वार उत्तर: no confirmed word yet | | प्रति शपथपत्र का पैरा-वार उत्तर |
-| No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | | इस वाद कारण से याचिकाकर्ता/याचिकाकर्ताओं द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है। |
-| It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | | अतः माननीय न्यायालय से सविनय प्रार्थना है कि यह माननीय न्यायालय निम्नलिखित आदेश देने की कृपा करे: |
-| I, …, aged about … years, …, resident of …, the deponent, do hereby solemnly affirm and state as under: | Opening line under an affidavit heading, with the deponent's name, age, parentage and address filled in or left blank | none | | मैं, …, आयु लगभग … वर्ष, …, निवासी …, शपथकर्ता, एतद्द्वारा सशपथ बयान करता/करती हूँ कि निम्नलिखित है: |
-| I, the deponent above named, do hereby verify that the contents of paragraph | Closing verification clause; the paragraph number is one number or a range such as paragraphs 1 to 4, as the sworn text numbers them | none | | मैं, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित करता/करती हूँ कि … (अनुच्छेद 1 की विषय-वस्तु …) |
+| No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | | इस वाद हेतुक से याची/याचियों द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है। (old form: इस वाद कारण से याचिकाकर्ता/याचिकाकर्ताओं द्वारा …) |
+| It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | | अतः माननीय न्यायालय से सविनय प्रार्थना है कि निम्नलिखित आदेश देने की कृपा करें: (old form: … कि यह माननीय न्यायालय निम्नलिखित आदेश देने की कृपा करे:) |
+| I, …, aged about … years, …, resident of …, the deponent, do hereby solemnly affirm and state as under: | Opening line under an affidavit heading, with the deponent's name, age, parentage and address filled in or left blank | none | | मुझ, …, आयु लगभग … वर्ष, …, निवासी …, शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है: (old form: मैं, …, आयु लगभग … वर्ष, …, निवासी …, शपथकर्ता, एतद्द्वारा सशपथ बयान करता/करती हूँ कि निम्नलिखित है:) |
+| I, the deponent above named, do hereby verify that the contents of paragraph | Closing verification clause; the paragraph number is one number or a range such as paragraphs 1 to 4, as the sworn text numbers them | none | | मेरे द्वारा, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित किया जाता है कि … (प्रस्तर 1 के कथन मेरे निजी ज्ञान में सत्य हैं) (old form: मैं, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित करता/करती हूँ कि … अनुच्छेद 1 की विषय-वस्तु मेरी व्यक्तिगत जानकारी के अनुसार सत्य है) |
 | Court fee paid on the memo of appeal | Appeal particulars line under the memo of parties | अपील के ज्ञापन पर दिया गया न्यायालय शुल्क | | अपील के ज्ञापन पर दिया गया न्यायालय शुल्क |
 | Valuation of the appeal | Appeal particulars line under the memo of parties | अपील का मूल्यांकन | | अपील का मूल्यांकन |
 | Declaration about other proceedings | Appeal particulars line under the memo of parties | अन्य कार्यवाहियों के बारे में घोषणा | | अन्य कार्यवाहियों के बारे में घोषणा |

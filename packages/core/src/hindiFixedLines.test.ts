@@ -71,13 +71,13 @@ describe('hindiFixedLine', () => {
     expect(hindiFixedLine('Place: {{place}}', on)).toBe('स्थान: {{place}}')
     expect(hindiFixedLine('Date: {{date}}', on)).toBe('दिनांक: {{date}}')
     expect(hindiFixedLine('Civil Misc. Stay Application No. {{application_number}}', on))
-      .toBe('सिविल मिस. स्थगन आवेदन संख्या {{application_number}}')
+      .toBe('सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या {{application_number}}')
     const opening = 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:'
     expect(hindiFixedLine(opening, on)).toContain('शपथपूर्वक कथन है कि निम्नलिखित है')
     expect(hindiFixedLine(opening, on)).not.toMatch(/करता\s*\/\s*करती/)
     const none = 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.'
-    expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toContain('याचिकाकर्ता द्वारा')
-    expect(hindiFixedLine(none, { ...on, petitioners: 2 })).toContain('याचिकाकर्ताओं द्वारा')
+    expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toContain('याची द्वारा')
+    expect(hindiFixedLine(none, { ...on, petitioners: 2 })).toContain('याचियों द्वारा')
   })
 
   it('prints the party labels through the same table through hindiPartyLabel', () => {
@@ -106,7 +106,7 @@ describe('built paper with the switch on', () => {
     expect(all.some((line) => line.startsWith('दिनांक:'))).toBe(true)
     expect(all.some((line) => line.includes('शपथपूर्वक कथन है कि निम्नलिखित है'))).toBe(true)
     expect(all.some((line) => line.startsWith('अतः माननीय न्यायालय से सविनय प्रार्थना है कि'))).toBe(true)
-    expect(all.some((line) => line.includes('याचिकाकर्ताओं द्वारा'))).toBe(true)
+    expect(all.some((line) => line.includes('याचियों द्वारा'))).toBe(true)
     expect(all).not.toContain('VERSUS')
   })
 
@@ -119,8 +119,8 @@ describe('built paper with the switch on', () => {
     const labelOf = (p: { id: string }) => ({ a: '1', b: '2', c: '3' }[p.id] ?? null)
     const hi = affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: true })
     expect(hi).toContain('मेरे द्वारा, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित किया जाता है कि')
-    expect(hi).toContain('अनुच्छेद 1 की विषय-वस्तु मेरे निजी ज्ञान में सत्य हैं')
-    expect(hi).toContain('अनुच्छेद 2 से 3 की विषय-वस्तु अभिलेखों के अनुसार सत्य हैं')
+    expect(hi).toContain('प्रस्तर 1 के कथन मेरे निजी ज्ञान में सत्य हैं')
+    expect(hi).toContain('प्रस्तर 2 से 3 के कथन अभिलेखों के अनुसार सत्य हैं')
     expect(hi).not.toMatch(/करता\s*\/\s*करती|मानता\s*\/\s*मानती/)
     expect(affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: false }))
       .toBe('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true to my personal knowledge and that the contents of paragraphs 2 to 3 are true as per records.')

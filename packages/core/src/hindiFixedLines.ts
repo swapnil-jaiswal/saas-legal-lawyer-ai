@@ -29,15 +29,22 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
     hi: 'आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं.', note: 'the injunction application default filed-under answer' },
   { en: 'Place:', hi: 'स्थान:' },
   { en: 'Date:', hi: 'दिनांक:' },
-  { en: 'Civil Misc. Stay Application No.', hi: 'सिविल मिस. स्थगन आवेदन संख्या', note: 'सिविल मिस. स्टे आवेदन संख्या also common' },
-  { en: 'In re:', hi: 'के मामले में', note: 'पुनः also seen' },
-  { en: 'APPLICATION FOR INTERIM RELIEF', hi: 'अंतरिम राहत के लिए आवेदन', note: 'अंतरिम राहत आवेदन also used' },
+  // translator: check
+  { en: 'Civil Misc. Stay Application No.', hi: 'सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या',
+    note: 'old form: सिविल मिस. स्थगन आवेदन संख्या; सिविल मिस. स्टे आवेदन संख्या also common' },
+  // translator: check
+  { en: 'In re:', hi: 'प्रकरण:', note: 'old form: के मामले में; पुनः also seen' },
+  // translator: check
+  { en: 'APPLICATION FOR INTERIM RELIEF', hi: 'अंतरिम राहत के लिए प्रार्थना पत्र',
+    note: 'old form: अंतरिम राहत के लिए आवेदन' },
   { en: 'Plaintiff', hi: 'वादी' },
   { en: 'Defendant', hi: 'प्रतिवादी' },
-  { en: 'Applicant', hi: 'आवेदक' },
+  // translator: check
+  { en: 'Applicant', hi: 'प्रार्थी', note: 'old form: आवेदक' },
   { en: 'Opposite party', hi: 'विपक्षी', note: 'प्रतिपक्षी also used' },
   { en: 'Appellant', hi: 'अपीलार्थी', note: 'अपीलकर्ता also used' },
-  { en: 'Respondent', hi: 'प्रतिवादी' },
+  // translator: check
+  { en: 'Respondent', hi: 'प्रत्यर्थी', note: 'विपक्षी also used; old form: प्रतिवादी' },
   { en: 'Sender', hi: 'प्रेषक' },
   { en: 'Addressee', hi: 'प्रेषिती' },
   { en: 'Witness', hi: 'साक्षी', note: 'गवाह also used' },
@@ -46,11 +53,15 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   { en: 'Para-wise reply to the counter affidavit', hi: 'प्रति शपथपत्र का पैरा-वार उत्तर' },
   {
     en: 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.',
-    hi: 'इस वाद कारण से {n:याचिकाकर्ता|याचिकाकर्ताओं} द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है।',
+    // translator: check
+    hi: 'इस वाद हेतुक से {n:याची|याचियों} द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है।',
+    note: 'old form: इस वाद कारण से {n:याचिकाकर्ता|याचिकाकर्ताओं} द्वारा …',
   },
   {
     en: 'It is, therefore, most respectfully prayed that this Hon\'ble Court may be pleased to:',
-    hi: 'अतः माननीय न्यायालय से सविनय प्रार्थना है कि यह माननीय न्यायालय निम्नलिखित आदेश देने की कृपा करे:',
+    // translator: check
+    hi: 'अतः माननीय न्यायालय से सविनय प्रार्थना है कि निम्नलिखित आदेश देने की कृपा करें:',
+    note: 'the court is named once; कृपा करें is the usual ending',
   },
   {
     en: 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:',
@@ -64,8 +75,11 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
     // translator: check
     hi: 'मेरे द्वारा, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित किया जाता है कि',
   },
-  { en: 'verification.paragraphs_one', hi: 'अनुच्छेद {{from}} की विषय-वस्तु', note: 'one paragraph' },
-  { en: 'verification.paragraphs_range', hi: 'अनुच्छेद {{from}} से {{to}} की विषय-वस्तु', note: 'several paragraphs, a range' },
+  // translator: check
+  { en: 'verification.paragraphs_one', hi: 'प्रस्तर {{from}} के कथन', note: 'one paragraph; old form: अनुच्छेद {{from}} की विषय-वस्तु' },
+  // translator: check
+  { en: 'verification.paragraphs_range', hi: 'प्रस्तर {{from}} से {{to}} के कथन',
+    note: 'several paragraphs, a range; old form: अनुच्छेद {{from}} से {{to}} की विषय-वस्तु' },
   // translator: check
   { en: 'are true to my personal knowledge', hi: 'मेरे निजी ज्ञान में सत्य हैं' },
   // translator: check

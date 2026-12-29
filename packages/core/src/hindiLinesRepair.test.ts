@@ -6,6 +6,7 @@ import { resolveExportRefs } from './exportRefs'
 import { emptyMatter } from './matterOps'
 import { buildPart } from './parts'
 import { affidavitVerificationClauseOf } from './sections'
+import { hindiFixedLine } from './hindiFixedLines'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
@@ -86,9 +87,9 @@ describe('point 4: no slash forms in a sworn line and one or more petitioners', 
   it('prints one petitioner in the singular and several in the plural', () => {
     const one = lines(build(petition(1), 'petition', true))
     const two = lines(build(petition(2), 'petition', true))
-    expect(one.some((line) => line.includes('याचिकाकर्ता द्वारा'))).toBe(true)
-    expect(one.some((line) => line.includes('याचिकाकर्ताओं द्वारा'))).toBe(false)
-    expect(two.some((line) => line.includes('याचिकाकर्ताओं द्वारा'))).toBe(true)
+    expect(one.some((line) => line.includes('याची द्वारा'))).toBe(true)
+    expect(one.some((line) => line.includes('याचियों द्वारा'))).toBe(false)
+    expect(two.some((line) => line.includes('याचियों द्वारा'))).toBe(true)
   })
   it('prints a verification clause with no gender slash', () => {
     const paragraphs = [
@@ -99,5 +100,30 @@ describe('point 4: no slash forms in a sworn line and one or more petitioners', 
     const hi = affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: true })
     expect(hi).not.toMatch(/करता\s*\/\s*करती|मानता\s*\/\s*मानती/)
     expect(hi).toContain('मेरे निजी ज्ञान में सत्य है')
+  })
+})
+
+describe('point 5: the reviewer\'s usual words in the table', () => {
+  const on = { language: 'hi' as const, hindiLines: true }
+  it('uses the UP office words for the stay title, In re, interim relief, Applicant and Respondent', () => {
+    expect(hindiFixedLine('Civil Misc. Stay Application No. {{application_number}}', on))
+      .toBe('सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या {{application_number}}')
+    expect(hindiFixedLine('In re:', on)).toBe('प्रकरण:')
+    expect(hindiFixedLine('APPLICATION FOR INTERIM RELIEF', on)).toBe('अंतरिम राहत के लिए प्रार्थना पत्र')
+    expect(hindiFixedLine('Applicant', on)).toBe('प्रार्थी')
+    expect(hindiFixedLine('Respondent', on)).toBe('प्रत्यर्थी')
+    expect(hindiFixedLine('Defendant', on)).toBe('प्रतिवादी')
+  })
+  it('says वाद हेतुक and याची, and names the court once in the prayer with कृपा करें', () => {
+    const none = 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.'
+    expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toBe('इस वाद हेतुक से याची द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है।')
+    const prayer = 'It is, therefore, most respectfully prayed that this Hon\'ble Court may be pleased to:'
+    const line = hindiFixedLine(prayer, on)
+    expect(line).toBe('अतः माननीय न्यायालय से सविनय प्रार्थना है कि निम्नलिखित आदेश देने की कृपा करें:')
+    expect(line.match(/माननीय न्यायालय/g)).toHaveLength(1)
+  })
+  it('uses प्रस्तर for the paragraphs of the verification', () => {
+    expect(hindiFixedLine('verification.paragraphs_one', { ...on, from: '1' })).toBe('प्रस्तर 1 के कथन')
+    expect(hindiFixedLine('verification.paragraphs_range', { ...on, from: '1', to: '3' })).toBe('प्रस्तर 1 से 3 के कथन')
   })
 })
