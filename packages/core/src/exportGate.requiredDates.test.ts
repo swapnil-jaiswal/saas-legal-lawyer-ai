@@ -290,4 +290,16 @@ describe('exportGate: required dates', () => {
       const typed = noticeLines('notice_tpa_106', {}, lang, '2030-01-10')
       expect(dateLines(typed).filter((line) => /_{2,}\s*$/.test(line))).toEqual([expected])
     })
+
+  it.each([['en', 'Dated: 1 December 2026'], ['hi', 'दिनांक: 1 दिसंबर 2026']] as const)(
+    'prints the typed notice date in the date line, in %s', (lang, expected) => {
+      const lines = noticeLines('notice_tpa_106', { notice_date: '2026-12-01' }, lang)
+      expect(dateLines(lines)).toEqual([expected])
+      const matter = completeMatter(
+        ALL_DEFINITIONS.find((one) => one.id === 'notice_tpa_106') as DocTypeDefinition,
+        { notice_date: '2026-12-01' }, lang)
+      const gate = gateOfMatter(matter, 'notice_tpa_106')
+      expect(item(gate, 'required_date_missing')?.status).toBe('pass')
+      expect(item(gate, 'dates_not_printed')?.detail).not.toContain('Date of the notice')
+    })
 })

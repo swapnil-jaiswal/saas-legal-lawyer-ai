@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -532,6 +532,13 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     if (typeof value === 'string' && hasVisibleText(value)) {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
+  }
+
+  // A paper date the file prints on its date line is text of the file, in the same form the builder writes it.
+  const paperDate = definition === null ? null : requiredPaperDate(m, definition);
+  if (paperDate?.text !== null && paperDate?.text !== undefined) {
+    out.push({ place: 'Advocate block, date line', section: 'Case details', text: paperDate.text,
+      sectionId: 'advocate_block', itemId: paperDate.key, checked: false });
   }
 
   // The stay application's own number prints in the stay title alone, and only when the template's title asks for it by
