@@ -5,7 +5,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { translate, UI_CATALOGUE } from '@arzi/core/i18n';
+import { buildCaseDocument } from '@arzi/core/buildDocument';
+import { buildPart } from '@arzi/core/parts';
+import { buildIndexPlan } from '@arzi/core/indexPlan';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
+import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import type { CourtTemplateId } from '@arzi/core/templateData';
+import { emptyMatter } from '@arzi/core/matterOps';
+import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { CaseDocument, DocBlock } from '@arzi/core/document';
+import { buildDocxParts } from '../../export/docxXml';
 import type { DocTypeChoice } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
 import { NewDraftForm } from './NewDraftForm';
@@ -20,7 +30,7 @@ describe('NewDraftForm and the court template', () => {
   it('offers the court choice for a writ petition, starting on Lucknow Bench', () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
     const group = screen.getByRole('group', { name: 'Court' });
-    expect(within(group).getByRole('radio', { name: 'Lucknow Bench (provisional)' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'Lucknow Bench' })).toBeChecked();
     expect(within(group).getByRole('radio', { name: 'Delhi High Court' })).not.toBeChecked();
   });
 
@@ -74,7 +84,7 @@ describe('NewDraftForm and the court template', () => {
     const hi = (key: string, params?: Record<string, string | number>): string => translate('hi', key, params);
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
     const group = screen.getByRole('group', { name: 'न्यायालय' });
-    expect(within(group).getByRole('radio', { name: 'लखनऊ बेंच (अनंतिम)' })).toBeChecked();
+    expect(within(group).getByRole('radio', { name: 'लखनऊ बेंच' })).toBeChecked();
     expect(within(group).getByRole('radio', { name: 'दिल्ली उच्च न्यायालय' })).toBeInTheDocument();
   });
 
@@ -91,7 +101,47 @@ describe('NewDraftForm and the court template', () => {
       expect(translate('hi', key), key).not.toBe(key);
     }
     expect(translate('hi', 'stagesix_home.court.label')).toBe('न्यायालय');
-    expect(translate('hi', 'stagesix_home.court.lucknow')).toBe('लखनऊ बेंच (अनंतिम)');
+    expect(translate('hi', 'stagesix_home.court.lucknow')).toBe('लखनऊ बेंच');
     expect(translate('hi', 'stagesix_home.court.delhi_hc')).toBe('दिल्ली उच्च न्यायालय');
+  });
+
+  it('keeps the built document text for a Lucknow Bench draft unchanged', () => {
+    const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
+    const matter: MatterBodyV1 = {
+      ...emptyMatter(),
+      docTypeId: 'petition',
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+    };
+    let n = 0;
+    const doc: CaseDocument = buildCaseDocument({
+      matter, document: 'petition', template, usedFallback: false, unconfirmed: [],
+      paperSize: 'A4', title: 'Invented draft', labels: new Map(),
+      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+      now: '2031-04-05T09:00:00.000Z', newId: () => `id-${++n}`,
+    }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
+    const lines: string[] = [];
+    for (const section of doc.sections) {
+      for (const block of section.blocks as DocBlock[]) {
+        if (block.kind === 'paragraph') lines.push(block.runs.map((run) => run.text).join(''));
+        else if (block.kind === 'table') {
+          for (const row of block.rows) for (const cell of row.cells) {
+            if ('text' in cell.value) lines.push(cell.value.text);
+          }
+        }
+      }
+    }
+    expect(lines).toEqual([
+      'Sl. No.', 'Particulars', 'Page No.', '1', 'MEMO OF PARTIES',
+      '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS', '1. Mirel Tandakar', '…Respondent(s)',
+      '__________', '__________', '__________',
+      '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS', '1. Mirel Tandakar', '…Respondent(s)',
+      '__________', '__________', '__________', 'Place: __________', 'Date: __________',
+    ]);
+    const xml = buildDocxParts(doc, template).get('word/document.xml') as string;
+    for (const text of ['Zorvan Quillfeather', 'Mirel Tandakar', 'MEMO OF PARTIES']) expect(xml).toContain(text);
+    expect(template.name).toBe('Lucknow Bench (provisional)');
   });
 });
