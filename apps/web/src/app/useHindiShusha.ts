@@ -91,31 +91,43 @@ const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
   return caret >= held.start && caret < end && isOneEdit(held.value, text, caret) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
 }
 
-/** The pending word of `held`, still in `text` unchanged after one small edit at another place. */
+/**
+ * The pending word of `held`, still in `text` unchanged after one small edit at another place. The word is followed
+ * by its place, moved by the edit, never found again by its letters: when the same letters stand twice, a deleted
+ * copy before the waiting word shifts the waiting word only, and the other copy is left as it was.
+ */
 const pendingAfterEdit = (
   text: string,
   held: Held,
-): { start: number; word: string; editStart: number; editOldEnd: number } | null => {
+  caret: number,
+  insert: boolean,
+): { start: number; end: number; editStart: number; editOldEnd: number } | null => {
   const pendingEnd = held.value.length - (held.base.length - held.start)
   if (held.start < 0 || pendingEnd <= held.start || pendingEnd > held.value.length) return null
   const word = held.value.slice(held.start, pendingEnd)
-  const least = Math.min(held.value.length, text.length)
-  let prefix = 0
-  while (prefix < least && held.value.charCodeAt(prefix) === text.charCodeAt(prefix)) prefix += 1
-  let suffix = 0
-  while (
-    suffix < least - prefix &&
-    held.value.charCodeAt(held.value.length - 1 - suffix) === text.charCodeAt(text.length - 1 - suffix)
-  ) suffix += 1
-  const editStart = prefix
-  const editOldEnd = held.value.length - suffix
-  const editNewEnd = text.length - suffix
-  // A typed key is one code point; a sentence the app wrote in is not taken for keys.
-  if (Array.from(text.slice(editStart, editNewEnd)).length > 1) return null
+  // The edit of one key ends at the caret; its old range is [caret - typed, caret - delta), where `typed` is the one
+  // code point a typed key leaves at the caret (none after a deletion or a newline).
+  const delta = text.length - held.value.length
+  const at = Math.min(Math.max(Number.isFinite(caret) ? Math.trunc(caret) : text.length, 0), text.length)
+  const editOldEnd = at - delta
+  if (editOldEnd < 0 || editOldEnd > held.value.length) return null
+  // A typed key leaves one code point at the caret; a deletion leaves none. A selection typed over leaves the key.
+  const tries = insert === true ? [1, 2, 0] : [0, 1, 2]
+  let editStart = -1
+  for (const typed of tries) {
+    if (typed > at) continue
+    const from = at - typed
+    if (from > editOldEnd) continue
+    if (Array.from(text.slice(from, at)).length > 1) continue
+    if (held.value.slice(0, from) !== text.slice(0, from)) continue
+    if (held.value.slice(editOldEnd) !== text.slice(at)) continue
+    editStart = from
+    break
+  }
+  if (editStart < 0) return null
   if (editStart < pendingEnd && editOldEnd > held.start) return null
-  const start = editOldEnd <= held.start ? held.start + (text.length - held.value.length) : held.start
-  if (text.slice(start, start + word.length) !== word) return null
-  return { start, word, editStart, editOldEnd }
+  const start = editOldEnd <= held.start ? held.start + delta : held.start
+  return { start, end: start + word.length, editStart, editOldEnd }
 }
 
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {
@@ -220,15 +232,16 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         if (run.ok === false && final === false && held !== undefined && held.base === base) {
           // The pending word was typed with these keys before the caret went elsewhere: finish it first, so the new
           // edit can carry on as its own run instead of the whole field becoming the base with the word still Latin.
-          const pending = pendingAfterEdit(sourceText, held)
+          const pending = pendingAfterEdit(sourceText, held, caret, insert)
           if (pending !== null) {
-            const converted = shushaToUnicode(pending.word)
+            const pendingWord = sourceText.slice(pending.start, pending.end)
+            const converted = shushaToUnicode(pendingWord)
             const merged = base.slice(0, held.start) + converted + base.slice(held.start)
-            const shift = converted.length - pending.word.length
+            const shift = converted.length - pendingWord.length
             const map = (pos: number): number => (pos <= held.start ? pos : pos + shift)
             const before = pending.editOldEnd <= held.start
             workBase = merged.slice(0, map(pending.editStart)) + merged.slice(map(pending.editOldEnd))
-            text = sourceText.slice(0, pending.start) + converted + sourceText.slice(pending.start + pending.word.length)
+            text = sourceText.slice(0, pending.start) + converted + sourceText.slice(pending.end)
             at = before ? caret : caret + shift
             wrotePending = text !== sourceText
             run = shushaTypedRun(text, workBase, at, final, insert)

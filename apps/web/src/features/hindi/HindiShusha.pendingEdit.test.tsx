@@ -68,6 +68,14 @@ describe('a pending Shusha word when the text is edited elsewhere', () => {
     expect(el.value).toBe('कर्म Alpha Betaकिताब')
   })
 
+  it('converts the waiting copy, not an earlier same-letter copy, when a copy before it is deleted', () => {
+    const el = setup('XiktabaiktabaZ')
+    select(el, 7)
+    type(el, 'iktaba')
+    erase(el, 1, 7)
+    expect(el.value).toBe('XकिताबiktabaZ')
+  })
+
   it('is converted when older text before it is deleted and a space is typed at the end', () => {
     const el = setup('alpha ')
     type(el, 'iktaba')

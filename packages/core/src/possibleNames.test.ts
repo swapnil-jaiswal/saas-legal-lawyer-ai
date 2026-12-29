@@ -62,6 +62,22 @@ describe('possible names in the advocate text', () => {
     expect(names('The fee of Rupees 5,000 was paid by Ram Prakash.')).toEqual(['Ram', 'Prakash']);
   });
 
+  it('asks about a person whose surname is Re or Rs', () => {
+    expect(names('I spoke with Re yesterday.')).toEqual(['Re']);
+    expect(names('I spoke with Rs yesterday.')).toEqual(['Rs']);
+  });
+
+  it('keeps Re and Rs out of the names only before a number', () => {
+    expect(names('The fee was Re 1 paid by Ram')).toEqual(['Ram']);
+    expect(names('The fee was Re. 1/- paid by Ram')).toEqual(['Ram']);
+    expect(names('The fee was Rs. 5,000 paid by Ram')).toEqual(['Ram']);
+    expect(names('The fee was Rs.5000 paid by Ram')).toEqual(['Ram']);
+    expect(names('The fee was Rs. ५,००० paid by Ram')).toEqual(['Ram']);
+    // As at ec33671d: without a number they are judged like any other word.
+    expect(names('Re: Ram Prakash')).toEqual(['Re', 'Ram', 'Prakash']);
+    expect(names('In Re: Ram Prakash')).toEqual(['Re', 'Ram', 'Prakash']);
+  });
+
   it('leaves courts, Acts, months and known places in clear', () => {
     expect(names('The Allahabad High Court heard the Hindu Succession Act matter in January in Lucknow.')).toEqual([]);
   });
