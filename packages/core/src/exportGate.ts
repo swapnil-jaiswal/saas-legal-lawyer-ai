@@ -29,7 +29,7 @@ import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
-import { hasVisibleText } from './visibleText';
+import { hasVisibleText, showsText } from './visibleText';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
 // The order the panel shows and the order blockedBy is reported in.
@@ -43,7 +43,7 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
 const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'register_redraft', 'register_unread'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
-const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVisibleText(paragraph.text);
+const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && showsText(paragraph.text);
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
@@ -113,7 +113,7 @@ const withoutParaRefs = (text: string): string => text.replace(PARA_REF, '');
 // on the page, and a section whose only text is a reference to another paragraph still has no text of its own.
 const sectionHasVisibleText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(withoutParaRefs(p.text)));
+  return revision !== null && revision.paragraphs.some((p) => showsText(withoutParaRefs(p.text)));
 };
 
 // The required sections of this document that hold no text yet. A pointer that names no revision is the other item's
@@ -410,7 +410,7 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
     if (revision === null) continue;
     for (const paragraph of revision.paragraphs) {
       existing.add(paragraph.id);
-      if (hasVisibleText(paragraph.text)) printing.add(paragraph.id);
+      if (showsText(paragraph.text)) printing.add(paragraph.id);
     }
   }
   const counts = new Map<string, number>();

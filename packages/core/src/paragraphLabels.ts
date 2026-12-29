@@ -6,12 +6,7 @@ import type { CourtTemplate } from './template'
 import { numberGroups, type NumberingGroup } from './numbering'
 import { numberingInput, revisionInForce } from './sections'
 import { definitionFor } from './buildDocument'
-import { scrubExportText } from './exportRefs'
-import { hasVisibleText } from './visibleText'
-
-// A paragraph shows text on paper only if something is left once the export sweeps its leftover placeholder marks: a
-// paragraph of only "}}" or "[[]]" prints nothing, so like a paragraph with no text it takes no number and no gap.
-const showsText = (text: string): boolean => hasVisibleText(scrubExportText(text).text)
+import { showsText } from './visibleText'
 
 export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   numbering: Partial<CourtTemplate['numbering']> | null | undefined): ReadonlyMap<string, string> => {
