@@ -887,6 +887,12 @@ const mostlyFrom = (part: string, whole: string): boolean => {
   return whole.includes(part) || words.filter((word) => held.has(word)).length * 2 >= words.length;
 };
 
+// The small next-step answer stored with each saved draft. A module-level function, so the autosave callbacks keep
+// their identity across renders.
+const addNextSummary = (meta: DraftRecord['meta'], body: MatterBodyV1): DraftRecord['meta'] => ({
+  ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body),
+});
+
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose,
@@ -1241,7 +1247,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     patchMeta(written);
   }, [patchMeta]);
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved,
-    onSaveMeta: (meta, body) => ({ ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body) }) });
+    onSaveMeta: addNextSummary });
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
