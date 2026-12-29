@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { DraftRecord } from './types'
 import { validateMeta } from './drafts'
 import { mergeDrafts } from './drafts'
-import { REPAIRED_TITLE, REPAIRED_VERSION_KEY, repairDraft } from './draftRepair'
+import { bodyHasTypedWords, REPAIRED_TITLE, REPAIRED_VERSION_KEY, repairDraft } from './draftRepair'
 
 const EPOCH = '1970-01-01T00:00:00.000Z'
 const MARGINS = { topIn: 1, bottomIn: 1, leftIn: 1.5, rightIn: 1 }
@@ -122,6 +122,30 @@ describe('repairDraft: the save counts', () => {
     const merged = mergeDrafts(damaged, other, '2026-12-03T10:00:00.000Z', () => 'copy-1')
     expect([merged.record?.body.note, merged.conflictCopy?.body.note].sort())
       .toEqual(['words of the damaged draft', 'words of the other draft'])
+  })
+})
+
+describe('repairDraft: app-filled fields are not typed words', () => {
+  const PAGE_SETTINGS = {
+    kind: 'arzi-draft-page', version: 1, setId: 's1', setName: 'Invented set',
+    fromSet: { alignment: 'justify', fontFamily: 'Times New Roman', paper: { size: 'A4' } }, own: {},
+  }
+
+  it('reads a body holding only app fields as no typed words', () => {
+    for (const body of [
+      { pageSettings: PAGE_SETTINGS },
+      { docTypeId: 'petition', templateId: 'invented-tpl', draftLanguage: 'hi', draftNumerals: 'devanagari' },
+      { caseLink: { caseId: 'c1', title: 'Invented case' }, caseRegister: { judge: 'Invented Judge' } },
+      { groundsNumbering: 'roman', pageSettings: PAGE_SETTINGS },
+    ]) expect(bodyHasTypedWords(body)).toBe(false)
+    expect(bodyHasTypedWords({ pageSettings: PAGE_SETTINGS, bareFacts: 'Invented words.' })).toBe(true)
+  })
+
+  it('drops a flag-only body beside app fields and keeps the page set', () => {
+    const draft = good({}, { groundsNumbering: 'roman', pageSettings: PAGE_SETTINGS })
+    expect(repairDraft(draft).body).toEqual({ pageSettings: PAGE_SETTINGS })
+    const withWords = good({}, { groundsNumbering: 'roman', pageSettings: PAGE_SETTINGS, bareFacts: 'Invented words.' })
+    expect(repairDraft(withWords)).toBe(withWords)
   })
 })
 
