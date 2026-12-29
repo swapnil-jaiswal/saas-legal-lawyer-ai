@@ -117,7 +117,7 @@ import { parseAllowanceView, REQUEST_MORE_PATH, parseMoreRequestResponse } from 
 import type { AllowanceView, LimitKind, LimitStop } from '@arzi/core/limits';
 import { AllowanceBanner } from './AllowanceBanner';
 import type { AllowanceRequest, AllowanceState } from './AllowanceBanner';
-import { subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
+import { LOOKUP_WAIT_MS, subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
 import { subscribeAutosaveLost, subscribeAutosaveSaved } from './useMatterAutosave';
 import './global.css';
 
@@ -1164,6 +1164,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setNewPaperNotice(null);
   }, [sessionSub, drafts.account?.generation, setLastStop]);
   const moreSeq = useRef(0);
+  // A request more still on its way when the screen goes is aborted quietly: the timer is cleared and its answer is
+  // dropped, so no late answer reaches the screen.
+  const moreAbort = useRef<AbortController | null>(null);
+  const moreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    moreSeq.current += 1;
+    moreAbort.current?.abort();
+    if (moreTimer.current !== undefined) clearTimeout(moreTimer.current);
+  }, []);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
   const meAskSeq = useRef(0);
@@ -1406,22 +1415,47 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     const url = `${workspace.relayBaseUrl.replace(/\/+$/, '')}${REQUEST_MORE_PATH}`;
-    void workspace.fetchImpl(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ limit, note }),
-    }).then(async (response) => {
-      // Only the answer the contract describes counts as sent: an empty or unreadable 200 is a failure, as in the
-      // relay client, so the banner keeps the typed note and offers another try.
-      if (!response.ok) return finish('failed');
-      let body: unknown;
+    // A request that never answers is given up after the same wait as the app's other short relay calls: only this
+    // request is aborted, what answers later is dropped, and the banner offers another try. Nothing is sent again by
+    // itself.
+    moreAbort.current?.abort();
+    const own = new AbortController();
+    moreAbort.current = own;
+    const ask = async (): Promise<boolean> => {
       try {
-        body = JSON.parse(await response.text()) as unknown;
+        const response = await workspace.fetchImpl(url, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ limit, note }),
+          signal: own.signal,
+        });
+        // Only the answer the contract describes counts as sent: an empty or unreadable 200 is a failure, as in the
+        // relay client, so the banner keeps the typed note and offers another try.
+        if (!response.ok) return false;
+        let body: unknown;
+        try {
+          body = JSON.parse(await response.text()) as unknown;
+        } catch {
+          return false;
+        }
+        return parseMoreRequestResponse(body) !== null;
       } catch {
-        return finish('failed');
+        return false;
       }
-      finish(parseMoreRequestResponse(body) === null ? 'failed' : 'sent');
-    }, () => finish('failed'));
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => {
+        own.abort();
+        resolve(false);
+      }, LOOKUP_WAIT_MS);
+    });
+    moreTimer.current = timer;
+    void Promise.race([ask(), late]).then((sent) => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (moreTimer.current === timer) moreTimer.current = undefined;
+      finish(sent ? 'sent' : 'failed');
+    });
   }, [lastStop, allowance, relayWorkspace, bannerStopKey, setMoreRequest]);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
