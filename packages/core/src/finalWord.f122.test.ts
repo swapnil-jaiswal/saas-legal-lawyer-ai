@@ -28,3 +28,10 @@ describe('1. a date after dated outside a closing line', () => {
     expect(lite('The impugned order dated 12.03.2030 is illegal', 'The impugned order dated 13.03.2030 is illegal')).toHaveLength(2)
   })
 })
+
+describe('2. a date on a line that says verified', () => {
+  it('lists a changed date on a line containing verified', () => {
+    expect(kinds('The bank verified the cheque on 12.03.2030', 'The bank verified the cheque on 13.03.2030'))
+      .toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+  })
+})
