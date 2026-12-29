@@ -32,8 +32,9 @@ export interface DraftMeta {
   // draft begun before that rule, which keeps its letters.
   groundsNumbering?: 'letters' | 'roman';
   // The five general applications name their sides Applicant and Opposite party in a draft begun with this build.
-  // Absent on a draft saved before that rule, which keeps Petitioner and Respondent; choosing a side role in the
-  // party sheet of such a draft sets it. Kept beside the body while the body is empty, like the grounds rule.
+  // Absent on a draft saved before that rule, which keeps Petitioner and Respondent; an explicit side-words answer
+  // sets it, and adding, editing or removing a party never does. Kept beside the body while the body is empty, like
+  // the grounds rule.
   applicationSides?: 'applicant';
   nextDateFrom?: NextDateFrom;  // who set nextDate: 'diary' (the case diary fills it and keeps it current) or 'advocate'
   // (the advocate typed it). A draft stored by another build may hold another word, or none: both are read as the

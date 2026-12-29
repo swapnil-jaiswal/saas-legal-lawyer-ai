@@ -119,8 +119,8 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // draft begun before that rule, whose grounds keep their letters so a reference it already holds still matches.
   groundsNumbering?: 'letters' | 'roman';
   // The five general applications name their sides Applicant and Opposite party in a draft begun with this version.
-  // Absent on a draft saved before that rule, whose side words stay Petitioner and Respondent until the advocate
-  // chooses a side role in the party sheet.
+  // Absent on a draft saved before that rule, whose side words stay Petitioner and Respondent until the draft
+  // carries an explicit side-words answer; adding, editing or removing a party never sets it.
   applicationSides?: 'applicant';
   // Answers to the questions the document type asks (doctype.ts DocQuestion), kept with the draft. A yes/no question
   // holds true or false; a text question holds text. Absent on a draft whose type asks nothing or that predates the
