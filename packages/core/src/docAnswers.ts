@@ -18,7 +18,8 @@ export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAn
 
 /**
  * The answer a question box shows: its own stored answer (even an emptied one), else the typed answer of the
- * question it follows, else its pre-filled wording, else its screen default, else undefined.
+ * question it follows, else its pre-filled wording, else undefined. A screen default is not stored, so the box
+ * never shows it for a draft that does not hold it.
  */
 export const docQuestionAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined): DocAnswer | undefined => {
   const own = docAnswerOf(answers, question.key);
@@ -27,7 +28,7 @@ export const docQuestionAnswerOf = (question: DocQuestion, answers: DocAnswers |
     const from = docAnswerOf(answers, question.defaultFromAnswer);
     if (typeof from === 'string' && from.trim() !== '') return from;
   }
-  return question.defaultAnswer ?? question.screenDefault;
+  return question.defaultAnswer;
 };
 
 /** The answer a drafting request carries: its stored answer, else its pre-filled default; screen-only values stay out. */
