@@ -6,7 +6,7 @@ import type * as E from './export';
 import type { ClassifyImportFn, ExtractImportTextFn } from './signatures45';
 import { looksLikeLegacyHindi } from './reading/pageText';
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, markPageNumbers, stripPageMarks } from './pageFieldText';
-import { hasNoteWords, numberer, withNumber, type Numberer } from './importNumbering';
+import { defaultStyleNumbered, hasNoteWords, numberer, withNumber, type Numberer } from './importNumbering';
 
 const BOM_CODE = 0xfeff;
 const DOCX_DOCUMENT_PART = 'word/document.xml';
@@ -1064,10 +1064,12 @@ const sidePart = async (zip: Uint8Array, name: string, deps: { unzip: E.UnzipEnt
 };
 
 const numbersOf = async (zip: Uint8Array, document: string, deps: { unzip: E.UnzipEntryFn }): Promise<Numberer | null> => {
-  if (!/numPr|pStyle/.test(document)) return null;
+  const styles = await sidePart(zip, DOCX_STYLES_PART, deps);
+  // A paragraph that names no list, and no style, may still be numbered through the default paragraph style.
+  if (!/numPr|pStyle/.test(document) && !defaultStyleNumbered(styles)) return null;
   const numbering = await sidePart(zip, DOCX_NUMBERING_PART, deps);
   if (numbering === null) return null;
-  return numberer(numbering, await sidePart(zip, DOCX_STYLES_PART, deps));
+  return numberer(numbering, styles);
 };
 
 const leftNotes = async (zip: Uint8Array, document: string, deps: { unzip: E.UnzipEntryFn }): Promise<boolean> => {
