@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { messageFor } from './messages'
+import { messageFor, messageIn } from './messages'
 import type { MessageKey } from './signatures45'
 
 // Typed list: adding a MessageKey to the contract without adding it here fails to compile, and so does a stray key.
@@ -89,3 +89,10 @@ describe('messageFor', () => {
     expect(new Set(statuses.map((k) => messageFor(k))).size).toBe(statuses.length)
   })
 })
+
+describe('one spelling for one paper in Hindi', () => {
+  it('spells the affidavit of a missing verification as the other screens do', () => {
+    expect(messageIn('hi', 'verification_missing')).toContain('शपथपत्र');
+    expect(messageIn('hi', 'verification_missing')).not.toContain('शपथ-पत्र');
+  });
+});
