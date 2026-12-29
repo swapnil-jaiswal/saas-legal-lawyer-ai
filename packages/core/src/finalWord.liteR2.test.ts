@@ -133,3 +133,11 @@ describe('a year before a date is no day of a date list', () => {
     expect(checkFinalWord(draft, edited).findings).toEqual([])
   })
 })
+
+describe('the screen says what is not checked', () => {
+  it('gives nothing when dates are exchanged between table rows, and the screen says so', () => {
+    const draft = text('Row A', '12.03.2030', 'Row B', '15.06.2031')
+    const edited = text('Row A', '15.06.2031', 'Row B', '12.03.2030')
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+})

@@ -27,7 +27,7 @@ describe('final_word Hindi wording', () => {
   })
 
   it('says in two lines what it checks and what it does not, in English and Hindi', () => {
-    expect(translate('en', 'final_word.checks')).toBe('Checks: citations of law reports, dates and amounts written with figures or common number words. Figures without Rs. or ₹ are not checked, for example in a table. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.')
+    expect(translate('en', 'final_word.checks')).toBe('Checks: citations of law reports, dates and amounts written with figures or common number words, and leftover name codes. Figures without Rs. or ₹ are not checked, for example in a table. Dates exchanged between table rows are not checked. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.')
     expect(translate('hi', 'final_word.checks')).toMatch(/[\u0900-\u097F]/)
     expect(translate('hi', 'final_word.checks')).toContain('जाँचता है')
     expect(translate('hi', 'final_word.checks')).toContain('जाँचता नहीं')
@@ -58,5 +58,20 @@ describe('the screen says plainly what is not checked', () => {
   it('says figures without Rs. or ₹ are not checked, for example in a table, in English and Hindi', () => {
     expect(translate('en', 'final_word.checks')).toContain('Figures without Rs. or ₹ are not checked, for example in a table.')
     expect(translate('hi', 'final_word.checks')).toContain('बिना Rs. या ₹ वाले अंक नहीं जाँचे जाते, जैसे टेबल में।')
+  })
+})
+
+describe('the screen lists name codes and the table-row limit, in both languages', () => {
+  it('names leftover name codes among the checks', () => {
+    expect(translate('en', 'final_word.checks')).toContain('and leftover name codes')
+    expect(translate('hi', 'final_word.checks')).toContain('बचे हुए नाम कोड')
+  })
+  it('says dates exchanged between table rows are not checked', () => {
+    expect(translate('en', 'final_word.checks')).toContain('Dates exchanged between table rows are not checked.')
+    expect(translate('hi', 'final_word.checks')).toContain('टेबल की पंक्तियों के बीच आपस में बदली तारीखें नहीं जाँची जाती हैं।')
+  })
+  it('words the Hindi list without a double negative', () => {
+    expect(translate('hi', 'final_word.checks')).not.toContain('या कुछ और भी नहीं')
+    expect(translate('hi', 'final_word.checks')).toContain('जाँचता नहीं')
   })
 })

@@ -176,6 +176,28 @@ describe('parts of the file the check does not read', () => {
     const read = await readEditedFile(new File([Uint8Array.from(zip)], 'header-invented.docx'));
     expect('text' in read && read.notesLeft).toBe(true);
   });
+  it('gives no warning for a footer that holds only a page number', async () => {
+    const body = `<w:document xmlns:w=\"${WML}\"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r></w:p></w:body></w:document>`;
+    const footer = `<w:ftr xmlns:w=\"${WML}\"><w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>`
+      + `<w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r>`
+      + `<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r>`
+      + `<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p></w:ftr>`;
+    const zip = writeZipStore([{ name: 'word/document.xml', data: enc(body) }, { name: 'word/footer1.xml', data: enc(footer) }]);
+    expect(await readEditedFile(new File([Uint8Array.from(zip)], 'footer-invented.docx'))).toEqual({ text: '1. The shop was sealed on 12.03.2030.' });
+  });
+  it('gives no warning for a footer that says only Page 1 of 3', async () => {
+    const body = `<w:document xmlns:w=\"${WML}\"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r></w:p></w:body></w:document>`;
+    const footer = `<w:ftr xmlns:w=\"${WML}\"><w:p><w:r><w:t xml:space=\"preserve\">Page 1 of 3</w:t></w:r></w:p></w:ftr>`;
+    const zip = writeZipStore([{ name: 'word/document.xml', data: enc(body) }, { name: 'word/footer1.xml', data: enc(footer) }]);
+    expect(await readEditedFile(new File([Uint8Array.from(zip)], 'footer-invented.docx'))).toEqual({ text: '1. The shop was sealed on 12.03.2030.' });
+  });
+  it('still warns for a footer that holds words', async () => {
+    const body = `<w:document xmlns:w=\"${WML}\"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r></w:p></w:body></w:document>`;
+    const footer = `<w:ftr xmlns:w=\"${WML}\"><w:p><w:r><w:t>Advocate for the petitioner</w:t></w:r></w:p></w:ftr>`;
+    const zip = writeZipStore([{ name: 'word/document.xml', data: enc(body) }, { name: 'word/footer1.xml', data: enc(footer) }]);
+    const read = await readEditedFile(new File([Uint8Array.from(zip)], 'footer-invented.docx'));
+    expect('text' in read && read.notesLeft).toBe(true);
+  });
   it('leaves a plain file without notes, headers or footers unmarked', async () => {
     const xml = `<w:document xmlns:w="${WML}"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r></w:p></w:body></w:document>`;
     const zip = writeZipStore([{ name: 'word/document.xml', data: enc(xml) }]);

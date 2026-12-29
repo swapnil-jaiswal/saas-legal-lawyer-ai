@@ -14,12 +14,16 @@ const textOf = async (bytes: Uint8Array): Promise<{ text: string; footnotesLeft:
   return { text: read.text, footnotesLeft: read.footnotesLeft === true };
 };
 
-// A part beside the body (a page header or footer) that holds any visible words: its text is not read by the check.
+// A part beside the body (a page header or footer) that holds visible words: its text is not read by the check.
+// A page number is no words: the digits of a PAGE field and the words that frame it ("Page 1 of 3") are left out.
 const partHasWords = async (bytes: Uint8Array, name: string): Promise<boolean> => {
   const part = await unzipEntry(bytes, name);
   if (part === null) return false;
   const xml = new TextDecoder().decode(part);
-  return /<w:t(?:\s[^>]*)?>[^<]*\S/.test(xml);
+  let shown = '';
+  for (const hit of xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) shown += `${hit[1] ?? ''} `;
+  const rest = shown.replace(/\b(?:page|of|no|pp?)\b/giu, ' ').replace(/पृष्ठ|पेज|का|नं|संख्या/g, ' ');
+  return /\p{L}/u.test(rest);
 };
 const HEADER_FOOTER_PARTS = Array.from({ length: 12 }, (_, at) => [`word/header${at + 1}.xml`, `word/footer${at + 1}.xml`]).flat();
 /** True when the file holds footnotes, endnotes, a header or a footer with words in it: none of these is read. */
