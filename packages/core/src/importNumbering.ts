@@ -326,7 +326,8 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
     const restarted = restartAt[index];
     restartAt[index] = undefined;
     if (restarted !== undefined) {
-      count[index] = restarted;
+      // A child w:num that replaces the level keeps its own start there.
+      count[index] = num.levels[index] !== undefined ? (override ?? level.start) : restarted;
       started.add(once);
     } else if (override !== undefined && (count[index] === undefined || !started.has(once))) {
       started.add(once);

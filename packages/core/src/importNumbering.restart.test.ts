@@ -17,10 +17,21 @@ const numbering = `<w:numbering ${W}><w:abstractNum w:abstractNumId="0">`
   + `${lvl(0, 'decimal', '%1.')}${lvl(1, 'decimal', '%1.%2')}${lvl(2, 'decimal', '%1.%2.%3')}</w:abstractNum>`
   + `${num(1, null)}${num(2, 5)}${num(3, 5)}${num(4, 8)}</w:numbering>`;
 
-const read = (body: string) => {
+const lvlFrom = (i: number, start: number, fmt: string, text: string) =>
+  `<w:lvl w:ilvl="${i}"><w:start w:val="${start}"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/></w:lvl>`;
+
+// A child w:num that replaces level 1 with letters from (e), over a parent list whose decimal level 1 starts at 0.
+const groundNumbering = `<w:numbering ${W}><w:abstractNum w:abstractNumId="0">`
+  + `${lvl(0, 'decimal', '%1.')}${lvlFrom(1, 0, 'decimal', '(%2)')}</w:abstractNum>`
+  + `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
+  + `<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="1">`
+  + `<w:lvl w:ilvl="1"><w:start w:val="5"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%2)"/></w:lvl>`
+  + `</w:lvlOverride></w:num></w:numbering>`;
+
+const read = (body: string, numberingXml = numbering) => {
   const all: Record<string, string> = {
     'word/document.xml': `<w:document ${W}><w:body>${body}</w:body></w:document>`,
-    'word/numbering.xml': numbering,
+    'word/numbering.xml': numberingXml,
   };
   return extractImportText({ fileName: 'order.docx', mime: null, bytes: new Uint8Array([0x50, 0x4b, 3, 4]), pasted: null },
     { unzip: async (_zip, name) => (all[name] === undefined ? null : new TextEncoder().encode(all[name])) });
@@ -40,5 +51,11 @@ describe('a level restarted under a parent paragraph of another w:num of the sam
   it('counts a level never written with the parent override', async () => {
     const r = await read(p('one', [3, 0]) + p('two', [3, 0]) + p('deep', [4, 2]));
     expect(r.text.split('\n')).toEqual(['1. one', '2. two', '2.5.1 deep']);
+  });
+
+  it('keeps the child level start and format where the child replaces the level', async () => {
+    const r = await read(p('first head', [1, 0]) + p('First ground', [2, 1]) + p('Second ground', [2, 1]),
+      groundNumbering);
+    expect(r.text.split('\n')).toEqual(['1. first head', '(e) First ground', '(f) Second ground']);
   });
 });
