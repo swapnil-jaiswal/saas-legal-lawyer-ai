@@ -6,6 +6,7 @@ import type { MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from '@a
 import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { exportGate, PARTY_NAME_REASON } from '@arzi/core/exportGate';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
@@ -83,12 +84,32 @@ describe('markForParties', () => {
     expect(markForParties(marked, later, { ...later, parties: base.parties }).left.sections.facts?.status).toBe('stale');
   });
 
-  it('never relabels or removes a mark of another cause', () => {
+  it.each([['a fact changed'], [null]])('gives a section already out of date the reason that holds the file (%s)', (reason) => {
     const base = draft([party('a', 'Ilvar')], 'Ilvar came.');
-    base.sections.facts = { ...base.sections.facts!, status: 'stale', staleBecause: 'a fact changed' };
+    base.sections.facts = { ...base.sections.facts!, status: 'stale', staleBecause: reason };
     const marked = markForParties(null, base, { ...base, parties: [party('a', 'Ilva')] });
-    expect(marked.left.sections).toEqual(base.sections);
-    expect(markForParties(marked, marked.left, base).left.sections).toEqual(base.sections);
+    expect(marked.left.sections.facts).toMatchObject({ status: 'stale', staleBecause: PARTY_NAME_REASON });
+    // The name put back: the older mark stands again, with its own reason.
+    expect(markForParties(marked, marked.left, { ...marked.left, parties: base.parties }).left.sections).toEqual(base.sections);
+  });
+
+  it('leaves the reason of the case register, which holds the file itself', () => {
+    const base = draft([party('a', 'Ilvar')], 'Ilvar came.');
+    base.sections.facts = { ...base.sections.facts!, status: 'stale', staleBecause: CASE_STALE_REASON };
+    expect(markForParties(null, base, { ...base, parties: [] }).left.sections).toEqual(base.sections);
+  });
+
+  it('does not mark again what was drafted or approved while the sheet stayed open', () => {
+    const before = [party('a', 'Ilvar')];
+    const moved = [party('a', 'Ilvar', { role: 'respondent' })];
+    const base = draft(before, 'The petitioner Ilvar came.');
+    const marked = markForParties(null, base, { ...base, parties: moved });
+    const redrafted = { ...marked.left, sections: { facts: section('facts', 'The respondent Ilvar came.') } };
+    const address = [{ ...moved[0]!, address: 'Invented Lane' }];
+    const next = markForParties(marked, redrafted, { ...redrafted, parties: address });
+    expect(next.left.sections.facts?.status).toBe('approved');
+    // And moved back, the new text is the wrong one.
+    expect(markForParties(next, next.left, { ...next.left, parties: before }).left.sections.facts?.status).toBe('stale');
   });
 
   it('marks a section typed by hand', () => {

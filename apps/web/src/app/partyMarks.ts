@@ -4,6 +4,7 @@
 // (the snapshot), never with the letter before, and a half-typed new name is never searched for.
 import { useRef, useState } from 'react';
 import type { MatterBodyV1, Party, PartyRole, SectionDraft } from '@arzi/core/matter';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
 import { realParties } from '@arzi/core/hiddenWords';
 import { revisionInForce } from '@arzi/core/sections';
@@ -69,12 +70,15 @@ const holds = (section: SectionDraft, wrong: ReturnType<typeof wrongNames>): boo
 
 /**
  * The changed draft `to` with its marks in line with the register. Every section with a text is read, the model's and
- * the advocate's own alike, because the file prints both. A mark already there from another cause is left as it is. A
- * mark made here comes off when its name is back and nothing else has changed since; in any doubt it stays.
+ * the advocate's own alike, because the file prints both. A section already out of date takes this reason too, because
+ * this one holds the file back; the case register's own reason does so itself and stays. A mark made here comes off, and
+ * an older one stands again, when the name is back and nothing else has changed since; in any doubt it stays.
  */
 export const markForParties = (held: HeldNames | null, from: MatterBodyV1, to: MatterBodyV1): HeldNames => {
-  // A register that changed by another path is what the next edit starts from.
-  const names = held !== null && same(held.left.parties, from.parties) ? held.names : realParties(from.parties);
+  // What changed by another path is what the next edit starts from: the register, or a section drafted, corrected or
+  // approved while the sheet stayed open, which was read with the names of now. Older marks are stored already.
+  const kept = held !== null && same(held.left.parties, from.parties) && same(held.left.sections, from.sections);
+  const names = kept ? held.names : realParties(from.parties);
   const before = held !== null && same(held.left, from) ? { ...held.before } : {};
   const wrong = wrongNames(names, realParties(to.parties));
   const sections: Record<string, SectionDraft> = {};
@@ -83,7 +87,8 @@ export const markForParties = (held: HeldNames | null, from: MatterBodyV1, to: M
     sections[id] = section;
     const hit = holds(section, wrong);
     const was = before[id];
-    if (hit && section.status !== 'stale') {
+    const holding = section.staleBecause === PARTY_NAME_REASON || section.staleBecause === CASE_STALE_REASON;
+    if (hit && !(section.status === 'stale' && holding)) {
       before[id] = section;
       sections[id] = { ...section, status: 'stale', staleBecause: PARTY_NAME_REASON };
       touched = true;
