@@ -108,6 +108,8 @@ export interface SectionCardProps {
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
   render(text: string): string;
   busy: boolean;
+  /** A refused draft of this section: one red line at its card, focused when it appears. */
+  error?: string | null;
   /** Given once the section has been waited for too long: the button beside the waiting words. */
   onStopWaiting?: () => void;
   // What the advocate has typed towards a revision of this section. It is the workspace's, so it outlives a
@@ -153,6 +155,7 @@ export const SectionCard = ({
   labels,
   render,
   busy,
+  error = null,
   onStopWaiting,
   instruction,
   onGenerate,
@@ -173,6 +176,11 @@ export const SectionCard = ({
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
   const generateRef = useRef<HTMLButtonElement | null>(null);
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
+  // A refused draft of this section takes the focus to its line at the card.
+  useEffect(() => {
+    if (error !== null && error !== undefined) errorRef.current?.focus();
+  }, [error]);
   const reviseRef = useRef<HTMLButtonElement | null>(null);
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
@@ -406,6 +414,11 @@ export const SectionCard = ({
           </>
         )}
       </div>
+      {error === null || error === undefined ? null : (
+        <p ref={errorRef} tabIndex={-1} role="alert" className="callout callout--danger" style={{ ...emptyStyle, marginBottom: 8 }}>
+          {error}
+        </p>
+      )}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>

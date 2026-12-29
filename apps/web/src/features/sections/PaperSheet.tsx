@@ -115,6 +115,8 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   wide: boolean;
   onOpenParagraph(sectionId: string, paragraphId: string): void;
   onOpenSection(sectionId: string): void;
+  /** The same step as a card's own Draft: opens the "What will be sent" sheet for that section. */
+  onDraftSection?(sectionId: string): void;
   /** The rows the Word file prints in the List of dates (printedChronology): the paper shows the same rows. */
   chronology?: readonly { id: string; dateText: string; event: string }[];
   /** The List of dates as the file prints it (paperListOfDates); when given it wins over `chronology`. */
@@ -275,7 +277,7 @@ const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string =>
 };
 
 export function PaperSheet({
-  catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
+  catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, onDraftSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
   onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
   view, onView, onViewCitations,
@@ -458,7 +460,7 @@ export function PaperSheet({
               {next === undefined ? null : (
                 <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
                   style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  onClick={() => onOpenSection(next.id)}>
+                  onClick={() => (onDraftSection === undefined ? onOpenSection(next.id) : onDraftSection(next.id))}>
                   {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
                 </button>
               )}

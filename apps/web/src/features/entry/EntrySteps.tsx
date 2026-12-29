@@ -53,7 +53,7 @@ export const labelKeyOf = (id: EntryStep): string =>
   id === 'facts' ? 'polish_entry.step.facts' : ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
 
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
-const NEEDED: readonly EntryStep[] = ['order', 'parties', 'facts'];
+export const NEEDED: readonly EntryStep[] = ['order', 'parties', 'facts'];
 /** Steps a draft does without; until done the rail says "Optional". */
 export const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
 
@@ -304,7 +304,8 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                       {previous === undefined ? null : (
                         <button type="button" onClick={() => onStep(previous.id)}>{t('stagesix_brief.back')}</button>
                       )}
-                      {next === undefined ? (
+                      {next === undefined || pane.id === lastNeededId ? (
+                        // The last step a draft needs ends with Draft; the optional diary never is a next step.
                         <button type="button" className="btn-primary" onClick={onFinish}>{finishLabel}</button>
                       ) : pane.id === 'order' ? (
                         // On the order step the filled button is the one that checks what will be sent; moving on

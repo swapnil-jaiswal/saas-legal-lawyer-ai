@@ -39,6 +39,20 @@ function setup(over: Partial<Parameters<typeof PaperSheet>[0]> = {}) {
   return { props, ...render(<PaperSheet {...props} />) };
 }
 
+describe('PaperSheet: the next section to draft', () => {
+  it('presses the same Draft as the card: calls onDraftSection, not a switch to Edit sections, and offers the next one after', async () => {
+    const onOpenSection = vi.fn();
+    const onDraftSection = vi.fn();
+    const { props, rerender } = setup({ sections: {}, onOpenSection, onDraftSection });
+    await userEvent.click(screen.getByRole('button', { name: 'Draft the next section: Synopsis' }));
+    expect(onDraftSection).toHaveBeenCalledWith('synopsis');
+    expect(onOpenSection).not.toHaveBeenCalled();
+    // Once Synopsis is drafted, the same place offers the next undrafted one.
+    rerender(<PaperSheet {...props} sections={{ synopsis }} onOpenSection={onOpenSection} onDraftSection={onDraftSection} />);
+    expect(screen.getByRole('button', { name: 'Draft the next section: Grounds' })).toBeInTheDocument();
+  });
+});
+
 describe('PaperSheet', () => {
   it('shows the reading-view label at the top', () => {
     setup();

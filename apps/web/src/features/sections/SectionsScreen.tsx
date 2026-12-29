@@ -79,6 +79,8 @@ export interface SectionsScreenFactProps {
   /** How much of this document the check reads. */
   contradictionCoverage?: ContradictionCoverage;
   onOpenQuestions?(): void;
+  /** A refused draft of a section: its line stands once, at that section's card. */
+  sectionError?: { sectionId: string; text: string } | null;
 }
 
 /**
@@ -146,6 +148,7 @@ export const SectionsScreen = ({
   contradictionsFound = null,
   contradictionCoverage = 'full',
   onOpenQuestions,
+  sectionError = null,
   documents = V1_DOCUMENTS,
   focusParagraph = null,
   onFocusUsed,
@@ -328,6 +331,7 @@ export const SectionsScreen = ({
               labels={labels}
               render={render}
               busy={busy === spec.id}
+              error={sectionError !== null && sectionError.sectionId === spec.id ? sectionError.text : null}
               onStopWaiting={onStopWaiting}
               instruction={instructionOf(spec.id)}
               onGenerate={() => {

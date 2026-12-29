@@ -258,3 +258,15 @@ describe('SectionsScreen: opening a paragraph', () => {
     expect(document.activeElement).toBe(document.getElementById('paragraph-s1'));
   });
 });
+
+describe('SectionsScreen: a refused draft at its card', () => {
+  it('shows the red line once, inside that section card, focused; none at the top of the page', () => {
+    setup({ sectionError: { sectionId: 'grounds', text: 'A sworn section needs a basis.' } } as Partial<ScreenProps>);
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    const grounds = region('Grounds');
+    expect(grounds).toContainElement(alerts[0]!);
+    expect(alerts[0]).toHaveTextContent('A sworn section needs a basis.');
+    expect(document.activeElement).toBe(alerts[0]);
+  });
+});

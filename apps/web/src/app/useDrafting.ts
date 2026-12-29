@@ -340,6 +340,8 @@ export interface Drafting {
   /** Why "Confirm and send" cannot be pressed, in plain words, while another call runs; else null. */
   busyReason: string | null;
   error: string | null;
+  /** The section a refused draft belongs to, so the line can stand at its card; null for any other error. */
+  errorSection: ModelSectionId | null;
   // Counts the presses refused before the preview, so that the same words twice are still shown twice.
   refused: number;
   /**
@@ -504,7 +506,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorSection, setErrorSection] = useState<ModelSectionId | null>(null);
   const [refused, setRefused] = useState(0);
+  // A section error stands only while there is an error: once it is cleared the card is no longer named.
+  useEffect(() => { if (error === null && errorSection !== null) setErrorSection(null); }, [error, errorSection]);
   // N5: the relay's refusal in the advocate's words. It is cleared by the next action that can replace it.
   const [fault, setFault] = useState<RelayFault | null>(null);
   // The call that caused the fault shown, so Try again repeats that action and no other. A Draft pressed while a call runs
@@ -629,6 +634,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [chosenDocType, core, deps, matterId, passageText]);
 
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
+    // A refusal of this press is shown at this section's card.
+    setErrorSection(sectionId);
     // A new action: the result of the last one is no longer what the advocate is waiting for.
     clearStatus();
     setFault(null);
@@ -746,6 +753,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     clearStatus();
     const sending = preview;
     if (sending === null) return;
+    setErrorSection(sending.sectionId);
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
     if (running.current) {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
@@ -1101,7 +1109,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status, refused,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, errorSection, fault, retryFault, status, refused,
     statusTab, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
