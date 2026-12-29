@@ -89,111 +89,6 @@ const readRawQuestions = (raw: unknown): { text: string }[] | null => {
   return questions
 }
 
-// A bracket the model writes about where it took a year from — '(year taken from the order)', '(वर्ष आदेश से लिया गया)'
-// — is no part of the event. It is taken out when the answer is read in so it can never print, and only when its
-// WHOLE text fits one closed pattern: 'the'?, 'year' with or without a year number (or a year number alone), 'is'/
-// 'was'/'as'?, stated/given/mentioned/noted/taken/recorded or 'as per', in/from/on/per, a source of at most six words
-// ending in notice, order, letter, cheque, record, affidavit, petition, document, memo or deed, then 'dated <date>' if
-// there. Hindi: वर्ष or सन् (with or without a number), the source with में or से, then बताया/दिया/लिखा/उल्लिखित/लिया
-// with गया, गई or है. Any other bracket ('(the statement was recorded in 2031)', '(for Rs 5000 given in the notice)')
-// stays as written.
-const YEAR_NOTE_VERBS = new Set(['stated', 'given', 'mentioned', 'noted', 'taken', 'recorded'])
-const YEAR_NOTE_PREPS = new Set(['in', 'from', 'on', 'per'])
-const YEAR_NOTE_SOURCE_ENDS = new Set([
-  'notice', 'order', 'letter', 'cheque', 'record', 'affidavit', 'petition', 'document', 'memo', 'deed',
-])
-const YEAR_NOTE_HI_SOURCE_ENDS = new Set([
-  'नोटिस', 'आदेश', 'पत्र', 'चेक', 'रिकॉर्ड', 'अभिलेख', 'शपथपत्र', 'याचिका', 'दस्तावेज़', 'दस्तावेज', 'मेमो', 'विलेख',
-])
-const YEAR_NOTE_HI_PREPS = new Set(['में', 'से'])
-const YEAR_NOTE_HI_VERBS = new Set(['बताया', 'दिया', 'लिखा', 'उल्लिखित', 'लिया'])
-const YEAR_NOTE_HI_AUX = new Set(['गया', 'गई', 'है', 'हैं'])
-const YEAR_NOTE_SOURCE_WORDS = 6
-const YEAR_NOTE_DIGITS = '०१२३४५६७८९'
-const YEAR_NOTE_FIGURES = /^[0-9०-९]+$/u
-
-// A Devanagari vowel sign or virama is a mark, not a letter, so a mark stays inside its word.
-const yearNoteTokens = (inner: string): string[] =>
-  plainForReading(inner).toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter((token) => token !== '')
-
-const yearNoteValue = (run: string): number =>
-  Number([...run].map((figure) => { const at = YEAR_NOTE_DIGITS.indexOf(figure); return at < 0 ? figure : String(at) }).join(''))
-
-const yearNoteNumber = (token: string | undefined): boolean => {
-  if (token === undefined || !YEAR_NOTE_FIGURES.test(token) || token.length !== 4) return false
-  const value = yearNoteValue(token)
-  return value >= FIRST_PLAUSIBLE_YEAR && value <= LAST_PLAUSIBLE_YEAR
-}
-
-// A source is one to six words of letters that ends in one of the source words.
-const yearNoteSource = (words: readonly string[], ends: ReadonlySet<string>): boolean =>
-  words.length > 0 && words.length <= YEAR_NOTE_SOURCE_WORDS
-  && words.every((word) => /^[\p{L}\p{M}]+$/u.test(word))
-  && ends.has(words[words.length - 1] ?? '')
-
-// 'dated 3 March 2031' or 'dated March 2031'.
-const yearNoteDated = (words: readonly string[]): boolean => {
-  const monthAt = words.findIndex((word) => (MONTH_NUMBER[word] ?? 0) > 0)
-  if (monthAt < 0) return false
-  const after = words.slice(monthAt + 1)
-  if (after.length !== 1 || !yearNoteNumber(after[0])) return false
-  const before = words.slice(0, monthAt)
-  if (before.length === 0) return true
-  const day = before.length === 1 && YEAR_NOTE_FIGURES.test(before[0] ?? '') ? yearNoteValue(before[0] ?? '') : 0
-  return day >= 1 && day <= 31
-}
-
-// वर्ष or सन्, with or without a number, then the source with में or से, then the verb with गया, गई or है.
-const isHindiYearNote = (tokens: readonly string[]): boolean => {
-  let at = 1
-  if (yearNoteNumber(tokens[at])) at += 1
-  const prepAt = tokens.findIndex((token, index) => index >= at && YEAR_NOTE_HI_PREPS.has(token))
-  if (prepAt < 0 || !yearNoteSource(tokens.slice(at, prepAt), YEAR_NOTE_HI_SOURCE_ENDS)) return false
-  if (!YEAR_NOTE_HI_VERBS.has(tokens[prepAt + 1] ?? '')) return false
-  return tokens.slice(prepAt + 2).every((token) => YEAR_NOTE_HI_AUX.has(token))
-}
-
-const isYearNote = (inner: string): boolean => {
-  const tokens = yearNoteTokens(inner)
-  if (tokens[0] === 'वर्ष' || tokens[0] === 'सन्') return isHindiYearNote(tokens)
-  let at = 0
-  if (tokens[at] === 'the') at += 1
-  if (tokens[at] === 'year') {
-    at += 1
-    if (yearNoteNumber(tokens[at])) at += 1
-  } else if (yearNoteNumber(tokens[at])) {
-    at += 1
-  } else {
-    return false
-  }
-  if (tokens[at] === 'as' && tokens[at + 1] === 'per') {
-    at += 2
-  } else {
-    if (tokens[at] === 'is' || tokens[at] === 'was' || tokens[at] === 'as') at += 1
-    if (!YEAR_NOTE_VERBS.has(tokens[at] ?? '')) return false
-    if (!YEAR_NOTE_PREPS.has(tokens[at + 1] ?? '')) return false
-    at += 2
-  }
-  const rest = tokens.slice(at)
-  const datedAt = rest.indexOf('dated')
-  if (datedAt >= 0) {
-    return yearNoteSource(rest.slice(0, datedAt), YEAR_NOTE_SOURCE_ENDS) && yearNoteDated(rest.slice(datedAt + 1))
-  }
-  return yearNoteSource(rest, YEAR_NOTE_SOURCE_ENDS)
-}
-
-/** The text with any note in brackets about where a year came from taken out; any other words are left as they stand. */
-export const withoutYearNote = (text: string): string => {
-  let changed = false
-  const stripped = text.replace(/\(\s*([^()]*?)\s*\)/gu, (whole, inner: string) => {
-    if (!isYearNote(inner)) return whole
-    changed = true
-    return ' '
-  })
-  if (!changed) return text
-  return stripped.replace(/[ \t]+/gu, ' ').replace(/\s+([.,;:!?।])/gu, '$1').trim()
-}
-
 export const parseExtractOutput: ParseExtractOutputFn = (raw) => {
   const value = asObject(raw)
   if (value === null) return null
@@ -205,7 +100,7 @@ export const parseExtractOutput: ParseExtractOutputFn = (raw) => {
     if (!isRecord(item)) return null
     if (typeof item.text !== 'string' || !isFilled(item.text)) return null
     if (typeof item.quote !== 'string' || !isFilled(item.quote)) return null
-    facts.push({ text: withoutYearNote(item.text), quote: item.quote })
+    facts.push({ text: item.text, quote: item.quote })
   }
 
   const rawChronology = value.chronology
@@ -216,9 +111,7 @@ export const parseExtractOutput: ParseExtractOutputFn = (raw) => {
     if (typeof item.dateText !== 'string' || !isFilled(item.dateText)) return null
     if (typeof item.event !== 'string' || !isFilled(item.event)) return null
     if (typeof item.quote !== 'string' || !isFilled(item.quote)) return null
-    const event = withoutYearNote(item.event)
-    if (!isFilled(event)) return null
-    chronology.push({ dateText: withoutYearNote(item.dateText), event, quote: item.quote })
+    chronology.push({ dateText: item.dateText, event: item.event, quote: item.quote })
   }
 
   const questions = readRawQuestions(value.questions)
