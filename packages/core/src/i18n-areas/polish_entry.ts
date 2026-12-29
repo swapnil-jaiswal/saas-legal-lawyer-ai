@@ -5,6 +5,7 @@ import type { UiCatalogue } from '../signaturesNext'
 export const polishEntryWords: UiCatalogue = {
   'polish_entry.overview.add_order': { en: 'Add order and facts', hi: 'आदेश और तथ्य जोड़ें' },
   'polish_entry.overview.add_document': { en: 'Add document and facts', hi: 'दस्तावेज़ और तथ्य जोड़ें' },
+  'polish_entry.overview.add_order_reply': { en: 'Add petition and facts', hi: 'याचिका और तथ्य जोड़ें' },
   'polish_entry.overview.facts_waiting': { en: 'Facts drafted · Awaiting review', hi: 'तथ्य तैयार · जाँच बाकी' },
   'polish_entry.overview.review_facts': { en: 'Review Facts', hi: 'तथ्य जाँचें' },
   'polish_entry.status.needed': { en: 'Needed for drafting', hi: 'मसौदे के लिए ज़रूरी' },
