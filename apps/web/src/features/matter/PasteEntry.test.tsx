@@ -64,6 +64,15 @@ describe('PasteEntry', () => {
     expect(p.onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  // The order step comes before Parties in the rail: a first-time lawyer who has typed the facts is not held on this
+  // step until a later step is filled. The info line still offers Add a party.
+  it('lets the order step be checked before a party is added on the Parties step', async () => {
+    const p = setup({ registerHasParty: false });
+    expect(review()).toBeEnabled();
+    await userEvent.click(review());
+    expect(p.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('blocks the review while the register has no party and offers Add a party in a calm info line', async () => {
     const onAddParty = vi.fn();
     const p = setup({ registerHasParty: false, onAddParty });
