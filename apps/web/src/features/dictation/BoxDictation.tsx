@@ -574,11 +574,18 @@ export const insertDictatedText = (
   // An even number of double marks before the words means that the last one closes.
   const prevCloses = /[^\s([{/“‘:=–—"'-]["']$/.test(before) && (prevChar !== '"' || (before.split('"').length - 1) % 2 === 0)
   const nextOpens = nextChar === '"' && isWordChar(after[1])
-  if (prevChar !== undefined && !isSpace(prevChar) && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
+  // A dictated digit stays against a sign a digit stands before ("3." with "5" is "3.5").
+  const againstPrev = /^\p{N}/u.test(insert) && ENDS_SIGN.test(prevChar ?? '')
+    && /\p{N}/u.test(before.length >= 2 ? before[before.length - 2] ?? '' : '')
+  if (prevChar !== undefined && !isSpace(prevChar) && !againstPrev
+    && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
     insert = ` ${insert}`
   }
   // "No. |/2024", "Rs |/-" and "@ |%": the figure dictated into the blank stays against its stroke or percent sign.
+  // A sign follows a digit ("35" with "." put between them is "3.5"): it stays against a digit after it too.
   const againstNext = (nextChar === '/' && /^\/\S/u.test(after)) || (nextChar === '%' && /\p{N}$/u.test(insert))
+    || (/^\p{N}/u.test(after) && ENDS_SIGN.test(insert)
+      && /\p{N}/u.test(insert.length >= 2 ? insert[insert.length - 2] ?? '' : prevChar ?? ''))
   if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || ENDS_SIGN.test(insert) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }

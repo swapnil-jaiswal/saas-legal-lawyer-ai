@@ -1,7 +1,7 @@
 // Changing the basis of a paragraph changes the printed verification, so a section already approved must be approved
 // again; one step of undo puts the basis and the approval back, and setting the same basis again does nothing.
 import { describe, expect, it } from 'vitest';
-import { basisSnapshotOf, setParagraphBasis, undoEdit } from './paragraphEdit';
+import { basisSnapshotOf, editParagraph, setAllBasisSnapshotOf, setParagraphBasis, undoEdit, undoSetBasis } from './paragraphEdit';
 import type { MatterBodyV1, Paragraph, SectionDraft } from './matter';
 
 const AT = '2026-05-04T09:00:00.000Z';
@@ -60,5 +60,54 @@ describe('setParagraphBasis on an approved section', () => {
     expect(back.sections.facts?.status).toBe('approved');
     expect(back.sections.facts?.revisions[0]?.paragraphs[0]?.basis).toBeNull();
     expect(back.sections.facts?.revisions[0]?.paragraphs[0]?.text).toBe('One.');
+  });
+
+  it('undo of a basis change stays drafted when another paragraph changed after it', () => {
+    const draft = section('approved', [para('p1', 'One.'), para('p2', 'Two.')]);
+    const m = matter(draft);
+    const before = basisSnapshotOf(draft.revisions[0]!.paragraphs[0]!, draft);
+    const changed = setParagraphBasis(m, 'facts', 'p1', 'records');
+    const edited = setParagraphBasis(changed, 'facts', 'p2', 'legal_advice');
+    const back = undoEdit(edited, 'facts', 'p1', before);
+    expect(back.sections.facts?.status).toBe('drafted');
+    expect(back.sections.facts?.revisions[0]?.paragraphs[0]?.basis).toBeNull();
+  });
+
+  it('undo of a word edit gives the approval back only when nothing else changed', () => {
+    const draft = section('approved', [para('p1', 'One.'), para('p2', 'Two.')]);
+    const m = matter(draft);
+    const out = editParagraph(m, { sectionId: 'facts', paragraphId: 'p1', text: 'One, changed.', at: AT });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.matter.sections.facts?.status).toBe('drafted');
+    expect(undoEdit(out.matter, 'facts', 'p1', out.before).sections.facts?.status).toBe('approved');
+    const alsoEdited = setParagraphBasis(out.matter, 'facts', 'p2', 'records');
+    expect(undoEdit(alsoEdited, 'facts', 'p1', out.before).sections.facts?.status).toBe('drafted');
+  });
+
+  it('set all records one undo that puts back every basis and the approval', () => {
+    const draft = section('approved', [para('p1', 'One.'), para('p2', 'Two.'), para('p3', 'Three.', { basis: 'records' })]);
+    const m = matter(draft);
+    const before = setAllBasisSnapshotOf(draft);
+    expect(before).not.toBeNull();
+    const changed = setParagraphBasis(m, 'facts', null, 'personal_knowledge');
+    expect(changed.sections.facts?.status).toBe('drafted');
+    const back = undoSetBasis(changed, 'facts', before!);
+    expect(back.sections.facts?.status).toBe('approved');
+    expect(back.sections.facts?.revisions[0]?.paragraphs.map((p) => p.basis))
+      .toEqual([null, null, 'records']);
+  });
+
+  it('set all undo stays drafted when a paragraph word changed again after it', () => {
+    const draft = section('approved', [para('p1', 'One.'), para('p2', 'Two.')]);
+    const m = matter(draft);
+    const before = setAllBasisSnapshotOf(draft)!;
+    const changed = setParagraphBasis(m, 'facts', null, 'records');
+    const edited = editParagraph(changed, { sectionId: 'facts', paragraphId: 'p2', text: 'Two, changed.', at: AT });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    const back = undoSetBasis(edited.matter, 'facts', before);
+    expect(back.sections.facts?.status).toBe('drafted');
+    expect(back.sections.facts?.revisions[0]?.paragraphs.map((p) => p.basis)).toEqual([null, null]);
   });
 });

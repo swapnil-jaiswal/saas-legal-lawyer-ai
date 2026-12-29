@@ -63,6 +63,9 @@ export interface SectionsScreenEditProps {
   onUndoParagraphEdit?(sectionId: SectionSpec['id'], paragraphId: string, before: ParagraphSnapshot): void;
   /** The one step of Undo of a paragraph, when the workspace holds it for the paper and the cards alike. */
   undoOf?(sectionId: string, paragraphId: string): ParagraphSnapshot | null;
+  /** The one step of Undo of "Set all" basis changes in a section, held by the workspace. */
+  setAllUndoOf?(sectionId: string): ParagraphSnapshot | null;
+  onUndoSetAllBasis?(sectionId: string, before: ParagraphSnapshot): void;
   /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
   authorities?: readonly AuthorityEntry[];
 }
@@ -140,6 +143,8 @@ export const SectionsScreen = ({
   onEditParagraph,
   onUndoParagraphEdit,
   undoOf,
+  setAllUndoOf,
+  onUndoSetAllBasis,
   authorities,
   hasConfirmedFact,
   onOpenEntry,
@@ -349,6 +354,10 @@ export const SectionsScreen = ({
               onUndoParagraphEdit={onUndoParagraphEdit === undefined ? undefined
                 : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
               {...(undoOf === undefined ? {} : { undoOf: (paragraphId: string) => undoOf(spec.id, paragraphId) })}
+              {...(setAllUndoOf === undefined || onUndoSetAllBasis === undefined ? {} : {
+                setAllUndo: setAllUndoOf(spec.id),
+                onUndoSetAllBasis: (before: ParagraphSnapshot) => onUndoSetAllBasis(spec.id, before),
+              })}
               {...(authorities === undefined ? {} : { authorities })}
               {...(openEditors === undefined || onEditorOpen === undefined ? {} : {
                 openParagraphs: openEditors.filter((open) => open.sectionId === spec.id).map((open) => open.paragraphId),

@@ -40,7 +40,7 @@ import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Pa
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
-import { basisSnapshotOf, editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
+import { basisSnapshotOf, editParagraph, setAllBasisSnapshotOf, setParagraphBasis, undoEdit, undoSetBasis } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -2593,6 +2593,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // them since (another tab, another device) would be replaced by it and could not be had back.
   const [undos, setUndos] = useState<ReadonlyMap<string, { before: ParagraphSnapshot; rev: number; after: string }>>(
     () => new Map());
+  // The one step of Undo of each section's "Set all" basis change, by section.
+  const [setAllUndos, setSetAllUndos] = useState<ReadonlyMap<string, { before: ParagraphSnapshot; rev: number }>>(
+    () => new Map());
   const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): ParagraphSnapshot | null => {
     let before: ParagraphSnapshot | null = null;
     let rev = 0;
@@ -2837,27 +2840,72 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     let before: ParagraphSnapshot | null = null;
+    let setAllBefore: ParagraphSnapshot | null = null;
     let rev = 0;
     let after = '';
     const changed = autosave.editWith((current) => {
       const next = setParagraphBasis(current, sectionId, paragraphId, basis);
       if (next === current) return current;
-      // One paragraph named: its own Undo, beside "Edit paragraph", puts back the basis and the approval.
       const draft = current.sections[sectionId];
       const inForce = revisionInForce(draft);
-      const paragraph = paragraphId === null || inForce === null
+      rev = inForce?.rev ?? 0;
+      if (paragraphId === null) {
+        // "Set all": one recorded Undo puts back every basis it set and (by the same rule) the approval.
+        setAllBefore = draft === undefined ? null : setAllBasisSnapshotOf(draft);
+        return next;
+      }
+      // One paragraph named: its own Undo, beside "Edit paragraph", puts back the basis and the approval.
+      const paragraph = inForce === null
         ? undefined : inForce.paragraphs.find((one) => one.id === paragraphId);
       if (draft !== undefined && inForce !== null && paragraph !== undefined) {
         before = basisSnapshotOf(paragraph, draft);
-        rev = inForce.rev;
         after = paragraph.text;
       }
       return next;
     });
     const kept: ParagraphSnapshot | null = before;
-    if (changed && kept !== null && paragraphId !== null) {
-      setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev, after }));
+    const keptAll: ParagraphSnapshot | null = setAllBefore;
+    if (!changed) return;
+    if (paragraphId === null) {
+      if (keptAll !== null) {
+        setSetAllUndos((map) => new Map(map).set(sectionId, { before: keptAll, rev }));
+        // The paragraphs' own Undo buttons no longer describe the bases as they stand.
+        setUndos((map) => {
+          const next = new Map(map);
+          for (const key of next.keys()) if (key.startsWith(`${sectionId}\u0000`)) next.delete(key);
+          return next;
+        });
+      }
+      return;
     }
+    if (kept !== null) {
+      setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev, after }));
+      // A later basis change in the section ends the "Set all" Undo: it no longer describes the section as it stands.
+      setSetAllUndos((map) => {
+        if (!map.has(sectionId)) return map;
+        const next = new Map(map);
+        next.delete(sectionId);
+        return next;
+      });
+    }
+  }, [autosave]);
+
+  // The one step of Undo of a section's "Set all" basis change, while the revision it was made in is still in force.
+  const setAllUndoOf = useCallback((sectionId: string): ParagraphSnapshot | null => {
+    const held = setAllUndos.get(sectionId);
+    if (held === undefined) return null;
+    const current = revisionInForce(matter.sections[sectionId as SectionId]);
+    return current !== null && current.rev === held.rev ? held.before : null;
+  }, [setAllUndos, matter.sections]);
+
+  const onUndoSetAllBasis = useCallback((sectionId: string, before: ParagraphSnapshot): void => {
+    autosave.editWith((current) => undoSetBasis(current, sectionId as SectionId, before));
+    setSetAllUndos((map) => {
+      if (!map.has(sectionId)) return map;
+      const next = new Map(map);
+      next.delete(sectionId);
+      return next;
+    });
   }, [autosave]);
 
   // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
@@ -3897,6 +3945,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onEditParagraph={onEditParagraph}
               onUndoParagraphEdit={onUndoParagraphEdit}
               undoOf={undoOf}
+              setAllUndoOf={setAllUndoOf}
+              onUndoSetAllBasis={onUndoSetAllBasis}
               authorities={matter.authorities}
               hasConfirmedFact={hasConfirmedFact}
               onOpenEntry={openFacts}

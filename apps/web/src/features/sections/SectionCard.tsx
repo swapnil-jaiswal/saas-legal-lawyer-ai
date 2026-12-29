@@ -140,6 +140,9 @@ export interface SectionCardProps {
    * in both views). Absent: each editor keeps the snapshot of its own last save, as before.
    */
   undoOf?(paragraphId: string): ParagraphSnapshot | null;
+  /** The one step of Undo of this card's "Set all" basis change, when the workspace holds it. */
+  setAllUndo?: ParagraphSnapshot | null;
+  onUndoSetAllBasis?(before: ParagraphSnapshot): void;
   /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
   authorities?: readonly AuthorityEntry[];
 }
@@ -168,6 +171,8 @@ export const SectionCard = ({
   openParagraphs,
   onParagraphOpen,
   undoOf,
+  setAllUndo,
+  onUndoSetAllBasis,
   authorities,
 }: SectionCardProps) => {
   const fieldId = useId();
@@ -278,9 +283,10 @@ export const SectionCard = ({
 
   // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
   // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
-  const basisAll = withoutBasis > 0 ? (
+  const basisAllUndo = setAllUndo !== undefined && setAllUndo !== null && onUndoSetAllBasis !== undefined ? setAllUndo : null;
+  const basisAll = asksBasis && current !== null && (withoutBasis > 0 || basisAllUndo !== null) ? (
     <div style={fieldStyle}>
-      {basisHint === null ? null : <p style={emptyStyle}>{basisHint}</p>}
+      {withoutBasis > 0 && basisHint !== null ? <p style={emptyStyle}>{basisHint}</p> : null}
       {withoutBasis > 1 ? (
         <>
           <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
@@ -303,6 +309,11 @@ export const SectionCard = ({
             ))}
           </select>
         </>
+      ) : null}
+      {basisAllUndo !== null && onUndoSetAllBasis !== undefined ? (
+        <button type="button" disabled={busy} style={{ minHeight: 44 }} onClick={() => onUndoSetAllBasis(basisAllUndo)}>
+          {t('paragraph_edit.undo')}
+        </button>
       ) : null}
     </div>
   ) : null;
