@@ -603,9 +603,14 @@
 
   /* A reading result open in the Brief step prints alone inside its own step or fold: whatever stands beside it there
      (the step's boxes, headings, the Back and Continue row) is left out, and so is the follow-up question box inside
-     it. Another Brief fold stays: a tablet stacks every fold open, and its own words still print. An alert still
-     prints, even inside a plain wrapper div. */
-  :is(main, main *):has(.reading-result:not([hidden] *)) > :not(:has(.reading-result:not([hidden] *)), .reading-result, .fold, [role='alert'], :has([role='alert'])) {
+     it. A fold prints only where it holds the reading result; a tablet's other open Brief fold is restored below.
+     An alert still prints, even inside a plain wrapper div. */
+  :is(main, main *):has(.reading-result:not([hidden] *)) > :not(:has(.reading-result:not([hidden] *)), .reading-result, .fold:has(.reading-result:not([hidden] *)), [role='alert'], :has([role='alert'])) {
+    display: none !important;
+  }
+
+  /* Nothing that can be pressed or typed in prints inside the body of a fold kept beside a reading result. */
+  main:has(.reading-result:not([hidden] *)) .fold__body :is(button, select, input, textarea) {
     display: none !important;
   }
 
@@ -617,5 +622,13 @@
 
   main:has(.reading-result:not([hidden] *)) .reading-result > section[aria-labelledby$='-ask-heading'] {
     display: none !important;
+  }
+}
+
+/* A tablet stacks every Brief fold open: when a reading result prints there, the other open folds keep their words
+   (their buttons and fields stay off paper). */
+@media print and (min-width: 640px) {
+  :is(main, main *):has(.reading-result:not([hidden] *)) > .fold:has(> .fold__body:not([hidden])) {
+    display: block !important;
   }
 }

@@ -140,8 +140,10 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
     await expect(page.locator('.stage-stepper')).toBeHidden();
     await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
     await expect(page.locator('.reading-result button:visible')).toHaveCount(0);
-    // The reading result prints alone: its own words stay, the Brief step's boxes, headings, follow-up box and
-    // the Back and Continue row are left out.
+    // Nothing that can be pressed or typed in is left on the page, at the phone width as on a laptop.
+    await expect(page.locator('button:visible, select:visible, input:visible, textarea:visible')).toHaveCount(0);
+    // The reading result prints alone: its own words stay, the Brief step's boxes, headings, follow-up box,
+    // the Back and Continue row and another Brief fold are left out.
     const printed = await page.evaluate<string>('document.body.innerText');
     for (const kept of [
       'Reading result',
@@ -154,7 +156,10 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
     ]) {
       expect(printed, `print keeps ${JSON.stringify(kept)}`).toContain(kept);
     }
-    for (const gone of ['Bare facts', 'Check what will be sent', 'Ask a follow-up question', 'Your question']) {
+    for (const gone of [
+      'Bare facts', 'Check what will be sent', 'Ask a follow-up question', 'Your question',
+      'Add order and facts', 'Questions about the case',
+    ]) {
       expect(printed, `print leaves out ${JSON.stringify(gone)}`).not.toContain(gone);
     }
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
