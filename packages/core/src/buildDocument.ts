@@ -396,6 +396,22 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
 const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
 export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
 
+/**
+ * The required date a paper is made on, with the text its date line prints when the advocate typed a real date.
+ * A paper with no such date field returns null; a field left empty or holding no date has text null.
+ */
+export const requiredPaperDate = (m: MatterBodyV1, definition: DocTypeDefinition):
+  { key: string; text: string | null } | null => {
+  const field = definition.dateFields.find((one) => one.required && requiredDateKind(definition.id, one.key) === 'paper');
+  if (field === undefined) return null;
+  const value = (m.dateValues?.[field.key] ?? '').trim();
+  if (value === '' || !isIsoDate(value)) return { key: field.key, text: null };
+  return {
+    key: field.key,
+    text: formatPaperDate(value, paperChoicesOf(m).dateStyle ?? 'dmy_words', m.draftLanguage ?? 'en', draftNumerals(m)),
+  };
+};
+
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -1025,24 +1041,42 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
   }
 
-  // A date the paper itself is made on, left empty, only warns: the file still carries a line for the advocate to
-  // write it on by hand, in the draft's language, because a notice is often dated when it is posted.
-  const missingPaperDate = definition.dateFields.some((field) => {
-    if (!field.required || requiredDateKind(definition.id, field.key) !== 'paper') return false
-    const value = (m.dateValues?.[field.key] ?? '').trim()
-    return value === '' || !isIsoDate(value)
-  })
-  if (missingPaperDate) {
+  // A date the paper itself is made on prints one date line at the foot of the advocate's block: the typed date when
+  // there is one, in the draft's language and date style, else a hand-fill blank in the draft's language. It takes
+  // the place of a blank signature date line, so a notice never carries two blank date lines.
+  const paperDate = requiredPaperDate(m, definition)
+  if (paperDate !== null) {
+    const lineText = `${hindiDraft ? 'दिनांक' : 'Dated'}: ${paperDate.text ?? '________'}`
     const line: DocParagraph = {
       kind: 'paragraph', id: i.newId(), label: null,
-      runs: [runFor(hindiDraft ? 'दिनांक: ________' : 'Dated: ________', null, null)],
+      runs: [runFor(lineText, null, null)],
       align: t.body.alignment, keepWithNext: false, bookmark: null,
     }
-    const last = body[body.length - 1]
-    if (last === undefined) {
-      body.push({ id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: [line] })
-    } else {
-      body[body.length - 1] = { ...last, blocks: [...last.blocks, line] }
+    const textOf = (paragraph: DocParagraph): string => paragraph.runs.map((run) => run.text).join('').trim()
+    const blankDate = /^(?:Date|दिनांक)\s*:\s*_{2,}$/
+    const anyDate = /^(?:Date|दिनांक)\s*:/
+    const canReplace = (paragraph: DocParagraph): boolean => paperDate.text !== null
+      ? anyDate.test(textOf(paragraph)) : blankDate.test(textOf(paragraph))
+    let replaced = false
+    for (let at = body.length - 1; at >= 0 && !replaced; at -= 1) {
+      const section = body[at]
+      if (section === undefined || (section.part !== 'advocate_block' && section.part !== 'verification_block')) continue
+      const found = section.blocks.findIndex((block) => block.kind === 'paragraph' && canReplace(block))
+      if (found < 0) continue
+      const target = section.blocks[found] as DocParagraph
+      const blocks = section.blocks.map((block, index) => index === found
+        ? { ...target, runs: [runFor(lineText, null, null)], align: target.align, keepWithNext: target.keepWithNext }
+        : block)
+      body[at] = { ...section, blocks }
+      replaced = true
+    }
+    if (!replaced) {
+      const last = body[body.length - 1]
+      if (last === undefined) {
+        body.push({ id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: [line] })
+      } else {
+        body[body.length - 1] = { ...last, blocks: [...last.blocks, line] }
+      }
     }
   }
 
