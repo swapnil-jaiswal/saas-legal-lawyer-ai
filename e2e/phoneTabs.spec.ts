@@ -120,6 +120,13 @@ for (const size of SIZES) {
       await page.keyboard.press('ArrowLeft');
       await expect(page.locator('#tab-brief')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#tab-brief')).toBeFocused();
+      if (size.width < 1024) {
+        // A plain focus call on a pinned stage tab (as a script or a screen reader makes it) leaves the page still.
+        const beforeFocus = await page.evaluate<number>('window.scrollY');
+        await page.evaluate(`document.getElementById('tab-authorities').focus()`);
+        const afterFocus = await page.evaluate<number>('window.scrollY');
+        expect(Math.abs(afterFocus - beforeFocus), 'focusing a pinned tab leaves the page where it was').toBeLessThanOrEqual(1);
+      }
 
       // A field focused from deep in the page stands below the strip, not under it.
       await openStepNamed(page, words.steps.facts);
@@ -160,6 +167,47 @@ for (const size of SIZES) {
       await expect(dialog).toBeHidden();
     });
   }
+}
+
+// At 200% text (every element's text size doubled) the pinned strip grows to hold its stage labels: no word sits
+// outside the strip, and the strip stays pinned at the top of the phone screen. English and Hindi.
+for (const lang of ['en', 'hi'] as const) {
+  test(`pinned stage strip grows to hold its labels at 200% text on a phone (${lang})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const words = LABELS[lang];
+    await page.setViewportSize({ width: 375, height: 844 });
+    await fakeWorld(page);
+    await page.goto('/');
+    await signIn(page);
+    await openNewDraft(page, TITLE);
+    await openStepNamed(page, LABELS.en.steps.facts);
+    await page.getByLabel(LABELS.en.factsField).fill(BARE_FACTS);
+    if (lang === 'hi') await toHindi(page, TITLE);
+    await openStepNamed(page, words.steps.facts);
+    await page.evaluate(`(() => {
+      const all = Array.from(document.querySelectorAll('html, body, body *'));
+      const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+      all.forEach((el, i) => { el.style.setProperty('font-size', String(sizes[i] * 2) + 'px', 'important'); });
+    })()`);
+    await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+    await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(120);
+    const fit = await page.evaluate<{ strip: { top: number; bottom: number; height: number };
+      labelTop: number; labelBottom: number; raised: boolean }>(`(() => {
+      const s = document.querySelector('.stage-stepper').getBoundingClientRect();
+      const labels = Array.from(document.querySelectorAll('.stage-stepper__label')).map((l) => l.getBoundingClientRect());
+      return {
+        strip: { top: s.top, bottom: s.bottom, height: s.height },
+        labelTop: Math.min(...labels.map((r) => r.top)), labelBottom: Math.max(...labels.map((r) => r.bottom)),
+        raised: document.documentElement.style.getPropertyValue('--stage-strip-h') !== '',
+      };
+    })()`);
+    expect(fit.strip.height, 'the strip grew past 48 px').toBeGreaterThan(48);
+    expect(fit.raised, 'the strip height is kept on the root').toBe(true);
+    expect(fit.strip.top, 'the strip sits at the top of the screen').toBeGreaterThanOrEqual(-1);
+    expect(fit.strip.top, 'the strip sits at the top of the screen').toBeLessThan(5);
+    expect(fit.labelTop, 'no stage label sits above the strip').toBeGreaterThanOrEqual(fit.strip.top - 0.5);
+    expect(fit.labelBottom, 'no stage label sits below the strip').toBeLessThanOrEqual(fit.strip.bottom + 0.5);
+  });
 }
 
 test('print leaves the draft header static and carries none of the pinned strip styling', async ({ page }) => {
