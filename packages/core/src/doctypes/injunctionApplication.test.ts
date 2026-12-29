@@ -666,8 +666,9 @@ describe('the forum and High Court leftovers', () => {
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
       notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
-      replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
-      rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
+      // The three reply papers ask why late and, for replication and rejoinder, new facts and leave of court.
+      replication: '5a015d2d77474d2ec57896cad404da02971bf06cc8d803e8699a2c871ea3831a',
+      rejoinder: 'd3d007e0b7de367a1957b4ffccbf776c6be285f129b58365bbadff870652d81f',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
       first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
       second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
@@ -679,7 +680,7 @@ describe('the forum and High Court leftovers', () => {
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
       criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
-      writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
+      writ_rejoinder_affidavit: '0589ff3857d86de25fa6fbee519a6070860e8dc09f08b7461be4dca9d5dc679b',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
     // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.
