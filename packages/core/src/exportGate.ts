@@ -480,10 +480,10 @@ export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition 
     return value === '' || !isIsoDate(value)
   })
   const blocking = missing
-    .filter((field) => requiredDateKind(definition.id, field.key) === 'fact')
+    .filter((field) => requiredDateKind(definition.id, field.key) === 'fact' || definition.family === 'notice')
     .map((field) => field.label)
   const advisory = missing
-    .filter((field) => requiredDateKind(definition.id, field.key) === 'paper')
+    .filter((field) => requiredDateKind(definition.id, field.key) === 'paper' && definition.family !== 'notice')
     .map((field) => field.label)
   if (blocking.length > 0) return { status: 'block', detail: [...blocking, ...advisory] }
   if (advisory.length > 0) return { status: 'warn', detail: advisory }

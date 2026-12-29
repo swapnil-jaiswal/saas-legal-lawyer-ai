@@ -192,12 +192,20 @@ describe('exportGate: required dates', () => {
     }
   })
 
-  it('only warns for every paper date left empty, and the paper still downloads', () => {
+  it('blocks a notice left empty and only warns for every other paper date left empty', () => {
     for (const { definition, field } of requiredDates) {
       if (requiredDateKind(definition.id, field.key) !== 'paper') continue
       const values = Object.fromEntries(definition.dateFields
         .filter((one) => one.key !== field.key).map((one) => [one.key, '2026-02-02']))
       const gate = gateOf(definition, values)
+      if (definition.family === 'notice') {
+        expect(item(gate, 'required_date_missing'), `${definition.id}.${field.key}`).toEqual({
+          id: 'required_date_missing', status: 'block', detail: [field.label],
+        })
+        expect(gate.canExport, `${definition.id}.${field.key}`).toBe(false)
+        expect(gate.blockedBy, `${definition.id}.${field.key}`).toContain('required_date_missing')
+        continue
+      }
       expect(item(gate, 'required_date_missing'), `${definition.id}.${field.key}`).toEqual({
         id: 'required_date_missing', status: 'warn', detail: [field.label],
       })
@@ -222,10 +230,17 @@ describe('exportGate: required dates', () => {
           delete missing[paper.key]
           const matter = completeMatter(definition, missing, lang)
           const gate = gateOfMatter(matter, definition.id)
-          expect(item(gate, 'required_date_missing'), `${definition.id} ${lang} paper`).toEqual({
-            id: 'required_date_missing', status: 'warn', detail: [paper.label],
-          })
-          expect(gate.canExport, `${definition.id} ${lang} paper`).toBe(true)
+          if (definition.family === 'notice') {
+            expect(item(gate, 'required_date_missing'), `${definition.id} ${lang} paper`).toEqual({
+              id: 'required_date_missing', status: 'block', detail: [paper.label],
+            })
+            expect(gate.canExport, `${definition.id} ${lang} paper`).toBe(false)
+          } else {
+            expect(item(gate, 'required_date_missing'), `${definition.id} ${lang} paper`).toEqual({
+              id: 'required_date_missing', status: 'warn', detail: [paper.label],
+            })
+            expect(gate.canExport, `${definition.id} ${lang} paper`).toBe(true)
+          }
           const word = buildWordText(definition, matter)
           expect(word, `${definition.id} ${lang} date line`).toContain(lang === 'hi' ? 'दिनांक: ________' : 'Dated: ________')
           expect(word, `${definition.id} ${lang} text kept`).toContain('Invented text of')
@@ -268,9 +283,9 @@ describe('exportGate: required dates', () => {
     const tpaMatter = oldMatter(tpa)
     const tpaGate = gateOfMatter(tpaMatter, 'notice_tpa_106')
     expect(item(tpaGate, 'required_date_missing')).toEqual({
-      id: 'required_date_missing', status: 'warn', detail: ['Date of the notice'],
+      id: 'required_date_missing', status: 'block', detail: ['Date of the notice'],
     })
-    expect(tpaGate.canExport).toBe(true)
+    expect(tpaGate.canExport).toBe(false)
     expect(builtLines(tpa, tpaMatter).some((line) => line.includes('Dated: ________'))).toBe(true)
     expect(buildWordText(tpa, tpaMatter)).toContain('Invented text of')
 
