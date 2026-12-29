@@ -52,8 +52,8 @@ const completeMatter = (definition: DocTypeDefinition, dateValues: Record<string
     impugnedOrder: { text: 'Invented impugned order text.', date: '2026-01-01', authority: 'Invented Authority', reference: 'INV-1' },
     bareFacts: 'Invented bare facts.', reliefSought: 'Invented relief.', stay: { sought: false, interimRelief: '' },
     parties: [
-      { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-      { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
+      { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' },
     ],
     facts: [{ id: 'f-1', text: 'Invented fact.', source: 'bare_facts', status: 'confirmed', quote: null, createdAt: AT }],
     chronology: [], annexures,

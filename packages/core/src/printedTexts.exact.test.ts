@@ -52,8 +52,10 @@ const matterFor = (definition: DocTypeDefinition, variant: Variant = 'parties'):
   const dateValues: Record<string, string> = {}
   for (const field of definition.dateFields) dateValues[field.key] = '2030-01-10'
   const parties = variant === 'no-parties' ? [] : [
-    { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-    { id: 'r1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One',
+      aliases: [], description: 'Invented description one.' },
+    { id: 'r1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two',
+      aliases: [], description: 'Invented description two.' },
   ]
   return {
     ...emptyMatter(),

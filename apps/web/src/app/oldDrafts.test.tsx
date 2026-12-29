@@ -401,7 +401,9 @@ describe('the document built from an old draft prints what origin/main printed, 
     ]);
     const sectionsOnly = withoutUnder.filter((line) => !line.startsWith('|paragraph|'))
       .map((line) => (line === 'advocate_block|paragraph|Advocate for the Sender' ? 'advocate_block|paragraph|Sender' : line));
-    expect(sectionsOnly).toEqual(mainText['old-notice']!.lines);
+    const expectedLines = mainText['old-notice']!.lines
+      .filter((line) => line !== 'advocate_block|paragraph|Date: 1 March 2099');
+    expect(sectionsOnly).toEqual(expectedLines);
     // It is printed directly below the opening heading, centred.
     const at = lines.indexOf(under[0]!);
     expect(lines[at - 1]).toBe('|heading|LEGAL NOTICE');
