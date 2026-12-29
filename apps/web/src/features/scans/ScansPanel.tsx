@@ -279,9 +279,12 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     else say(said);
   };
   const allBlackWhite = () => {
-    const before: Record<string, ScanColour> = {};
-    for (const e of storeRef.current.entries) before[e.page.id] = e.colour;
-    setColourUndo({ before, touched: {} });
+    // A second All that changes no page keeps the Undo of the first; only a press that changes a page records a new one.
+    if (storeRef.current.entries.some((e) => e.colour !== 'black_white')) {
+      const before: Record<string, ScanColour> = {};
+      for (const e of storeRef.current.entries) before[e.page.id] = e.colour;
+      setColourUndo({ before, touched: {} });
+    }
     const taken = outcomeRef.current?.kind === 'ready';
     apply((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, colour: 'black_white' as const })) }));
     say(taken ? `${t('scans.all_bw_done')} ${t('scans.changed')}` : t('scans.all_bw_done'));

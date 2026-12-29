@@ -206,6 +206,19 @@ describe('colour by page', () => {
     await screen.findByRole('button', { name: en('scans.download') });
     expect(all.build.mock.calls.at(-1)![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
   });
+  it('a second All that changes nothing keeps the first Undo', async () => {
+    const all = await withPages();
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.all_bw') })).toBeEnabled(); });
+    press(en('scans.all_bw'));
+    press(en('scans.all_bw'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['black_white', 'black_white']);
+    press(en('scans.undo'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls.at(-1)![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
   it('turns off the colour choices and All until both pictures of a page are drawn, and says why', async () => {
     const waiting: ((address: string) => void)[] = [];
     const all = show({ open: async (f) => ({ ok: true, pages: pagesOf(f.name, 2), close: () => undefined }), picture: () => new Promise((done) => { waiting.push(() => done('data:image/png;base64,ok')); }) });
