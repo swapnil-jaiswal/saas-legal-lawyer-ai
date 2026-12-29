@@ -1,6 +1,7 @@
 // Parsers for the three model tasks, plus grounding: nothing ungrounded reaches a draft.
 // Pure: no I/O, no clock, no platform imports. `now` and `newId` always arrive as parameters.
 import { HINDI_ERA, HINDI_ERA_WORD } from './hindiEra'
+import { shortYearOf } from './shortYear'
 import type {
   ChronologyEntry, ExtractOutput, Fact, GroundingResult, Paragraph, Question, SectionOutput, SupportOutput,
 } from './matter'
@@ -162,11 +163,10 @@ const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) |
 const daysInMonth = (month: number, year: number | null): number =>
   month === 2 && (year === null || isLeap(year)) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0)
 
-// A two-digit year is read the way a drafting year reads: 70-99 as the last century, anything else as this one.
+// A two-digit year is read by the one rule shared with the rest of the app (shortYear.ts): 50-99 is the last century.
 const fullYear = (raw: string): number => {
   const value = Number(raw)
-  if (raw.length > 2) return value
-  return value >= 70 ? 1900 + value : 2000 + value
+  return raw.length > 2 ? value : shortYearOf(value)
 }
 
 // Every shape a drafted paragraph or a fact may write a date in. A reader answers one of three things:
