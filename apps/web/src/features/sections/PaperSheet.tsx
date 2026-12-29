@@ -315,7 +315,13 @@ export function PaperSheet({
   useEffect(() => {
     if (jumpTo === null || outlineOpen) return;
     setJumpTo(null);
-    jumpToSection(sheetRef.current, jumpTo);
+    const jump = (): void => jumpToSection(sheetRef.current, jumpTo);
+    jump();
+    // The closed sheet steps back over its history entry a moment later, and the browser then puts the page where it
+    // was before the sheet: jump once more after that step. A later Back of the advocate's own is left alone.
+    const again = (): void => { globalThis.requestAnimationFrame(jump); };
+    globalThis.addEventListener('popstate', again, { once: true });
+    globalThis.setTimeout(() => globalThis.removeEventListener('popstate', again), 1000);
   }, [jumpTo, outlineOpen]);
   // The screen became wide while the phone's sheet was open (review 22, m1): the sheet closes for good, so it never
   // comes back unasked on a phone again, any jump it held is dropped, and the focus, left on the sheet that went, is
