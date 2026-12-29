@@ -170,6 +170,13 @@ describe('CaseDetails stage 6: read-only lines, Change and the two headings', ()
     expect(boxes('Needed for the file')).toEqual(['Advocate name']);
   });
 
+  it.each(['notice_tpa_106', 'notice_ni_138'] as const)('does not ask for the signature date on a notice (%s)', (docType) => {
+    render(<CaseDetails details={{ date: '2026-11-10' }} onChange={vi.fn()} docType={docType} />);
+    expect(screen.queryByRole('textbox', { name: 'Date' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Date: 2026-11-10')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+  });
+
   it('keeps an empty field under its heading while it is typed into and shows a filled one as a line after it', async () => {
     const Harness = () => {
       const [details, setDetails] = useState<CaseDetailsValue>({});
