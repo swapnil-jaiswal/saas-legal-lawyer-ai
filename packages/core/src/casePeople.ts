@@ -11,6 +11,10 @@ import { partyNameTexts } from './partyWords'
 
 const fold = (text: string): string => (typeof text === 'string' ? text.replace(/\s+/gu, ' ').trim() : '')
 
+// The person a deponent signs for (a ward, a minor, a firm) is a different person from the deponent: an entry of
+// his own on the list, with an id that is the same from paper to paper and after a reload.
+const signedForId = (name: string): string => `signed-for:${compareForm(name)}`
+
 const nameKeys = (person: CasePerson): string[] => {
   const raws = [person.name, ...(Array.isArray(person.aliases) ? person.aliases : [])]
   const keys: string[] = []
@@ -41,33 +45,42 @@ export const peopleWithParties = (people: readonly CasePerson[], parties: readon
   for (const party of Array.isArray(parties) ? parties : []) {
     if (party === null || typeof party !== 'object') continue
     const typed = fold(party.name ?? '')
-    if (typed === '') continue
-    const rawAliases = partyNameTexts(party).slice(1).map((alias) => fold(alias)).filter((alias) => alias !== '')
-    const key = compareForm(typed)
-    const held = next.find((person) => nameKeys(person).includes(key))
-    if (held !== undefined) {
-      const known = new Set(nameKeys(held))
-      const aliases = Array.isArray(held.aliases) ? [...held.aliases] : []
-      for (const alias of rawAliases) {
-        const aliasKey = compareForm(alias)
-        if (aliasKey === '' || known.has(aliasKey)) continue
-        known.add(aliasKey)
-        aliases.push(alias)
+    if (typed !== '') {
+      const rawAliases = partyNameTexts(party).slice(1).map((alias) => fold(alias)).filter((alias) => alias !== '')
+      const key = compareForm(typed)
+      const held = next.find((person) => nameKeys(person).includes(key))
+      if (held !== undefined) {
+        const known = new Set(nameKeys(held))
+        const aliases = Array.isArray(held.aliases) ? [...held.aliases] : []
+        for (const alias of rawAliases) {
+          const aliasKey = compareForm(alias)
+          if (aliasKey === '' || known.has(aliasKey)) continue
+          known.add(aliasKey)
+          aliases.push(alias)
+          changed = true
+        }
+        if (aliases.length !== held.aliases.length) held.aliases = aliases
+      } else {
+        const aliases: string[] = []
+        const known = new Set<string>([key])
+        for (const alias of rawAliases) {
+          const aliasKey = compareForm(alias)
+          if (aliasKey === '' || known.has(aliasKey)) continue
+          known.add(aliasKey)
+          aliases.push(alias)
+        }
+        next.push({ id: stamp.newId(), name: typed, aliases, kind: isHiddenWord(party) ? 'word' : 'party', hide: [] })
         changed = true
       }
-      if (aliases.length !== held.aliases.length) held.aliases = aliases
-      continue
     }
-    const aliases: string[] = []
-    const known = new Set<string>([key])
-    for (const alias of rawAliases) {
-      const aliasKey = compareForm(alias)
-      if (aliasKey === '' || known.has(aliasKey)) continue
-      known.add(aliasKey)
-      aliases.push(alias)
+    const signedFor = fold(typeof party.signingFor === 'string' ? party.signingFor : '')
+    if (signedFor !== '') {
+      const forKey = compareForm(signedFor)
+      if (!next.some((person) => nameKeys(person).includes(forKey))) {
+        next.push({ id: signedForId(signedFor), name: signedFor, aliases: [], kind: 'party', hide: [] })
+        changed = true
+      }
     }
-    next.push({ id: stamp.newId(), name: typed, aliases, kind: isHiddenWord(party) ? 'word' : 'party', hide: [] })
-    changed = true
   }
   return changed ? next : people
 }
