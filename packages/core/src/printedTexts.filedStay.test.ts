@@ -94,6 +94,27 @@ describe('the editable stay title is a printed text', () => {
   })
 })
 
+describe('a blank stay title override keeps the default title case-detail checks', () => {
+  const stayMatter = (caseDetails: MatterBodyV1['caseDetails']): MatterBodyV1 => matter({
+    docTypeId: 'stay', caseDetails,
+    docAnswers: { filed_under: 'Section 22 of the Invented Act' },
+    sections: {
+      stay_application: draft('stay_application', 'Invented stay application paragraph.', null),
+      stay_affidavit: draft('stay_affidavit', 'Invented stay affidavit paragraph.', 'personal_knowledge'),
+    },
+  })
+
+  it('still names court, bench and case number for an all-blank override', () => {
+    for (const stored of [[''], []]) {
+      const m = withStayTitleOverride(stayMatter({}), stored)
+      const detail = item(gate(m, 'stay'), 'details_missing')?.detail ?? []
+      expect(detail, JSON.stringify(stored)).toContain('court')
+      expect(detail, JSON.stringify(stored)).toContain('bench')
+      expect(detail, JSON.stringify(stored)).toContain('case number')
+    }
+  })
+})
+
 describe('the Delhi stay title never prints the court or bench detail', () => {
   const stayMatter = (caseDetails: MatterBodyV1['caseDetails']): MatterBodyV1 => matter({
     docTypeId: 'stay', caseDetails,
