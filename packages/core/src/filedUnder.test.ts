@@ -314,3 +314,37 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
     }
   })
 })
+
+describe('an old blank provision with no saved Filed under answer', () => {
+  it('blocks the injunction application and every paper with a default provision line, from each older source', () => {
+    const withDefault = ALL_DEFINITIONS.filter((d) =>
+      d.questions.some((q) => q.key === 'filed_under' && q.defaultAnswer !== undefined))
+    expect(withDefault.map((d) => d.id).sort()).toEqual(['injunction_application', 'other_party_application'])
+    for (const d of withDefault) {
+      const label = d.questions.find((q) => q.key === 'filed_under')?.label ?? ''
+      for (const blank of ['Order I Rule __ CPC', 'Order XXXIX Rule __ CPC']) {
+        const sources: Record<string, Partial<MatterBodyV1>> = {
+          interview: { interview: [{ key: 'filed_under', answer: blank, notApplicable: false, answeredAt: NOW }] },
+          caseDetails: { caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Case 1', filedUnder: blank } as never },
+          answeredQuestion: { questions: [{ id: 'q1', origin: 'model', sectionId: null, text: label,
+            factKey: 'filed_under', status: 'answered', answer: blank, createdAt: NOW, answeredAt: NOW }] },
+        }
+        for (const [where, over] of Object.entries(sources)) {
+          const m = filled(d, over)
+          const g = gateOf(m, d.id)
+          const at = `${d.id} ${blank} ${where}`
+          expect(gateItem(g, 'filed_under_missing'), at).toEqual({
+            id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
+          })
+          expect(g.canExport, at).toBe(false)
+          expect(g.blockedBy, at).toContain('filed_under_missing')
+          const doc = build(m, d.id)
+          const texts = parasOf(doc).map(textOf)
+          expect(texts, at).not.toContain(`UNDER ${blank}`)
+          expect(texts, at).toContain(`UNDER ${BLANK_DETAIL}`)
+          expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), at).toBe(true)
+        }
+      }
+    }
+  })
+})
