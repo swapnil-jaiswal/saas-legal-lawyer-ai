@@ -16,7 +16,7 @@ const PAPERS = [
   ['counter_affidavit', 'preliminary_submissions', 'para_wise_reply'],
   ['writ_rejoinder_affidavit', 'rejoinder_preliminary', 'rejoinder_para_wise'],
 ] as const
-const warnings = (paper: (typeof PAPERS)[number], verification: string): string[] => counterAffidavitVerificationWarnings(
+const warnings = (paper: readonly [(typeof PAPERS)[number][0], string, string], verification: string): string[] => counterAffidavitVerificationWarnings(
   { sections: { [paper[1]]: draft(paper[1], ['क', 'ख']), [paper[2]]: draft(paper[2], ['ग', 'घ', 'च']),
     verification: draft('verification', [verification]) } } as unknown as MatterBodyV1, paper[0], template)
 
