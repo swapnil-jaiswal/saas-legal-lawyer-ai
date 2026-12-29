@@ -2,7 +2,7 @@
 // need. Without deps (the switch is off) nothing is read or opened and the answer is undefined.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openCaseId } from '@arzi/core/caseHostOps';
-import { caseOfCopy, joinRefusal, rootOfPaper, saysInCase } from '@arzi/core/caseMembership';
+import { caseOfCopy, joinRefusal, rootOfPaper, saysInCase, takenOutCaseOf } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import type { DraftMeta, DraftRecord, IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { DraftStore } from '../../contract';
@@ -23,6 +23,8 @@ export const UNREAD_CASE = 'unread';
 export type OpenCaseHost = CaseHost & { filed: boolean; copy?: boolean; nameChoices?: NameChoicesPort;
   /** The draft, or the one it is a copy of, says itself that it is in a case: a record that is missing here holds it. */
   saysInCase?: boolean;
+  /** The case the open paper was taken out of, while caseId is null. */
+  takenOutCaseId?: string | null;
   /** For a copy whose draft is still there and stands in a case: the record of that case. The copy is in none. */
   copiedCase?: { record: CaseHost['state']['record'] } };
 
@@ -81,6 +83,7 @@ export const useCaseHost = (i: {
 
   const copiedId = useMemo(() => (open !== undefined && caseId === null ? caseOfCopy(kept(open), drafts) : null), [open, drafts, caseId]);
   const caseRoot = useMemo(() => (open === undefined ? null : rootOfPaper(open, drafts)), [open, drafts]);
+  const takenOutCaseId = useMemo(() => (open === undefined ? null : takenOutCaseOf(kept(open), drafts)), [open, drafts]);
   const linked = open !== undefined && readCaseLink((open.body as Record<string, unknown>).caseLink) !== null;
   const says = useMemo(() => open !== undefined && saysInCase(kept(open), drafts), [open, drafts]);
 
@@ -123,6 +126,7 @@ export const useCaseHost = (i: {
     openPaper, nameChoices, filed: rows.find((one) => one.id === openId)?.status === 'filed',
     copy: open !== undefined && joinRefusal(kept(open), drafts) === 'conflict_copy',
     saysInCase: says,
+    takenOutCaseId,
     ...(copiedId === null ? {} : { copiedCase: { record: heldCase.record } }),
     ...(caseRoot === null || caseId === UNREAD_CASE ? {} : { caseRoot, ...(linked || caseRoot === openId ? {} : { rootId: caseRoot }) }) };
 };
