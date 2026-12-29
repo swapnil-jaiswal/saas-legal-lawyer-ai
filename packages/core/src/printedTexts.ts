@@ -23,6 +23,7 @@ import { docAnswerOf, variantHeadingFor } from './docAnswers';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
+import { caseNumberFor } from './caseNumber';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
 
@@ -513,7 +514,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   for (const { field, label } of DETAIL_LABELS) {
     if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
-    const value = typed[field];
+    const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     if (typeof value === 'string' && hasVisibleText(value)) {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
