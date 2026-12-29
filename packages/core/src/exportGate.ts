@@ -36,6 +36,8 @@ import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { chequeDemand } from './amountWords';
+import { noticeOpening } from './noticeParties';
+import { printLanguageOf } from './hindiPrint';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -626,6 +628,11 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const notice = definition?.family === 'notice';
   if ((titled || notice) && !named('petitioner')) detail.push(sideWord('petitioner'));
   if ((titled || notice) && !named('respondent')) detail.push(sideWord('respondent'));
+  if (notice && definition !== null) {
+    const opening = noticeOpening(m, definition, printLanguageOf(m) === 'hi');
+    if (opening.warnings.includes('sender_address')) detail.push('sender address');
+    if (opening.warnings.includes('notice_address')) detail.push('addressee address');
+  }
   const printedRoles = printedRolesFor(document);
   const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
@@ -722,7 +729,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // The court fee on a memo of appeal is required: missing it stops the download.
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
-    details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee') ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
+    details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
+      || d === 'sender address' || d === 'addressee address') ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',

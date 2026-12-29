@@ -612,8 +612,15 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
   }))
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
-  const printedNames = new Set(printed
-    .map((entry) => entry.itemId).filter((id) => partyIds.has(id)))
+  const printedNames = new Set<string>()
+  for (const entry of printed) {
+    if (partyIds.has(entry.itemId)) printedNames.add(entry.itemId)
+    else if (entry.itemId.endsWith('_name') && partyIds.has(entry.itemId.slice(0, -5))) printedNames.add(entry.itemId.slice(0, -5))
+  }
+  // A notice prints its senders in the opening sentence and its addressees under To, so both sides are named on the page.
+  if (definitionFor(document)?.family === 'notice') {
+    for (const party of register) if (party.name.trim() !== '') printedNames.add(party.id)
+  }
   const places = placesOf(printed)
   for (const place of places) {
     for (const text of place.texts) {
