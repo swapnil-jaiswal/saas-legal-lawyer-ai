@@ -48,6 +48,15 @@ export const partyLabel = (label: string, count: number): string => {
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
 
+// A bench is a seat of a High Court; a district court, an appellate court below the High Court or a tribunal sits as
+// one court. The template's bench line is a High Court line: it is not printed for any other paper, and an empty
+// bench is never named there as a missing detail (no placeholder warning either).
+const BENCH_LINE = /^\{\{\s*bench\s*\}\}$/i;
+const printsBenchLine = (ctx: PartContext): boolean => {
+  const definition = ALL_DEFINITIONS.find((d) => d.id === (ctx.document ?? ctx.matter.docTypeId));
+  return definition === undefined || definition.forum === 'high_court';
+};
+
 // A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
 // when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
 const SAID_BY_LINE: Readonly<Record<string, { before?: RegExp; after?: RegExp; drop: RegExp }>> = {
@@ -367,7 +376,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         blocks.push(paragraph(ctx.causeTitleLines.court, c.align, 'heading'));
         blocks.push(paragraph(ctx.causeTitleLines.suitNumber, c.align));
       } else {
-        for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+        for (const raw of c.courtLines) {
+          if (BENCH_LINE.test(raw.trim()) && !printsBenchLine(ctx)) continue;
+          blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+        }
         if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
       }
       // The provision the document is filed under, directly below the built case-number line and above the parties.
@@ -448,6 +460,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const body: DocParagraph[] = [];
       let placed = false;
       for (const raw of spec.lines) {
+        if (BENCH_LINE.test(raw.trim()) && !printsBenchLine(ctx)) continue;
         body.push(...lineParagraphs(raw, spec.align));
         if (!placed && ctx.underLine !== undefined && /\{\{\s*case_number\s*\}\}/.test(raw)) {
           body.push(paragraph(ctx.underLine, 'center'));

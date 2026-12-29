@@ -6,7 +6,7 @@
 // A type this build does not know keeps every detail, as the gate has always reported it.
 import type { DocumentId, MatterBodyV1 } from './matter';
 import { DETAIL_LABELS } from './printedTexts';
-import { definitionFor, printsCauseTitle, printsDeponentName } from './buildDocument';
+import { definitionFor, printsBenchLine, printsCauseTitle, printsDeponentName } from './buildDocument';
 
 export type CaseDetailField = keyof NonNullable<MatterBodyV1['caseDetails']>;
 export interface CaseDetailLabel { readonly field: CaseDetailField; readonly label: string }
@@ -20,6 +20,9 @@ export const unprintedCaseDetailsFor = (document: DocumentId | undefined): Reado
   if (definition === null) return new Set();
   return new Set([
     ...(definition.causeTitleQuestions !== undefined || printsCauseTitle(definition) ? [] : CAUSE_TITLE_DETAIL_FIELDS),
+    // A bench is a High Court seat: no other paper prints a bench line, so its bench is never asked or named.
+    ...(definition.causeTitleQuestions !== undefined || (printsCauseTitle(definition) && printsBenchLine(definition))
+      ? [] : ['bench' as const]),
     ...(printsDeponentName(definition) ? [] : ['deponent' as const]),
   ]);
 };

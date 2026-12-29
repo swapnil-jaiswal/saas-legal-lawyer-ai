@@ -271,6 +271,11 @@ export const printsCauseTitle = (definition: DocTypeDefinition): boolean => reso
   (slot) => slot.kind === 'part'
     && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
 
+// A bench is a seat of a High Court: a district court, an appellate court below the High Court and the courts and
+// tribunals that are not High Courts sit as one court. The template's bench line prints for a High Court paper
+// alone, and an empty bench is neither printed as a blank nor named for any other paper.
+export const printsBenchLine = (definition: DocTypeDefinition | null): boolean => definition?.forum === 'high_court';
+
 // The last drafted paragraph and every template line that follows it up to the signature stand on one page: each
 // carries keepWithNext except the final line, the deponent's own. Word takes no property for a table or a break.
 function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | undefined): void {
@@ -357,6 +362,16 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
   // translator: check
   printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
 
+// A filed-under answer that already says under, in either language: "under Section 5", "U/s 5", "Under the
+// provisions of ...", "अनुसूची II", "... के अंतर्गत", "... के अधीन", "... के अन्तर्गत". Such an answer prints as the
+// advocate wrote it; every other answer prints after one UNDER. "Under Trial Prisoners Act" is the name of an Act,
+// not a word saying under, so it still takes the UNDER line.
+const UNDER_WORDS = String.raw`(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))`
+const ALREADY_UNDER = new RegExp(String.raw`^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))` + `(?![\\p{L}\\p{M}])`
+  + String.raw`|\bunder(?:\s*:\s*|\s{1,5})(?=` + UNDER_WORDS + `(?![\\p{L}\\p{M}]))`
+  + String.raw`|के\s{1,5}(?:अंतर्गत|अन्तर्गत|अधीन)` + `(?![\\p{L}\\p{M}])`, 'iu')
+export const alreadyUnder = (text: string): boolean => ALREADY_UNDER.test(text);
+
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -387,9 +402,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
-    // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
-    // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
-    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, '')}` : undefined;
+    // An answer that already says under — "Under Section 5 ...", "U/s 5 ...", "... के अंतर्गत", "... के अधीन" — is
+    // printed as the advocate wrote it: the word UNDER is not put before it and nothing is rewritten.
+    ? alreadyUnder(filedUnder) ? filedUnder
+      : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder}` : undefined;
 
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);

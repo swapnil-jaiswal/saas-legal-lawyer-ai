@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, printsBenchLine, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -454,7 +454,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
       // A type that asks the court and the suit number itself prints those answers, never these three details.
-      case 'court': case 'bench': case 'caseNumber': return printsCourt && causeTitleQuestions === undefined;
+      case 'court': case 'caseNumber': return printsCourt && causeTitleQuestions === undefined;
+      // A bench line prints for a High Court paper alone: the bench of any other paper is not printed text.
+      case 'bench': return printsCourt && causeTitleQuestions === undefined && printsBenchLine(definition);
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
       case 'deponent': return printsAffidavitOpening;
       case 'place': case 'date': return printsAdvocate || printsVerification;
