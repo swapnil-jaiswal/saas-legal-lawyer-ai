@@ -210,7 +210,8 @@ export const workspaceWords: UiCatalogue = {
     hi: '{what}। जाँचने के लिए “तथ्य और तारीखें जाँचें” खोलें।',
   },
   'workspace.msg.try_again': { en: 'Try again.', hi: 'फिर से कोशिश करें।' },
-  'workspace.msg.try_generate': { en: 'Try Generate again.', hi: 'फिर से तैयार करें दबाएँ।' },
+  // The button on a section card reads "Draft this section" (stagesix_paper.draft_section); the sentence names it.
+  'workspace.msg.try_generate': { en: 'Try Draft this section again.', hi: 'फिर से “यह खंड तैयार करें” दबाएँ।' },
   'workspace.msg.question_added_one': {
     en: '1 question was added to the questions in the Draft stage.',
     hi: 'मसौदा चरण के प्रश्नों में 1 प्रश्न जोड़ा गया।',
