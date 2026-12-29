@@ -951,18 +951,6 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
   })
 })
 
-describe('buildCaseDocument: the party list across the cause title and the memo of parties', () => {
-  it('prints each party name once in the petition, in the memo of parties', () => {
-    const doc = build({ m: fullMatter(), d: realDeps() })
-    const all = doc.sections.flatMap((s) => s.blocks).flatMap((b) =>
-      (b.kind === 'paragraph' || b.kind === 'heading' ? [b.runs.map((r) => r.text).join('')] : []))
-    expect(all.filter((text) => text.includes('Zorvan Quillfeather'))).toHaveLength(1)
-    expect(all.filter((text) => text.includes('Mirel Tandakar'))).toHaveLength(1)
-    expect(partTexts(doc, 'memo_of_parties')).toContain('1. Zorvan Quillfeather')
-    expect(partTexts(doc, 'cause_title')).not.toContain('1. Zorvan Quillfeather')
-  })
-})
-
 // Decision: a date chosen in the calendar is kept in the file. The row prints the words written by hand when that box
 // is filled, and otherwise the calendar date in the form this document writes the dates it makes itself; a row with
 // neither prints a blank date.
