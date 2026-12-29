@@ -36,12 +36,7 @@ const ALL_DOCS: DocumentId[] = [
   'replication', 'rejoinder', 'evidence_affidavit', 'petition', 'stay', 'writ_rejoinder_affidavit',
   'first_appeal', 'second_appeal', 'fafo', 'special_appeal',
 ]
-const APPLICATIONS = ALL_DOCS.filter((id) => definitionFor(id)?.family === 'application')
 const APPEALS = ALL_DOCS.filter((id) => definitionFor(id)?.family === 'appeal')
-const sectionOf = (document: DocumentId): SectionId => {
-  const model = definitionFor(document)?.sections.find((one) => one.source === 'model' && one.key !== 'list_of_dates')
-  return (model?.key ?? 'facts') as SectionId
-}
 const groundsOf = (document: DocumentId): SectionId => {
   const grounds = definitionFor(document)?.sections.find((one) => /grounds?/.test(one.key))
   return (grounds?.key ?? 'grounds') as SectionId

@@ -81,7 +81,7 @@ const formWord = (t: T, form: string): string => {
 }
 
 const whatWord = (t: T, what: string): string => {
-  const known = ['order', 'notice', 'judgment', 'application', 'report', 'letter']
+  const known = ['order', 'notice', 'judgment', 'application', 'report', 'letter', 'agreement']
   return known.includes(what) ? t(`notes_before_download.what.${what}`) : what
 }
 

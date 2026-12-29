@@ -42,10 +42,6 @@ const sectionOf = (document: DocumentId): SectionId => {
   const model = definitionFor(document)?.sections.find((one) => one.source === 'model' && one.key !== 'list_of_dates')
   return (model?.key ?? 'facts') as SectionId
 }
-const groundsOf = (document: DocumentId): SectionId => {
-  const grounds = definitionFor(document)?.sections.find((one) => /grounds?/.test(one.key))
-  return (grounds?.key ?? 'grounds') as SectionId
-}
 
 describe('gf28: a paper speaks of itself', () => {
   it('has all 23 document types in the count', () => {

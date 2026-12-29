@@ -43,6 +43,7 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.what.application': { en: 'the application', hi: 'आवेदन' },
   'notes_before_download.what.report': { en: 'the report', hi: 'रिपोर्ट' },
   'notes_before_download.what.letter': { en: 'the letter', hi: 'पत्र' },
+  'notes_before_download.what.agreement': { en: 'the agreement', hi: 'करार' }, // translator: check
   'notes_before_download.kind.date_two_forms': {
     en: 'The same date is written two ways here: {first} and {second}.',
     hi: 'एक ही तारीख यहाँ दो तरह से लिखी है: {first} और {second}।',
