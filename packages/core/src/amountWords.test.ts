@@ -37,8 +37,11 @@ describe('section 138 amount reading', () => {
   it('reads one whole figure, compares it when both sides are read, and otherwise gives one soft note', () => {
     const cases: readonly (readonly [string, string, Outcome, string])[] = [
       ['Rs. 5,00,000/-', '500000', 'pass', 'currency prefix and trailing slash'],
-      ['₹5,00,000 (Rupees five lakh only)', '5,00,000', 'pass', 'bracket after the figure is not read'],
-      ['Rs 50,000 (one lakh)', '50,000', 'pass', 'a wrong bracket does not change the figure'],
+      ['₹5,00,000 (Rupees five lakh only)', '5,00,000', 'same-note', 'a bracket with words is not read'],
+      ['Rs 50,000 (Rupees one lakh only)', '50,000', 'same-note', 'a bracket with words is not read'],
+      ['Rs 50,000 (one lakh)', '50,000', 'same-note', 'a bracket with words is not read'],
+      ['Rs 50,000 (Rupees fifty thousand only)', 'Rs 50,000 (Rupees fifty thousand only)', 'pass',
+        'identical texts with a bracketed part pass with no note'],
       ['5,00,000', '6,00,000', 'differ', 'two read figures that differ'],
       ['पाँच लाख', 'पाँच लाख', 'pass', 'identical unread texts pass with no note'],
       ['पाँच लाख', '5,00,000', 'same-note', 'unread text beside a figure'],
@@ -73,6 +76,9 @@ describe('section 138 amount reading', () => {
     expect(readAmount('Rupees 500000 only')).toEqual({ value: 500000, complete: true })
     expect(readAmount('रु. 5,00,000 मात्र')).toEqual({ value: 500000, complete: true })
     expect(readAmount('5,00,000/- केवल')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('₹5,00,000 (Rupees five lakh only)')).toEqual({ value: null, complete: false })
+    expect(readAmount('Rs 50,000 (Rupees one lakh only)')).toEqual({ value: null, complete: false })
+    expect(readAmount('5,00,000 (पाँच लाख)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 (a) (b)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 15 days')).toEqual({ value: null, complete: false })
     expect(readAmount('5 lakh')).toEqual({ value: null, complete: false })

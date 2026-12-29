@@ -1,6 +1,7 @@
 // Reads the two amounts of a section 138 notice. An answer is read only when the whole text is one figure in
 // digits (Indian or plain grouping), with an optional currency prefix, trailing "/-", trailing "only" word and
-// one bracketed part after the figure, which is not read. Both answers read and equal pass; both read and
+// one bracketed part after the figure that holds no letters, which is not read. A bracketed part with words
+// makes the answer unread, so it never counts as agreeing. Both answers read and equal pass; both read and
 // differing warn with the two labels; anything else passes silently when the two texts are identical, and
 // otherwise gives one soft note asking the advocate to check the amounts. It never blocks.
 import { docAnswerOf } from './docAnswers'
@@ -9,7 +10,7 @@ import type { DocumentId, MatterBodyV1 } from './matter'
 
 const PREFIX = /^(?:rs\.?|₹|रु\.?|रुपये|rupees)\s*/iu
 const FIGURE = /^(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?/
-const TAIL = /^(?:\s*\/-)?(?:\s*(?:only|मात्र|केवल))?(?:\s*\(\s*[^()]*\s*\))?(?:\s*(?:only|मात्र|केवल))?\s*$/iu
+const TAIL = /^(?:\s*\/-)?(?:\s*(?:only|मात्र|केवल))?(?:\s*\(\s*[^\p{L}()]*\s*\))?(?:\s*(?:only|मात्र|केवल))?\s*$/iu
 const groupingValid = (integer: string): boolean => {
   if (!integer.includes(',')) return true
   const groups = integer.split(',')
