@@ -179,6 +179,10 @@ export const doctypeWords: UiCatalogue = {
     en: 'What the notice calls the sender, for example Landlord or Lessor.',
     hi: 'नोटिस में भेजने वाले को क्या कहा जाए, जैसे Landlord या Lessor। (What the notice calls the sender, for example Landlord or Lessor.)',
   },
+  'doctype.guidance.notice_tpa_106.notice_mode': {
+    en: 'Check which tenancy law applies to this property before you send the notice.',
+    hi: 'नोटिस भेजने से पहले जाँच लें कि इस संपत्ति पर कौन सा किरायेदारी कानून लागू होता है। (Check which tenancy law applies to this property before you send the notice.)', // translator: check
+  },
   'doctype.guidance.notice_ni_138.sender_label': {
     en: 'What the notice calls the sender, for example Payee or Holder in due course.',
     hi: 'नोटिस में भेजने वाले को क्या कहा जाए, जैसे Payee या Holder in due course। (What the notice calls the sender, for example Payee or Holder in due course.)',

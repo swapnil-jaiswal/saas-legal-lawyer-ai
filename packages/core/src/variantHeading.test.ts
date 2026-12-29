@@ -8,6 +8,7 @@ import { buildPart } from './parts'
 import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { translate } from './i18n'
+import { hindiTitleVariant } from './hindiPrint'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
 import type { PartValues } from './export'
@@ -76,18 +77,21 @@ describe('the title variant in the heading and the index', () => {
     expect(indexOf(matter())).toEqual(indexOf(matter({ setting_aside_abatement: false })))
   })
 
-  it('a Hindi yes: the bracketed English screen variant stays English in the heading and the index', () => {
+  it('a Hindi yes: the paper prints the Hindi variant word marked for it in the heading and the index', () => {
     const m = matter({ setting_aside_abatement: true }, 'hi')
     expect(VARIANT_HI).not.toBe('doctype.title_variant.substitution_application.setting_aside_abatement.yes')
-    // The catalogue Hindi carries its English in brackets, so it is screen text and stays English on the paper.
-    expect(headingsOf(m)).toContain(VARIANT)
+    const printed = hindiTitleVariant('doctype.title_variant.substitution_application.setting_aside_abatement.yes')
+    expect(printed).not.toBeNull()
+    expect(headingsOf(m)).toContain(printed)
+    expect(headingsOf(m)).not.toContain(VARIANT)
     expect(headingsOf(m)).not.toContain(VARIANT_HI)
-    expect(indexOf(m)).toContain(VARIANT)
-    expect(indexOf(m)).not.toContain(VARIANT_HI)
+    expect(indexOf(m)).toContain(printed)
+    expect(indexOf(m)).not.toContain(VARIANT)
   })
 
-  it('the document title follows the same variant in a Hindi draft and stays English', () => {
-    expect(build(matter({ setting_aside_abatement: true }, 'hi')).documentTitle).toBe(VARIANT)
+  it('the document title follows the same variant in a Hindi draft', () => {
+    const printed = hindiTitleVariant('doctype.title_variant.substitution_application.setting_aside_abatement.yes')
+    expect(build(matter({ setting_aside_abatement: true }, 'hi')).documentTitle).toBe(printed)
     expect(build(matter({ setting_aside_abatement: true })).documentTitle).toBe(VARIANT)
   })
 })

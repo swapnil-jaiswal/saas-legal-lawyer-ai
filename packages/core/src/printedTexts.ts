@@ -13,13 +13,13 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { definitionFor, documentTitleHeadingFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { docAnswerOf, variantHeadingFor } from './docAnswers';
+import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
@@ -334,6 +334,11 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const hindiDraft = printLanguageOf(m) === 'hi';
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
+    if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
+    if (definition.titleHeading === true && definition.answersTable === undefined
+      && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
+      return null;
+    }
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = template?.sectionTitles?.[sectionId];
@@ -397,6 +402,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
         out.push({ place: 'Document title, heading', section: 'Headings', text: title,
           sectionId: 'document_title', itemId: 'document_title_heading', checked: false, refsResolved: false });
       }
+    }
+    if (definition.id === 'counter_affidavit' && (draftedText('preliminary_submissions') || draftedText('para_wise_reply'))) {
+      out.push({ place: 'Document title, heading', section: 'Headings', text: counterAffidavitHeadingFor(m),
+        sectionId: 'document_title', itemId: 'counter_affidavit_title', checked: false, refsResolved: false });
     }
   }
 
@@ -603,6 +612,17 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   for (const sectionId of sectionsOf(document)) {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
+    // The subject of a notice prints as one unnumbered line, its paragraphs joined by a space. Each paragraph is read
+    // under its own id, so a citation or reference in a later paragraph is keyed to the paragraph it stands in.
+    if (definition?.family === 'notice' && sectionId === 'notice_subject') {
+      revision.paragraphs.forEach((paragraph, at) => {
+        if (!hasVisibleText(paragraph.text)) return;
+        out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${paragraph.text}`,
+          sectionId, itemId: paragraph.id, checked: true });
+      });
+      continue;
+    }
     revision.paragraphs.forEach((paragraph, at) => {
       if (!paragraphPrints(paragraph)) return;
       out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
