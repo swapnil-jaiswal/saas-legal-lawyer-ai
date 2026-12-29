@@ -60,11 +60,14 @@ describe('the draft-wide basis choice', () => {
     expect(screen.queryByText(/Verification will read:/)).not.toBeInTheDocument();
   });
 
-  it('shows the verification words in Hindi with the Hindi choice', () => {
+  it('shows beside the Hindi choice the words the verification will print', () => {
     const remembered = rememberOneBasis(matter({ oneBasis: 'personal_knowledge' }));
     renderHindi(<SectionsScreen {...screenProps({ sections: remembered.sections })} />);
     expect(screen.getByRole('combobox', { name: 'पूरे प्रारूप का आधार' })).toHaveValue('personal_knowledge');
-    expect(screen.getByText('सत्यापन में लिखा जाएगा: मेरी निजी जानकारी के अनुसार सत्य हैं')).toBeInTheDocument();
+    const clause = affidavitVerificationClauseOf([{ paragraphs: [{ id: 'f1', text: 'Invented fact paragraph.',
+      factIds: ['fact-1'], basis: null }], labelOf: () => '1', oneBasis: 'personal_knowledge' }]);
+    expect(clause).toContain('are true to my personal knowledge');
+    expect(screen.getByText('सत्यापन में लिखा जाएगा: are true to my personal knowledge')).toBeInTheDocument();
   });
 
   it('shows the full text of each paragraph the choice covers and asks to confirm with the deponent', () => {
