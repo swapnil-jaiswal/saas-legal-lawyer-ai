@@ -115,6 +115,8 @@ const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { key: 'ex_parte_ad_interim', label: 'Is an ex parte ad interim order sought?', interviewKey: null,
     kind: 'yes_no',
     guidance: 'If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).' },
+  { key: 'ex_parte_reasons', label: 'Reasons for not giving notice before seeking an ex parte order',
+    interviewKey: null, required: true, showWhen: { question: 'ex_parte_ad_interim', answer: true } },
   { key: 'urgency', label: 'Why is the injunction urgent?', interviewKey: 'urgency' },
 ]
 

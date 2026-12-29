@@ -211,6 +211,13 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
         else if (question.guidance.trim() === '') out.push(fault(at(p, 'guidance'), 'empty'))
       }
       if (question.required !== undefined) boolField(out, at(p, 'required'), question.required)
+      if (question.showWhen !== undefined) {
+        if (!isObj(question.showWhen)) out.push(fault(at(p, 'showWhen'), 'not an object'))
+        else {
+          strField(out, at(at(p, 'showWhen'), 'question'), question.showWhen.question)
+          boolField(out, at(at(p, 'showWhen'), 'answer'), question.showWhen.answer)
+        }
+      }
       if (isStr(question.key) && !questionKinds.has(question.key)) {
         questionKinds.set(question.key, question.kind === 'yes_no' ? 'yes_no' : 'text')
       }

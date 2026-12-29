@@ -60,6 +60,25 @@ describe('the injunction application questions', () => {
       note.textContent === translate('hi', 'doctype.guidance.injunction_application.ex_parte_ad_interim'))).toBe(true)
   })
 
+  it('asks for the reasons for not giving notice beside a Yes answer in both languages', () => {
+    const onChange = vi.fn()
+    const label = 'Reasons for not giving notice before seeking an ex parte order'
+    const { unmount } = render(<DocQuestionsPanel definition={definition}
+      answers={{ ex_parte_ad_interim: true }} onChange={onChange} />)
+    const box = screen.getByLabelText(label)
+    fireEvent.change(box, { target: { value: 'Invented reasons.' } })
+    expect(onChange).toHaveBeenCalledWith('ex_parte_reasons', 'Invented reasons.')
+    unmount()
+    render(<UiLangProvider value="hi"><DocQuestionsPanel definition={definition}
+      answers={{ ex_parte_ad_interim: true }} onChange={noop} /></UiLangProvider>)
+    expect(screen.getByLabelText(translate('hi', 'doctype.question.ex_parte_reasons'))).toBeTruthy()
+  })
+
+  it('hides the reasons box when no ex parte order is sought', () => {
+    render(<DocQuestionsPanel definition={definition} answers={{ ex_parte_ad_interim: false }} onChange={noop} />)
+    expect(screen.queryByLabelText('Reasons for not giving notice before seeking an ex parte order')).toBeNull()
+  })
+
   it('asks for the court and suit number as two required questions', () => {
     render(<DocQuestionsPanel definition={definition} answers={{}} onChange={noop} />)
     expect(screen.getByLabelText('Court')).toBeTruthy()
