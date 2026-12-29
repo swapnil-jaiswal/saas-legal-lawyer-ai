@@ -51,18 +51,23 @@ describe('stepStatusOf', () => {
     expect(stepStatusOf('overview', baseMatter({ bareFacts: 'Something' }), { diaryCount: 3 })).toEqual({ kind: 'done' });
   });
 
-  it('order is done when the order text or the bare facts hold words', () => {
+  it('order is started when the order text or the bare facts hold words, and done once facts are extracted', () => {
     const cases: readonly { name: string; matter: MatterBodyV1; expected: StepStatus }[] = [
       { name: 'nothing at all', matter: baseMatter(), expected: { kind: 'not_started' } },
       { name: 'blank bare facts', matter: baseMatter({ bareFacts: '   \n\t ' }), expected: { kind: 'not_started' } },
       {
-        name: 'bare facts',
+        name: 'bare facts only, nothing sent',
         matter: baseMatter({ bareFacts: 'The petitioner was transferred.' }),
-        expected: { kind: 'done' },
+        expected: { kind: 'started' },
       },
       {
-        name: 'order text',
+        name: 'order text only, nothing sent',
         matter: baseMatter({ impugnedOrder: { text: 'The petition is dismissed.', date: null, authority: '', reference: '' } }),
+        expected: { kind: 'started' },
+      },
+      {
+        name: 'bare facts with extracted facts',
+        matter: baseMatter({ bareFacts: 'The petitioner was transferred.', facts: [fact('f1', 'proposed')] }),
         expected: { kind: 'done' },
       },
       {
@@ -72,6 +77,16 @@ describe('stepStatusOf', () => {
       },
     ];
     for (const c of cases) expect(stepStatusOf('order', c.matter, { diaryCount: 0 }), c.name).toEqual(c.expected);
+  });
+
+  it('order stays started with the invented order and facts typed and no extracted fact', () => {
+    const typed = baseMatter({
+      impugnedOrder: { text: 'The invented authority passed the impugned order on 3 March 2026.', date: null, authority: '', reference: '' },
+      bareFacts: 'Zorvan Quillfeather was dismissed by Mirel Tandakar on 3 March 2026.',
+    });
+    expect(stepStatusOf('order', typed, { diaryCount: 0 })).toEqual({ kind: 'started' });
+    expect(stepStatusOf('order', { ...typed, facts: [fact('f1', 'confirmed')] }, { diaryCount: 0 }))
+      .toEqual({ kind: 'done' });
   });
 
   it('parties is done only once one party has a name', () => {
