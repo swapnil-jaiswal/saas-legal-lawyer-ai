@@ -42,5 +42,7 @@ export const TYPED_PROVISION_TEXTS = [
   'Section 138 of the Negotiable Instruments Act, 1881',
   'Section 5.... Limitation Act',
   'Section 5 ... Limitation Act',
+  'Section 5 .... Limitation Act',
+  'Rule 3 ....',
   'In the order... the court said',
 ] as const
