@@ -108,3 +108,20 @@ describe('paragraphs moved whole give nothing', () => {
     expect(checkFinalWord(text(first, second), text('1. The order was passed on 15.03.2030.', '2. The hearing was on 12.03.2030.')).findings).toEqual([])
   })
 })
+
+describe('पौने and ordinal days in a date list are read', () => {
+  it('reports पौने दो लाख changed to दो लाख', () => {
+    const findings = checkFinalWord(text('१. शुल्क पौने दो लाख रुपये दिया।'), text('१. शुल्क दो लाख रुपये दिया।')).findings
+    expect(findings.map((one) => one.kind)).toEqual(['amount', 'amount'])
+  })
+  it('gives nothing for पौने दो लाख standing unchanged', () => {
+    const line = '१. शुल्क पौने दो लाख रुपये दिया।'
+    expect(checkFinalWord(text(line), text(line)).findings).toEqual([])
+  })
+  it('reports a changed day in "5th, 7th and 9th March 2030"', () => {
+    const findings = checkFinalWord(text('1. The hearing was on 5th, 7th and 9th March 2030.'),
+      text('1. The hearing was on 6th, 7th and 9th March 2030.')).findings
+    expect(findings.every((one) => one.kind === 'date')).toBe(true)
+    expect(findings.length).toBeGreaterThan(0)
+  })
+})

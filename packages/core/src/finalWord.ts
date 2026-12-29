@@ -476,7 +476,7 @@ const MONTH_NUMBER_WORD: Readonly<Record<string, number>> = (() => {
 })()
 const MONTH_ALT = Object.keys(MONTH_NUMBER_WORD).sort((a, b) => b.length - a.length).join('|')
 const MONTH_WORD = `(?<![\\p{L}\\p{M}])(${MONTH_ALT})(?![\\p{L}\\p{M}])`
-const DAY_LIST_DATE = new RegExp(`(\\d{1,2}(?:\\s*${HINDI_JOIN}\\s*\\d{1,2})*)\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
+const DAY_LIST_DATE = new RegExp(`(\\d{1,2}(?:st|nd|rd|th)?(?:\\s*${HINDI_JOIN}\\s*\\d{1,2}(?:st|nd|rd|th)?)*)\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
 const SPACED_DATE = /(?<!\d)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4})(?!\d)/gu
 const HINDI_DAY_ALT = [...HINDI_NUMBER.entries()].filter(([, value]) => value >= 1 && value <= 31)
   .map(([word]) => word).sort((a, b) => b.length - a.length).join('|')
@@ -541,7 +541,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }, mark
   for (let at = 0; at < tokens.length; at += 1) {
     const first = tokens[at]
     if (first === undefined || !first.word) continue
-    if (!HINDI_NUMBER.has(first.text) && !HINDI_FRACTION.has(first.text) && first.text !== 'साढे') continue
+    if (!HINDI_NUMBER.has(first.text) && !HINDI_FRACTION.has(first.text) && first.text !== 'साढे' && first.text !== 'पौने') continue
     let total = 0
     let current = 0
     let currentSet = false
@@ -560,11 +560,12 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }, mark
       }
       if (tok.word) {
         const name = tok.text
-        if (name === 'साढे') {
+        if (name === 'साढे' || name === 'पौने') {
           const next = tokens[i + 1]
           const quantity = next !== undefined && next.word ? HINDI_NUMBER.get(next.text) : undefined
           if (next === undefined || quantity === undefined || !/^[\s-]*$/.test(folded.slice(tok.end, next.start))) break
-          current += quantity + 0.5
+          // साढ़े दो is two and a half; पौने दो is a quarter less than two.
+          current += name === 'साढे' ? quantity + 0.5 : quantity - 0.25
           currentSet = true
           any = true
           last = i + 1
