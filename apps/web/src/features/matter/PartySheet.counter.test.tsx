@@ -44,7 +44,7 @@ describe('the counter affidavit party sheet role choice', () => {
     const user = userEvent.setup();
     const Host = () => {
       const [party, setParty] = useState<Party>({ id: 'p1', role: 'other_person', roleChosen: false,
-        name: 'Mirel Tandakar', aliases: [], description: '' });
+        order: 2, name: 'Mirel Tandakar', aliases: [], description: '' });
       return <PartySheet newNames open paper="counter_affidavit" party={party}
         onPatch={(patch) => setParty((current) => ({ ...current, ...patch }))} onClose={() => {}} />;
     };
