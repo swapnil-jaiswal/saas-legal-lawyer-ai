@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deponentEntry, earlierPetitionChoice } from './filingChoices'
+import { deponentEntry, earlierPetitionChoice, earlierPetitionStatement } from './filingChoices'
 import type { MatterBodyV1, Party } from './matter'
 
 const party = (id: string, role: Party['role'], order: number, name: string): Party => ({ id, role, order, name, aliases: [], description: '' })
@@ -18,6 +18,26 @@ describe('earlierPetitionChoice', () => {
   })
   it('reads a matter without case details as no choice', () => {
     expect(earlierPetitionChoice(matter())).toBeNull()
+  })
+})
+
+describe('earlierPetitionStatement', () => {
+  const answer = { key: 'earlier_proceedings' as const,
+    answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: '2026-01-05T09:00:00.000Z' }
+
+  it('keeps none_filed when the interview answer says no earlier proceeding, with no recorded case', () => {
+    const m = matter({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer] })
+    expect(earlierPetitionStatement(m)).toBe('none_filed')
+  })
+
+  it('still calls none_filed a conflict when an earlier case is recorded', () => {
+    const m = matter({ caseDetails: { earlierPetition: 'none_filed' },
+      earlierProceedingRefs: ['Invented Writ Petition No. 701 of 2021'] })
+    expect(earlierPetitionStatement(m)).toBe('conflict')
+  })
+
+  it('reads no choice as unset even with a written answer', () => {
+    expect(earlierPetitionStatement(matter({ interview: [answer] }))).toBe('unset')
   })
 })
 

@@ -221,6 +221,14 @@ describe('exportGate', () => {
     expect(item(g, 'registry_defects')?.detail).toContain('defect-1')
   })
 
+  it('warns about an unanswered earlier petition choice when an interview answer is written', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), interview: [{ key: 'earlier_proceedings',
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('warn')
+    expect(g.canExport).toBe(true)
+  })
+
   it('blockedBy lists every block in ExportGateItemId order', () => {
     const g = exportGate(input({ template: null, importPending: true,
       citationGate: { allowed: false, blocking: [], unlisted: 2 },
