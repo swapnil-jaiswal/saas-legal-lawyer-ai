@@ -98,6 +98,41 @@ describe('setParagraphBasis on an approved section', () => {
       .toEqual([null, null, 'records']);
   });
 
+  it('keeps a stale mark and its reason when a basis is chosen', () => {
+    const draft: SectionDraft = { ...section('stale', [para('p1', 'One.'), para('p2', 'Two.')]), staleBecause: 'case facts changed' };
+    const m = matter(draft);
+    const one = setParagraphBasis(m, 'facts', 'p1', 'records');
+    expect(one.sections.facts?.status).toBe('stale');
+    expect(one.sections.facts?.staleBecause).toBe('case facts changed');
+    expect(one.sections.facts?.revisions[0]?.paragraphs[0]?.basis).toBe('records');
+    const all = setParagraphBasis(m, 'facts', null, 'records');
+    expect(all.sections.facts?.status).toBe('stale');
+    expect(all.sections.facts?.staleBecause).toBe('case facts changed');
+  });
+
+  it('undo of a basis change stays stale when the section became stale after it', () => {
+    const draft = section('approved', [para('p1', 'One.', { basis: 'personal_knowledge' }), para('p2', 'Two.')]);
+    const m = matter(draft);
+    const before = basisSnapshotOf(draft.revisions[0]!.paragraphs[0]!, draft);
+    const changed = setParagraphBasis(m, 'facts', 'p1', 'records');
+    const stale: SectionDraft = { ...changed.sections.facts!, status: 'stale', staleBecause: 'an answer changed' };
+    const back = undoEdit({ ...changed, sections: { ...changed.sections, facts: stale } }, 'facts', 'p1', before);
+    expect(back.sections.facts?.status).toBe('stale');
+    expect(back.sections.facts?.staleBecause).toBe('an answer changed');
+    expect(back.sections.facts?.revisions[0]?.paragraphs[0]?.basis).toBe('personal_knowledge');
+  });
+
+  it('set all undo stays stale when the section became stale after it', () => {
+    const draft = section('approved', [para('p1', 'One.'), para('p2', 'Two.')]);
+    const m = matter(draft);
+    const before = setAllBasisSnapshotOf(draft)!;
+    const changed = setParagraphBasis(m, 'facts', null, 'records');
+    const stale: SectionDraft = { ...changed.sections.facts!, status: 'stale', staleBecause: 'an answer changed' };
+    const back = undoSetBasis({ ...changed, sections: { ...changed.sections, facts: stale } }, 'facts', before);
+    expect(back.sections.facts?.status).toBe('stale');
+    expect(back.sections.facts?.staleBecause).toBe('an answer changed');
+  });
+
   it('set all undo stays drafted when a paragraph word changed again after it', () => {
     const draft = section('approved', [para('p1', 'One.'), para('p2', 'Two.')]);
     const m = matter(draft);

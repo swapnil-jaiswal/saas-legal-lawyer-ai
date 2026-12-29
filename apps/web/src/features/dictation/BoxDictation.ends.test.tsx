@@ -16,6 +16,19 @@ describe('dictated words that end in a sign', () => {
     expect(insertDictatedText('section 3', 9, 9, '. next').value).toBe('section 3. next')
   })
 
+  it('puts one space between a closed sentence and a new piece that starts with digits', () => {
+    const dated = 'The notice is dated 12.05.2024.'
+    expect(insertDictatedText(dated, dated.length, dated.length, '5 persons signed it').value)
+      .toBe(`${dated} 5 persons signed it`)
+    const section138 = 'Section 138.'
+    expect(insertDictatedText(section138, section138.length, section138.length, '15 days').value)
+      .toBe('Section 138. 15 days')
+    const danda = '138।'
+    expect(insertDictatedText(danda, danda.length, danda.length, '15 दिन').value).toBe('138। 15 दिन')
+    expect(insertDictatedText('5 persons signed it', 0, 0, dated).value).toBe(`${dated} 5 persons signed it`)
+    expect(insertDictatedText('15 days', 0, 0, 'Section 138.').value).toBe('Section 138. 15 days')
+  })
+
   it('puts no space between the sign and a closing sign, a space or a line end', () => {
     expect(insertDictatedText('the claim)', 9, 9, 'is dismissed.').value).toBe('the claim is dismissed.)')
     expect(insertDictatedText('the claim shall pay', 9, 9, 'is dismissed.').value).toBe('the claim is dismissed. shall pay')

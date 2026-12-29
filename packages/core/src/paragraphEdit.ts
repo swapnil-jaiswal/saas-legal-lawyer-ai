@@ -150,6 +150,9 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   const named = (paragraph: Paragraph): boolean => paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
   // Setting the same basis again changes no printed word, so it changes nothing: no approval lapses.
   if (!revision.paragraphs.some((paragraph) => named(paragraph) && paragraph.basis !== basis)) return m;
+  // A stale mark rests on something outside this paragraph (case facts or an answer that changed): choosing a
+  // basis does not make that mark good again, so it stays with its reason.
+  const stale = draft.status === 'stale';
   return {
     ...m,
     sections: {
@@ -157,8 +160,8 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
       [sectionId]: {
         ...draft,
         // The printed verification changed, so the approval lapses exactly as it does when the words change.
-        status: 'drafted',
-        staleBecause: null,
+        status: stale ? 'stale' : 'drafted',
+        staleBecause: stale ? draft.staleBecause : null,
         revisions: draft.revisions.map((other, index) => index !== target ? other : {
           ...other,
           paragraphs: other.paragraphs.map((paragraph) =>
@@ -170,8 +173,6 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
 };
 
 interface StampOptions {
-  /** Paragraphs this change made and Undo removes: left out of the fingerprint altogether. */
-  omit?: ReadonlySet<string>;
   blankText?: ReadonlySet<string>;
   blankBasis?: ReadonlySet<string>;
   blankMark?: ReadonlySet<string>;
@@ -184,7 +185,6 @@ const sectionRestStamp = (draft: SectionDraft, options: StampOptions): string | 
   if (revision === null) return undefined;
   const rows: string[] = [`${revision.rev}/${draft.currentRev}/${draft.revisions.length}`];
   for (const paragraph of revision.paragraphs) {
-    if (options.omit?.has(paragraph.id) === true) continue;
     const text = options.blankText?.has(paragraph.id) === true ? '*' : paragraph.text;
     const basis = options.blankBasis?.has(paragraph.id) === true ? '*' : paragraph.basis ?? '';
     const mark = options.blankMark?.has(paragraph.id) === true ? '*' : `${paragraph.editedBy ?? ''}/${paragraph.editedAt ?? ''}`;
@@ -198,7 +198,7 @@ const stampFor = (draft: SectionDraft, before: ParagraphSnapshot, paragraphId: s
     return sectionRestStamp(draft, { blankBasis: new Set(before.bases.map((entry) => entry.id)) });
   }
   const target = new Set(paragraphId === null ? [] : [paragraphId]);
-  return sectionRestStamp(draft, { omit: new Set((before.added ?? []).map((part) => part.id)), blankText: target, blankMark: target });
+  return sectionRestStamp(draft, { blankText: target, blankMark: target });
 };
 
 /** What Undo needs to put back after a basis change: the paragraph's words, its basis and the section's mark. */
@@ -323,7 +323,8 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   const undone = withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
     .map((candidate) => candidate.id === paragraphId ? restored
-      : otherBases.has(candidate.id) ? { ...candidate, basis: otherBases.get(candidate.id) ?? null } : candidate));
+      : otherBases.has(candidate.id) ? { ...candidate, basis: otherBases.get(candidate.id) ?? null } : candidate),
+  true);
   return withMarkBack(undone, sectionId, before, paragraphId);
 };
 
@@ -338,18 +339,25 @@ export const undoSetBasis = (m: MatterBodyV1, sectionId: SectionId, before: Para
   if (revision === null) return m;
   const byId = new Map(before.bases.map((entry) => [entry.id, entry.basis]));
   const undone = withParagraphs(m, draft, revision, (paragraphs) => paragraphs
-    .map((paragraph) => byId.has(paragraph.id) ? { ...paragraph, basis: byId.get(paragraph.id) ?? null } : paragraph));
+    .map((paragraph) => byId.has(paragraph.id) ? { ...paragraph, basis: byId.get(paragraph.id) ?? null } : paragraph),
+  true);
   return withMarkBack(undone, sectionId, before, null);
 };
 
-// Undo gives the section's mark back only while nothing else in the section changed since the snapshot was taken;
-// otherwise the section stays drafted, to be approved again. A mark that is not 'drafted' now (approved, or made
-// stale, since) is left alone: Undo never takes an approval away or revives an old stale reason.
+// Undo gives the section's mark back only while the section still carries the mark its change left and nothing
+// else in it changed since; otherwise the section stays as it is now, to be approved again. A mark that is not the
+// one the change left (approved again, or made stale since) is left alone: Undo never takes an approval away or
+// drops a stale mark and its reason.
 const withMarkBack = (undone: MatterBodyV1, sectionId: SectionId, before: ParagraphSnapshot,
   paragraphId: string | null): MatterBodyV1 => {
   if (before.sectionStatus === undefined) return undone;
   const section = undone.sections[sectionId];
-  if (section === undefined || section.status !== 'drafted') return undone;
+  if (section === undefined) return undone;
+  // A basis change on a stale section keeps that mark; every other change leaves the section drafted.
+  const keptStale = before.bases !== undefined && before.sectionStatus === 'stale';
+  const leftStatus = keptStale ? 'stale' : 'drafted';
+  const leftReason = keptStale ? before.staleBecause ?? null : null;
+  if (section.status !== leftStatus || (section.staleBecause ?? null) !== leftReason) return undone;
   if (before.sectionRest !== undefined && stampFor(section, before, paragraphId) !== before.sectionRest) return undone;
   return {
     ...undone,
@@ -371,17 +379,17 @@ export const hasAdvocateEdits = (m: MatterBodyV1, sectionId: SectionId): boolean
 export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): boolean =>
   paragraphs.some((paragraph) => paragraph.editedBy === 'advocate');
 
-/** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
+/** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. Undo keeps
+ *  the mark the section carries now (`keepMark`) and lets withMarkBack decide whether the old mark comes back. */
 const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDraft['revisions'][number],
-  edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => ({
+  edit: (paragraphs: Paragraph[]) => Paragraph[], keepMark = false): MatterBodyV1 => ({
   ...m,
   sections: {
     ...m.sections,
     [draft.sectionId]: {
       ...draft,
       // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
-      status: 'drafted',
-      staleBecause: null,
+      ...(keepMark ? {} : { status: 'drafted', staleBecause: null }),
       // Only the revision in force is changed. An older record may hold two revisions with the same number;
       // the later one is the one in force, so the earlier one stays as it was instead of being edited with it.
       revisions: draft.revisions.map((revision) => revision !== target ? revision : {

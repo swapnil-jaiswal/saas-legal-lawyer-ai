@@ -341,6 +341,18 @@ describe('undoEdit', () => {
     expect(back.sections.facts?.revisions[1]?.paragraphs[0]?.text).toBe('The later text.');
   });
 
+  it('stays drafted on undo when a part the edit made was reworded since', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'Alpha stands.')]) });
+    const { matter: split, before } = ok(m, 'facts', 'p1', 'Alpha stands.\n\nBeta is new.');
+    const added = inForce(split, 'facts')[1];
+    expect(added?.text).toBe('Beta is new.');
+    const reworded = ok(split, 'facts', added!.id, 'Gamma was never approved.').matter;
+    const back = undoEdit(reworded, 'facts', 'p1', before);
+    expect(back.sections.facts?.status).toBe('drafted');
+    expect(back.sections.facts?.staleBecause).toBeNull();
+    expect(inForce(back, 'facts').map((p) => p.text)).toEqual(['Alpha stands.', 'Gamma was never approved.']);
+  });
+
   it('returns the matter as it is when the paragraph has gone', () => {
     const m = matter({ facts: section('facts', [para('p1', 'One.')]) });
     const before: ParagraphSnapshot = { text: 'One.', editedBy: undefined, editedAt: undefined };
