@@ -3,6 +3,7 @@
 import type { EntryStep, Stage } from '../../app/stages';
 import { STAGES } from '../../app/stages';
 import { dateInWords } from '@arzi/core/dateWords';
+import { docTypeName } from '../doctype/docTypeName';
 import { labelKeyOf } from './EntrySteps';
 import { useT, useUiLang } from '../../i18n/language';
 import './overview.css';
@@ -25,6 +26,8 @@ export interface DraftOverviewProps {
   factsExist?: boolean;
   continueTo: ContinueTarget;
   onContinue(target: ContinueTarget): void;
+  /** The document type id when the caller has it; the notice wording also recognises the type name. */
+  paper?: string;
 }
 
 // The cause title shows in the header alone (final polish); `title` stays a prop so callers need not change.
@@ -39,11 +42,15 @@ export function DraftOverview({
   factsExist = true,
   continueTo,
   onContinue,
+  paper,
 }: DraftOverviewProps) {
   const t = useT();
   // The date reads in words in the interface language; a value that is not a real date shows no line, as DateWords does.
   const uiLang = useUiLang();
   const nextDateWords = nextDate === null ? null : dateInWords(nextDate, uiLang);
+  // A notice rests on no order, so its empty draft asks for the document and the facts instead.
+  const notice = paper === 'notice_ni_138' || paper === 'notice_tpa_106'
+    || typeName === docTypeName('notice_ni_138', t) || typeName === docTypeName('notice_tpa_106', t);
   const targetLabel = (target: ContinueTarget): string => {
     if (target.kind === 'step') return t(labelKeyOf(target.step));
     const entry = STAGES.find((stage) => stage.id === target.stage);
@@ -53,7 +60,7 @@ export function DraftOverview({
   // facts"; facts drafted but not all checked say so and offer "Review Facts".
   const factsWaiting = !empty && factsExist && continueTo.kind === 'step' && continueTo.step === 'facts';
   const buttonText = continueTo.kind === 'step' && continueTo.step === 'order'
-    ? t('polish_entry.overview.add_order')
+    ? t(notice ? 'polish_entry.overview.add_document' : 'polish_entry.overview.add_order')
     : factsWaiting
       ? t('polish_entry.overview.review_facts')
       : t('stagesix_brief.overview.continue', { target: targetLabel(continueTo) });
@@ -63,7 +70,7 @@ export function DraftOverview({
     <div className="draft-overview form-pane">
       {empty ? (
         <ol className="draft-overview__start">
-          <li>{t('stagesix_brief.overview.empty_order')}</li>
+          <li>{t(notice ? 'stagesix_brief.overview.empty_document' : 'stagesix_brief.overview.empty_order')}</li>
           <li>{t('stagesix_brief.overview.empty_work')}</li>
           <li>{t('stagesix_brief.overview.empty_download')}</li>
         </ol>
