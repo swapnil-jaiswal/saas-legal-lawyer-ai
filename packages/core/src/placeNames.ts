@@ -32,6 +32,12 @@ export const PLACE_NAMES: readonly string[] = [
   'Thiruvananthapuram', 'त्रिवेंद्रम', 'तिरुवनंतपुरम',
   // District towns named in the review beside the capitals: Bikaner (Rajasthan) and Haridwar (Uttarakhand).
   'Bikaner', 'बीकानेर', 'Haridwar', 'हरिद्वार',
+  // Haryana: the National Capital Region cities and the district towns, English and Hindi.
+  'Gurugram', 'Gurgaon', 'गुरुग्राम', 'गुड़गाँव', 'गुड़गांव', 'Faridabad', 'फरीदाबाद', 'Sonipat', 'Sonepat', 'सोनीपत',
+  'Panipat', 'पानीपत', 'Rohtak', 'रोहतक', 'Bahadurgarh', 'बहादुरगढ़', 'Rewari', 'रेवाड़ी', 'Jhajjar', 'झज्जर',
+  'Manesar', 'मानेसर', 'Ambala', 'अंबाला', 'Karnal', 'करनाल', 'Hisar', 'हिसार', 'Sirsa', 'सिरसा', 'Bhiwani', 'भिवानी',
+  'Jind', 'जींद', 'Kaithal', 'कैथल', 'Kurukshetra', 'कुरुक्षेत्र', 'Palwal', 'पलवल', 'Nuh', 'नूह', 'Fatehabad', 'फतेहाबाद',
+  'Mahendragarh', 'महेंद्रगढ़', 'Charkhi Dadri', 'चरखी दादरी', 'Yamunanagar', 'यमुनानगर',
   'अगरतला', 'आइजोल', 'अमरावती', 'बेंगलुरु', 'बेंगलूर', 'बैंगलोर', 'भोपाल', 'भुवनेश्वर', 'चंडीगढ़', 'चेन्नई', 'देहरादून',
   'दिल्ली', 'नई दिल्ली', 'दिसपुर', 'गांधीनगर', 'गंगटोक', 'हैदराबाद', 'इंफाल', 'ईटानगर', 'जयपुर', 'कोहिमा', 'कोलकाता',
   'मुंबई', 'मुम्बई', 'पणजी', 'पटना', 'रायपुर', 'रांची', 'शिलांग', 'शिमला', 'श्रीनगर', 'जम्मू', 'पुदुचेरी', 'पांडिचेरी',

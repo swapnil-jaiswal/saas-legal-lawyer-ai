@@ -68,11 +68,13 @@ export const scrubExportText = (text: string): ScrubResult => {
 
 const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAPE : TOKEN_SHAPE);
 
-// A paragraph of the verification prints without a number. An old draft that links to it in the one exact phrase
-// ("[the|said] [sub-]paragraph[s] {{para:id}} of the verification", Hindi "सत्यापन के अनुच्छेद {{para:id}}") prints
-// "the verification" in place of the whole phrase. In every other sentence only the mark becomes "the verification"
-// (Hindi "सत्यापन"), the id is reported in `unusual` so a note asks the advocate to read that sentence, and the
-// download is not stopped. No determiner is doubled and no raw mark or blank ever prints.
+// A paragraph of the verification prints without a number. An old draft that links to one, alone or in a list
+// joined by commas, "and", "or", "to", "read with", "&" or Hindi "से/या/और/तथा/एवं", prints ONE phrase "the
+// verification" (Hindi "सत्यापन") for the whole list when every mark in it is a verification paragraph. A following
+// "of the verification" or a leading "सत्यापन (के) अनुच्छेद" is part of the phrase, even with no space. A mixed list
+// prints the other paragraphs with their numbers and the verification once ("paragraph 1 and the verification").
+// A sentence this rule cannot put right is left as typed and its marks are reported in `unusual`, so the reference
+// check stops the download with its usual message.
 export interface VerificationRefRewrite { readonly text: string; readonly unusual: readonly string[] }
 // The language of each sentence, so a Hindi name in an English sentence never makes the mark Hindi.
 interface SentenceSpan { readonly from: number; readonly to: number; readonly hindi: boolean }
@@ -83,77 +85,84 @@ const sentenceSpans = (text: string): SentenceSpan[] => {
     const at = text.indexOf(sentence, cursor);
     if (at < 0) continue;
     const to = at + sentence.length;
-    const piece = sentence;
-    const hindi = (piece.match(/[\u0900-\u097F]/gu) ?? []).length > (piece.match(/[A-Za-z]/gu) ?? []).length;
+    const hindi = (sentence.match(/[\u0900-\u097F]/gu) ?? []).length > (sentence.match(/[A-Za-z]/gu) ?? []).length;
     spans.push({ from: at, to, hindi });
     cursor = to;
   }
   return spans;
 };
+const ABBREVIATION_END = /(?:^|[^\p{L}\p{M}])(?:para|paras|paragraphs?|no|nos|sec|ss?|ord|order|rule|rr?|adj|opp|nr|sl|viz|etc|i\.e|e\.g)\.$/iu;
 // True when the phrase opens the text or a sentence, so an English replacement starts with a capital.
 const atSentenceStart = (full: string, offset: number): boolean => {
   const raw = full.slice(0, offset);
   const before = raw.replace(/[\s"'([]+$/u, '');
   if (before === '') return true;
-  // A full stop with no space after it ("para. {{para:v1}}") is an abbreviation, not the end of a sentence.
-  return before !== raw && /[.!?।]["')\]]*$/u.test(before);
+  if (!/[.!?।]["')\]]*$/u.test(before)) return false;
+  // A full stop after an abbreviation ("para. {{para:v1}}") is not the end of a sentence.
+  return !ABBREVIATION_END.test(before) && raw !== before;
 };
-const targetAt = (spans: readonly SentenceSpan[], offset: number, full: string): string => {
-  const span = spans.find((one) => offset >= one.from && offset < one.to);
-  if (span?.hindi === true) return 'सत्यापन';
-  return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
+const PARA_WORD_SRC = 'paragraphs?|paras?\.?|अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ';
+const MARK_SRC = '\\{\\{para:[A-Za-z0-9_-]+\\}\\}';
+const TAIL_SRC = '\\s*of\\s+(?:this|the(?:\\s+(?:said|above|same))?)\\s+verification(?![\\p{L}\\p{M}])';
+const JOIN_SRC = '(?:\\s*,\\s*(?:(?:and|or|to|read\\s+with|या|और|तथा|एवं|से)\\s+)?|\\s+(?:and|or|to|read\\s+with|या|और|तथा|एवं|से)\\s+|\\s*&\\s*)';
+const ITEM_SRC = `(?:(?:a|an|the)\\s+)?(?:said\\s+)?(?:(?:(?:sub|counter)[-\\s]?)?(?:${PARA_WORD_SRC})\\s*)?${MARK_SRC}(?:${TAIL_SRC})?`;
+const LIST_SRC = `${ITEM_SRC}(?:${JOIN_SRC}${ITEM_SRC})*`;
+const TAIL_TEST = new RegExp(TAIL_SRC, 'iu');
+const LEADING_HINDI = new RegExp(`(?<![\\p{L}\\p{M}])(?:(?:इस|उक्त|कथित)\\s+)?सत्यापन\\s*(?:(?:के|का|की)\\s*)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\\s*${LIST_SRC}`, 'gu');
+const LISTED = new RegExp(`(?<![\\p{L}\\p{M}-])${LIST_SRC}`, 'giu');
+const PARA_LEAD = /^(?:(?:a|an|the|said)\s+|(?:(?:sub|counter)[-\s]?))*(?:paragraphs?|paras?\.?|अनुच्छेद|पैरा|पैराग्राफ)(?![\p{L}\p{M}])/iu;
+const HINDI_WORD = /सत्यापन|अनुच्छेद|पैरा|पैराग्राफ/;
+const idsIn = (text: string): string[] =>
+  [...text.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1] ?? '');
+const listedReplacement = (whole: string, offset: number, full: string, hindi: boolean,
+  isVerification: (id: string) => boolean): string | null => {
+  const ids = idsIn(whole);
+  const verification = ids.filter(isVerification);
+  if (verification.length === 0) return null;
+  const leadingHindi = /^(?:(?:इस|उक्त|कथित)\s+)?सत्यापन/.test(whole);
+  const anchored = leadingHindi || PARA_LEAD.test(whole) || TAIL_TEST.test(whole) || ids.length > 1;
+  if (!anchored) return null;
+  const hindiOut = hindi || leadingHindi || HINDI_WORD.test(whole.replace(/\{\{para:[^{}]*\}\}/g, ''));
+  if (verification.length === ids.length) {
+    if (hindiOut) return 'सत्यापन';
+    return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
+  }
+  const others = ids.filter((id) => !isVerification(id)).map((id) => `{{para:${id}}}`);
+  const opener = hindiOut ? 'अनुच्छेद' : (atSentenceStart(full, offset) ? 'Paragraph' : 'paragraph');
+  const join = hindiOut ? 'और' : 'and';
+  const target = hindiOut ? 'सत्यापन' : 'the verification';
+  const determiner = /^(?:a|an|the)\s+/i.exec(whole)?.[0] ?? '';
+  const listed = others.length > 1 ? `${others.slice(0, -1).join(', ')}, ${join} ${others[others.length - 1]}` : (others[0] ?? '');
+  return `${determiner}${opener} ${listed} ${join} ${target}`;
+};
+const rewriteSentence = (sentence: string, hindi: boolean, isVerification: (id: string) => boolean):
+  { readonly text: string; readonly unusual: readonly string[] } => {
+  const apply = (text: string, pattern: RegExp, thai: boolean): string =>
+    text.replace(pattern, (whole: string, offset: number, full: string) => {
+      const next = listedReplacement(whole, offset, full, thai, isVerification);
+      return next === null ? whole : next;
+    });
+  let out = apply(sentence, LEADING_HINDI, true);
+  out = apply(out, LISTED, hindi);
+  out = apply(out, LISTED, hindi);
+  const leftover = idsIn(out).filter(isVerification);
+  if (leftover.length > 0) return { text: sentence, unusual: leftover };
+  return { text: out, unusual: [] };
 };
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
-  // A joined list of paragraphs of the verification ("paragraphs {{v1}} and {{v2}} of the verification") is one phrase
-  // too: every mark in it must be the verification, then the whole list becomes "the verification" (capital at start).
-  let out = text.replace(
-    /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:[A-Za-z0-9_-]+\}\}(?:\s*(?:,\s*(?:and\s+|&\s+)?|and\s+|&\s+)(?:(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+)?\{\{para:[A-Za-z0-9_-]+\}\})+\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
-    (whole: string, offset: number, full: string) => {
-      const ids = [...whole.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1] ?? '');
-      if (!ids.every(isVerification)) return whole;
-      return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
-    });
-  out = out.replace(
-    /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
-    (whole: string, id: string, offset: number, full: string) => (isVerification(id)
-      ? (atSentenceStart(full, offset) ? 'The verification' : 'the verification') : whole));
-  out = out.replace(
-    /(?<![\p{L}\p{M}])(?:(?:इस|उक्त|कथित)\s+)?(सत्यापन)\s+(?:(?:के|का|की)\s+)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\s+\{\{para:([A-Za-z0-9_-]+)\}\}/gu,
-    (whole: string, word: string, id: string) => (isVerification(id) ? word : whole));
   const unusual: string[] = [];
-  // A mark with a verification phrase after it, with no paragraph word before it: the whole phrase becomes the
-  // verification (never "the verification of the verification") and the sentence is reported.
-  {
-    const spans = sentenceSpans(out);
-    out = out.replace(
-      /(?:(?:the\s+said\s+|the\s+|said\s+))?\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
-      (whole: string, id: string, offset: number, full: string) => {
-        if (!isVerification(id)) return whole;
-        if (!unusual.includes(id)) unusual.push(id);
-        return targetAt(spans, offset, full);
-      });
+  const spans = sentenceSpans(text);
+  if (spans.length === 0) return { text, unusual };
+  let out = '';
+  let cursor = 0;
+  for (const span of spans) {
+    out += text.slice(cursor, span.from);
+    const done = rewriteSentence(text.slice(span.from, span.to), span.hindi, isVerification);
+    for (const id of done.unusual) if (!unusual.includes(id)) unusual.push(id);
+    out += done.text;
+    cursor = span.to;
   }
-  // "the mark" with its own determiner directly before it: the determiner is taken too, so no word is doubled.
-  {
-    const spans = sentenceSpans(out);
-    out = out.replace(/(?<![\p{L}\p{M}])(?:the\s+said\s+|the\s+|said\s+)\{\{para:([A-Za-z0-9_-]+)\}\}/giu,
-      (whole: string, id: string, offset: number, full: string) => {
-        if (!isVerification(id)) return whole;
-        if (!unusual.includes(id)) unusual.push(id);
-        return targetAt(spans, offset, full);
-      });
-  }
-  // Any other mark of the verification, even one typed against the word before it: the mark alone is replaced.
-  {
-    const spans = sentenceSpans(out);
-    out = out.replace(/\{\{para:([A-Za-z0-9_-]+)\}\}/g, (whole: string, id: string, offset: number, full: string) => {
-      if (!isVerification(id)) return whole;
-      if (!unusual.includes(id)) unusual.push(id);
-      const before = full[offset - 1] ?? '';
-      const target = targetAt(spans, offset, full);
-      return /[\p{L}\p{M}.,;:!?]/u.test(before) ? ` ${target}` : target;
-    });
-  }
+  out += text.slice(cursor);
   return { text: out, unusual };
 };
 

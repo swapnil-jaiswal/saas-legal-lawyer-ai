@@ -255,20 +255,46 @@ export const counterAffidavitVerificationWarnings = (
     if (partKeys.length === 0) return [];
     textKeys = texts.map((section) => section.key);
   } else return [];
-  const text = textKeys.map((key) => revisionInForce(m.sections[key]))
-    .flatMap((revision) => revision === null ? [] : revision.paragraphs.filter(paragraphPrints).map((paragraph) => paragraph.text))
-    .join('\n');
-  if (text === '') return [];
   const labels = paragraphLabels(m, document, template?.numbering);
+  const clauseParas: { readonly text: string; readonly number: number | null }[] = [];
+  for (const key of textKeys) {
+    const revision = revisionInForce(m.sections[key]);
+    if (revision === null) continue;
+    for (const paragraph of revision.paragraphs) {
+      if (!paragraphPrints(paragraph)) continue;
+      const label = labels.get(paragraph.id);
+      const value = label === undefined ? NaN : Number(asciiDigits(label));
+      clauseParas.push({ text: paragraph.text, number: Number.isSafeInteger(value) && value > 0 ? value : null });
+    }
+  }
+  const text = clauseParas.map((paragraph) => paragraph.text).join('\n');
+  // Where each clause paragraph sits in the joined text (asRead and asciiDigits keep the length), so a mention is
+  // known to be inside the clause's own paragraph.
+  const clauseAt: { readonly hi: number; readonly number: number | null }[] = [];
+  let clauseEnd = 0;
+  for (const paragraph of clauseParas) {
+    clauseEnd += paragraph.text.length;
+    clauseAt.push({ hi: clauseEnd, number: paragraph.number });
+    clauseEnd += 1;
+  }
+  const clauseNumberAt = (index: number): number | null =>
+    clauseAt.find((one) => index < one.hi)?.number ?? null;
+  if (text === '') return [];
   const numbers = partKeys.map((part) => ({ ...part, numbers: printedNumbers(m, part.key, labels) }));
+  const textKeySet = new Set<string>(textKeys);
+  // Printed paragraphs of the body proper (not the clause sections): a clause's own number is never required.
+  const bodyNumbers = new Set(partKeys.filter((part) => !textKeySet.has(part.key))
+    .flatMap((part) => printedNumbers(m, part.key, labels)));
   const preliminary = checked === undefined ? [] : numbers[0]?.numbers ?? [];
   const paraWise = checked === undefined ? [] : numbers[1]?.numbers ?? [];
+  // The sworn sections whose text is the clause are printed paragraphs too: a clause may swear its own paragraph.
   const own = [...new Set(textKeys.flatMap((key) => printedNumbers(m, key, labels)))];
   const all = [...new Set([...numbers.flatMap((part) => part.numbers), ...own])];
   const rules = checked ?? GENERIC;
   const working = asciiDigits(asRead(text));
   // Every mention of the clause is read before judging: the groups of one clause name one list of paragraphs.
-  const pending: { readonly spans: readonly Span[]; readonly allowed: readonly number[]; readonly scope: string }[] = [];
+  const pending: { readonly spans: readonly Span[]; readonly allowed: readonly number[]; readonly scope: string
+    readonly ownClause: number | null }[] = [];
   KEYWORD.lastIndex = 0;
   for (let match = KEYWORD.exec(working); match !== null; match = KEYWORD.exec(working)) {
     const before = working.slice(Math.max(0, match.index - 60), match.index);
@@ -304,30 +330,34 @@ export const counterAffidavitVerificationWarnings = (
       else allowed = picked;
     }
     if (skip || allowed.length === 0) continue;
-    pending.push({ spans: mention.spans, allowed, scope: `${part ?? ''}|${allowed.join(',')}` });
+    pending.push({ spans: mention.spans, allowed, scope: `${part ?? ''}|${allowed.join(',')}`,
+      ownClause: clauseNumberAt(match.index) });
   }
   // One named number or range that does not print is stale. So is a range written from the first paragraph that stops
-  // before the last of the paragraphs it names, in the counter affidavit and the rejoinder affidavit as in the others.
-  const scopes = new Map<string, { allowed: readonly number[]; named: Set<number>; ranged: boolean }>();
+  // before the last of the paragraphs it names: those printed paragraphs are in none of the clause's groups. The
+  // clause's own printed paragraph may be named, and is never required: it is not one of the body's paragraphs.
+  const scopes = new Map<string, { allowed: readonly number[]; named: Set<number>; owned: Set<number>; ranged: boolean }>();
   let stale = false;
   for (const one of pending) {
     if (one.spans.some((span) => !covers(one.allowed, span))) { stale = true; break; }
-    const found = scopes.get(one.scope) ?? { allowed: one.allowed, named: new Set<number>(), ranged: false };
+    const found = scopes.get(one.scope)
+      ?? { allowed: one.allowed, named: new Set<number>(), owned: new Set<number>(), ranged: false };
     for (const span of one.spans) {
       if (span.hi > span.lo) found.ranged = true;
       for (const value of one.allowed) if (value >= span.lo && value <= span.hi) found.named.add(value);
     }
+    if (one.ownClause !== null && !bodyNumbers.has(one.ownClause)) found.owned.add(one.ownClause);
     scopes.set(one.scope, found);
   }
+  // Every other type: a range written from the first paragraph that stops before the last names a list now short.
   if (!stale) {
     for (const [scope, found] of scopes) {
       const last = found.allowed[found.allowed.length - 1];
       const namedMax = Math.max(-1, ...found.allowed.filter((value) => found.named.has(value)));
-      // A range that starts at the first printed paragraph of the whole paper and stops before the last one names a
-      // list now short, in the counter affidavit and the rejoinder affidavit as in the others. A range inside one
-      // part ("पैरा ३-४") is not a list of the whole paper.
-      if (scope.startsWith('|') && found.ranged
+      if (checked !== undefined && scope.startsWith('|') && found.ranged
         && found.named.has(found.allowed[0] ?? -1) && namedMax < (last ?? -1)) { stale = true; break; }
+      if (checked === undefined && found.ranged
+        && found.allowed.some((value) => !found.named.has(value) && !found.owned.has(value))) { stale = true; break; }
     }
   }
   if (!stale) return [];

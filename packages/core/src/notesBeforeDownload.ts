@@ -40,6 +40,7 @@ import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
 import { rewriteVerificationRefs } from './exportRefs'
+import { verificationRefIdsFor } from './buildDocument'
 import { paragraphLabels } from './paragraphLabels'
 import { paragraphPrints } from './paragraphPrints'
 
@@ -625,8 +626,8 @@ const DESCRIPTION_OFFICE = /\bthrough\b|(?<![\p{L}\p{M}])(?:के\s+माध�
 // Road", "Lajpat Nagar"), never as an occupation ("Road contractor").
 // Any place word in a description, English or Hindi. A bare "district" is not one: only a named district counts.
 const DESCRIPTION_WORD = new RegExp('(?<![\\p{L}\\p{M}])(?:' + [
-  'villages?', 'vill\\.?', 'mohalla', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?', 'post\\s+office',
-  'r\\s*/\\s*o\\.?', 'resident\\s+of', 'roads?', 'streets?', 'lanes?', 'tehsil', 'taluka',
+  'villages?', 'vill\\.?', 'mohalla', 'galis?', 'gallis?', 'c\\s*/\\s*o\\.?', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?', 'post\\s+office',
+  'r\\s*/\\s*o\\.?', 'resident\\s+of', 'tehsil', 'taluka',
   'chauraha', 'tiraha', 'purwa', 'kheda', 'kasba', 'qasba', 'katra', 'civil\\s+lines', 'cantt\\.?',
   'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?', 'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'तहसील', 'थाना',
   'चौराहा', 'तिराहा', 'पुरवा', 'खेड़ा', 'कस्बा', 'कटरा', 'सिविल\\s+लाइन्स',
@@ -634,7 +635,7 @@ const DESCRIPTION_WORD = new RegExp('(?<![\\p{L}\\p{M}])(?:' + [
 // A named place: a place word in any case, English or Hindi, with a word or a number beside it ("12, GANDHI ROAD",
 // "12, Gandhi Marg", "Plot 5, River Enclave", "Ram Chowk", "Near Bus Stand", "गांधी मार्ग"). A bare place word
 // ("Road contractor") or a stop word before it ("the road") is no address.
-const NAMED_PLACE_WORD = /(?<![\p{L}\p{M}])(?:roads?|streets?|lanes?|margs?|paths?|nagars?|colon(?:y|ies)|vihars?|enclaves?|chowks?|baza+r?s?|ganjs?|purams?|stands?|houses?|extensions?|मार्ग|रोड|स्ट्रीट|गली|लेन|पथ|रास्ता|नगर|कॉलोनी|विहार|एन्क्लेव|चौक|बाज़ार|बाजार|गंज|पुरम|स्टैंड)(?![\p{L}\p{M}])/giu;
+const NAMED_PLACE_WORD = /(?<![\p{L}\p{M}])(?:roads?|streets?|lanes?|margs?|paths?|nagars?|colon(?:y|ies)|vihars?|enclaves?|chowks?|baza+r?s?|ganjs?|purams?|stands?|houses?|extensions?|sectors?|blocks?|wards?|phases?|pockets?|plots?|मार्ग|रोड|स्ट्रीट|गली|लेन|पथ|रास्ता|नगर|कॉलोनी|विहार|एन्क्लेव|चौक|बाज़ार|बाजार|गंज|पुरम|स्टैंड)(?![\p{L}\p{M}])/giu;
 const NAMED_PLACE_STOP: ReadonlySet<string> = new Set([
   'the', 'a', 'an', 'this', 'that', 'these', 'those', 'there', 'here', 'near', 'at', 'in', 'on', 'of', 'to', 'from',
   'by', 'for', 'and', 'or', 'is', 'are', 'was', 'were', 'be', 'his', 'her', 'their', 'our', 'my', 'its', 'said',
@@ -648,6 +649,7 @@ const hasNamedPlace = (text: string): boolean => {
     if (last !== null && (/\p{N}/u.test(last[0]) || !NAMED_PLACE_STOP.has(last[0].toLowerCase()))) return true;
     const after = text.slice(at + found[0].length);
     if (/^[\s,]*(?:no\.?\s*|number\s*|नं(?:बर)?\.?\s*)?[\p{N}]+/iu.test(after)) return true;
+    if (/^[\s,]*(?:[A-Z](?![\p{L}\p{M}])|[\u0900-\u097F](?![\p{L}\p{M}]))[,.\s]/u.test(after)) return true;
   }
   return false;
 };
@@ -669,15 +671,31 @@ const hasPin = (text: string): boolean => {
 };
 // A place named by where it stands: "Near Zorvan Stand", "Opposite Zorvan Temple", "Behind Zorvan Temple". A relation
 // word before a common word ("Near Relative", "near the temple") is no address.
-const PLACE_RELATION = /(?<![\p{L}\p{M}])(?:near|opposite|behind|beside|adjacent(?:\s+to)?|next\s+to|in\s+front\s+of|across\s+from)\s+(?!(?:the|a|an|his|her|its|their|our|my|this|that|these|those|which|who|and|or|of|to|for|from|is|are|was|were|relative|relatives|kin|officers?|ones?|part(y|ies)|side|future|past|term)\b)[\p{L}][\p{L}\p{M}]*/iu;
+const PLACE_RELATION = /(?<![\p{L}\p{M}])(?:near|opposite|opp\.?|nr\.?|adj\.?|behind|beside|adjacent(?:\s+to)?|next\s+to|in\s+front\s+of|across\s+from)\s+(?!(?:the|a|an|his|her|its|their|our|my|this|that|these|those|which|who|and|or|of|to|for|from|is|are|was|were|relative|relatives|kin|officers?|ones?|part(y|ies)|side|future|past|term)\b)[\p{L}][\p{L}\p{M}]*/iu;
+// The same in Hindi, where the relation follows the place: "शिव मंदिर के सामने, पनकी", "मंदिर के पीछे".
+const PLACE_RELATION_HI = /(?<![\p{L}\p{M}])[\p{L}\p{M}]{2,}\s+(?:के\s+)?(?:सामने|पास|पीछे|बगल|बग़ल|निकट|आगे|दाएँ|बाएँ|दायें|बायें)(?![\p{L}\p{M}])/u;
 // A named district: "District Sitapur", "जिला सीतापुर" — the word with a name after it, never a body or an office
 // ("District Panchayat", "District Basic Education Officer") and never a post office word before a degree.
 const DISTRICT_NAMED = /(?<![\p{L}\p{M}])(?:district|distt\.?|जिला)\s+(?!(?:panchayat|पंचायत|basic|बेसिक|education|शिक्षा|officer|अधिकारी|magistrate|मजिस्ट्रेट|judge|न्यायाधीश|sessions?|सत्र|collector|कलेक्टर|police|पुलिस|court|न्यायालय|board|बोर्ड|council|परिषद|hospital|अस्पताल|jail|जेल|development|विकास|rural|ग्रामीण|urban|शहरी|bank|banking|cooperative|co-operative|सहकारी|बैंक|सहकारिता|कोऑपरेटिव|the|of|and)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}]*/iu;
 const POST_NAMED = /(?<![\p{L}\p{M}])पोस्ट\s+(?!ग्रेजुएशन|ग्रेजुएट|स्नातक|डॉक्टरेट|डॉक्टोरेट|पीएचडी|पी\.एच\.डी|परास्नातक|स्नातकोत्तर|डिग्री)/u;
+// A number that is a house or plot number, never an age, a year, a pension or an enrolment number.
+const NUMBER_NOT_ADDRESS_BEFORE = /(?:aged?|age|आयु|उम्र|उमर|enrolled|pension|पेंशन|employee|emp\.?|account|phone|mobile|mob\.?|no\.?|number|संख्या|क्रमांक)\s*\.?\s*[^\p{N}]{0,12}$/iu;
+const NUMBER_NOT_ADDRESS_AFTER = /^\s*(?:years?|yrs?\.?|वर्ष|साल|months?|माह|महीने|days?|दिन)(?![\p{L}\p{M}])/iu;
+const hasAddressNumber = (text: string): boolean => {
+  for (const found of text.matchAll(/\p{N}+/gu)) {
+    const at = found.index ?? 0;
+    const before = text.slice(Math.max(0, at - 24), at);
+    const after = text.slice(at + found[0].length);
+    if (NUMBER_NOT_ADDRESS_BEFORE.test(before) || NUMBER_NOT_ADDRESS_AFTER.test(after)) continue;
+    return true;
+  }
+  return false;
+};
 const descriptionNamesPlace = (description: string): boolean => description !== '' && (
   DESCRIPTION_OFFICE.test(description) || hasNamedPlace(description) || DESCRIPTION_KNOWN.test(description)
   || DISTRICT_NAMED.test(description) || POST_NAMED.test(description) || PLACE_RELATION.test(description)
-  || hasPin(description) || DESCRIPTION_WORD.test(description) || /\p{N}/u.test(description));
+  || PLACE_RELATION_HI.test(description)
+  || hasPin(description) || DESCRIPTION_WORD.test(description) || hasAddressNumber(description));
 
 const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {
@@ -829,10 +847,8 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
 const verificationRefNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {
   if (template === null) return []
-  const revision = revisionInForce(m.sections.verification)
-  if (revision === null) return []
   const labels = paragraphLabels(m, document, template.numbering)
-  const ids = new Set(revision.paragraphs.filter((p) => paragraphPrints(p) && !labels.has(p.id)).map((p) => p.id))
+  const ids = verificationRefIdsFor(m, document, labels)
   if (ids.size === 0) return []
   const out: Draft[] = []
   for (const place of placesOf(printed)) {

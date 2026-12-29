@@ -14,7 +14,7 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders, resolveExportRefs, rewriteVerificationRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  verificationPrints } from './buildDocument';
+  verificationPrints, verificationRefIdsFor } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
@@ -422,17 +422,15 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
   const counts = new Map<string, number>();
   // A paragraph of the verification prints without a number. A link to one in a usual sentence prints the clause's
   // name; any other sentence blocks the download and names the paragraph to reword.
-  const verificationIds = new Set<string>();
-  const verificationRevision = revisionInForce(m.sections.verification);
-  if (verificationRevision !== null) {
-    for (const paragraph of verificationRevision.paragraphs) {
-      if (paragraphPrints(paragraph) && !labels.has(paragraph.id)) verificationIds.add(paragraph.id);
-    }
-  }
+  const verificationIds = verificationRefIdsFor(m, document, labels);
   const unreworded: string[] = [];
   let blocking = false;
   for (const one of printed) {
     const rewritten = rewriteVerificationRefs(asRead(one.text), (id) => verificationIds.has(id));
+    if (rewritten.unusual.length > 0) {
+      blocking = true;
+      if (!unreworded.includes(one.place)) unreworded.push(one.place);
+    }
     for (const id of refIdsIn(rewritten.text)) {
       // A verification paragraph is unnumbered by design: its link is judged by the usual-sentence rule above.
       if (labels.has(id) || verificationIds.has(id)) continue;

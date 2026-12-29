@@ -191,6 +191,26 @@ export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinitio
   return closingVerificationClause(m, definition, key, labelOf) !== null;
 };
 
+// The unnumbered paragraphs of the verification this document's layout prints: the ids an old draft's link to the
+// verification names. Empty when this document prints no verification clause, so nothing is rewritten in a paper
+// whose layout has no verification block (an appeal, a notice, a miscellaneous application).
+export const verificationRefIdsFor = (m: MatterBodyV1, document: DocumentId,
+  labels: ReadonlyMap<string, string>): Set<string> => {
+  const ids = new Set<string>();
+  const definition = definitionFor(document);
+  if (definition === null) return ids;
+  const labelOf = (paragraph: Paragraph): string | null => labels.get(paragraph.id) ?? null;
+  const prints = resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'verification_block'
+    && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf));
+  if (!prints) return ids;
+  const revision = revisionInForce(m.sections.verification);
+  if (revision === null) return ids;
+  for (const paragraph of revision.paragraphs) {
+    if (paragraphPrints(paragraph) && !labels.has(paragraph.id)) ids.add(paragraph.id);
+  }
+  return ids;
+};
+
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
@@ -403,13 +423,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     ? i.labels
     : new Map([...i.labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
   // The verification's paragraphs print without a number; an old draft's link to one of them prints the clause.
-  const verificationRefIds = new Set<string>();
-  const verificationRevision = revisionInForce(m.sections.verification);
-  if (verificationRevision !== null) {
-    for (const paragraph of verificationRevision.paragraphs) {
-      if (paragraphPrints(paragraph) && !labels.has(paragraph.id)) verificationRefIds.add(paragraph.id);
-    }
-  }
+  const verificationRefIds = verificationRefIdsFor(m, i.document, labels);
 
   if (i.usedFallback) warnings.push({ code: 'template_fallback', detail: null });
   if (i.unconfirmed.length > 0) warnings.push({ code: 'template_unconfirmed', detail: null });

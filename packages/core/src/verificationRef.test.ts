@@ -111,14 +111,16 @@ describe('a reference to the verification paragraph of an old draft', () => {
     }
   })
 
-  it('in every other sentence the mark alone becomes the verification, with a note, and the download is not stopped', () => {
+  it('a sentence the rule puts right prints the verification with no note and no block', () => {
     const cases: readonly (readonly [string, string])[] = [
-      ['As sworn in paragraph {{para:v1}} above.', 'As sworn in paragraph the verification above.'],
-      ['The paragraph {{para:v1}} says so.', 'The paragraph the verification says so.'],
-      ['See para.{{para:v1}} above.', 'See para. the verification above.'],
+      ['As sworn in paragraph {{para:v1}} above.', 'As sworn in the verification above.'],
+      ['The paragraph {{para:v1}} says so.', 'The verification says so.'],
+      ['See para.{{para:v1}} above.', 'See the verification above.'],
       ['As sworn in paragraph {{para:v1}} above, the deponent राम said.',
-        'As sworn in paragraph the verification above, the deponent राम said.'],
+        'As sworn in the verification above, the deponent राम said.'],
       ['See {{para:v1}} of the verification.', 'See the verification.'],
+      ['The facts are as stated in para. {{para:v1}} above.',
+        'The facts are as stated in the verification above.'],
     ]
     for (const [reply, expected] of cases) {
       const m = matter(reply)
@@ -130,17 +132,20 @@ describe('a reference to the verification paragraph of an old draft', () => {
       expect(g.items.find((one) => one.id === 'refs_missing')?.status, reply).not.toBe('block')
       expect(g.blockedBy, reply).not.toContain('refs_missing')
       const notes = notesBeforeDownload({ matter: m, document: 'counter_affidavit', template: tpl() })
-      expect(notes.some((one) => one.kind === 'verification_reference'), reply).toBe(true)
+      expect(notes.some((one) => one.kind === 'verification_reference'), reply).toBe(false)
     }
   })
 
-  it('in an unusual Hindi sentence the mark alone becomes सत्यापन, never a block', () => {
-    const m = matter('सत्यापन अनुच्छेद संख्या {{para:v1}} देखें।')
-    const built = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
-    expect(built).toContain('सत्यापन अनुच्छेद संख्या सत्यापन')
-    expect(built).not.toContain('{{para:')
-    expect(built).not.toContain('the verification')
-    expect(gate(m).blockedBy).not.toContain('refs_missing')
+  it('a sentence the rule cannot put right is left as typed and the reference check blocks the download', () => {
+    for (const reply of ['See {{para:v1}} above.', 'Zorvan Quillfeather Limited का {{para:v1}} देखें।']) {
+      const m = matter(reply)
+      const g = gate(m)
+      expect(g.blockedBy, reply).toContain('refs_missing')
+      const item = g.items.find((one) => one.id === 'refs_missing')
+      expect(item?.status, reply).toBe('block')
+      const text = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
+      expect(text, reply).not.toContain('the verification above')
+    }
   })
 
   it('starts the sentence with a capital when the whole phrase opens it', () => {
@@ -178,7 +183,7 @@ describe('a reference to the verification paragraph of an old draft', () => {
   it('replaces every mark in a mixed text, never half leaving one as typed', () => {
     const m = matter('As sworn in paragraph {{para:v1}} of the verification and see paragraph {{para:v1}} above.')
     const built = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
-    expect(built).toContain('As sworn in the verification and see paragraph the verification above.')
+    expect(built).toContain('As sworn in the verification and see the verification above.')
     expect(built).not.toContain('{{para:')
   })
 })
