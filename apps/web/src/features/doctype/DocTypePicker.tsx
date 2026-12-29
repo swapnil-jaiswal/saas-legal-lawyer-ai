@@ -4,19 +4,20 @@
 // confirmed and one that is still a placeholder look different without any code change here.
 import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
+import type { DocFamily } from '@arzi/core/doctype';
 import type { DocTypePickerProps } from '../../contractNext';
 import { docTypeName } from './docTypeName';
 
 // The headings of the paper list, in the order they are read, and the definition families under each. A heading
 // with no paper of its family in the given choices is left out.
-const GROUPS: readonly { labelKey: string; families: readonly string[] }[] = [
-  { labelKey: 'doctype.group.petitions_and_suits', families: ['petition', 'suit'] },
+const GROUPS: readonly { labelKey: string; families: readonly DocFamily[] }[] = [
+  { labelKey: 'doctype.group.petitions_and_suits', families: ['petition'] },
   { labelKey: 'doctype.group.applications', families: ['application'] },
   { labelKey: 'doctype.group.appeals', families: ['appeal'] },
   { labelKey: 'doctype.group.affidavits_and_replies', families: ['affidavit', 'pleading'] },
   { labelKey: 'doctype.group.notices', families: ['notice'] },
 ];
-const GROUPED_FAMILIES: ReadonlySet<string> = new Set(GROUPS.flatMap((group) => group.families));
+const GROUPED_FAMILIES: ReadonlySet<string> = new Set<string>(GROUPS.flatMap((group) => group.families));
 
 const styles = {
   box: { boxSizing: 'border-box', maxWidth: '100%' },
@@ -35,7 +36,7 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
   const unconfirmed = choices.some((choice) => !choice.confirmed);
   const groups = GROUPS.map((group) => ({
     ...group,
-    choices: choices.filter((choice) => group.families.includes(choice.family)),
+    choices: choices.filter((choice) => (group.families as readonly string[]).includes(choice.family)),
   })).filter((group) => group.choices.length > 0);
   const ungrouped = choices.filter((choice) => !GROUPED_FAMILIES.has(choice.family));
 
