@@ -433,6 +433,13 @@ function keepPlan(doc: CaseDocument): KeepPlan {
       keep(blocks, before);
       continue;
     }
+    // A paper that prints its own title heading has it in a section of its own. The template's UNDER line follows
+    // that heading and leads into the first drafted text of the next section, so it keeps with that text too.
+    if (section.part === null && section.sectionId === null && blocks.some((block) => block.kind === 'heading')) {
+      const lastBlock = blocks[blocks.length - 1];
+      if (lastBlock !== undefined && lastBlock.kind === 'paragraph' && lastBlock.bookmark === null) lead.add(lastBlock);
+      continue;
+    }
     if (last === undefined || (last.kind !== 'paragraph' && last.kind !== 'heading')) continue;
     // Walk back over the template lines that close the section; the matter's own paragraph stops the walk. A heading of
     // the template inside the closing run is one of its lines: a titled signature — the place, the date, a heading of
