@@ -38,3 +38,11 @@ describe('a second reading of the facts', () => {
     expect(next.facts.map((row) => row.id)).toEqual(['f2']);
   });
 });
+
+describe('a second reading after the calendar date was chosen', () => {
+  it('does not list the row again', () => {
+    const chosen = body([], [day('c1', 'Order served', { date: '2019-03-01', dateText: 'on or about March 2019' })]);
+    const next = reread(chosen, [], [day('c2', 'Order served', { date: null, dateText: 'on or about March 2019' })]);
+    expect(next.chronology.map((row) => row.id)).toEqual(['c1']);
+  });
+});

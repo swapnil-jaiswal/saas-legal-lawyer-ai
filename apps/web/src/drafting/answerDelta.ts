@@ -55,7 +55,8 @@ const sameWords = (text: string | null | undefined): string => (text ?? '').norm
 
 const factKey = (fact: Fact): string => JSON.stringify([fact.source, sameWords(fact.text)]);
 const entryKey = (entry: ChronologyEntry): string =>
-  JSON.stringify([entry.date, sameWords(entry.dateText), sameWords(entry.event)]);
+  // Not the calendar date: a reading works it out from the written words, and the advocate may have chosen one since.
+  JSON.stringify([sameWords(entry.dateText), sameWords(entry.event)]);
 
 /**
  * The rows that say something no row of `before` says, each once. A second reading of the same facts brings the same
