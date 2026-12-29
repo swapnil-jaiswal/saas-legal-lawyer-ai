@@ -181,7 +181,7 @@ describe('counter affidavit paper', () => {
     expect(titleAt).toBeLessThan(oathAt)
     const labels = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => b.kind === 'paragraph' && b.label !== null ? [b.label] : [])
-    expect(labels).toEqual(['1', '2', '3', '4', '1'])
+    expect(labels).toEqual(['1.', '2.', '3.', '4.', '1.'])
     expect(order).toContain('affidavit_opening')
   })
 

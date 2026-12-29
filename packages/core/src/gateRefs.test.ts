@@ -89,9 +89,9 @@ describe('a broken paragraph reference', () => {
       const printed = doc.sections.flatMap((s) => s.blocks)
         .flatMap((b) => (b.kind === 'paragraph' && b.label !== null
           ? [`${b.label}:${b.runs.map((r) => r.text).join('')}`] : []))
-      expect(printed).toContain('1:Invented first paragraph.')
-      expect(printed).toContain('2:Invented third paragraph.')
-      expect(printed).toContain('3:See __________ and 2.')
+      expect(printed).toContain('1.:Invented first paragraph.')
+      expect(printed).toContain('2.:Invented third paragraph.')
+      expect(printed).toContain('3.:See __________ and 2.')
     }
   })
 })
