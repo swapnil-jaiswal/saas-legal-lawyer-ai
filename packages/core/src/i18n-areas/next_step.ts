@@ -1,0 +1,28 @@
+// Interface words of the one line "what to do next" (nextStep). Every key holds English and Hindi.
+// The Hindi is a proposal and waits for a check by a practising advocate before release.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const nextStepWords: UiCatalogue = {
+  'next_step.petitioner': { en: 'Next: name the petitioner', hi: 'आगे: याचिकाकर्ता का नाम लिखें' }, // translator: check
+  'next_step.respondent': { en: 'Next: name the respondent', hi: 'आगे: प्रत्यर्थी का नाम लिखें' }, // translator: check
+  'next_step.order': { en: 'Next: give the order and the facts', hi: 'आगे: आदेश और तथ्य दीजिए' }, // translator: check
+  'next_step.facts_one': { en: 'Next: check {n} fact', hi: 'आगे: {n} तथ्य जाँचें' }, // translator: check
+  'next_step.facts_many': { en: 'Next: check {n} facts', hi: 'आगे: {n} तथ्य जाँचें' }, // translator: check
+  'next_step.dates_one': { en: 'Next: check {n} date', hi: 'आगे: {n} तिथि जाँचें' }, // translator: check
+  'next_step.dates_many': { en: 'Next: check {n} dates', hi: 'आगे: {n} तिथियाँ जाँचें' }, // translator: check
+  'next_step.review': { en: 'Next: look again at {name}', hi: 'आगे: {name} फिर देखें' }, // translator: check
+  'next_step.questions_one': { en: 'Next: answer {n} question that stops the paper', hi: 'आगे: कागज़ रोकने वाला {n} प्रश्न हल करें' }, // translator: check
+  'next_step.questions_many': { en: 'Next: answer {n} questions that stop the paper', hi: 'आगे: कागज़ रोकने वाले {n} प्रश्न हल करें' }, // translator: check
+  'next_step.section': { en: 'Next: draft the {name}', hi: 'आगे: {name} तैयार करें' }, // translator: check
+  'next_step.basis_one': { en: 'Next: choose the basis for paragraph {paras}', hi: 'आगे: अनुच्छेद {paras} का आधार चुनें' }, // translator: check
+  'next_step.basis_many': { en: 'Next: choose the basis for paragraphs {paras}', hi: 'आगे: अनुच्छेद {paras} के आधार चुनें' }, // translator: check
+  'next_step.blocked_one': { en: 'Next: fix {n} thing that stops the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बात ठीक करें' }, // translator: check
+  'next_step.blocked_many': { en: 'Next: fix {n} things that stop the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बातें ठीक करें' }, // translator: check
+  'next_step.download': { en: 'Next: download the Word file', hi: 'आगे: Word फ़ाइल डाउनलोड करें' }, // translator: check
+  'next_step.nothing': { en: 'Nothing left to do.', hi: 'अब कुछ बाकी नहीं है।' }, // translator: check
+  'next_step.nothing_last': { en: 'Nothing left to do. Last download {date}', hi: 'अब कुछ बाकी नहीं है। पिछला डाउनलोड {date}' }, // translator: check
+  'next_step.saved_today': { en: 'Saved today, {time}.', hi: 'आज {time} बजे सहेजा गया।' }, // translator: check
+  'next_step.saved_yesterday': { en: 'Saved yesterday, {time}.', hi: 'कल {time} बजे सहेजा गया।' }, // translator: check
+  'next_step.saved_on': { en: 'Saved on {date}, {time}.', hi: '{date} को {time} बजे सहेजा गया।' }, // translator: check
+  'next_step.sample': { en: 'Sample', hi: 'नमूना' }, // translator: check
+}
