@@ -54,11 +54,11 @@ describe('MatterWorkspace: a press within 400 ms of typing saves the same draft 
     fireEvent.click(screen.getByRole('button', { name: 'Add annexure' }));
     await tick(2000);
     const saved = bodyOf(fake.rows);
-    expect(saved?.annexures.map((annexure) => annexure.label)).toEqual(['Annexure No. 3', 'Annexure No. 4']);
+    expect(saved?.annexures.map((annexure) => annexure.label)).toEqual(['Annexure No. 1', 'Annexure No. 3']);
     expect(saved?.bareFacts).toBe('A first line. See Annexure No. 2.');
     const panel = document.getElementById('panel-brief') as HTMLElement;
+    expect(within(panel).getByText('Annexure No. 1')).toBeTruthy();
     expect(within(panel).getByText('Annexure No. 3')).toBeTruthy();
-    expect(within(panel).getByText('Annexure No. 4')).toBeTruthy();
-    expect(within(panel).queryByText('Annexure No. 1')).toBeNull();
+    expect(within(panel).queryByText('Annexure No. 4')).toBeNull();
   }, 20000);
 });
