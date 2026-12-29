@@ -195,13 +195,15 @@ describe('the bail application contract used to write the model drafting instruc
   it('keeps its section keys in order and sends every question in order with Yes and No for a yes/no answer', () => {
     const d = definition()
     expect(d.sections.map((s) => s.key)).toEqual(['application', 'application_prayer', 'application_affidavit'])
-    const answers: Record<string, string | boolean> = { before_arrest: true }
+    const answers: Record<string, string | boolean> = {}
     for (const q of d.questions) if (q.key !== 'before_arrest') answers[q.key] = `Invented ${q.key} answer.`
     answers.filed_under = ''
-    expect(docAnswerLines(d, answers)).toEqual(d.questions.filter((q) => q.key !== 'filed_under').map((q) => ({
-      question: q.label,
-      answer: q.key === 'before_arrest' ? 'Yes' : `Invented ${q.key} answer.`,
-    })))
+    for (const [before_arrest, word] of [[true, 'Yes'], [false, 'No']] as const) {
+      expect(docAnswerLines(d, { ...answers, before_arrest })).toEqual(d.questions.filter((q) => q.key !== 'filed_under').map((q) => ({
+        question: q.label,
+        answer: q.key === 'before_arrest' ? word : `Invented ${q.key} answer.`,
+      })))
+    }
   })
 
   it('keeps every table heading and answer row, with the label printed in each language, in order', () => {
@@ -234,6 +236,25 @@ describe('the bail application contract used to write the model drafting instruc
       ['answer', 'warrant_issued', 'Whether any non-bailable warrant was issued', 'क्या कोई अजमानतीय वारंट जारी हुआ था'],
       ['answer', 'proclaimed', 'Whether declared a proclaimed offender', 'क्या उद्घोषित अपराधी घोषित किया गया था'],
     ])
+    // A Hindi draft prints each row's Hindi label, not its English one.
+    let n = 0
+    const m: MatterBodyV1 = { ...filled(), draftLanguage: 'hi' }
+    const doc = buildCaseDocument({
+      matter: m, document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
+      labels: new Map(), now: NOW, newId: () => `id-${++n}`,
+      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    }, {
+      refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
+      part: () => ({ blocks: [], warnings: [] }),
+      indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
+    })
+    const table = doc.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table')
+    if (table === undefined || table.kind !== 'table') throw new Error('no table')
+    const labels = table.rows.map((row) => {
+      const cell = row.cells[0]
+      return cell !== undefined && 'text' in cell.value ? cell.value.text : ''
+    })
+    expect(labels).toEqual(BAIL_TABLE.rows.map((row) => row.labelHi))
   })
 
   it('prints the edit the advocate makes to any table answer, and a blank where that answer is cleared', () => {
