@@ -12,6 +12,9 @@ export const design6PWords: UiCatalogue = {
   'stagesix_paper.not_drafted_yet': { en: 'Not drafted yet', hi: 'अभी तैयार नहीं' },
   'stagesix_paper.status_drafted': { en: 'Drafted', hi: 'तैयार' },
   'stagesix_paper.status_not_drafted': { en: 'Not drafted', hi: 'तैयार नहीं' },
+  // A part the app builds itself (cause title, list of dates) is filled from the Brief, never "Not drafted".
+  // translator: check
+  'stagesix_paper.filled_from_brief': { en: 'Filled from the Brief', hi: 'सार से भरा जाता है' },
   'stagesix_paper.edit_paragraph': { en: 'Edit paragraph', hi: 'अनुच्छेद संपादित करें' },
   'stagesix_paper.edit_paragraph_named': { en: 'Edit paragraph {label}', hi: 'अनुच्छेद {label} संपादित करें' },
   'stagesix_paper.code_section_note': {

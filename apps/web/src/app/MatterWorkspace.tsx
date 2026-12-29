@@ -3648,6 +3648,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       requestReveal();
     });
   }, [guard, setStage, requestReveal]);
+  // The link on a part the app builds itself (cause title, list of dates): opens the Brief step it is filled from.
+  const openBriefStep = useCallback((next: EntryStep): void => {
+    guard(() => {
+      setStage('brief');
+      setStep(next);
+      requestReveal();
+    });
+  }, [guard, setStage, requestReveal]);
   const openQuestionsInDraft = useCallback((): void => {
     guard(() => {
       setQuestionsOpen(true);
@@ -4057,6 +4065,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               returnTo={focusParagraph}
               onReturnUsed={onPaperReturnUsed}
               onAddDates={openFacts}
+              onOpenBriefStep={openBriefStep}
               onApprove={(sectionId) => onApproveSection(sectionId as Parameters<typeof onApproveSection>[0])}
               onSetBasis={(sectionId, paragraphId, basis) =>
                 onSetBasis(sectionId as Parameters<typeof onSetBasis>[0], paragraphId, basis)}

@@ -54,8 +54,10 @@ export const labelKeyOf = (id: EntryStep): string =>
 
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
 const NEEDED: readonly EntryStep[] = ['parties', 'order', 'facts'];
-/** Steps a draft does without; until done the rail says "Optional". */
+/** Steps a draft does without; until done the rail says "Optional". Questions carries its own word below. */
 export const OPTIONAL: readonly EntryStep[] = ['questions', 'annexures', 'diary'];
+/** Steps not needed to draft but to check before filing: delay or another remedy can defeat a writ. */
+const CHECK_BEFORE_FILING: readonly EntryStep[] = ['questions'];
 /** Steps the Word file needs; until done the rail says "Needed for the Word file". */
 const WORD_FILE: readonly EntryStep[] = ['court'];
 
@@ -91,6 +93,7 @@ export const railStatusOf = (id: EntryStep, status: StepStatus): StepStatus | nu
   if (id === 'overview') return null;
   if (status.kind === 'done' || status.kind === 'attention') return status;
   if (NEEDED.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
+  if (CHECK_BEFORE_FILING.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.check_before_filing' };
   if (OPTIONAL.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.optional' };
   if (WORD_FILE.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.word_file' };
   return null;

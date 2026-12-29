@@ -244,14 +244,16 @@ describe('EntrySteps on a wide screen', () => {
     expect(folds).toEqual(ENTRY_STEPS.map((entry) => `step-${entry.id}`));
   });
 
-  it('marks Questions about the case Optional and Court and counsel Needed for the Word file, on the heading too', () => {
+  it('marks Questions about the case as to check before filing and Court and counsel Needed for the Word file, on the heading too', () => {
     render(<Harness wide onFinish={vi.fn()} initial="questions" />);
     const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
-    expect(within(rail).getByRole('button', { name: /Questions about the case/ })).toHaveAccessibleName(/Optional/);
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ }))
+      .toHaveAccessibleName(/Not needed to draft; check before filing/);
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ })).not.toHaveAccessibleName(/Optional/);
     expect(within(rail).getByRole('button', { name: /Court and counsel/ })).toHaveAccessibleName(/Needed for the Word file/);
     // The heading over each pane carries the same word, so a reader hears it where the eyes see it.
     expect(document.getElementById('step-questions-heading')).toHaveTextContent('Questions about the case');
-    expect(document.getElementById('step-questions-heading')).toHaveTextContent('Optional');
+    expect(document.getElementById('step-questions-heading')).toHaveTextContent('Not needed to draft; check before filing');
     expect(document.getElementById('step-court-heading')).toHaveTextContent('Needed for the Word file');
   });
 

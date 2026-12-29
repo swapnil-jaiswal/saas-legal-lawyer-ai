@@ -34,7 +34,7 @@ import { revisionInForce } from '@arzi/core/sections';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
-import type { DraftView } from '../../app/stages';
+import type { DraftView, EntryStep } from '../../app/stages';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
@@ -162,6 +162,11 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   onView?(next: DraftView): void;
   /** On a phone, the way from the outline sheet to the cited authorities ("View citations"); absent, no link. */
   onViewCitations?(): void;
+  /**
+   * The Brief step a part the app builds itself (cause title, list of dates) is filled from: the link on an empty
+   * code-built section opens that step in the Brief stage. Absent: the section names its source without a link.
+   */
+  onOpenBriefStep?(step: EntryStep): void;
 }
 
 /** The note "Reading view, not the final Word layout" at the foot of the outline sheet (piece L, item 4). */
@@ -267,8 +272,15 @@ const jumpToSection = (root: HTMLElement | null, sectionId: string): void => {
   target.focus({ preventScroll: true });
 };
 
-const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string => {
-  if (!hasText) return 'stagesix_paper.status_not_drafted';
+/** Where an automatic part is filled from in the Brief: the step and the label of the link to it. */
+const BRIEF_PLACE: Readonly<Record<string, { step: EntryStep; labelKey: string }>> = {
+  cause_title: { step: 'parties', labelKey: 'stagesix_brief.step.parties' },
+  list_of_dates: { step: 'facts', labelKey: 'polish_entry.step.facts' },
+};
+
+const statusKey = (spec: SectionSpec, draft: SectionDraft | undefined, hasText: boolean): string => {
+  // A part the app builds itself is filled from the Brief when the file is made, never drafted by the model.
+  if (!hasText) return spec.source === 'code' ? 'stagesix_paper.filled_from_brief' : 'stagesix_paper.status_not_drafted';
   if (draft?.status === 'approved') return 'sections.approved';
   if (draft?.status === 'stale') return 'sections.stale';
   return 'stagesix_paper.status_drafted';
@@ -278,7 +290,7 @@ export function PaperSheet({
   catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
   onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
-  view, onView, onViewCitations,
+  view, onView, onViewCitations, onOpenBriefStep,
 }: PaperSheetProps) {
   const t = useT();
   // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
@@ -416,7 +428,7 @@ export function PaperSheet({
                 {/* Round 2, item 13: a drafted or approved row carries the tick and the done words, as on the Brief rail. */}
                 <span className={hasText ? 'paper-sheet__outline-status paper-sheet__outline-status--done' : 'paper-sheet__outline-status'}>
                   {hasText ? <Icon name="circle-check" size={16} /> : null}
-                  {t(statusKey(sections[spec.id], hasText))}
+                  {t(statusKey(spec, sections[spec.id], hasText))}
                 </span>
               </button>
             </li>
@@ -471,6 +483,8 @@ export function PaperSheet({
           const paragraphs = current === null ? []
             : current.paragraphs.filter((p) => p.text.trim() !== '' || isEditing(spec.id, p.id));
           const title = titleInLang(t, spec.title);
+          // The place a part the app builds itself is filled from, in the Brief (the link on its empty section).
+          const briefPlace = BRIEF_PLACE[spec.id];
           // An empty model-built section is one 56 px row: its name and state on the left, the way to draft it on
           // the right. No heading and no short rule, so drafted prose keeps the weight on the page.
           if (paragraphs.length === 0 && spec.source === 'model') {
@@ -553,7 +567,19 @@ export function PaperSheet({
             <section key={spec.id} className="paper-sheet__section" aria-label={title} data-paper-section={spec.id}>
               <h2 className="paper-sheet__heading" data-return-section={spec.id}>{title}</h2>
               {paragraphs.length === 0 ? (
-                <p className="paper-sheet__empty">{t('stagesix_paper.code_section_note')}</p>
+                <p className="paper-sheet__empty">
+                  <span>{t('stagesix_paper.filled_from_brief')}</span>
+                  {onOpenBriefStep === undefined || briefPlace === undefined ? null : (
+                    <>
+                      {' '}
+                      <button type="button" className="paper-sheet__draft paper-sheet__link"
+                        style={{ minHeight: 'var(--tap-target, 44px)' }}
+                        onClick={() => onOpenBriefStep(briefPlace.step)}>
+                        {t(briefPlace.labelKey)}
+                      </button>
+                    </>
+                  )}
+                </p>
               ) : paragraphs.map((paragraph) => {
                 const label = labels.get(paragraph.id);
                 const basis = asksBasis ? (
