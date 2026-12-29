@@ -10,7 +10,7 @@ import type { OneSignIn } from '../contractAuth';
 import { App } from './App';
 import { createApprovalStore } from './approval';
 import { createSyncSession } from './syncSession';
-import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStore, meOk, record, sessionA, settle } from './appFakes';
+import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStore, meOk, record, sessionA, sessionB, settle } from './appFakes';
 
 afterEach(() => { cleanup(); localStorage.clear(); window.location.hash = ''; });
 
@@ -28,7 +28,8 @@ const open = (o: { granted?: boolean; rows?: DraftRecord[] } = {}) => {
   const email = deferred<string>();
   const run = deferred<void>();
   const fake = fakeStore(o.rows ?? []);
-  const base = fakeAuth(sessionA).auth;
+  const google = fakeAuth(sessionA);
+  const base = google.auth;
   const auth: OneSignIn = {
     ...base,
     mode: () => 'redirect',
@@ -73,6 +74,8 @@ const open = (o: { granted?: boolean; rows?: DraftRecord[] } = {}) => {
   );
   const answer = async (step: () => void) => { await act(async () => { step(); await settle(); }); };
   return {
+    signOut: () => answer(() => google.emit(null)),
+    signInAgain: () => answer(() => google.emit(sessionB)),
     answerEmail: () => answer(() => email.resolve(sessionA.email)),
     refuse: (error: unknown) => answer(() => email.reject(error)),
     finish: (rows: DraftRecord[] = []) => answer(() => { arriving = rows; run.resolve(); }),
@@ -163,6 +166,17 @@ describe('the first sync on a second device', () => {
     await goTo(/^Drafts$/);
     expect(screen.getByRole('button', { name: 'Invented bail plea' })).toBeTruthy();
     expect(screen.queryByText('Saved on this device only')).toBeNull();
+  });
+
+  it('starts afresh after signing out in the middle, for whichever account comes next', async () => {
+    const drive = open();
+    await ready();
+    expectChecking();
+    await drive.signOut();
+    expectOver();
+    await drive.signInAgain();
+    await ready();
+    expectChecking();
   });
 
   it('says it in Hindi', async () => {
