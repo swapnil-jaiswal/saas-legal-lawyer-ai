@@ -13,7 +13,7 @@ import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
-// The stage 6 words, read from the catalogue: the facts live in the Brief step Facts and dates, not an Entry tab.
+// The stage 6 words, read from the catalogue: the facts live in the Brief step Check facts and dates, not an Entry tab.
 const NO_CONFIRMED_FACT = translate('en', 'workspace.msg.confirm_fact_first');
 const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
 const INVALID_OUTPUT = 'The model answer is not a section this app can read';

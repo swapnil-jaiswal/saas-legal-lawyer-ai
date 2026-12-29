@@ -431,11 +431,11 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.getByText(/fact was added\. Open Facts and dates to check it\./)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open Facts and dates' })).toBeTruthy();
+    expect(screen.getByText(/fact was added\. Open Check facts and dates to check it\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Check facts and dates' })).toBeTruthy();
     await act(async () => {
       // The Entry tab it names is the facts step of Brief now; the button opens it.
-      fireEvent.click(screen.getByRole('button', { name: 'Open Facts and dates' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Open Check facts and dates' }));
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
@@ -1887,7 +1887,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
     const factsCard = screen.getByRole('region', { name: 'Facts' });
-    expect(factsCard.textContent).toContain('Confirm at least one fact in the Brief step Facts and dates first.');
+    expect(factsCard.textContent).toContain('Confirm at least one fact in the Brief step Check facts and dates first.');
     expect(within(factsCard).getByRole('button', { name: 'Draft this section' })).toBeDisabled();
     await act(async () => {
       fireEvent.click(within(factsCard).getByRole('button', { name: 'Check the facts' }));

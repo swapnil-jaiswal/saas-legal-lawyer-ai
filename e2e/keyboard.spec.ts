@@ -317,7 +317,7 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   for (const s of world.sent) for (const n of NAME_PARTS) expect(s.body, `${s.path} carries no name`).not.toContain(n);
 
   // 7. The extracted fact is confirmed from the Facts list, by keyboard: the status line names the way to it.
-  await walkTo(page, /^button "Open Facts and dates"$/, { max: 400 });
+  await walkTo(page, /^button "Open Check facts and dates"$/, { max: 400 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: /^Check facts and dates/ }).first()).toBeVisible();
   await walkTo(page, /^button "Confirm this fact"/, { max: 200 });
@@ -637,7 +637,7 @@ test('the result of an extraction is announced', async ({ page }) => {
 
   // The call finished; a visible status line says in words what came, in the counts the answer brought (the fake
   // model brings one fact and no dates), and names the tab where the advocate can check it.
-  const STATUS = /1 fact was added\. Open Facts and dates to check it\./;
+  const STATUS = /1 fact was added\. Open Check facts and dates to check it\./;
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 }).toMatch(STATUS);
 
   // It stands on whichever tab is shown, not only on the one that sent the request.
@@ -686,7 +686,7 @@ test('an extraction that brings nothing new says so', async ({ page }) => {
 
   // Nothing came back, and the status line says exactly that rather than staying silent.
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
-    .toMatch(/No new facts or dates were added\. Open Facts and dates to check the text\./);
+    .toMatch(/No new facts or dates were added\. Open Check facts and dates to check the text\./);
 });
 
 // D3: a drafted section is announced in the same place, with the sentence that asks for it to be read first.
