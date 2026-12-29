@@ -428,15 +428,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       // The provision the document is filed under, directly below the built case-number line and above the parties.
       if (ctx.underLine !== undefined) blocks.push(paragraph(ctx.underLine, 'center'));
       if (c.partyLayout !== undefined) {
-        // The memo of parties prints the numbered party block when the paper's layout has that part and the
-        // template lays a party list out there. The cause title then keeps its court heading and case number, so the
-        // party list is printed once, not twice.
-        const docId = ctx.document ?? ctx.matter.docTypeId ?? 'petition';
-        const definition = ALL_DEFINITIONS.find((d) => d.id === docId);
-        const hasMemoPart = definition?.layout?.some((slot) => slot.kind === 'part' && slot.part === 'memo_of_parties') === true;
-        const memoLines = t.parts.memoOfParties?.lines ?? [];
-        const memoPrintsParties = hasMemoPart && memoLines.some((raw) => LIST_LINE.exec(raw.trim()) !== null);
-        if (!memoPrintsParties) blocks.push(...partyBlock('both'));
+        blocks.push(...partyBlock('both'));
         return done(blocks);
       }
       const group = (parties: readonly Party[], role: SideRole): void => {

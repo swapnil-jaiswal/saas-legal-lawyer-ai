@@ -124,10 +124,8 @@ describe('applicant and opposite party labels for the five general applications'
     // SHA-256 of the full built text (every section's text joined with newlines) at 0f1c21db for the same fixture.
     const BASELINE: Readonly<Record<string, { en: string; hi: string }>> = {
       petition: {
-        // Changed with the repair that prints the party list once: the cause title keeps the court heading and case
-        // number, and the memo of parties holds the numbered parties.
-        en: 'e725b9475122406d5d7f046b2219bafb5695ba40be0237299057a998b3f13d1e',
-        hi: 'd933c35b6088721e69939290201cc33cc3ccbc03d8e5a90a96086c38b0db9e04',
+        en: 'd3c124e0f766cd38e8cbd7376c571e3916ba8756d98c38c6fc86582d95fbd73e',
+        hi: '1b6302479743479a43de31371278d0cf5e9b9f5251d0e409037cf78a4327bd9b',
       },
       stay: {
         en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',
