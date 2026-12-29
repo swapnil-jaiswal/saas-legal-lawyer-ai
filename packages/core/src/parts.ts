@@ -489,7 +489,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
 
     case 'advocate_block': {
       const templateBlocks = block(t.parts.advocateBlock);
-      const closing = noticeClosingBlocks(ctx.matter, ctx.document ?? ctx.matter.docTypeId, templateBlocks,
+      const closing = noticeClosingBlocks(ctx.matter, ctx.document ?? ctx.matter.docTypeId ?? '', templateBlocks,
         t.parts.advocateBlock.align, newId, hindiDraft);
       return done(closing ?? templateBlocks);
     }
