@@ -9,6 +9,7 @@ import { sanitizeManualConfirmations } from './manualCitation';
 // The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
 import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
+import { basisOf } from './oneBasis';
 import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
@@ -46,7 +47,7 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
 const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'register_redraft', 'register_unread'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
-const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraphPrints(paragraph);
+const lacksBasis = (m: MatterBodyV1, paragraph: Paragraph): boolean => basisOf(m, paragraph) === null && paragraphPrints(paragraph);
 // The section 138 notice must demand exactly the cheque amount: compare the figures when both are typed.
 const amountNumber = (raw: unknown): number | null => {
   if (typeof raw !== 'string') return null
@@ -88,7 +89,7 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   const missing = (id: DocumentId, sections: readonly DocSectionDef[]): string[] => sections
     .filter((section) => (own.has(section.key) || context.has(section.key))
       && sectionAsksBasis(id, section.key)
-      && (revisionInForce(m.sections[section.key])?.paragraphs.some(lacksBasis) ?? false))
+      && (revisionInForce(m.sections[section.key])?.paragraphs.some((paragraph) => lacksBasis(m, paragraph)) ?? false))
     .map((section) => section.title);
   // The stay affidavit swears to the Facts of its petition. That section belongs to the parent document, whose card
   // asks for the basis, so it is read from there.
