@@ -20,7 +20,7 @@ export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | 
 // list is in. A hidden word is no party and is never the deponent (hiddenWords.ts). The export prints this name when
 // none was typed, and the download gate reads the same one.
 export const deponentOnRegister = (m: Pick<MatterBodyV1, 'parties'>): Party | null =>
-  realParties(m.parties).filter((p) => p.role === 'deponent').sort(byRegisterOrder)[0] ?? null;
+  realParties(m.parties).filter((p) => p.role === 'deponent' && p.roleChosen !== false).sort(byRegisterOrder)[0] ?? null;
 
 // The deponent a paper that swears an affidavit prints when the advocate has not named one: the sole applicant side
 // party, where the paper names no deponent role of its own to record. A paper that offers a deponent role keeps
@@ -33,7 +33,8 @@ export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'>,
     || !definition.sections.some((section) => section.sworn)
     || definition.parties.some((side) => side.role === 'deponent')) return null;
   const applicants = realParties(m.parties)
-    .filter((party) => party.role === 'petitioner' && hasVisibleText(party.name)).sort(byRegisterOrder);
+    .filter((party) => party.role === 'petitioner' && party.roleChosen !== false && hasVisibleText(party.name))
+    .sort(byRegisterOrder);
   return applicants.length === 1 ? applicants[0]! : null;
 };
 
