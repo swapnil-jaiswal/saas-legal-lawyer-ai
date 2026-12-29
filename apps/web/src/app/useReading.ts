@@ -194,7 +194,7 @@ export interface ReadingController {
   open: boolean
   onToggle(): void
   busy: boolean
-  /** Set once a request has gone 150 seconds with no answer: gives it up, frees the panel and drops a late answer. */
+  /** Set once a request has gone STOP_WAITING_AFTER_MS with no answer: gives it up, frees the panel and drops a late answer. */
   stopWaiting: (() => void) | null
   /** The catalogue key of the sentence to show when a run failed, or null. */
   noticeKey: string | null

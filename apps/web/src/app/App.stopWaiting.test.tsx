@@ -11,6 +11,7 @@ import { UI_LANG_STORAGE_KEY } from '../contractNext';
 import { App } from './App';
 import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
+import { STOP_WAITING_AFTER_MS } from './useDrafting';
 
 const ANSWER = 'A new ground from the model.';
 const QUESTION = 'A section is still being drafted. If you leave this draft, the answer is lost.';
@@ -122,7 +123,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
   it('is not offered while a slow good answer could still come', async () => {
     const { rows } = await startDrafting();
     expect(stops()).toHaveLength(0);
-    await pass(140_000);
+    await pass(STOP_WAITING_AFTER_MS - 10_000);
     expect(stops()).toHaveLength(0);
     await answer();
     expect(texts(rows, 'd1')).toContain(ANSWER);
@@ -132,7 +133,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
 
   it('is offered later, beside both waiting notices', async () => {
     await startDrafting();
-    await pass(150_000);
+    await pass(STOP_WAITING_AFTER_MS);
     expect(stops()).toHaveLength(2);
     expect(grounds().getByRole('button', { name: STOP })).toBeTruthy();
     expect(line().textContent).toContain(STOP);
@@ -149,7 +150,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
   it('frees the section, keeps the old text and the instruction, and says the count is not known', async () => {
     const { rows } = await startDrafting(WITH_GROUNDS, false, 'Shorter, please.');
     const before = texts(rows, 'd1');
-    await pass(150_000);
+    await pass(STOP_WAITING_AFTER_MS);
     await press(grounds().getByRole('button', { name: STOP }));
     expect(aborted).toBe(true);
     expect(stops()).toHaveLength(0);
@@ -173,7 +174,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
     const { rows } = await startDrafting();
     const late = release;
     expect(unloadAsks()).toBe(true);
-    await pass(150_000);
+    await pass(STOP_WAITING_AFTER_MS);
     await press(stops()[0]!);
     expect(unloadAsks()).toBe(false);
     await press(button('Try again'));
@@ -192,7 +193,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
 
   it('still asks before the draft is left while waiting, and Stop waiting closes that question', async () => {
     await startDrafting();
-    await pass(150_000);
+    await pass(STOP_WAITING_AFTER_MS);
     await goTo('Drafts');
     await press(button('Invented second draft'));
     expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
@@ -210,7 +211,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
       localStorage.setItem(UI_LANG_STORAGE_KEY, 'hi');
       window.dispatchEvent(new StorageEvent('storage', { key: UI_LANG_STORAGE_KEY }));
     });
-    await pass(150_000);
+    await pass(STOP_WAITING_AFTER_MS);
     const hindi = screen.getAllByRole('button', { name: translate('hi', 'sections.stop_waiting') });
     expect(hindi).toHaveLength(2);
     await press(hindi[0]!);
@@ -242,7 +243,7 @@ describe('Stop waiting while the facts are read out of the order', () => {
   it('is offered only late, frees the reading, says the count is not known, and a late answer writes nothing', async () => {
     const { rows } = await read();
     const late = release;
-    await pass(140_000);
+    await pass(STOP_WAITING_AFTER_MS - 10_000);
     expect(stops()).toHaveLength(0);
     await pass(10_000);
     expect(stops()).toHaveLength(1);
@@ -262,7 +263,7 @@ describe('Stop waiting while the facts are read out of the order', () => {
   it('the reading can be asked again, and the first answer arriving late touches neither call', async () => {
     const { rows } = await read();
     const late = release;
-    await pass(150_000);
+    await pass(STOP_WAITING_AFTER_MS);
     await press(stops()[0]!);
     await press(button('Try again'));
     await press(button('Confirm and send'));
