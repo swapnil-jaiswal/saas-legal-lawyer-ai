@@ -3,7 +3,9 @@
 import { describe, expect, it } from 'vitest'
 import type { DiaryEntry } from '@arzi/core/caseDiary'
 import type { DraftMeta } from '@arzi/core/types'
-import { calendarItemsOfOpenDraft, mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
+import { emptyMatter } from '@arzi/core/matterOps'
+import type { MatterBodyV1 } from '@arzi/core/matter'
+import { calendarCasesOfOpenDraft, calendarItemsOfOpenDraft, mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
 
 const T1 = '2026-12-01T10:00:00.000Z'
 const T2 = '2026-12-02T10:00:00.000Z'
@@ -110,6 +112,39 @@ describe('mergeCalendarMeta', () => {
     const merged = mergeCalendarMeta(base, meta({ nextDate: '2027-02-01' }), meta({ nextDate: '2027-01-05' }))
     expect(merged.nextDate).toBe('2027-02-01')
   })
+})
+
+describe('calendarCasesOfOpenDraft case number', () => {
+  const matterOf = (over: Partial<MatterBodyV1>): MatterBodyV1 => ({ ...emptyMatter(), ...over })
+  const TITLE = 'Invented draft title'
+
+  it('keeps the calendar as before for a paper not filed in a pending case: the typed Case details number wins over the suit number', () => {
+    const matter = matterOf({ docTypeId: 'injunction_application', caseDetails: { caseNumber: '12 of 2030' },
+      docAnswers: { court: 'Invented Civil Court', suit_number: 'Suit No. 45 of 2030' } })
+    const [item] = calendarCasesOfOpenDraft(meta({ docType: 'injunction_application', title: TITLE }), matter)
+    expect(item?.namedReference).toBe('12 of 2030')
+  })
+
+  it('keeps the calendar as before for a paper not filed in a pending case: an empty Case details leaves the title, not the suit number', () => {
+    const matter = matterOf({ docTypeId: 'injunction_application',
+      docAnswers: { court: 'Invented Civil Court', suit_number: 'Suit No. 45 of 2030' } })
+    const [item] = calendarCasesOfOpenDraft(meta({ docType: 'injunction_application', title: TITLE }), matter)
+    expect(item?.namedReference).toBe(TITLE)
+  })
+
+  it('names the readable number of the pending case answer for an application filed in a pending case', () => {
+    const matter = matterOf({ docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: 'W.P. 123 of 2031 pending before the High Court' } })
+    const [item] = calendarCasesOfOpenDraft(meta({ docType: 'interim_relief_application', title: TITLE }), matter)
+    expect(item?.namedReference).toBe('W.P. 123 of 2031')
+  })
+
+  it.each(['Pending before the High Court', 'W.P. 52/2026 and SLP 3/2027'])(
+    'keeps the draft title when the pending case answer holds no readable number: %s', (answer) => {
+      const matter = matterOf({ docTypeId: 'other_party_application', docAnswers: { main_case: answer } })
+      const [item] = calendarCasesOfOpenDraft(meta({ docType: 'other_party_application', title: TITLE }), matter)
+      expect(item?.namedReference).toBe(TITLE)
+    })
 })
 
 describe('calendarItemsOfOpenDraft', () => {

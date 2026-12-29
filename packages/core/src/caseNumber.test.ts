@@ -109,6 +109,30 @@ describe('the pending case answer reaches the paper', () => {
   })
 })
 
+describe('a kind must stand directly before its number', () => {
+  it.each([
+    'Writ Petition before the District Judge No. 52/2026',
+    'रिट याचिका उच्च न्यायालय संख्या ५२/२०२६',
+    'उच्च न्यायालय संख्या ५२/२०२६',
+    'District Judge No. 52/2026',
+  ])('leaves the answer as typed when court words stand between the kind and the number: %s', (answer) => {
+    expect(caseNumberOf(answer)).toBeNull()
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: answer } }
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe(answer)
+    expect(documentText(build(m, 'interim_relief_application'))).toContain(answer)
+  })
+
+  it.each([
+    ['W.P. (C) No. 52/2026', 'W.P. (C) No. 52/2026'],
+    ['Writ Petition (Civil) No. 52 of 2026', 'Writ Petition (Civil) No. 52 of 2026'],
+    ['Writ Petition of 52/2026', 'Writ Petition of 52/2026'],
+    ['रिट याचिका संख्या ५२/२०२६', 'रिट याचिका संख्या ५२/२०२६'],
+  ])('reads the number of a kind that stands directly before it, with label, branch or of: %s', (answer, part) => {
+    expect(caseNumberOf(answer)).toBe(part)
+  })
+})
+
 describe('the same rule reaches the sheet, the checks and the missing-details warning', () => {
   it('the hearing sheet parts a long main_case answer the same way', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',

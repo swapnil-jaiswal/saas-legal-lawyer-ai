@@ -51,6 +51,12 @@ const HINDI_ABBREVIATIONS = new Set([
 
 const LABEL_WORDS = /^(?:no\.?|nos\.?|number|संख्या|क्रमांक|नंबर|सं\.?|नं\.?)$/iu
 
+// Words that name a court rather than the kind of a case: a chain built only of these names a court, not a kind.
+const COURT_ONLY_WORDS = new Set([
+  'district', 'judge', 'judges', 'bench', 'division', 'full', 'single', 'session', 'sessions',
+  'न्यायालय', 'सत्र', 'न्याय',
+])
+
 const unwrapToken = (raw: string): string => {
   const token = raw.replace(/[,;:]+$/u, '')
   if (token.startsWith('(') && token.endsWith(')')) return token.slice(1, -1)
@@ -168,15 +174,30 @@ export const caseNumberOf = (raw: string | null | undefined, partyNames?: readon
       text: token[0],
       start: token.index ?? 0,
     }))
-    let kindStart = kindPart.length
-    let used = 0
+    // 'of' may stand between a kind and its number; a branch is a kind token of its own.
+    while (tokens.length > 0 && /^of$/iu.test(tokens[tokens.length - 1]!.text)) tokens.pop()
+    let chainFrom = tokens.length
     for (let i = tokens.length - 1; i >= 0; i -= 1) {
       const token = tokens[i]
       if (token === undefined || !kindTokenOk(token.text)) break
-      kindStart = token.start
-      used += 1
+      chainFrom = i
     }
-    if (used === 0 || kindStart >= kindPart.length) continue
+    if (chainFrom >= tokens.length) continue
+    // A chain of court words alone (District Judge, उच्च न्यायालय) names a court, not the kind of a case.
+    const chainWord = (raw: string): string => raw.replace(/^[([{]+|[)\]}.,;:]+$/gu, '').toLowerCase()
+    if (tokens.slice(chainFrom).every((token) => COURT_ONLY_WORDS.has(chainWord(token.text)))) continue
+    // The kind must stand directly before its number. A kind word earlier, parted from this chain by other words
+    // (court words, 'before', 'the' and the like), leaves no number that can be read with certainty. Words before
+    // an earlier number belong to that other case and do not part this one.
+    let afterNumber = 0
+    for (let i = 0; i < chainFrom; i += 1) {
+      if (/[0-9\u0966-\u096F]/u.test(tokens[i]?.text ?? '')) afterNumber = i + 1
+    }
+    const leadOk = tokens.slice(afterNumber, chainFrom).every((token) =>
+      !kindTokenOk(token.text) || /^matter$/iu.test(token.text))
+    if (!leadOk) continue
+    const kindStart = tokens[chainFrom]!.start
+    if (kindStart >= kindPart.length) continue
 
     let part = text.slice(kindStart, yearEnd).trim()
     part = part.replace(/^[([{]\s*/u, '')
@@ -218,6 +239,23 @@ export const caseNumberFor = (matter: unknown, document?: string): string => {
   if (!hasVisibleText(answer)) return ''
   const part = caseNumberOf(answer)
   return part !== null ? part : answer
+}
+
+/**
+ * The case number the calendar file names for a paper: the number typed in Case details, as before. For a paper
+ * filed in a pending case and holding no typed number, the readable number of its main_case answer; an answer that
+ * holds no number that can be read with certainty gives '' here, so the calendar keeps the draft's title.
+ */
+export const calendarCaseNumberOf = (matter: unknown, document?: string): string => {
+  const m = recordOf(matter)
+  const doc = document ?? textOf(m.docTypeId)
+  const definition = ALL_DEFINITIONS.find((one) => one.id === doc) ?? null
+  const typed = textOf(recordOf(m.caseDetails).caseNumber)
+  if (hasVisibleText(typed)) return typed
+  if (definition === null || !definition.questions.some((one) => one.key === 'main_case')) return ''
+  const answer = textOf(recordOf(m.docAnswers).main_case)
+  if (!hasVisibleText(answer)) return ''
+  return caseNumberOf(answer) ?? ''
 }
 
 /** The matter's case number for a document of this type. Kept as a named export for readers of the shared rule. */
