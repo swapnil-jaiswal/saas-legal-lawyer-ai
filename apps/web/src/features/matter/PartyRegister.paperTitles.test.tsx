@@ -33,6 +33,8 @@ const rolesForHindi = (paper: string): string[] => {
 
 const APPLICANT_APPS = ['misc_application', 'condonation_application', 'early_hearing_application',
   'amendment_application', 'substitution_application'] as const;
+const olderParty: Party[] = [{ id: 'p1', role: 'proforma_respondent', order: 1, name: 'Zorvan Quillfeather',
+  aliases: [], description: '' }];
 
 describe('the words of the paper', () => {
   it.each([
@@ -58,5 +60,39 @@ describe('the words of the paper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add party' }));
     fireEvent.change(screen.getByLabelText('Choose the role'), { target: { value: 'petitioner' } });
     expect(screen.getByText('Sender 1')).toBeTruthy();
+  });
+
+  it('keeps the stored role word of an older party until the advocate picks a side', () => {
+    const Existing = ({ paper }: { paper: string }) => {
+      const [parties, setParties] = useState<Party[]>(olderParty);
+      return <><PartyRegister parties={parties} onChange={setParties} paper={paper} />
+        <span data-testid="stored-role">{parties[0]?.role}</span></>;
+    };
+    for (const paper of APPLICANT_APPS) {
+      cleanup();
+      render(<Existing paper={paper} />);
+      expect(screen.getByText('Proforma respondent 1')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      const select = screen.getByLabelText('Choose the role') as HTMLSelectElement;
+      expect(select.value).toBe('');
+      expect(select.options[select.selectedIndex]?.textContent).toBe('Choose a role');
+      expect(screen.getByTestId('stored-role').textContent).toBe('proforma_respondent');
+      fireEvent.change(select, { target: { value: 'petitioner' } });
+      expect(screen.getByTestId('stored-role').textContent).toBe('petitioner');
+      expect(screen.getByText('Applicant 1')).toBeTruthy();
+    }
+  });
+
+  it('shows the stored role word of an older party in Hindi', () => {
+    const Existing = ({ paper }: { paper: string }) => {
+      const [parties, setParties] = useState<Party[]>(olderParty);
+      return <UiLangProvider value="hi"><PartyRegister parties={parties} onChange={setParties} paper={paper} /></UiLangProvider>;
+    };
+    render(<Existing paper="misc_application" />);
+    expect(screen.getByText('प्रपत्र प्रतिवादी 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'संपादित करें' }));
+    const select = screen.getByLabelText('भूमिका चुनें') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(select.options[select.selectedIndex]?.textContent).toBe('भूमिका चुनें');
   });
 });

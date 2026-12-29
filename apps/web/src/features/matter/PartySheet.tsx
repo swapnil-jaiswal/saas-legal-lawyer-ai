@@ -289,6 +289,11 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
   if (party === null) return null;
   const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
   const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
+  // An older draft can hold a role the paper no longer offers (proforma respondent, deponent, other person on the
+  // five applications). That role is never shown as the first side: the select asks for a role and the stored
+  // role stays as it is until the advocate picks one.
+  const roleOffered = shownRoles.some((role) => role.value === party.role);
+  const needsRoleChoice = !chosen || !roleOffered;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
   // The vakalatnama is named only while the new papers are switched on; the paper is not there while they are off.
   const particularsHintKey = readNewPapersSetting().enabled
@@ -327,14 +332,14 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
           <select
             id={roleId}
             style={controlStyle}
-            value={chosen ? party.role : ''}
-            aria-required={chosen ? undefined : true}
+            value={needsRoleChoice ? '' : party.role}
+            aria-required={needsRoleChoice ? true : undefined}
             aria-describedby={applicantPaper ? applicantHintId : undefined}
             onChange={(event) => onPatch({ role: event.target.value as PartyRole })}
           >
-            {chosen ? null : (
+            {needsRoleChoice ? (
               <option value="" disabled>{t('design_ff.choose_role_prompt')}</option>
-            )}
+            ) : null}
             {shownRoles.map((role) => (
               <option key={role.value} value={role.value}>
                 {t(roleLabelKeyFor(role.value, paper))}
