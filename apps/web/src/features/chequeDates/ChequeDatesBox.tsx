@@ -90,7 +90,7 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
   if (step.id === 'complaint_from') {
     lines.push(t('cheque.count.cause', { date: words(step.day) }));
   } else if (step.id === 'complaint_by' && counted.fromKey === 'notice_refusal_date' && counted.leftOut !== null) {
-    lines.push(t('cheque.count.refusal', { date: words(counted.leftOut) }));
+    lines.push(t('cheque.count.refusal', { date: words(counted.from), cause: words(counted.leftOut) }));
     lines.push(t('cheque.count.left_out', { date: words(counted.leftOut), first: words(counted.firstDay) }));
   } else if (step.id === 'complaint_by' && counted.leftOut !== null) {
     lines.push(t('cheque.count.cause', { date: words(counted.leftOut) }));
