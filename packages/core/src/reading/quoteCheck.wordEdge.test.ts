@@ -51,6 +51,12 @@ describe('a quotation does not cut a word or a number of the page', () => {
 
   it.each([
     ['The tenant is in possession of the house.3 He has not left.', 'possession of the house'],
+    ['The tenant is in possession of the house.3 He has not left.', 'possession of the house.'],
+    ['The tenant is in possession of the house.3 He has not left.', 'in possession of the house.'],
+    ['The notice was served in May 2020.3 He did not reply.', 'served in May 2020.'],
+    ['The house was his.3 He has not left.', 'The house was his.'],
+    ['The order was passed in 1990(approximately) by the court.', 'passed in 1990'],
+    ['The order was passed in 1990(approximately) by the court.', '(approximately) by the court'],
     ['The tenant is in possession of the house3 and has not left.', 'possession of the house'],
     ['The tenant is in possession of the house.3He has not left.', 'He has not left'],
     ['Charges under Section 302-A were framed against him.', 'Section 302-A were framed'],

@@ -104,6 +104,8 @@ const DATE_CUT = /(?<!\p{Nd})\p{Nd}{1,2}(?:\.\p{Nd}{1,2})?$/u
 const DATE_AHEAD = /^\.(?:\p{Nd}{1,2}\.)?(?:1[89]|20|१[८९]|२०)\p{Nd}{2}(?!\p{Nd})/u
 const DATE_AT_START = /^\p{Nd}{1,2}\.(?:1[89]|20|१[८९]|२०)\p{Nd}{2}(?!\p{Nd})/u
 const DECIMAL_AHEAD = /^\.\p{Nd}{1,2}\s?(?:%|per\s?cent|acres?|hectares?|lakhs?|crores?|प्रतिशत|एकड़|हेक्टेयर|लाख|करोड़)/iu
+// A bracket that is part of a number token holds digits or one letter: '(1)', '(a)' in '125(1)(a)'.
+const BRACKET_TOKEN = /^\((?:\p{Nd}+|\p{L})\)/u
 
 const cutsBefore = (text: string, at: number): boolean => {
   const before = text.charAt(at - 1)
@@ -117,7 +119,7 @@ const cutsBefore = (text: string, at: number): boolean => {
   // A hyphen between a number and a letter or digit keeps one number token: '302-A'.
   if (before === '-' && DIGIT.test(text.charAt(at - 2)) && (WORD_CHAR.test(first) || DIGIT.test(first))) return true
   // A bracketed number after a section number is part of the same token: '125(1)(a)'.
-  if (first === '(' && (DIGIT.test(before) || before === ')')) return true
+  if (first === '(' && (DIGIT.test(before) || before === ')') && BRACKET_TOKEN.test(text.slice(at))) return true
   if (!DIGIT.test(first)) return false
   if (DIGIT.test(before)) return true
   if (!DIGIT.test(text.charAt(at - 2))) return false
@@ -133,17 +135,19 @@ const cutsAfter = (text: string, end: number): boolean => {
   const last = text.charAt(end - 1)
   const next = text.charAt(end)
   if (WORD_CHAR.test(last) && WORD_CHAR.test(next)) return true
-  // A quote ending on a dot inside a decimal is a cut: 'He paid Rs. 5.' in 'Rs. 5.50'.
-  if (last === '.' && DIGIT.test(next)) return true
+  // A quote ending on a dot inside a decimal is a cut: 'He paid Rs. 5.' in 'Rs. 5.50'. A sentence stop before a
+  // glued note digit ('house.3 He') or after a year ('May 2020.3 He') is not.
+  if (last === '.' && DIGIT.test(next) && DIGIT.test(text.charAt(end - 2))
+    && !YEAR_AT_END.test(text.slice(Math.max(0, end - 25), end - 1))) return true
   // A closing bracket followed by an opening bracket stays inside one bracketed number token: '125(1)(a)'.
-  if (last === ')' && next === '(') return true
+  if (last === ')' && next === '(' && BRACKET_TOKEN.test(text.slice(end))) return true
   // A letter right behind a digit is part of the same number token: '302A'.
   if (DIGIT.test(last) && WORD_CHAR.test(next)) return true
   if (!DIGIT.test(last)) return false
   // A hyphen between a number and a letter or digit keeps one number token: '302-A'.
   if (next === '-' && (DIGIT.test(text.charAt(end + 1)) || WORD_CHAR.test(text.charAt(end + 1)))) return true
   // A bracketed number after a section number is part of the same token: '125(1)(a)'.
-  if (next === '(' && (DIGIT.test(text.charAt(end + 1)) || WORD_CHAR.test(text.charAt(end + 1)))) return true
+  if (next === '(' && BRACKET_TOKEN.test(text.slice(end))) return true
   const here = text.slice(Math.max(0, end - 24), end)
   // A footnote number can stand right behind a year.
   if (DIGIT.test(next)) return !(YEAR_AT_END.test(here) && !/^\p{Nd}{3}/u.test(text.slice(end, end + 3)))
