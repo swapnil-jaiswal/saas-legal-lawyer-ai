@@ -334,6 +334,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       const at = now();
       const id = newId();
       const first: DraftRecord = {
+        ...from,
         schemaVersion: 1,
         meta: { ...withoutDiaryMarks(from.meta), id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
           createdAt: at, updatedAt: at, deleted: false, conflictOf: from.meta.id },

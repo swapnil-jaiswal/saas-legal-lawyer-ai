@@ -57,13 +57,13 @@ const UNKNOWN_DOC_TYPE: DocTypeId = 'unknown'
 // A name that is a JavaScript prototype key is never a document type, whatever its letters look like.
 const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor'])
 
-const docTypeOf = (meta: TrackedMeta): DocTypeId => {
+export const docTypeOf = (meta: TrackedMeta): DocTypeId => {
   const stored = typeof meta.docType === 'string' ? meta.docType : ''
   if (stored.trim() === '') return V1_DOC_TYPE
   return DOC_KEY_PATTERN.test(stored) && !PROTOTYPE_KEYS.has(stored) ? stored : UNKNOWN_DOC_TYPE
 }
 
-const courtOf = (meta: TrackedMeta): string | null => {
+export const courtOf = (meta: TrackedMeta): string | null => {
   const court = typeof meta.court === 'string' ? meta.court.trim() : ''
   return court === '' ? null : court
 }
