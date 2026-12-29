@@ -62,7 +62,7 @@ type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: R
   underOrder?: ReactNode; orderBoxId?: string };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
-// named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
+// named yet counts for nothing, so the same Add a party line shows as for an empty register.
 export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
@@ -128,7 +128,9 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
     setPickRequest((request) => request + 1);
   };
 
-  const canSend = registerHasParty && !busy && !stalePreview;
+  // A missing party is a step later in the rail (Parties), so it never holds the check on this step: the info line
+  // offers Add a party while the advocate can read what will be sent.
+  const canSend = !busy && !stalePreview;
   const describedBy = [noteId, registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
   return (
