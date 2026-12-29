@@ -79,11 +79,14 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
     if (key === undefined) return null;
     const named = definitionFor(matter.docTypeId ?? 'petition')?.parties.find((side) => side.role === role)?.label;
     const usual = role === 'petitioner' ? 'Petitioner' : role === 'respondent' ? 'Respondent' : null;
-    if (named === undefined || usual === null || sameEnglishLabel(named, usual)) return t(key);
-    // The document's own word, lowercased as in the English screen; in Hindi the type's own word prints only where
-    // a Hindi word exists, else the screen's role word (never English on a Hindi screen).
-    const own = named.replace(/^[\s.\u2026]+/, '').toLowerCase();
-    return lang === 'hi' ? (hindiPartyLabel(named) ?? t(key)) : own;
+    if (named === undefined || usual === null) return t(key);
+    const stripped = named.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    if (lang === 'hi') {
+      const ownHindi = hindiPartyLabel(named);
+      if (ownHindi !== null) return ownHindi;
+      return sameEnglishLabel(named, usual) ? t(key) : stripped;
+    }
+    return sameEnglishLabel(named, usual) ? t(key) : stripped.toLowerCase();
   };
 
   const fields = core.read(matter);
