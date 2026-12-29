@@ -1261,7 +1261,7 @@ describe('App', () => {
       renderWithRealSync({ drive: fakeDrive(), syncDrafts });
 
       await userEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(/Sync failed/i);
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Drafts from Google Drive not fetched yet\. Press Sync now\./);
       const syncNow = screen.getByRole('button', { name: 'Sync now' });
       expect(syncNow).toBeEnabled();
       expect(screen.queryByRole('button', { name: 'Connect Google Drive' })).not.toBeInTheDocument();

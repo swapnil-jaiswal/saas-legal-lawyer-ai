@@ -15,8 +15,8 @@ import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSess
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
 const DIFFERENT_ACCOUNT = 'Google Drive is signed in with a different account.';
-export const CHECK_FAILED = 'Google Drive could not be checked for this account. Try connecting again.';
-export const DRIVE_UNREACHABLE = 'Google Drive could not be reached. Nothing on this device was changed.';
+const CHECK_FAILED = 'Google Drive could not be checked for this account. Try connecting again.';
+const DRIVE_UNREACHABLE = 'Google Drive could not be reached. Nothing on this device was changed.';
 export const SYNC_FAILED = 'Sync failed. Your drafts are safe on this device.';
 
 const PENDING_IDLE_MS = 20_000;

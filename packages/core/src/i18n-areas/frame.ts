@@ -72,10 +72,6 @@ export const frameWords: UiCatalogue = {
     en: 'Drafts from Google Drive not fetched yet. Press Sync now.',
     hi: 'Google Drive से मसौदे अभी नहीं आए। “अभी सिंक करें” दबाएँ।',
   },
-  'frame.sync.unfetched_connect': {
-    en: 'Drafts from Google Drive not fetched yet. Press Connect Google Drive.',
-    hi: 'Google Drive से मसौदे अभी नहीं आए। “Google Drive जोड़ें” दबाएँ।',
-  },
   'frame.sync.unfetched_count': {
     en: 'Drafts not fetched from Google Drive: {count}. Press Sync now.',
     hi: 'Google Drive से न आ सके मसौदे: {count}। “अभी सिंक करें” दबाएँ।',

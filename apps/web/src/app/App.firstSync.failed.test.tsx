@@ -109,18 +109,18 @@ describe('a new device whose first sync brings nothing', () => {
     expect(screen.getByRole('button', { name: INVITE })).toBeTruthy();
   });
 
-  it('says the same when the account check cannot reach Drive', async () => {
+  it('keeps the reason when the account check cannot reach Drive', async () => {
     const drive = open();
     await ready();
     await drive.refuse(new TypeError('invented offline'));
-    expect(text()).toContain('not fetched yet. Press Connect Google Drive');
+    expect(text()).toContain('Google Drive could not be reached.');
   });
 
-  it('says it too when Google does not answer the account check', async () => {
+  it('keeps the reason when Google does not answer the account check', async () => {
     const drive = open();
     await ready();
     await drive.refuse(new DriveAccountError('check_failed'));
-    expect(text()).toContain('not fetched yet. Press Connect Google Drive');
+    expect(text()).toContain('Google Drive could not be checked for this account.');
   });
 
   it.each([[['a'], [] as string[], 1], [['a', 'b'], ['c'], 2]])('says how many could not be fetched', async (bad, good, count) => {

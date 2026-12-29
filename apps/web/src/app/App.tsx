@@ -84,7 +84,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
-import { CHECK_FAILED, DRIVE_UNREACHABLE, SYNC_FAILED } from './syncSession';
+import { SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
@@ -3111,14 +3111,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }
 
   const lostHere = sessionSub === null ? [] : (lostChanges[sessionSub] ?? []);
-  // Drafts that never arrived from Drive are not "safe on this device": say what was not fetched.
+  // Drafts that never arrived from Drive are not "safe on this device": say what was not fetched. A Drive that could not
+  // be reached or checked keeps its own reason.
   const unfetched = drafts.sync.message === SYNC_FAILED ? (drafts.sync.unfetched ?? 0) : 0;
   const nothingFetched = !loading && rows.length === 0 && drafts.sync.lastSyncedAt === null
-    && [SYNC_FAILED, DRIVE_UNREACHABLE, CHECK_FAILED].includes(drafts.sync.message ?? '');
+    && drafts.sync.message === SYNC_FAILED;
   const fetchProblem = unfetched > 0
     ? t('frame.sync.unfetched_count', { count: unfetched })
     : nothingFetched
-      ? t(drafts.sync.state === 'error' ? 'frame.sync.unfetched' : 'frame.sync.unfetched_connect')
+      ? t('frame.sync.unfetched')
       : null;
   const notice = usageError ?? drafts.notice ?? restoreNotice ?? fetchProblem ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
