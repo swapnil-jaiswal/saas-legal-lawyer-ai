@@ -217,6 +217,13 @@ export const caseNumberOf = (raw: string | null | undefined, partyNames?: readon
 // How long a pending case answer may run and still be read as a case number: a sentence of a line or two is not one.
 const CASE_NUMBER_MAX_LENGTH = 120
 
+// A full date is no case number: its day, month and year are taken out before a number is looked for.
+const WRITTEN_DATE = new RegExp('(?<![0-9\\u0966-\\u096F/])[0-9\\u0966-\\u096F]{1,2}(?:'
+  + '\\s*[./-]\\s*[0-9\\u0966-\\u096F]{1,2}\\s*[./-]\\s*(?:[0-9\\u0966-\\u096F]{4}|[0-9\\u0966-\\u096F]{2})'
+  + '|(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?,?\\s+[0-9]{4}'
+  + '|\\s+(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितम्बर|सितंबर|अक्टूबर|अक्तूबर|नवम्बर|नवंबर|दिसम्बर|दिसंबर),?\\s+[0-9\\u0966-\\u096F]{4}'
+  + ')(?![0-9\\u0966-\\u096F/])', 'giu')
+
 const NUMBER_TOKEN = /^[([{]?[0-9\u0966-\u096F]/u
 
 // A token that can stand between a kind or a label and its number: another kind word, a label, 'of', a join mark.
@@ -233,8 +240,9 @@ const isJoinToken = (token: string): boolean => {
  * standing with a number, a label standing with a number, or a number with a year; and no longer than a case number
  * runs. Connected cases separated by comma, 'and' or 'with' stay whole.
  */
-const looksLikeCaseNumber = (answer: string): boolean => {
-  if (answer.length > CASE_NUMBER_MAX_LENGTH) return false
+const looksLikeCaseNumber = (whole: string): boolean => {
+  if (whole.length > CASE_NUMBER_MAX_LENGTH) return false
+  const answer = whole.replace(WRITTEN_DATE, ' ; ')
   const NUM = '[0-9\\u0966-\\u096F]+'
   const YEAR = '[0-9\\u0966-\\u096F]{4}'
   const yearPattern = new RegExp(

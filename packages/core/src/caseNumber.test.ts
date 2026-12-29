@@ -299,3 +299,16 @@ describe('only a main_case answer that looks like a case number prints', () => {
     expect(gap(m)).not.toContain('case number')
   })
 })
+
+describe('a date in the pending case answer', () => {
+  const paper = ALL_DEFINITIONS.find((d) => d.questions.some((q) => q.key === 'main_case') && d.causeTitleQuestions?.suitNumber === undefined)!.id
+  const shown = (answer: string): string =>
+    caseNumberFor({ docTypeId: paper, caseDetails: {}, docAnswers: { main_case: answer } }, paper)
+  it.each(['The writ petition filed on 12 March 2031, number awaited', 'Writ petition of 12.03.2031, not yet numbered',
+    'Writ petition against the order dated 12-03-2031', 'रिट याचिका 12 मार्च 2031 को दाखिल, संख्या प्रतीक्षित'])('is no case number: %s', (answer) => {
+    expect(shown(answer)).toBe('')
+  })
+  it.each(['Writ - C No. 1234 of 2031 dated 12.03.2031', 'O.S. No. 12 of 2031', 'W.P.(C) 12/2031 and connected matters'])('leaves the number: %s', (answer) => {
+    expect(shown(answer)).toBe(answer)
+  })
+})
