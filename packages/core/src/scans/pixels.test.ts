@@ -166,6 +166,58 @@ describe('black and white', () => {
     const blank: GreyPlane = { width: 200, height: 200, data: Uint8Array.from({ length: 40000 }, (_, i) => 215 + ((i * 7919) % 13)) }
     expect(countLostInk(blank, toBlackWhite(blank))).toBe(0)
   })
+
+  it('reports faint one-pixel strokes on a 300 dpi page that half-size averaging would hide', () => {
+    const width = 2550
+    const height = 3300
+    const stroke = (x: number, y: number): boolean =>
+      (y === 600 && x >= 200 && x < 1000) ||
+      (y === 1200 && x >= 1300 && x < 2400) ||
+      (x >= 1500 && x < 2200 && y >= 1800 && y < 2500 && (y - 1800 === x - 1500 || y - 1800 === x - 1499))
+    const p = made(width, height, (x, y) => {
+      if (!stroke(x, y)) return x < 1275 ? 250 : 245
+      return y === 600 ? 238 : 236
+    })
+    const out = toBlackWhite(p)
+    expect(blackInside(out, stroke)).toBe(0)
+    expect(countLostInk(p, out)).toBeGreaterThan(500)
+  })
+
+  it('reports nothing lost on a clean typed page at 300 dpi', () => {
+    const width = 2550
+    const height = 3300
+    const word = (x: number, y: number): boolean => y % 60 >= 10 && y % 60 < 40 && x % 26 < 5 && x > 80 && x < width - 80
+    const clean = made(width, height, (x, y) => (word(x, y) ? 40 : 246))
+    expect(countLostInk(clean, toBlackWhite(clean))).toBe(0)
+  })
+
+  it('reports nothing lost on plain paper, grain, JPEG blocks and a page edge', () => {
+    const width = 1275
+    const height = 1650
+    let seed = 12345
+    const next = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed / 4294967296
+    }
+    const word = (x: number, y: number): boolean => y % 60 >= 10 && y % 60 < 40 && x % 26 < 5 && x > 60 && x < width - 60
+    const plain = made(width, height, () => 245)
+    expect(countLostInk(plain, toBlackWhite(plain))).toBe(0)
+    for (const grain of [3, 5, 7]) {
+      const noisy = made(width, height, () => 245 + Math.floor(next() * (2 * grain + 1)) - grain)
+      expect(countLostInk(noisy, toBlackWhite(noisy))).toBe(0)
+    }
+    const jpeg = made(width, height, (x, y) => {
+      const blockOffset = (((x >> 3) * 7 + (y >> 3) * 13) % 7) - 3
+      return word(x, y) ? 40 : 246 + blockOffset
+    })
+    expect(countLostInk(jpeg, toBlackWhite(jpeg))).toBe(0)
+    const edge = made(width, height, (x, y) => {
+      if (x < 24) return 60
+      if (word(x, y)) return 40
+      return x < 140 ? Math.round(232 + (14 * (x - 24)) / 116) : 246
+    })
+    expect(countLostInk(edge, toBlackWhite(edge))).toBe(0)
+  })
 })
 
 describe('black and white on real papers and marks', () => {

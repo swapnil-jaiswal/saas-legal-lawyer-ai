@@ -385,7 +385,8 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
   const { width, height, small, under, scale, block, cols, paper, stroke } = ground
   const flipped = small.map((v) => 255 - v)
   const over = closing(flipped, width, height, stroke)
-  const faint = new Uint8Array(width * height)
+  // The faint test reads the full picture: averaging half-size pixels would hide a faint one-pixel stroke.
+  const faint = new Uint8Array(plane.width * plane.height)
   const letters = new Uint8Array(width * height)
   let faintAll = 0
   // The light gaps in and between dark letters are no lettering, so lettering counts only a stroke away from any ink.
@@ -395,19 +396,32 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
     const row = ((y / scale) | 0) * width
     for (let x = 0; x < plane.width; x += 1) if (binary.data[y * plane.width + x] === 0) nearInk[row + ((x / scale) | 0)] = 1
   }
+  const inkCell = nearInk.slice()
   spread(nearInk, width, height, reach, 'x')
   spread(nearInk, width, height, reach, 'y')
-  const kept = (x: number, y: number): boolean => {
-    for (let yy = Math.max(0, (y - 1) * scale); yy < Math.min(plane.height, (y + 2) * scale); yy += 1) {
-      for (let xx = Math.max(0, (x - 1) * scale); xx < Math.min(plane.width, (x + 2) * scale); xx += 1) if (binary.data[yy * plane.width + xx] === 0) return true
+  const nearInkFull = (cx: number, cy: number): boolean => {
+    for (let yy = Math.max(0, cy - 1); yy <= Math.min(height - 1, cy + 1); yy += 1) {
+      for (let xx = Math.max(0, cx - 1); xx <= Math.min(width - 1, cx + 1); xx += 1) if (inkCell[yy * width + xx] === 1) return true
     }
     return false
+  }
+  for (let y = 0; y < plane.height; y += 1) {
+    const cy = (y / scale) | 0
+    const underRow = cy * width
+    for (let x = 0; x < plane.width; x += 1) {
+      const v = plane.data[y * plane.width + x]!
+      const cx = (x / scale) | 0
+      const u = under[underRow + cx]!
+      if (v < u * FAINT_SHARE && u - v >= FAINT_LEVELS && !nearInkFull(cx, cy)) {
+        faint[y * plane.width + x] = 1
+        faintAll += 1
+      }
+    }
   }
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x
       const v = small[i]!
-      if (v < under[i]! * FAINT_SHARE && under[i]! - v >= FAINT_LEVELS && !kept(x, y)) { faint[i] = 1; faintAll += 1 }
       const tone = 255 - over[i]!
       const sheet = paper[((y / block) | 0) * cols + ((x / block) | 0)]!
       if (tone > sheet * SOLID_SHARE && tone < sheet * PALE_SHARE && v * WRITING_SHARE > tone
@@ -417,33 +431,33 @@ export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
   if (faintAll > PATTERN_SHARE * faint.length) faint.fill(0)
   // Joined pixels are counted from LOST_MIN_RUN on. Lettering is small: a long light line is a gap between two bands.
   const small20 = Math.max(width, height) / 20
-  const joined = (marks: Uint8Array, letter: boolean): number => {
+  const joined = (marks: Uint8Array, maskWidth: number, maskHeight: number, factor: number, letter: boolean): number => {
     let total = 0
     for (let from = 0; from < marks.length; from += 1) {
       if (marks[from] !== 1) continue
       const run = [from]
       marks[from] = 2
-      let left = width
+      let left = maskWidth
       let right = 0
       let bottom = 0
-      const top = (from / width) | 0
+      const top = (from / maskWidth) | 0
       for (let next = 0; next < run.length; next += 1) {
         const at = run[next]!
-        const x = at % width
+        const x = at % maskWidth
         left = Math.min(left, x)
         right = Math.max(right, x)
-        bottom = Math.max(bottom, (at / width) | 0)
+        bottom = Math.max(bottom, (at / maskWidth) | 0)
         const look = (to: number, ok: boolean): void => { if (ok && marks[to] === 1) { marks[to] = 2; run.push(to) } }
         look(at - 1, x > 0)
-        look(at + 1, x < width - 1)
-        look(at - width, at >= width)
-        look(at + width, at + width < marks.length)
+        look(at + 1, x < maskWidth - 1)
+        look(at - maskWidth, at >= maskWidth)
+        look(at + maskWidth, at + maskWidth < maskWidth * maskHeight)
       }
-      if (run.length * scale * scale < LOST_MIN_RUN) continue
+      if (run.length * factor < LOST_MIN_RUN) continue
       if (letter && (right - left > small20 || bottom - top > small20)) continue
-      total += run.length * scale * scale
+      total += run.length * factor
     }
     return total
   }
-  return joined(faint, false) + joined(letters, true) + paleStamps(ground) + shadowBlocks(plane, ground).inside
+  return joined(faint, plane.width, plane.height, 1, false) + joined(letters, width, height, scale * scale, true) + paleStamps(ground) + shadowBlocks(plane, ground).inside
 }
