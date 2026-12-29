@@ -51,8 +51,8 @@ const orderHeadStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', align
 const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
-// workspace alone decides what a review means. The review button is offered only when there is a
-// party to name and the preview in hand still matches the text.
+// workspace alone decides what a review means. A missing party shows as an info line with Add a
+// party and does not disable the review; the preview in hand must still match the text.
 // A slot handed in under the order field (the Brief's one-line Hindi typing switch) stands between the order box and
 // the bare facts, before every button of the card (review 24, Sol 3 and DeepSeek m1).
 // orderBoxId: the id a note before the download brings the keyboard to.
