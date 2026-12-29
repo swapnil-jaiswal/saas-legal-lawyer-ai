@@ -30,7 +30,7 @@ const textOf = (block: DocBlock): string => (block.kind === 'pageBreak' ? '' : b
 const lines = (doc: ReturnType<typeof build>): string[] => doc.sections.flatMap((s) => s.blocks.map(textOf))
 const causeOf = (doc: ReturnType<typeof build>): string => (doc.sections[0]?.blocks ?? []).map(textOf).join('\n')
 const openingOf = (doc: ReturnType<typeof build>): string => lines(doc).find((line) => line.startsWith('I, ')
-  || line.startsWith('We, ') || line.startsWith('मैं, ') || line.startsWith('हम, ')) ?? ''
+  || line.startsWith('We, ') || line.startsWith('मैं, ') || line.startsWith('मेरे, ') || line.startsWith('हम, ')) ?? ''
 
 describe('one role word throughout the vakalatnama', () => {
   it('names an English general application with Applicant and Opposite party in cause title and sentence', () => {
@@ -117,6 +117,18 @@ describe('the sentence with no client ticked and on a notice', () => {
     expect(causeOf(doc)).not.toMatch(/याचिकाकर्ता|प्रत्यर्थी|प्रतिवादी/)
     expect(openingOf(doc)).toContain('उपर्युक्त नोटिस में प्रेषकगण और प्रेषिती')
     expect(openingOf(doc)).not.toMatch(/याचिकाकर्ता|प्रत्यर्थी|प्रतिवादी/)
+  })
+  it('appoints a single client in Hindi without a slash form, in the passive pattern of the sworn lines', () => {
+    const notice: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'notice_ni_138', draftLanguage: 'hi', parties: [P1, R1] }
+    const noticeOpening = openingOf(build(notice, { clients: ['p1'] }, 'notice_ni_138', true))
+    expect(noticeOpening).toContain('नियुक्त किया जाता है')
+    expect(noticeOpening).toContain('अधिकार दिया जाता है')
+    expect(noticeOpening).not.toMatch(/करता|करती|देता|देती/)
+    const petition: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'petition', draftLanguage: 'hi', parties: [P1, R1] }
+    const petitionOpening = openingOf(build(petition, { clients: ['p1'] }, 'petition', true))
+    expect(petitionOpening).toContain('नियुक्त किया जाता है')
+    expect(petitionOpening).toContain('अधिकार दिया जाता है')
+    expect(petitionOpening).not.toMatch(/करता|करती|देता|देती/)
   })
 })
 

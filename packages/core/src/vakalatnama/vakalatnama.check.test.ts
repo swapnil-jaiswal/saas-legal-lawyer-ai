@@ -287,7 +287,8 @@ describe('a document type with side labels of its own', () => {
         const notice = definition.family === 'notice'
         const inCase = notice ? 'उपर्युक्त नोटिस में' : 'उपर्युक्त मामले में'
         const inThis = notice ? 'इस नोटिस में' : 'इस मामले में'
-        expect(body, `${definition.id} hi ${clients.join(',')}`).toContain(`${inCase} ${want}, ${inThis}`)
+        const joining = clients.length === 1 ? ', द्वारा ' : ', '
+        expect(body, `${definition.id} hi ${clients.join(',')}`).toContain(`${inCase} ${want}${joining}${inThis}`)
         const other = hindiSideFor(definition, role === 'respondent' ? 'petitioner' : 'respondent')
         expect(body, `${definition.id} hi ${clients.join(',')}`).not.toContain(`${inCase} ${other}`)
       }

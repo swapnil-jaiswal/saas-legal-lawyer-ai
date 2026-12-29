@@ -24,7 +24,7 @@ const textOf = (block: DocBlock): string => (block.kind === 'pageBreak' ? '' : b
   : `${block.label === null ? '' : `${block.label} `}${block.runs.map((r) => r.text).join('')}`)
 const lines = (doc: ReturnType<typeof build>): string[] => doc.sections.flatMap((s) => s.blocks.map(textOf))
 const openingOf = (doc: ReturnType<typeof build>): string => lines(doc).find((line) => line.startsWith('I, ')
-  || line.startsWith('We, ') || line.startsWith('मैं, ') || line.startsWith('हम, ')) ?? ''
+  || line.startsWith('We, ') || line.startsWith('मैं, ') || line.startsWith('मेरे, ') || line.startsWith('हम, ')) ?? ''
 
 describe('who starts ticked from counsel for', () => {
   it('ticks nobody when counsel for names a side the paper does not read', () => {
