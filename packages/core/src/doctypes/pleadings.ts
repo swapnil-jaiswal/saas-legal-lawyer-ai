@@ -5,7 +5,7 @@ import type { DocTypeDefinition } from '../doctype'
 
 // One rule for all three papers: a required section that holds only whitespace prints no bare heading and blocks the
 // download, exactly as an empty one does.
-const withRequiredSectionsHoldingText = (definition: DocTypeDefinition): DocTypeDefinition => ({
+export const withRequiredSectionsHoldingText = (definition: DocTypeDefinition): DocTypeDefinition => ({
   ...definition,
   sections: definition.sections.map((section) => section.required && section.source === 'model'
     ? { ...section, blocksWhenEmpty: true, printOnlyWithText: true } : section),
