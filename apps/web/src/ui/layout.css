@@ -448,7 +448,8 @@
   }
 }
 
-/* Last in the file, so it wins over the rules above. A banner is screen only: neither it nor its buttons print. */
+/* Last in the file, so it wins over the rules above. The announcement banner is screen only and none of a banner's
+   buttons print; an alert banner keeps its words on paper, because they may say a save failed. */
 @media print {
   .app-layout {
     display: block;
@@ -458,7 +459,7 @@
   .app-layout .app-layout__header,
   .app-layout .app-layout__nav,
   .app-layout .app-layout__banner,
-  .app-layout .app-banner {
+  .app-layout .app-banner:not([role='alert']) {
     display: none !important;
   }
 }
