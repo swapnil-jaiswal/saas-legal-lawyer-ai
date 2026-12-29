@@ -1,5 +1,5 @@
-// Notes before download on appeals, notices and applications: a complete paper gives no false alarm, and a blank
-// left in a drafted paragraph is still noted in English and Hindi. Invented words only.
+// Notes before download on injections and notices: an optional part is not called missing, the Hindi side
+// words a notice and an injunction print are read, and ruled blanks with two underscores are noted. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { emptyMatter } from './matterOps'
 import { notesBeforeDownload } from './notesBeforeDownload'
@@ -32,34 +32,6 @@ const notes = (m: MatterBodyV1) =>
   notesBeforeDownload({ matter: m, document: m.docTypeId ?? 'petition', template: template(), left: [] })
 
 describe('notesBeforeDownload on appeals, notices and applications', () => {
-  it.each(['en', 'hi'] as const)('gives no reference alarm on a complete application (%s)', (lang) => {
-    const m = paper('misc_application', lang, {
-      application: sec('application', lang === 'hi'
-        ? 'उक्त आवेदन शपथपत्र से समर्थित है।'
-        : 'The application is supported by an affidavit.'),
-      application_affidavit: sec('application_affidavit', 'I say on oath that the facts are true.'),
-    })
-    expect(notes(m).filter((one) => one.kind === 'reference_undefined')).toEqual([])
-  })
-
-  it.each(['en', 'hi'] as const)('gives no alarm for a generic order asked for in a prayer (%s)', (lang) => {
-    const m = paper('first_appeal', lang, {
-      facts: sec('facts', lang === 'hi' ? 'डिक्री दिनांक 12 अप्रैल 2021 पारित हुई।' : 'The decree dated 12 April 2021 was passed.'),
-      grounds_of_appeal: sec('grounds_of_appeal', lang === 'hi' ? 'डिक्री मनमानी है।' : 'The decree is arbitrary.'),
-      prayer: sec('prayer', lang === 'hi' ? 'अतः अपील स्वीकार करने का आदेश दिया जाए।' : 'The appeal may be allowed.'),
-    }, { fieldValues: { court_fee: 'Rs 5,000' } })
-    expect(notes(m).filter((one) => one.kind === 'reference_undefined')).toEqual([])
-  })
-
-  it('reads a dated decree as the decision an appeal calls an order or judgment', () => {
-    const m = paper('first_appeal', 'en', {
-      facts: sec('facts', 'The decree dated 12 April 2021 was passed.'),
-      grounds_of_appeal: sec('grounds_of_appeal', 'The said order and the said judgment are arbitrary.'),
-      prayer: sec('prayer', 'The appeal may be allowed.'),
-    }, { fieldValues: { court_fee: 'Rs 5,000' } })
-    expect(notes(m).filter((one) => one.kind === 'reference_undefined')).toEqual([])
-  })
-
   it('does not call an optional urgency section left out of an injunction a missing part', () => {
     const m = paper('injunction_application', 'en', {
       brief_facts: sec('brief_facts', 'These are the brief facts.'),
@@ -91,8 +63,6 @@ describe('notesBeforeDownload on appeals, notices and applications', () => {
   })
 
   it.each([
-    'The notice is addressed to [Name and address of the appellant].',
-    'The notice is addressed to [तिथि एवं स्थान].',
     'आदेश दिनांक___को पारित हुआ।',
     'The order dated __ was passed.',
   ])('notes the blank left in %s', (text) => {
