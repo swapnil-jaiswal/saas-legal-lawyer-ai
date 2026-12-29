@@ -679,7 +679,17 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
 
 // A place left to fill in the words of a drafted paragraph: a bracketed stand-in or a ruled blank. "XXX" is not read:
 // it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
-const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
+// Words a template leaves between brackets. A closed list: brackets in a quotation hold the writer's own insertions
+// ("[the Court]", "[sic]", "[blank]"), so only a label of something still to be typed is read.
+const BLANK_LABEL = [
+  String.raw`insert\b[^[\]]{0,60}`, String.raw`(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?`,
+  String.raw`(?:(?:petitioner|respondent|applicant|deponent|father|mother|husband|case|order)(?:['’]s)?\s{1,3}){1,2}(?:name|date|number|no\.?|address|age)`,
+  'number', 'age', 'tbd', String.raw`to\s+be\s+filled\b[^[\]]{0,40}`, String.raw`(?:fill\s+in|specify)\b[^[\]]{0,40}`,
+  String.raw`dd[./-]mm[./-]yyyy`, '●{1,6}', '•{1,6}',
+  String.raw`(?:(?:आदेश|याचिकाकर्ता|प्रत्यर्थी|आवेदक|पिता|पति|माता|प्रकरण|वाद)\s{1,3}(?:का|की)\s{1,3})?(?:दिनांक|तारी(?:ख\u093C?|\u0959)|तिथि|नाम|धनराशि|राशि|स्थान|पता|संख्या|क्रमांक)`,
+  String.raw`रिक्त(?:\s{1,3}स्थान)?`,
+].join('|')
+const STAND_IN_BLANK = new RegExp(String.raw`\[\s*(?:${BLANK_LABEL})\s*\]`, 'iu')
 // Three inside a word are a file name or an email address, and a rule before a figure is a number hidden on purpose.
 const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{2,}(?![\p{N}_])|(?<!_)_{2,}(?=[\u0900-\u0963\u0970-\u097F])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
 // Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
