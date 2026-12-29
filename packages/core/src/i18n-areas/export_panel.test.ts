@@ -32,6 +32,14 @@ describe('the name of every export check', () => {
     }
   });
 
+  it('names the leftover name code check for codes left in the text, not for the names being right', () => {
+    const entry = UI_CATALOGUE['export_panel.check.token_unknown'];
+    expect(entry?.en).toMatch(/name codes? left in the text/i);
+    expect(entry?.en).not.toMatch(/\bnames\b/i);
+    expect(entry?.hi).toContain('कूट');
+    expect(entry?.hi).toMatch(/छूटे|बचे/);
+  });
+
   it('names what is checked and never repeats the id it is filed under', () => {
     for (const id of IDS) {
       const en = UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? '';
