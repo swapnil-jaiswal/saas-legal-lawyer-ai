@@ -93,6 +93,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [report, setReport] = useState<FinalWordReport | null>(null);
+  /** True when the edited file holds footnotes, headers or footers with words, which are not read. */
+  const [notesLeft, setNotesLeft] = useState(false);
   const [stale, setStale] = useState(false);
   /** True once a check has shown something, so the draft changing can ask to check again. */
   const shown = useRef(false);
@@ -124,6 +126,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReading(false);
     setReport(null);
     setFailure(null);
+    setNotesLeft(false);
     checkedDraft.current = null;
     if (shown.current) setStale(true);
     shown.current = false;
@@ -148,6 +151,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       setReading(false);
       setReport(null);
       setFailure(null);
+      setNotesLeft(false);
       if (shown.current) setStale(true);
       shown.current = false;
     })();
@@ -219,6 +223,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (next.tooLong === true) return fail('final_word.too_long');
     setReading(false);
     setReport(next);
+    setNotesLeft(edited.notesLeft === true);
     shown.current = true;
   };
 
@@ -231,6 +236,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     setReading(false);
     setReport(null);
     setFailure(null);
+    setNotesLeft(false);
     setStale(false);
     checkedDraft.current = null;
     // A .doc name is read too, so a real old .doc gets its own message rather than the .docx-name message.
@@ -268,6 +274,9 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
           <p className="muted">{t('final_word.none')}</p>
         )}
       </div>
+      {notesLeft && !reading && report !== null && (
+        <p className="muted" data-testid="final-word-notes-left">{t('final_word.notes_unchecked')}</p>
+      )}
       {stale && !reading && report === null && failure === null && <p className="muted">{t('final_word.check_again')}</p>}
       {failure !== null && <p role="alert" className="callout callout--danger">{t(failure)}</p>}
       {report !== null && <ResultView report={report} t={t} />}

@@ -1,16 +1,32 @@
 // The two readers of the final Word file check. Both texts come out of the same reader of .docx files, so the draft
 // and the edited file are read the same way. Everything stays in this browser: nothing is saved, sent or logged.
 import type { RunExport } from '../../contract45';
-import { createExportDeps, readFinalWordText, readPickedFile } from '../../app/exportDeps';
+import { createExportDeps, readFinalWordText, readPickedFile, unzipEntry } from '../../app/exportDeps';
 import { runExport } from '../../export/runExport';
 import { printedTexts } from '@arzi/core/printedTexts';
 
 type ExportInput = Parameters<RunExport>[0];
 
-const textOf = async (bytes: Uint8Array): Promise<string | null> => {
+const textOf = async (bytes: Uint8Array): Promise<{ text: string; footnotesLeft: boolean } | null> => {
   const read = await readFinalWordText({ fileName: 'file.docx', mime: null, bytes, pasted: null });
   // A valid Word file with an empty body is read as empty text, so the comparison can say it does not look like the draft.
-  return read.messageKey === 'imported' || read.messageKey === 'empty' ? read.text : null;
+  if (read.messageKey !== 'imported' && read.messageKey !== 'empty') return null;
+  return { text: read.text, footnotesLeft: read.footnotesLeft === true };
+};
+
+// A part beside the body (a page header or footer) that holds any visible words: its text is not read by the check.
+const partHasWords = async (bytes: Uint8Array, name: string): Promise<boolean> => {
+  const part = await unzipEntry(bytes, name);
+  if (part === null) return false;
+  const xml = new TextDecoder().decode(part);
+  return /<w:t(?:\s[^>]*)?>[^<]*\S/.test(xml);
+};
+const HEADER_FOOTER_PARTS = Array.from({ length: 12 }, (_, at) => [`word/header${at + 1}.xml`, `word/footer${at + 1}.xml`]).flat();
+/** True when the file holds footnotes, endnotes, a header or a footer with words in it: none of these is read. */
+const leftUnreadParts = async (bytes: Uint8Array, footnotesLeft: boolean): Promise<boolean> => {
+  if (footnotesLeft) return true;
+  for (const name of HEADER_FOOTER_PARTS) if (await partHasWords(bytes, name)) return true;
+  return false;
 };
 
 const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0];
@@ -152,7 +168,7 @@ const oleRefusal = (bytes: Uint8Array): 'old_doc' | 'password' => {
 };
 
 /** Why the picked file was not read: over the import limit, locked by a password, an old .doc file, or no words came out of it. */
-export type EditedRead = { text: string } | { refusal: 'too_large' | 'password' | 'old_doc' | 'not_read' };
+export type EditedRead = { text: string; notesLeft?: boolean } | { refusal: 'too_large' | 'password' | 'old_doc' | 'not_read' };
 
 /** Raised when the draft's own file cannot be made because a hidden name was never put back. */
 export class HiddenNameInDraft extends Error {
@@ -165,8 +181,10 @@ export const readEditedFile = async (file: File): Promise<EditedRead> => {
   if ('tooLarge' in picked) return { refusal: 'too_large' };
   if (picked.bytes === null) return { refusal: 'not_read' };
   if (startsWithOle(picked.bytes)) return { refusal: oleRefusal(picked.bytes) };
-  const text = await textOf(picked.bytes);
-  return text === null ? { refusal: 'not_read' } : { text };
+  const read = await textOf(picked.bytes);
+  if (read === null) return { refusal: 'not_read' };
+  const notesLeft = await leftUnreadParts(picked.bytes, read.footnotesLeft);
+  return notesLeft ? { text: read.text, notesLeft: true } : { text: read.text };
 };
 
 /** A hidden name left in the draft, whole or damaged, in brackets; ordinary double brackets are not this. */
@@ -193,5 +211,6 @@ export const readDraftAsFile = async (
     if (outcome.reason === 'gate_blocked' && outcome.blockedBy.includes('token_unknown')) throw new HiddenNameInDraft();
     return null;
   }
-  return made.bytes !== null ? textOf(made.bytes) : null;
+  const read = await textOf(made.bytes);
+  return read !== null ? read.text : null;
 };

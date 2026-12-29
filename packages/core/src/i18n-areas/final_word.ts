@@ -9,7 +9,9 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.compares_with': { en: 'This file is set beside the draft document “{name}”.', hi: 'यह फ़ाइल मसौदे के दस्तावेज़ “{name}” से मिलाई जाती है।' },
   // translator: check
-  'final_word.checks': { en: 'Checks: citations, dates, amounts and leftover name codes. Does not check: names, paragraph numbers, references, blanks or missing paragraphs. Read the paper once more yourself.', hi: 'जाँचता है: उद्धरण, तारीखें, राशियाँ और रह गए नाम कोड। जाँचता नहीं: नाम, पैरा संख्याएँ, संदर्भ, खाली जगहें या छूटे पैरा। कागज़ को एक बार फिर स्वयं पढ़ें।' },
+  'final_word.checks': { en: 'Checks: citations of law reports, dates and amounts written with figures or common number words. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.', hi: 'जाँचता है: निर्णय-संदर्भ (रिपोर्ट), तारीखें और अंकों या सामान्य संख्या-शब्दों में लिखी राशियाँ। जाँचता नहीं: केस संख्याएँ, केस के नाम, उद्धरण, नाम, धाराएँ, फ़ुटनोट, हेडर, या कुछ और भी नहीं। कागज़ को एक बार फिर स्वयं पढ़ें।' },
+  // translator: check
+  'final_word.notes_unchecked': { en: 'The footnotes and the page header of this file were not checked.', hi: 'इस फ़ाइल के फ़ुटनोट और पृष्ठ का हेडर नहीं जाँचे गए।' },
   // translator: check
   'final_word.limits': { en: 'Finding nothing is no proof that the file is right. Accept or reject tracked changes in Word first: words marked as deleted are not read, and comments and footnotes may be missed. Changed names, other changed words and removed paragraphs are not listed. A value moved between table cells, or two values exchanged between lines that were also reworded, may not be found, because the Word reader puts each cell on its own line. A changed reference to a paragraph that exists is found only if the rest of its line is the same. A reference that still exists after renumbering is not found. Signing lines and lines with only signs are not reported. Sums written in words, such as “five thousand rupees”, are compared; other numbers written in words may not be read. Headers and footers are not read.', hi: 'कुछ न मिलना इस बात का प्रमाण नहीं है कि फ़ाइल सही है। पहले Word में ट्रैक किए गए बदलाव स्वीकार या अस्वीकार करें: हटाए गए के रूप में चिह्नित शब्द नहीं पढ़े जाते, और टिप्पणियाँ और फ़ुटनोट छूट सकते हैं। बदले हुए नाम, अन्य बदले हुए शब्द और हटाए गए पैरा नहीं बताए जाते। टेबल के खानों के बीच गया मान, या ऐसी दो पंक्तियों के बीच आपस में बदले मान जिनके शब्द भी बदले गए हों, शायद न मिलें, क्योंकि Word पढ़ने वाला हर खाने को अपनी अलग पंक्ति में रखता है। जो पैरा मौजूद है, उसका बदला हुआ संदर्भ तभी मिलता है जब उसकी पंक्ति का बाकी हिस्सा वही रहे। पैरा संख्या बदलने के बाद भी बना संदर्भ नहीं मिलता। हस्ताक्षर वाली पंक्तियाँ और केवल चिह्नों वाली पंक्तियाँ नहीं बताई जाती हैं। शब्दों में लिखी राशियाँ, जैसे “पाँच हजार रुपये”, मिलाई जाती हैं; अन्य शब्दों में लिखी संख्याएँ शायद न पढ़ी जाएँ। हैडर और फ़ुटर नहीं पढ़े जाते।' },
   // translator: check
@@ -44,15 +46,15 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.found': { en: 'Look at these places ({count})', hi: 'इन जगहों को देखें ({count})' },
   // translator: check
-  'final_word.none': { en: 'No difference found in citations, dates and amounts', hi: 'उद्धरण, तारीखों और राशियों में कोई अंतर नहीं मिला' },
+  'final_word.none': { en: 'No difference found in citations, dates and amounts', hi: 'निर्णय-संदर्भ (रिपोर्ट), तारीखों और राशियों में कोई अंतर नहीं मिला' },
   // translator: check
   'final_word.namecode_added': { en: 'A name code is left in the text: {words}', hi: 'पाठ में एक नाम कोड रह गया है: {words}' },
   // translator: check
   'final_word.references_unchecked': { en: 'References to paragraph numbers were not checked, because the paragraphs of this file have no typed numbers.', hi: 'पैरा संख्याओं के संदर्भ नहीं जाँचे गए, क्योंकि इस फ़ाइल के पैरा में टाइप की हुई संख्याएँ नहीं हैं।' },
   // translator: check
-  'final_word.citation_added': { en: 'Citation not in the draft: {words}', hi: 'उद्धरण जो मसौदे में नहीं है: {words}' },
+  'final_word.citation_added': { en: 'Citation not in the draft: {words}', hi: 'निर्णय-संदर्भ (रिपोर्ट) जो मसौदे में नहीं है: {words}' },
   // translator: check
-  'final_word.citation_gone': { en: 'Citation no longer in the file: {words}', hi: 'उद्धरण जो अब फ़ाइल में नहीं है: {words}' },
+  'final_word.citation_gone': { en: 'Citation no longer in the file: {words}', hi: 'निर्णय-संदर्भ (रिपोर्ट) जो अब फ़ाइल में नहीं है: {words}' },
   // translator: check
   'final_word.date_added': { en: 'Date not in the draft: {words}', hi: 'तारीख जो मसौदे में नहीं है: {words}' },
   // translator: check

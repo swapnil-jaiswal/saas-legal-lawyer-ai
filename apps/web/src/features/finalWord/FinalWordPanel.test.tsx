@@ -11,10 +11,10 @@ const DRAFT = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\
 const EDITED = '1. The shop was sealed on 21.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal ____ stands.';
 const docx = (name = 'edited.docx') => new File(['x'], name);
 const show = (over: { file?: string | null; draft?: string | null; comparedWith?: string; refusal?: EditedRead;
-  draftRefusal?: DraftRead } = {}) => {
+  draftRefusal?: DraftRead; notesLeft?: boolean } = {}) => {
   const props = {
     readFile: vi.fn(async (_file: File): Promise<EditedRead> => (over.refusal !== undefined ? over.refusal
-      : over.file === undefined ? { text: EDITED } : over.file === null ? { refusal: 'not_read' } : { text: over.file })),
+      : over.file === undefined ? { text: EDITED, ...(over.notesLeft ? { notesLeft: true } : {}) } : over.file === null ? { refusal: 'not_read' } : { text: over.file, ...(over.notesLeft ? { notesLeft: true } : {}) })),
     readDraft: vi.fn(async (): Promise<DraftRead> => (over.draftRefusal !== undefined ? over.draftRefusal
       : over.draft === undefined ? { text: DRAFT } : over.draft === null ? null : { text: over.draft })),
     ...(over.comparedWith === undefined ? {} : { comparedWith: over.comparedWith }),
@@ -38,7 +38,7 @@ describe('FinalWordPanel', () => {
     show();
     expect(screen.getByRole('heading', { name: 'Check my final Word file' })).toBeInTheDocument();
     expect(screen.getByText(/It is not sent anywhere and not kept/)).toBeInTheDocument();
-    expect(screen.getByText(/Checks: citations, dates, amounts and leftover name codes/)).toBeInTheDocument();
+    expect(screen.getByText(/Checks: citations of law reports, dates and amounts written with figures or common number words/)).toBeInTheDocument();
     expect(screen.queryByRole('list')).toBeNull();
   });
   it('lists each finding with its paragraph and says which text holds it', async () => {
@@ -62,7 +62,7 @@ describe('FinalWordPanel', () => {
     show({ file: DRAFT });
     choose(docx());
     expect(await screen.findByText('No difference found in citations, dates and amounts')).toBeInTheDocument();
-    expect(screen.getByText(/Checks: citations, dates, amounts and leftover name codes/)).toBeInTheDocument();
+    expect(screen.getByText(/Checks: citations of law reports, dates and amounts written with figures or common number words/)).toBeInTheDocument();
   });
   it('says a file too long to compare was not checked, never that nothing was found', async () => {
     show({ file: Array.from({ length: 100001 }, (_, i) => `${i + 1}. An invented line.`).join('\n') });
@@ -236,8 +236,8 @@ describe('FinalWordPanel', () => {
   }, 30000);
   it('says in two lines what it checks and what it does not', () => {
     show();
-    const checks = screen.getByText(/Checks: citations, dates, amounts and leftover name codes/);
-    expect(checks).toHaveTextContent('Checks: citations, dates, amounts and leftover name codes. Does not check: names, paragraph numbers, references, blanks or missing paragraphs. Read the paper once more yourself.');
+    const checks = screen.getByText(/Checks: citations of law reports, dates and amounts written with figures or common number words/);
+    expect(checks).toHaveTextContent('Checks: citations of law reports, dates and amounts written with figures or common number words. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.');
   });
   it('says with no finding only that no difference was found in citations, dates and amounts', async () => {
     show({ file: DRAFT });
@@ -324,5 +324,26 @@ describe('readFinalWordSetting', () => {
     expect(readFinalWordSetting({})).toEqual({ enabled: false });
     expect(readFinalWordSetting({ VITE_FINAL_WORD_CHECK: 'yes' })).toEqual({ enabled: false });
     expect(readFinalWordSetting({ VITE_FINAL_WORD_CHECK: ' ON ' })).toEqual({ enabled: true });
+  });
+});
+describe('the file holds footnotes, headers or footers with words', () => {
+  const line = 'The footnotes and the page header of this file were not checked.';
+  it('says so when nothing else was found', async () => {
+    show({ file: DRAFT, notesLeft: true });
+    choose(docx());
+    expect(await screen.findByText('No difference found in citations, dates and amounts')).toBeInTheDocument();
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+  it('says so beside the findings too', async () => {
+    show({ notesLeft: true });
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (2)' })).toBeInTheDocument();
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+  it('says nothing of it when the file has no such part with words', async () => {
+    show({ file: DRAFT });
+    choose(docx());
+    expect(await screen.findByText('No difference found in citations, dates and amounts')).toBeInTheDocument();
+    expect(screen.queryByText(line)).toBeNull();
   });
 });

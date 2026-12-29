@@ -158,3 +158,28 @@ describe('finalWordReaders', () => {
     expect(big.arrayBuffer).not.toHaveBeenCalled();
   });
 });
+
+describe('parts of the file the check does not read', () => {
+  const enc = (text: string) => new TextEncoder().encode(text);
+  const WML = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const body = `<w:document xmlns:w="${WML}"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:body></w:document>`;
+  const notes = `<w:footnotes xmlns:w="${WML}"><w:footnote w:id="1"><w:p><w:r><w:t>See the register.</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+  it('says a file with footnotes holding words was not fully checked', async () => {
+    const zip = writeZipStore([{ name: 'word/document.xml', data: enc(body) }, { name: 'word/footnotes.xml', data: enc(notes) }]);
+    const read = await readEditedFile(new File([Uint8Array.from(zip)], 'notes-invented.docx'));
+    expect('text' in read && read.notesLeft).toBe(true);
+  });
+  it('says a file with a page header holding words was not fully checked', async () => {
+    const xml = `<w:document xmlns:w="${WML}"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r></w:p></w:body></w:document>`;
+    const header = `<w:hdr xmlns:w="${WML}"><w:p><w:r><w:t>IN THE COURT OF THE DISTRICT JUDGE</w:t></w:r></w:p></w:hdr>`;
+    const zip = writeZipStore([{ name: 'word/document.xml', data: enc(xml) }, { name: 'word/header1.xml', data: enc(header) }]);
+    const read = await readEditedFile(new File([Uint8Array.from(zip)], 'header-invented.docx'));
+    expect('text' in read && read.notesLeft).toBe(true);
+  });
+  it('leaves a plain file without notes, headers or footers unmarked', async () => {
+    const xml = `<w:document xmlns:w="${WML}"><w:body><w:p><w:r><w:t>1. The shop was sealed on 12.03.2030.</w:t></w:r></w:p></w:body></w:document>`;
+    const zip = writeZipStore([{ name: 'word/document.xml', data: enc(xml) }]);
+    const read = await readEditedFile(new File([Uint8Array.from(zip)], 'plain-invented.docx'));
+    expect(read).toEqual({ text: '1. The shop was sealed on 12.03.2030.' });
+  });
+});
