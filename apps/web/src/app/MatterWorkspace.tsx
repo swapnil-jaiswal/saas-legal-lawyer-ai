@@ -919,6 +919,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const sendWordHeld = heldSendWord.account === accountKey ? heldSendWord.word : '';
   const [factNonce, setFactNonce] = useState(0);
   const [partyFocusNonce, setPartyFocusNonce] = useState(0);
+  // A missing party detail named by a note or a repair: the party register opens that party's sheet with the details
+  // unfolded and the keyboard in the box, keyed by a nonce so the same box asked for twice is focused again.
+  const [partyDetail, setPartyDetail] = useState<{ partyId: string; field: string; nonce: number } | null>(null);
+  const partyDetailNonce = useRef(0);
+  const requestPartyDetail = useCallback((partyId: string, field: string): void => {
+    partyDetailNonce.current += 1;
+    setPartyDetail({ partyId, field, nonce: partyDetailNonce.current });
+  }, []);
   // Bumped whenever a link (a repair, Continue, a status-line jump) asks for a step to be revealed, even when that
   // step is already the one shown: EntrySteps opens, scrolls to and focuses it on the nonce, wide or narrow.
   const [revealNonce, setRevealNonce] = useState(0);
@@ -2514,6 +2522,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       guard(() => {
         setStage('brief');
         setStep(entry);
+        // A missing detail of a party opens that party's sheet with its details unfolded and the box focused.
+        const detail = note.kind === 'deponent_particulars' ? note.detail
+          : note.kind === 'party_address' ? 'address'
+            : note.kind === 'party_unnamed' ? 'name' : null;
+        if (detail !== null && note.itemId !== null) requestPartyDetail(note.itemId, detail);
         // The list is missing from the paper while its rows still wait for Confirm: the first of them is the place.
         const waiting = note.sectionId === 'list_of_dates' && note.itemId === null
           ? matter.chronology.find((row) => row.status === 'proposed') : undefined;
@@ -2525,7 +2538,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     guard(() => { setStage('draft'); });
     setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, isAsking, matter.chronology, requestReveal, setDocument, setStage]);
+  }, [document, guard, isAsking, matter.chronology, requestPartyDetail, requestReveal, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.
@@ -3386,7 +3399,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
-        onSheetClose={partyMarks.close} />,
+        onSheetClose={partyMarks.close} openDetail={partyDetail} />,
     },
     {
       id: 'questions' as const,

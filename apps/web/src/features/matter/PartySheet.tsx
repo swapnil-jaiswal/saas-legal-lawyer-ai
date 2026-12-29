@@ -188,6 +188,8 @@ export interface PartySheetProps {
   /** True only for the party Add just made: then, and only then, opening the sheet puts the focus in the name. An old
    *  party opened with Edit never gets the keyboard, even when its name is still empty. */
   adding?: boolean;
+  /** A repair or note named an empty detail: unfold the details if needed and put the keyboard in that box. */
+  focusField?: { field: string; nonce: number } | null;
 }
 
 const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
@@ -195,7 +197,7 @@ const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
 export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
-  canMoveDown = false, onMove, onRemove, adding = false }: PartySheetProps) => {
+  canMoveDown = false, onMove, onRemove, adding = false, focusField = null }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
   const nameLabelId = useId();
@@ -237,6 +239,45 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
       removeRef.current?.focus();
     }
   }, [confirmingRemove]);
+
+  // A named missing detail: the details fold opens for a box inside it, and the keyboard waits until the fold is
+  // drawn open. A microtask lets the step's own reveal finish first, so the focus lands in the box, never its heading.
+  const DETAIL_FIELDS = ['description', 'aliases', 'spelling', 'age', 'parentage', 'address'];
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+  const handledFocus = useRef<number | null>(null);
+  const pendingFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      pendingFocus.current = null;
+      setDetailsOpen(false);
+    } else if (partyId !== null) {
+      setDetailsOpen(false);
+    }
+  }, [open, partyId]);
+  useEffect(() => {
+    if (!open || partyId === null || focusField === null) return;
+    if (handledFocus.current === focusField.nonce) return;
+    handledFocus.current = focusField.nonce;
+    const raw = focusField.field;
+    const field = raw === 'party_address' ? 'address' : raw === 'party_unnamed' ? 'name' : raw;
+    pendingFocus.current = field;
+    if (DETAIL_FIELDS.includes(field)) setDetailsOpen(true);
+    setFocusTick((n) => n + 1);
+  }, [open, partyId, focusField]);
+  useEffect(() => {
+    const field = pendingFocus.current;
+    if (!open || partyId === null || field === null) return;
+    if (DETAIL_FIELDS.includes(field) && !detailsOpen) return;
+    queueMicrotask(() => {
+      if (pendingFocus.current !== field) return;
+      const target = field === 'name' ? nameRef.current : globalThis.document.getElementById(`${roleId}-${field}`);
+      if (!(target instanceof HTMLElement) || target.closest('[hidden]') !== null) return;
+      pendingFocus.current = null;
+      if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+      target.focus();
+    });
+  }, [open, partyId, detailsOpen, focusTick, roleId]);
 
   if (party === null) return null;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
@@ -292,7 +333,7 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
           </select>
         </div>
 
-        <Fold title={t('stagesix_parties.address_details')} level={3}>
+        <Fold title={t('stagesix_parties.address_details')} level={3} open={detailsOpen} onToggle={setDetailsOpen}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
               {descriptionLabel}

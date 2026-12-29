@@ -134,7 +134,14 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   );
 };
 
-export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyRegisterProps & { paper?: string }) => {
+interface OpenPartyDetail {
+  partyId: string;
+  field: string;
+  nonce: number;
+}
+
+export const PartyRegister = ({ parties, onChange, onSheetClose, paper, openDetail = null }:
+  PartyRegisterProps & { paper?: string; openDetail?: OpenPartyDetail | null }) => {
   const t = useT();
   const ordered = byOrder(parties);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -243,6 +250,16 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
     setEditingId(id);
   };
 
+  // A repair or note that names a party's empty detail opens that party's sheet with its details unfolded and the
+  // keyboard in the box named. The nonce remembers the request already carried out.
+  const handledDetail = useRef<number | null>(null);
+  useEffect(() => {
+    if (openDetail === null || handledDetail.current === openDetail.nonce) return;
+    if (!ordered.some((party) => party.id === openDetail.partyId)) return;
+    handledDetail.current = openDetail.nonce;
+    openEdit(openDetail.partyId);
+  }, [openDetail, ordered]);
+
   // A row still waiting for its role is not counted as a party of the placeholder role.
   const roleCounts = new Map<PartyRole, number>();
   const rows = ordered.map((party, index) => {
@@ -290,6 +307,8 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
         paper={paper}
         open={editing !== null}
         party={editing}
+        focusField={openDetail !== null && editing !== null && openDetail.partyId === editing.id
+          ? { field: openDetail.field, nonce: openDetail.nonce } : null}
         roleChosen={editingRoleChosen}
         adding={editing !== null && editing.id === addingId}
         onPatch={(change) => {
