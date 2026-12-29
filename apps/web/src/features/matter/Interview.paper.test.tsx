@@ -104,10 +104,10 @@ describe('the interview asks a paper only what can apply to it', () => {
       { key: 'deponent_authority', answer: 'Invented words', notApplicable: false, answeredAt: at },
       { key: 'maintainability_alternative_remedy', answer: '', notApplicable: true, answeredAt: at },
     ]} />);
-    const held = ['Delay', "Deponent's authority", 'Maintainability and alternative remedy'];
+    const held = ["Deponent's authority", 'Maintainability and alternative remedy'];
     expect(shown()).toEqual(held);
     fireEvent.change(screen.getByRole('textbox', { name: "Deponent's authority" }), { target: { value: '' } });
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Not applicable' })[1]!);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Not applicable' })[0]!);
     fireEvent.change(screen.getByRole('textbox', { name: 'Interim relief' }), { target: { value: '' } });
     expect(shown()).toEqual(held);
     expect(stayShown()).toBe(true);
@@ -117,6 +117,7 @@ describe('the interview asks a paper only what can apply to it', () => {
     render(<Paper paper="notice_tpa_106" mode="interview" />);
     expect(screen.queryByText(/Topic \d+ of \d+/)).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Delay' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
     cleanup();
     render(<Paper paper="counter_affidavit" mode="interview" />);
     expect(screen.getByText('Topic 1 of 6')).toBeTruthy();
