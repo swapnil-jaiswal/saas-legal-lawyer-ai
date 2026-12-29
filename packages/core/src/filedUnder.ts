@@ -35,17 +35,22 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
   if (typeof saved === 'string' && defaultAnswer !== '') return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
+  let sawBlank = false
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
     const said = trimmedText(answer.answer)
-    if (said !== '' && provisionWithoutBlank(said) !== '') return said
+    if (said === '') continue
+    if (provisionWithoutBlank(said) === '') { sawBlank = true; continue }
+    return said
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
   if (details !== undefined && details !== null && typeof details === 'object') {
     for (const key of ['filedUnder', 'filed_under']) {
       if (!Object.prototype.hasOwnProperty.call(details, key)) continue
       const value = trimmedText(details[key])
-      if (value !== '' && provisionWithoutBlank(value) !== '') return value
+      if (value === '') continue
+      if (provisionWithoutBlank(value) === '') { sawBlank = true; continue }
+      return value
     }
   }
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
@@ -55,9 +60,11 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
     const byLabel = label !== '' && trimmedText(question.text) === label
     if (!byKey && !byLabel) continue
     const answered = trimmedText(question.answer)
-    if (answered !== '' && provisionWithoutBlank(answered) !== '') return answered
+    if (answered === '') continue
+    if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
+    return answered
   }
-  return provisionWithoutBlank(defaultAnswer)
+  return sawBlank ? '' : provisionWithoutBlank(defaultAnswer)
 }
 
 // True when a source holds a provision that still carries a blank to fill in by hand (an underscore run, dotted
@@ -99,5 +106,5 @@ export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinitio
     if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
     return false
   }
-  return defaultAnswer !== '' ? provisionWithoutBlank(defaultAnswer) === '' : sawBlank
+  return sawBlank || (defaultAnswer !== '' && provisionWithoutBlank(defaultAnswer) === '')
 }
