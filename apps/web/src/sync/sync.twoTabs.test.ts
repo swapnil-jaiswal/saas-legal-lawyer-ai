@@ -23,7 +23,7 @@ const record = (versions: Record<string, number>, text: string): DraftRecord => 
 const lockQueue = () => {
   const tails = new Map<string, Promise<unknown>>();
   return {
-    request: (name: string, work: () => Promise<unknown>) => {
+    request: (name: string, _options: unknown, work: () => Promise<unknown>) => {
       const turn = (tails.get(name) ?? Promise.resolve()).then(work);
       tails.set(name, turn.catch(() => undefined));
       return turn;
@@ -74,5 +74,26 @@ describe('two tabs syncing one diverged draft at once', () => {
 
     const titles = (await first.all()).map((r) => r.meta.title).sort();
     expect(titles).toEqual(['Invented draft', 'Invented draft (conflict copy)']);
+  });
+
+  it('goes on without the lock when another tab never lets go of it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // The browser's own rule: a request that is still waiting is refused when its signal is aborted.
+      vi.stubGlobal('navigator', { locks: { request: (_name: string, options: { signal: AbortSignal }) =>
+        new Promise((_done, refuse) => { options.signal.addEventListener('abort', () => { refuse(new Error('aborted')); }); }) } });
+      const stored = new Map([['d1', record({ devA: 2 }, 'words typed here')]]);
+      const store = { get: async (id: string) => stored.get(id) ?? null, list: async () => [...stored.values()],
+        all: async () => [...stored.values()], put: async (r: DraftRecord) => { stored.set(r.meta.id, r); } };
+      const upload = vi.fn(async (r: DraftRecord) => ({ fileId: 'u1', draftId: r.meta.id, revision: r.meta.revision,
+        updatedAt: r.meta.updatedAt }));
+      const drive = { listRemote: async () => [], download: async () => null, upload, remove: async () => undefined };
+      const run = syncDrafts(store as never, drive as never, mergeDrafts, () => NOW, () => 'c1');
+      await vi.advanceTimersByTimeAsync(6_000);
+      await run;
+      expect(upload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

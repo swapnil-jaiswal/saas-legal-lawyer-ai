@@ -25,7 +25,7 @@ describe('the repair button of a placeholder or a name code leads to the place i
     ['Party register, row 1, address', ['entry', 'parties']],
     ['Affidavit opening, line 1, deponent age', ['entry', 'parties']],
     ['Case details, court', ['entry', 'case']],
-    ['Cause title, suit number', ['entry', 'case']],
+    ['Cause title, suit number', ['entry', 'questions']],
     ['Appeal particulars, court_fee', ['entry', 'case']],
     ['Annexure list, row 1', ['entry', 'annexures']],
     ['Filed under, provision', ['entry', 'questions']],

@@ -55,22 +55,29 @@ const questionKey = (question: Question): string =>
 const sameWords = (text: string | null | undefined): string => (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const factKey = (fact: Fact): string => JSON.stringify([fact.source, sameWords(fact.text)]);
+/** The words of a row of dates. A row without written words has only its calendar date to tell it by. */
 const entryKey = (entry: ChronologyEntry): string =>
-  // Not the calendar date: a reading works it out from the written words, and the advocate may have chosen one since.
-  // A row without written words has only its calendar date to tell it by.
   JSON.stringify([sameWords(entry.dateText) || entry.date, sameWords(entry.event)]);
+/**
+ * Two rows with the same words are one row unless each names another calendar day: a reading may leave the day open
+ * that the advocate has chosen since, but "5th January" of two years is two rows.
+ */
+const sameDay = (one: ChronologyEntry, other: ChronologyEntry): boolean =>
+  one.date === null || other.date === null || one.date === other.date;
 
 /**
  * The rows that say something no row of `before` says, each once. A second reading of the same facts brings the same
  * rows under new ids. A row the advocate reworded no longer matches, so the reading's words come back beside it; a row
  * removed before the reading was asked for is no longer in `before`, so it comes back as proposed.
  */
-const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T[], key: (row: T) => string): T[] => {
-  const seen = new Set(before.map(key));
+const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T[], key: (row: T) => string,
+  alike: (one: T, other: T) => boolean = () => true): T[] => {
+  const seen = new Map<string, T[]>();
+  const add = (row: T): void => { seen.set(key(row), [...(seen.get(key(row)) ?? []), row]); };
+  before.forEach(add);
   return rows.filter((row) => {
-    const words = key(row);
-    if (seen.has(words)) return false;
-    seen.add(words);
+    if ((seen.get(key(row)) ?? []).some((one) => alike(one, row))) return false;
+    add(row);
     return true;
   });
 };
@@ -100,7 +107,7 @@ const freshQuestions = (before: readonly Question[], after: readonly Question[])
 export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDelta => ({
   kind: 'extract',
   facts: unsaid(sent.facts, added(sent.facts, answer.facts), factKey),
-  chronology: unsaid(sent.chronology, added(sent.chronology, answer.chronology), entryKey),
+  chronology: unsaid(sent.chronology, added(sent.chronology, answer.chronology), entryKey, sameDay),
   questions: added(sent.questions, answer.questions),
 });
 
@@ -279,7 +286,7 @@ export const withExtractAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     facts: [...current.facts,
       ...unsaid(current.facts, added(current.facts, adding.facts), factKey)],
     chronology: [...current.chronology,
-      ...unsaid(current.chronology, added(current.chronology, adding.chronology), entryKey)],
+      ...unsaid(current.chronology, added(current.chronology, adding.chronology), entryKey, sameDay)],
     questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };

@@ -65,4 +65,10 @@ describe('a later reading that is cut off or leaves something out again', () => 
   it('still asks any other question once', () => {
     expect(ask('Who served it?', [note('old', 'Who served it?', 'answered')])).toEqual(['old']);
   });
+
+  it('keeps the same words of another year', () => {
+    const held = body([], [day('c1', 'The matter was adjourned.', { date: '2020-01-05', dateText: '5th January' })]);
+    const next = reread(held, [], [day('c2', 'The matter was adjourned.', { date: '2021-01-05', dateText: '5th January' })]);
+    expect(next.chronology.map((row) => row.date)).toEqual(['2020-01-05', '2021-01-05']);
+  });
 });

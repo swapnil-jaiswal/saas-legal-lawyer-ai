@@ -385,9 +385,9 @@ interface Repair {
 const PLACE_REPAIRS: readonly (readonly [RegExp, Repair])[] = [
   [/^(?:Facts|List of dates), row /, { target: 'entry', fold: 'facts' }],
   [/^(?:Party register, row |Affidavit opening, )/, { target: 'entry', fold: 'parties' }],
-  [/^(?:Case details, |Cause title, (?:court line|suit number)|Appeal particulars, )/, { target: 'entry', fold: 'case' }],
+  [/^(?:Case details, |Appeal particulars, )/, { target: 'entry', fold: 'case' }],
   [/^Annexure list, row /, { target: 'entry', fold: 'annexures' }],
-  [/^(?:Filed under, provision|Answered questions, row |.+, written answer)/, { target: 'entry', fold: 'questions' }],
+  [/^(?:Cause title, (?:court line|suit number)|Filed under, provision|Answered questions, row |.+, written answer)/, { target: 'entry', fold: 'questions' }],
   [/^(?:Impugned order|Bare facts), typed text/, { target: 'entry', fold: 'import' }],
   [/^(?:Section heading, |.+, paragraph \d+)/, { target: 'sections' }],
 ];

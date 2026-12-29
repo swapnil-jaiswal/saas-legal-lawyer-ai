@@ -306,10 +306,27 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 // Two tabs of one browser sync the same store, and both run when the connection returns. Settling a draft reads it,
 // writes the conflict copies under new ids and then the merged record, so two tabs doing that together kept one copy
 // each of the same words. One tab settles a draft at a time; the next one reads the merged record and finds nothing to
-// copy. Only the store is worked on inside the lock, never Drive. A browser without locks settles as before.
+// copy. Only the store is worked on inside the lock, never Drive. A browser without locks settles as before, and so
+// does a tab that waited too long: a second copy is better than a sync that a frozen tab holds up.
+const LOCK_WAIT_MS = 5_000;
 const oneTabAtATime = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
   const locks = (globalThis.navigator as Navigator | undefined)?.locks;
-  return locks === undefined ? work() : (await locks.request(`arzi-sync-draft:${id}`, work)) as T;
+  if (locks === undefined) return work();
+  const wait = new AbortController();
+  const timer = setTimeout(() => { wait.abort(); }, LOCK_WAIT_MS);
+  let begun = false;
+  try {
+    return (await locks.request(`arzi-sync-draft:${id}`, { signal: wait.signal }, () => {
+      begun = true;
+      clearTimeout(timer);
+      return work();
+    })) as T;
+  } catch (error) {
+    if (begun) throw error;
+    return await work();
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
