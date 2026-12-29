@@ -15,13 +15,11 @@ import { NotesFramingContext } from './NotesBeforeDownloadPanel';
 import type { NotesFraming } from './NotesBeforeDownloadPanel';
 import { DownloadReceipt } from './DownloadReceipt';
 import { Fold } from '../../ui/Fold';
-import { usePhone } from './phoneScreen';
 
 // The notes are framed by the screen around them: plain while the download is open, headed as optional items while
 // anything blocks it, and inside the phone's fold without a heading of their own, where the fold title is the heading.
 const NOTES_OPEN: NotesFraming = { blocked: false, headingInFold: false };
 const NOTES_BLOCKED: NotesFraming = { blocked: true, headingInFold: false };
-const NOTES_BLOCKED_FOLD: NotesFraming = { blocked: true, headingInFold: true };
 
 /** The two documents a petition draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
@@ -31,7 +29,6 @@ const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
-const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 16 };
 
 const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px' };
 
@@ -57,7 +54,6 @@ const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, p
 
 const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
 
-const restStyle: CSSProperties = { ...pageStyle, marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--line)' };
 
 // A link-style button: still a 44 px target, still shows the focus ring, and carries its colour by its words.
 // Whether this browser's sign-in granted Google Drive (the same record oneSignIn keeps). A grant only: it says nothing
@@ -179,8 +175,34 @@ export const ExportPanel: FC<ExportPanelProps & {
 
   const t = useT();
   const lang = useUiLang();
-  const phone = usePhone();
   const synced = driveSynced ?? storedDriveSynced();
+  // The folds of the shorter screen: closed at first, and what the advocate opened or closed is kept while the paper
+  // is open, in this browser, under the paper's own name. Nothing in them stops the download.
+  const foldStore = `arzi.check.folds.${documentId}.${fileNamePreview}`;
+  const readFolds = (): Record<string, boolean> => {
+    try {
+      const raw = window.localStorage.getItem(foldStore);
+      return raw === null ? {} : JSON.parse(raw) as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  };
+  const [folds, setFolds] = useState<Record<string, boolean>>(readFolds);
+  const onFold = (name: string, open: boolean): void => {
+    setFolds((before) => {
+      const next = { ...before, [name]: open };
+      try {
+        window.localStorage.setItem(foldStore, JSON.stringify(next));
+      } catch {
+        // A full or blocked store keeps the choice for this visit only.
+      }
+      return next;
+    });
+  };
+  const fold = (name: string): { open: boolean; onToggle(open: boolean): void } =>
+    ({ open: folds[name] === true, onToggle: (open) => { onFold(name, open); } });
+  const noteCount = notesCount ?? 0;
+  const reportCount = gate.items.filter((item) => item.status !== 'block').length;
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
   const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
   const previousExport = useRef(lastExportAt);
@@ -194,36 +216,39 @@ export const ExportPanel: FC<ExportPanelProps & {
   useEffect(() => {
     if (error !== null) setReceipt(null);
   }, [error]);
-  // The notes fold on a phone only while anything blocks and there is a count and a panel to fold; the heading is
-  // handed to the fold only when the fold is really drawn (review 24, Sol 2 and DeepSeek m2).
-  const foldNotes = phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null;
-  const framing = !gate.canExport ? (foldNotes ? NOTES_BLOCKED_FOLD : NOTES_BLOCKED) : NOTES_OPEN;
+  const framing = !gate.canExport ? NOTES_BLOCKED : NOTES_OPEN;
 
   return (
     <>
     <div className="form-pane export-pane" style={pageStyle}>
-      {/* Fable 2 = Astra 6: the screen opens with the verdict, then the notes, the document picker, then the one
-          filled Download with its file name, the PDF and page settings links, and one quiet backup line after the
-          download. The verdict names the checks card it links to when a check blocks the file. */}
-      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} />
-      {/* On a phone, while anything blocks the file, the notes card folds behind its count: the red panel and the way
-          to fix it stand first, and the optional notes stay one tap away. On a laptop the notes stay in sight, headed
-          with the same count of optional items as the phone's fold (final design check, item 3). */}
-      <NotesFramingContext.Provider value={framing}>
-        {foldNotes ? (
-          <div className="check-notes-fold">
-            <Fold
-              title={t((notesCount ?? 0) === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many',
-                { count: String(notesCount ?? 0) })}
-              defaultOpen={false}
-            >
-              {notes}
-            </Fold>
-          </div>
-        ) : notes}
-      </NotesFramingContext.Provider>
+      {/* The short screen: the verdict in one line, then only what stops the download with its button, then the
+          download. Everything else is folded under a heading with its count, closed until asked for. */}
+      <ExportVerdict gate={gate} notesCount={noteCount} checksId={ids.checks} onRepair={onRepair} />
 
-      {/* The picker sits above Download, so the right document is chosen before the file is made. */}
+      {/* The one filled button of the screen, with the receipt of the download just made. */}
+      <div className="check-foot" style={pageStyle}>
+        {severalPapers === true ? (
+          <p className="check-foot__paper" style={{ ...lineStyle, fontWeight: 600 }}>
+            {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
+          </p>
+        ) : null}
+        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
+        {fileTools}
+        <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
+          {/* The panel has no word from the sync of this revision, so neither line claims a Drive save. */}
+          {t(synced ? 'design_u.backup_line_drive_granted' : 'polish_q2.backup_line')}{' '}
+          <button type="button" className="btn-quiet" style={linkButtonStyle} onClick={onBackup}>
+            {t('polish_q2.backup_action')}
+          </button>
+        </p>
+        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
+        {lastExportAt !== null ? (
+          <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
+        ) : null}
+        {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
+      </div>
+
+      {/* The picker sits by Download, so the right document is chosen before the file is made. */}
       <div style={{ ...fieldStyle, marginTop: 12 }}>
         <label style={labelStyle} htmlFor={ids.document}>
           {t('export_panel.document_label')}
@@ -247,29 +272,14 @@ export const ExportPanel: FC<ExportPanelProps & {
         </select>
       </div>
 
-      {/* The one filled button of the screen, with the receipt of the download just made. */}
-      <div className="check-foot" style={pageStyle}>
-        {severalPapers === true ? (
-          <p className="check-foot__paper" style={{ ...lineStyle, fontWeight: 600 }}>
-            {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
-          </p>
-        ) : null}
-        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
-        {fileTools}
-        <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
-          {/* The panel has no word from the sync of this revision, so neither line claims a Drive save. */}
-          {t(synced ? 'design_u.backup_line_drive_granted' : 'polish_q2.backup_line')}{' '}
-          <button type="button" className="btn-quiet" style={linkButtonStyle} onClick={onBackup}>
-            {t('polish_q2.backup_action')}
-          </button>
-        </p>
-        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
-        {lastExportAt !== null ? (
-          <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
-        ) : null}
-        {/* What the file still needs, beside the last export. One line per kind with the count, and the message
-            never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}
-        {exportWarnings.length > 0 ? (
+      {exportWarnings.length > 0 ? (
+        <Fold
+          title={t(exportWarnings.length === 1 ? 'export_panel.fold_warnings_one' : 'export_panel.fold_warnings_many',
+            { count: String(exportWarnings.length) })}
+          {...fold('warnings')}
+          level={2}
+        >
+          {/* What the file still needs, one line per kind with the count; never a name, a path or paragraph text. */}
           <div role="status">
             <p style={lineStyle}>{t('export_panel.warnings_heading')}</p>
             <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.warnings_label')}>
@@ -281,77 +291,89 @@ export const ExportPanel: FC<ExportPanelProps & {
               ))}
             </ul>
           </div>
+        </Fold>
+      ) : null}
+
+      {noteCount > 0 && notes !== undefined && notes !== null ? (
+        <div className="check-notes-fold">
+          <Fold
+            title={t(noteCount === 1 ? 'export_panel.fold_notes_one' : 'export_panel.fold_notes_many',
+              { count: String(noteCount) })}
+            {...fold('notes')}
+            level={2}
+          >
+            <NotesFramingContext.Provider value={framing}>
+              {notes}
+            </NotesFramingContext.Provider>
+          </Fold>
+        </div>
+      ) : null}
+
+      <Fold
+        title={t(reportCount === 1 ? 'export_panel.fold_report_one' : 'export_panel.fold_report_many',
+          { count: String(reportCount) })}
+        {...fold('report')}
+        level={2}
+        id={ids.checks}
+      >
+        <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
+          {t('export_panel.checks_heading')}
+        </h2>
+        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
+          hideVerdict notesCount={noteCount} />
+        {!gate.canExport ? (
+          <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}
-        {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
-      </div>
-
-      <div style={restStyle}>
-        <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.document}-heading`}>
-          <h2 className="section-title" style={headingStyle} id={`${ids.document}-heading`}>
-            {t('export_panel.heading')}
-          </h2>
-
-          <PaperField
-            id={ids.paper}
-            label={t('export_panel.paper_size')}
-            value={paperSize}
-            options={paperOptions}
-            customPaper={customPaper}
-            disabled={busy}
-            onPaperSize={onPaperSize}
-          />
-          {marginDefaults === undefined || marginDefaults === null || onMargins === undefined ? null : (
-            /* Keyed by the document: what was half typed in one document's boxes never stands in the other's. */
-            <MarginFields
-              key={documentId}
-              value={margins ?? null}
-              defaults={marginDefaults}
-              outOfRange={marginNotes}
-              disabled={busy}
-              onMargins={onMargins}
-            />
-          )}
-          {marginError === true ? <p role="alert" style={lineStyle}>{t('export_panel.margin_not_saved')}</p> : null}
-        </section>
-
-        <section id={ids.checks} className="card" style={{ ...sectionStyle, padding: 16 }}
-          aria-labelledby={`${ids.checks}-heading`}>
-          <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
-            {t('export_panel.checks_heading')}
-          </h2>
-          <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
-            hideVerdict notesCount={notesCount} />
-          {!gate.canExport ? (
-            <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
-          ) : null}
-        </section>
-
         {checklist}
+      </Fold>
 
-        {unconfirmed.length > 0 ? (
-          <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
-            <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
-              {t('export_panel.unconfirmed_heading')}
-            </h2>
-            <ExportLayoutNote
-              unconfirmed={unconfirmed}
-              templateName={templateName}
-              templateRevision={templateRevision}
-            />
-          </section>
-        ) : null}
+      <Fold title={t('export_panel.fold_page')} {...fold('page')} level={2}>
+        <PaperField
+          id={ids.paper}
+          label={t('export_panel.paper_size')}
+          value={paperSize}
+          options={paperOptions}
+          customPaper={customPaper}
+          disabled={busy}
+          onPaperSize={onPaperSize}
+        />
+        {marginDefaults === undefined || marginDefaults === null || onMargins === undefined ? null : (
+          /* Keyed by the document: what was half typed in one document's boxes never stands in the other's. */
+          <MarginFields
+            key={documentId}
+            value={margins ?? null}
+            defaults={marginDefaults}
+            outOfRange={marginNotes}
+            disabled={busy}
+            onMargins={onMargins}
+          />
+        )}
+        {marginError === true ? <p role="alert" style={lineStyle}>{t('export_panel.margin_not_saved')}</p> : null}
+      </Fold>
 
-        <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.file}-heading`}>
-          <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
-            {t('export_panel.index_heading')}
+      {unconfirmed.length > 0 ? (
+        <section className="card" style={{ ...pageStyle, marginBottom: 16, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
+          <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
+            {t('export_panel.unconfirmed_heading')}
           </h2>
-          {indexNote === '' ? null : <p style={lineStyle}>{indexNote}</p>}
-          <p style={{ ...lineStyle, marginBottom: 0 }}>
-            {t('export_panel.file_name_label')}{' '}
-            <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
-          </p>
+          <ExportLayoutNote
+            unconfirmed={unconfirmed}
+            templateName={templateName}
+            templateRevision={templateRevision}
+          />
         </section>
-      </div>
+      ) : null}
+
+      <Fold title={t('export_panel.fold_file')} {...fold('file')} level={2}>
+        <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
+          {t('export_panel.index_heading')}
+        </h2>
+        {indexNote === '' ? null : <p style={lineStyle}>{indexNote}</p>}
+        <p style={{ ...lineStyle, marginBottom: 0 }}>
+          {t('export_panel.file_name_label')}{' '}
+          <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
+        </p>
+      </Fold>
     </div>
     </>
   );

@@ -257,4 +257,14 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.warnings_label': { en: 'Export warnings', hi: 'निर्यात की चेतावनियाँ' },
   'export_panel.warning_once': { en: '{text} This came up {count} time.', hi: '{text} यह {count} बार आया।' },
   'export_panel.warning_many': { en: '{text} This came up {count} times.', hi: '{text} यह {count} बार आया।' },
+  // translator: check
+  // The folded headings of the shorter Check and download: each names what is inside and how many, except the page.
+  'export_panel.fold_warnings_one': { en: '1 warning', hi: '1 चेतावनी' },
+  'export_panel.fold_warnings_many': { en: '{count} warnings', hi: '{count} चेतावनियाँ' },
+  'export_panel.fold_notes_one': { en: '1 note', hi: '1 बात' },
+  'export_panel.fold_notes_many': { en: '{count} notes', hi: '{count} बातें' },
+  'export_panel.fold_report_one': { en: '1 check', hi: '1 जाँच' },
+  'export_panel.fold_report_many': { en: '{count} checks', hi: '{count} जाँचें' },
+  'export_panel.fold_page': { en: 'Page settings', hi: 'पृष्ठ सेटिंग' },
+  'export_panel.fold_file': { en: 'File name and index', hi: 'फ़ाइल का नाम और अनुक्रमणिका' },
 }
