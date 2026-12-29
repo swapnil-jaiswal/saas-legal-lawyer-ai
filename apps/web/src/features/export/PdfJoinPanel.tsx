@@ -7,7 +7,7 @@
 // The work is split where the contract puts it: the order, the page each part starts on and the settings are the pure
 // @arzi/core functions, the checks are @arzi/core/pdfJoinChecks, and reading and joining are props with a real default,
 // so this file draws and decides nothing about a PDF itself.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, DragEvent, FC } from 'react';
 import type { Annexure } from '@arzi/core/matter';
 import type {
@@ -16,10 +16,10 @@ import type {
 import { FILING_LIMITS, MAIN_PART_KEY, NUMBER_PLACES, PRINCIPAL_PAPER_PREFIX } from '@arzi/core/pdfJoinFormat';
 import { applicationOfPlanRow, defaultFilingSettings, moveFilingPart, parseFilingSettings, planFiling } from '@arzi/core/pdfJoinPlan';
 import { impugnedAnnexuresOf, orderedAnnexures, requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
-import { checkFiling, finishedOverLimit, impugnedElsewhereOf, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
+import { checkFiling, checkPagesByFile, finishedOverLimit, impugnedElsewhereOf, overDeviceMemory, safeTotalMb } from '@arzi/core/pdfJoinChecks';
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
-import { joinPdfs } from '../../export/pdfJoin';
+import { joinPdfs, stemOf } from '../../export/pdfJoin';
 import { Icon } from '../../ui/Icon';
 import { FileButton } from '../../ui/FileButton';
 import {
@@ -1341,7 +1341,16 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   {item.pages.length === 0 ? null : (
                     <>
                       {' '}
-                      <span className="figures">{t('pdf_join.pages', { pages: item.pages.join(', ') })}</span>
+                      {current.onePerApplication ? checkPagesByFile(plan, item.pages).map((part, at) => (
+                        <Fragment key={`${item.id}-${part.application}`}>
+                          {at === 0 ? null : ' '}
+                          <span className="figures">
+                            {`${stemOf(draftTitle)}-${String(part.fileNumber)}.pdf: ${t('pdf_join.pages', { pages: part.pages.join(', ') })}`}
+                          </span>
+                        </Fragment>
+                      )) : (
+                        <span className="figures">{t('pdf_join.pages', { pages: item.pages.join(', ') })}</span>
+                      )}
                     </>
                   )}
                 </div>

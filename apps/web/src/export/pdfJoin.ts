@@ -35,7 +35,7 @@ const refuse = (why: string): never => {
 }
 
 /** Letters and digits of the draft's name in any script, lower case, words joined by dashes, at most 60 characters. */
-const stemOf = (title: string): string => {
+export const stemOf = (title: string): string => {
   // A vowel sign is a mark (\p{M}) and stays with its letter; a joiner inside a Hindi word is dropped, not a break.
   const words = title.toLowerCase().replace(/[\u200C\u200D]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter((word) => word.length > 0)

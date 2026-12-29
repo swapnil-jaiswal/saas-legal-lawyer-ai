@@ -88,6 +88,62 @@ const mainApplicationOfPlan = (plan: FilingPlan): string => {
 export const safeTotalMb: SafeTotalMbFn = (device: DeviceClass): number =>
   (device === 'laptop' ? SAFE_TOTAL_MB_LAPTOP : SAFE_TOTAL_MB_PHONE)
 
+/** One made file's share of a check's pages: the application whose packet it is, its 1-based place among the
+ *  filing's outputs (the join names the files in that order), and its pages counted from one within that file. */
+export interface CheckPagesFile {
+  application: string
+  fileNumber: number
+  pages: readonly number[]
+}
+
+/**
+ * The pages of a check, split into the files one PDF per application makes: each file's own page numbers, never
+ * joined numbers that count through the whole plan. A page the plan does not hold is never named.
+ */
+export const checkPagesByFile = (plan: FilingPlan, pages: readonly number[]): readonly CheckPagesFile[] => {
+  const wanted = new Set<number>()
+  for (const page of pages) if (Number.isInteger(page) && page > 0) wanted.add(page)
+  if (wanted.size === 0) return []
+  const rows = Array.isArray(plan.rows) ? plan.rows : []
+  const order: string[] = []
+  const nextLocal = new Map<string, number>()
+  const placed: { application: string; firstPage: number; localFirst: number; count: number }[] = []
+  for (const row of rows) {
+    const application = applicationOfPlanRow(row)
+    let localFirst = nextLocal.get(application)
+    if (localFirst === undefined) {
+      order.push(application)
+      localFirst = 1
+      nextLocal.set(application, 1)
+    }
+    const firstPage = row.firstPage
+    const count = countOf(row.pages)
+    if (Number.isInteger(firstPage) && firstPage >= 1 && count > 0) {
+      placed.push({ application, firstPage, localFirst, count })
+      nextLocal.set(application, localFirst + count)
+    }
+  }
+  const byFile = new Map<string, Set<number>>()
+  for (const page of wanted) {
+    for (const row of placed) {
+      if (page >= row.firstPage && page < row.firstPage + row.count) {
+        const local = row.localFirst + page - row.firstPage
+        const held = byFile.get(row.application)
+        if (held === undefined) byFile.set(row.application, new Set<number>([local]))
+        else held.add(local)
+        break
+      }
+    }
+  }
+  const out: CheckPagesFile[] = []
+  order.forEach((application, at) => {
+    const local = byFile.get(application)
+    if (local === undefined || local.size === 0) return
+    out.push({ application, fileNumber: at + 1, pages: [...local].sort((a, b) => a - b) })
+  })
+  return out
+}
+
 /** One finished file that is larger than the size limit, with how many bytes it is over. */
 export interface FinishedOverLimit {
   /** Its place in the outputs the join returned, in filing order. */
