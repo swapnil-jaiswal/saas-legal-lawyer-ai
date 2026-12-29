@@ -63,8 +63,8 @@ describe('quoteIsOnPage, length rule on the normalised quote', () => {
     expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, `"${' appeal '.repeat(4)}"`)).toBe(false)
   })
   it('accepts a quote of exactly the smallest length that is on the page', () => {
-    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'on 5 May 20')).toBe(false)   // 11 characters
-    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'on 5 May 202')).toBe(true)   // 12 characters
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'for hearing')).toBe(false)   // 11 characters
+    expect(quoteIsOnPage(doc, { kind: 'page', n: 1 }, 'hearing on 5')).toBe(true)   // 12 characters
   })
   it('refuses punctuation only, spaces only and a quote with no letter or digit', () => {
     const ruled = pdf(['Rule 4 follows: . . . . . . . . . . . . . . . .'])
