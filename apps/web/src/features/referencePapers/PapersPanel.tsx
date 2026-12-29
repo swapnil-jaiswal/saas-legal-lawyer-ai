@@ -35,6 +35,8 @@ const refusalWords = (t: TranslateFn2, reason: ReadFailure | 'no_pages', pageCou
       return t('reading.error.empty')
     case 'nothing_readable':
       return t('reading.error.nothing_readable')
+    case 'reader_missing':
+      return t('reading.error.reader_missing')
     default:
       return t('reading.error.damaged')
   }

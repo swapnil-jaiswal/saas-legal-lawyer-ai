@@ -74,10 +74,13 @@ describe('a PDF that misbehaves', () => {
       .toEqual({ ok: false, reason: 'damaged' })
   })
 
-  it('a module that is not pdfjs is damaged, never a thrown error', async () => {
-    expect(await readDocumentFile(file(), limits, { loadPdfjs: async () => ({}) })).toEqual({ ok: false, reason: 'damaged' })
+  it('a reader that did not load is never blamed on the file', async () => {
+    expect(await readDocumentFile(file(), limits, { loadPdfjs: async () => ({}) }))
+      .toEqual({ ok: false, reason: 'reader_missing' })
     expect(await readDocumentFile(file(), limits, { loadPdfjs: async () => { throw new Error('chunk missing') } }))
-      .toEqual({ ok: false, reason: 'damaged' })
+      .toEqual({ ok: false, reason: 'reader_missing' })
+    const noWorker = async () => ({ getDocument: () => ({ promise: Promise.reject(new Error('Setting up fake worker failed: "no file".')) }) })
+    expect(await readDocumentFile(file(), limits, { loadPdfjs: noWorker })).toEqual({ ok: false, reason: 'reader_missing' })
   })
 
   it('a .pdf name over bytes that are not a PDF is damaged, and pdfjs is never loaded', async () => {

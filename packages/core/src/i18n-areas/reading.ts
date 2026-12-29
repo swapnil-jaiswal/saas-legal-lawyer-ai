@@ -167,6 +167,10 @@ export const readingWords: UiCatalogue = {
     en: 'No part of this file has text the app can read. A scan of a paper page cannot be read here.',
     hi: 'इस फ़ाइल के किसी भाग में ऐसा पाठ नहीं जो ऐप पढ़ सके। काग़ज़ के पन्ने का स्कैन यहाँ नहीं पढ़ा जा सकता।',
   },
+  'reading.error.reader_missing': {
+    en: 'The PDF reader could not be loaded, so this file was not read. This does not mean that the file is damaged. Check your internet connection and choose it again. If that does not help, reload this page.',
+    hi: 'पीडीएफ़ पढ़ने वाला भाग लोड नहीं हो सका, इसलिए यह फ़ाइल पढ़ी नहीं गई। इसका अर्थ यह नहीं कि फ़ाइल ख़राब है। अपना इंटरनेट कनेक्शन जाँचें और इसे दोबारा चुनें। इससे काम न बने तो यह पृष्ठ फिर से लोड करें।',
+  },
   // Decision 10: the second paper of a review is longer than the comparison limit; nothing was sent.
   'reading.error.reference_too_long': {
     en: 'The second paper is longer than the limit for a comparison. Choose a shorter second paper, or leave it out.',

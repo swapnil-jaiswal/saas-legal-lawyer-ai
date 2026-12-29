@@ -153,6 +153,9 @@ const openOptions = (bytes: Uint8Array): Record<string, unknown> => ({
 const reasonFor = (error: unknown): ReadFailure => {
   const name = typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined
   if (name === 'PasswordException') return 'password'
+  // The reader's own worker file did not arrive (a lost connection, or a tab older than the site): not the file's fault.
+  const message = typeof error === 'object' && error !== null ? (error as { message?: unknown }).message : undefined
+  if (typeof message === 'string' && message.startsWith('Setting up fake worker failed')) return 'reader_missing'
   return 'damaged'   // InvalidPDFException, MissingPDFException, and anything else pdfjs throws on opening
 }
 
@@ -204,7 +207,7 @@ const readPage = async (doc: PdfDocumentLike, n: number): Promise<ReadPage> => {
 const readPdf = async (file: PickedFile, limits: { maxPages: number }, load: (() => Promise<unknown>) | undefined):
   Promise<ReadOutcome> => {
   const module = await loadPdfjs(load)
-  if (!isPdfjs(module)) return failed('damaged')
+  if (!isPdfjs(module)) return failed('reader_missing')
   let task: PdfLoadingTaskLike | null = null
   let doc: PdfDocumentLike | null = null
   try {

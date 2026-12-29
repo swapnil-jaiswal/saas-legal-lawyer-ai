@@ -165,6 +165,7 @@ describe('ReadingPanel, a file that cannot be read', () => {
     const reasons: readonly [ReadFailure, string][] = [
       ['password', tEn('reading.error.password')],
       ['damaged', tEn('reading.error.damaged')],
+      ['reader_missing', tEn('reading.error.reader_missing')],
       ['too_large', tEn('reading.error.too_large', { size: 25 })],
       // No page count came back, so the sentence names no number.
       ['too_many_pages', tEn('reading.error.too_many_pages_no_count')],
