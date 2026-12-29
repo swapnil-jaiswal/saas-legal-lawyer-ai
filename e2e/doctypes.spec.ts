@@ -16,7 +16,7 @@ import {
 } from './fixtures/flow';
 
 /** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
-const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' | 'Sender' | 'Addressee'): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
@@ -66,8 +66,8 @@ for (const width of [375, 1280]) {
     await expect(page.getByText(/does not work out limitation/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Entry');
 
-    await addPartyWithRole(page, NAME_A, 'Petitioner');
-    await addPartyWithRole(page, NAME_B, 'Respondent');
+    await addPartyWithRole(page, NAME_A, 'Sender');
+    await addPartyWithRole(page, NAME_B, 'Addressee');
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 

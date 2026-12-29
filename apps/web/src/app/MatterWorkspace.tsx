@@ -3275,7 +3275,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     {
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
-      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />,
+      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType} />,
     },
     {
       id: 'questions' as const,
