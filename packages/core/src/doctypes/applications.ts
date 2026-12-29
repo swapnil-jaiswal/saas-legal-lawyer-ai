@@ -109,8 +109,8 @@ const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { key: 'court', label: 'Court', interviewKey: null, required: true, kind: 'court' },
   // Neutral-placeholder rule forbids the word "year"; the example of a suit number includes its year in the value.
   { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null, required: true },
-  { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null },
-  { key: 'act_restrained', label: 'What act is to be restrained?', interviewKey: null },
+  { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null, required: true },
+  { key: 'act_restrained', label: 'What act is to be restrained?', interviewKey: null, required: true },
   { key: 'ex_parte_ad_interim', label: 'Is an ex parte ad interim order sought?', interviewKey: null,
     kind: 'yes_no',
     guidance: 'If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).' },
