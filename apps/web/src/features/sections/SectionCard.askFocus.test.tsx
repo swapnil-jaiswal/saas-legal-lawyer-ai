@@ -15,11 +15,12 @@ const grounds: SectionDraft = { sectionId: 'grounds', status: 'drafted', current
     paragraphs: [{ id: 'g1', text: 'My own invented ground.', factIds: [], basis: null,
       editedBy: 'advocate', editedAt: at }] }] };
 
-function setup() {
+function setup(instruction = '') {
   const props: SectionsScreenProps = { catalogue: [spec], document: 'petition', onDocument: vi.fn(),
     sections: { grounds }, labels: new Map([['g1', '1']]), render: (t) => t, baseParagraphs: () => [],
     busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
-    onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn() };
+    onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(),
+    instructions: { grounds: instruction } };
   render(<SectionsScreen {...props} />);
   return { ...props, card: within(screen.getByRole('region', { name: 'Grounds' })) };
 }
@@ -51,5 +52,21 @@ describe('SectionCard ask before replacing the advocate’s own words', () => {
     await userEvent.click(card.getByRole('button', { name: 'Keep my words' }));
     expect(onGenerate).not.toHaveBeenCalled();
     expect(ask).toHaveFocus();
+  });
+});
+
+// "Go ahead" goes with the question. The send preview takes whatever holds the focus as the place to come back to,
+// so the button that asked must hold it when the run is started, never the page.
+describe('SectionCard going ahead with a new draft', () => {
+  it.each(['Draft this section', 'Redraft'])('leaves the focus on "%s" for the run it starts', async (name) => {
+    const { card, onGenerate, onRevise } = setup('Make it shorter');
+    let held: Element | null = null;
+    const note = () => { held = document.activeElement; };
+    vi.mocked(onGenerate).mockImplementation(note);
+    vi.mocked(onRevise).mockImplementation(note);
+    const ask = card.getByRole('button', { name });
+    await userEvent.click(ask);
+    await userEvent.click(card.getByRole('button', { name: 'Go ahead' }));
+    expect(held).toBe(ask);
   });
 });
