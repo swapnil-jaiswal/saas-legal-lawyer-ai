@@ -864,36 +864,87 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: reado
     }
     // Lines that hold the same values in another order and can be recognised by their other words, though a word
     // was added or changed: the values match as a set and enough of the other words are shared.
+    // First pair lines whose sums, dates and citations are the same, by their other words; then the rest by likeness.
     const pairedOccs = new Set<Occurrence>()
     for (const pair of pairs) for (const one of [...pair.mine.occs, ...pair.theirs.occs]) pairedOccs.add(one)
+    // Lines whose skeleton and values are both the same are settled: they hold no change.
+    for (const [skeleton, theirLines] of editedLines) {
+      const mineLines = draftLines.get(skeleton)
+      if (!mineLines || mineLines.length !== theirLines.length) continue
+      for (let at = 0; at < mineLines.length; at += 1) {
+        const mine = mineLines[at]!
+        const theirs = theirLines[at]!
+        if (mine.sig === theirs.sig) for (const one of [...mine.occs, ...theirs.occs]) pairedOccs.add(one)
+      }
+    }
     const unpaired = (list: Occurrence[]): { occs: Occurrence[]; skeleton: string; sig: string }[] =>
       linesOf(list).filter((one) => one.occs.every((occ) => !pairedOccs.has(occ)))
     const wordsOf = (one: { occs: Occurrence[] }): Set<string> => contentWords(one.occs[0]?.norm ?? '')
-    const candidates: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] }; score: number }[] = []
     const freeDraft = unpaired(draft)
     const freeEdited = unpaired(edited)
-    // A long file is left to the exact skeleton pair, so the search stays fast.
+    const takenMine = new Set<Occurrence>()
+    const takenTheirs = new Set<Occurrence>()
+    const scoreOf = (mineWords: Set<string>, theirWords: Set<string>): number =>
+      mineWords.size + theirWords.size === 0 ? 0 : (2 * [...mineWords].filter((word) => theirWords.has(word)).length) / (mineWords.size + theirWords.size)
+    const wordsCache = new Map<{ occs: Occurrence[] }, Set<string>>()
+    const wordsOfCached = (one: { occs: Occurrence[] }): Set<string> => {
+      let words = wordsCache.get(one)
+      if (!words) { words = wordsOf(one); wordsCache.set(one, words) }
+      return words
+    }
+    // A long file is left to the value pairing and the exact skeleton pair, so the search stays fast.
     if (freeDraft.length <= 300 && freeEdited.length <= 300) {
+      // Same values first: a line that keeps its sums, dates and citations pairs with the like line that holds them too.
+      const draftBySig = new Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]>()
+      for (const mine of freeDraft) {
+        const list = draftBySig.get(mine.sig)
+        if (list) list.push(mine)
+        else draftBySig.set(mine.sig, [mine])
+      }
+      const sameCandidates: {
+        mine: { occs: Occurrence[]; skeleton: string; sig: string }
+        theirs: { occs: Occurrence[]; skeleton: string; sig: string }
+        score: number; far: number
+      }[] = []
       for (const theirs of freeEdited) {
-        const theirWords = wordsOf(theirs)
-        for (const mine of freeDraft) {
+        const mineLines = draftBySig.get(theirs.sig)
+        if (!mineLines) continue
+        const theirWords = wordsOfCached(theirs)
+        for (const mine of mineLines) {
+          if (mine.occs.length !== theirs.occs.length) continue
+          const score = scoreOf(wordsOfCached(mine), theirWords)
+          if (score >= 0.5) sameCandidates.push({ mine, theirs, score, far: Math.abs(mine.occs[0]!.line - theirs.occs[0]!.line) })
+        }
+      }
+      sameCandidates.sort((a, b) => b.score - a.score || a.far - b.far)
+      for (const one of sameCandidates) {
+        if (one.mine.occs.some((occ) => takenMine.has(occ) || pairedOccs.has(occ))
+          || one.theirs.occs.some((occ) => takenTheirs.has(occ) || pairedOccs.has(occ))) continue
+        for (const occ of one.mine.occs) takenMine.add(occ)
+        for (const occ of one.theirs.occs) takenTheirs.add(occ)
+      }
+      // Then the rest by likeness of their other words: the values differ, so a permutation or exchange may show.
+      const restDraft = freeDraft.filter((one) => one.occs.every((occ) => !takenMine.has(occ)))
+      const restEdited = freeEdited.filter((one) => one.occs.every((occ) => !takenTheirs.has(occ)))
+      const candidates: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] }; score: number }[] = []
+      for (const theirs of restEdited) {
+        const theirWords = wordsOfCached(theirs)
+        for (const mine of restDraft) {
           if (mine.occs.length !== theirs.occs.length || mine.sig === theirs.sig) continue
-          const mineWords = wordsOf(mine)
+          const mineWords = wordsOfCached(mine)
           let common = 0
           for (const word of mineWords) if (theirWords.has(word)) common += 1
-          const score = mineWords.size + theirWords.size === 0 ? 0 : (2 * common) / (mineWords.size + theirWords.size)
+          const score = scoreOf(mineWords, theirWords)
           if (common >= 2 && score >= 0.7) candidates.push({ mine, theirs, score })
         }
       }
-    }
-    candidates.sort((a, b) => b.score - a.score)
-    const takenMine = new Set<Occurrence>()
-    const takenTheirs = new Set<Occurrence>()
-    for (const one of candidates) {
-      if (one.mine.occs.some((occ) => takenMine.has(occ)) || one.theirs.occs.some((occ) => takenTheirs.has(occ))) continue
-      for (const occ of one.mine.occs) takenMine.add(occ)
-      for (const occ of one.theirs.occs) takenTheirs.add(occ)
-      pairs.push({ mine: one.mine, theirs: one.theirs })
+      candidates.sort((a, b) => b.score - a.score)
+      for (const one of candidates) {
+        if (one.mine.occs.some((occ) => takenMine.has(occ)) || one.theirs.occs.some((occ) => takenTheirs.has(occ))) continue
+        for (const occ of one.mine.occs) takenMine.add(occ)
+        for (const occ of one.theirs.occs) takenTheirs.add(occ)
+        pairs.push({ mine: one.mine, theirs: one.theirs })
+      }
     }
     if (pairs.length === 0) continue
     // A value whose count differs between the two texts is a change, not a swap; its lines stay out of the swap check.

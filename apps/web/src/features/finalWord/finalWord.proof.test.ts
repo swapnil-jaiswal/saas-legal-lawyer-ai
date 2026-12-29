@@ -195,6 +195,7 @@ const ORDINARY: [string, Edit][] = [
   ['a closing Hindi line added', withTail((lines) => [...lines, 'समाप्त।'])],
   ['Rs. added to a sum with /-', lineRep(24, '25,000/-', 'Rs. 25,000/-')],
   ['Rs. added to RS.', lineRep(23, 'RS. 5,00,000', 'Rs. RS. 5,00,000')],
+  ['a check mark added to both instalments', bothInstalments('✓')],
 ]
 
 const codeEdit = (code: string): Edit => withLines((lines) => [...lines, `21. The record mentions ${code}.`])
@@ -230,8 +231,8 @@ const CHANGES: [string, Edit, 'citation' | 'date' | 'amount' | 'namecode'][] = [
 const PROMISED = ['citation', 'date', 'amount', 'namecode']
 
 describe('the proof table through real .docx files', () => {
-  it('has sixty-two ordinary edits and forty-four real changes of the promised kinds', () => {
-    expect(ORDINARY).toHaveLength(62)
+  it('has sixty-three ordinary edits and forty-four real changes of the promised kinds', () => {
+    expect(ORDINARY).toHaveLength(63)
     expect(CHANGES).toHaveLength(44)
     expect(new Set(CHANGES.map((one) => one[2]))).toEqual(new Set(PROMISED))
   })
@@ -242,6 +243,13 @@ describe('the proof table through real .docx files', () => {
       const findings = checkFinalWord(draft, edited).findings
       expect(findings, name).toEqual([])
     }
+  })
+  it('gives no finding when 290 date paragraphs each add crossed', async () => {
+    const lines = Array.from({ length: 290 }, (_, at) =>
+      `${at + 1}. The instalment was paid on ${String((at % 28) + 1).padStart(2, '0')}.03.2030.`)
+    const draft = await readBody({ lines, table: [], tail: [] })
+    const edited = await readBody({ lines: lines.map((line) => `${line} crossed`), table: [], tail: [] })
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
   })
   it('finds every one of the forty real changes', async () => {
     const draft = await readBody(BASE)
