@@ -325,6 +325,7 @@ export const BODY_CHANGE = {
   caseDetails: 'setting', // court and file particulars: no request carries them
   docTypeId: 'answer', dateValues: 'answer', // withDateFacts adds typed dates to the prompt matter
   groundsNumbering: 'setting', // how the grounds of the petition print; no request carries it
+  oneBasis: 'answer', // the request builders and the verification clause read it
   draftLanguage: 'answer', draftNumerals: 'answer', // the request's language, and Hindi date facts
   fieldValues: 'setting', // printed particulars of an appeal or vakalatnama
   docAnswers: 'answer', // docAnswerLines puts them in the request

@@ -40,7 +40,7 @@ describe('the section request reads the draft-wide basis', () => {
   it('accepts a sworn section own paragraph with no own basis when the draft states one', () => {
     const m = draft(base({ oneBasis: 'personal_knowledge' }), 'affidavit', [para('a1', null)])
     const out = request(m, 'affidavit', 'Shorten it.')
-    expect(out.current?.paragraphs[0]?.basis).toBe('personal_knowledge')
+    expect('current' in out ? out.current?.paragraphs[0]?.basis : null).toBe('personal_knowledge')
   })
 
   it('still refuses a sworn section own paragraph when no basis is stated anywhere', () => {
