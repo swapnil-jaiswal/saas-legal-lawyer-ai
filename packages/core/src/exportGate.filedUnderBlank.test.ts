@@ -18,9 +18,9 @@ const DEFAULT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'
 const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
 const NO_ANNEXURES: AnnexureReport = { items: [], complete: true }
 
-const definition = (): DocTypeDefinition => {
-  const found = ALL_DEFINITIONS.find((d) => d.id === ID)
-  if (found === undefined) throw new Error(`no definition ${ID}`)
+const definition = (docId = ID): DocTypeDefinition => {
+  const found = ALL_DEFINITIONS.find((d) => d.id === docId)
+  if (found === undefined) throw new Error(`no definition ${docId}`)
   return found
 }
 
@@ -30,17 +30,17 @@ const sec = (sectionId: string, text: string): SectionDraft =>
     revisions: [{ rev: 1, createdAt: NOW, paragraphs: [para(`${sectionId}-p1`, text)], instruction: null,
       model: null, promptVersion: null }] })
 
-const matter = (docAnswers: Record<string, string> = {}): MatterBodyV1 => {
-  const d = definition()
+const matter = (docAnswers: Record<string, string> = {}, docId = ID): MatterBodyV1 => {
+  const d = definition(docId)
   const sections: Record<string, SectionDraft> = {}
   for (const section of d.sections) sections[section.key] = sec(section.key, `Invented ${section.key} text.`)
   const required = Object.fromEntries(d.questions.filter((q) => q.required === true).map((q) => [q.key, 'Invented answer.']))
-  return { ...emptyMatter(), docTypeId: ID, sections, docAnswers: { ...required, ...docAnswers }, interview: [] }
+  return { ...emptyMatter(), docTypeId: docId, sections, docAnswers: { ...required, ...docAnswers }, interview: [] }
 }
 
 const gate = (m: MatterBodyV1): ReturnType<typeof exportGate> => exportGate({
   matter: m, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-  annexures: NO_ANNEXURES, importPending: false, defects: [], documentId: ID,
+  annexures: NO_ANNEXURES, importPending: false, defects: [], documentId: m.docTypeId ?? ID,
 } as ExportGateInput)
 
 const warning = (g: ReturnType<typeof exportGate>) => g.items.find((item) => item.id === 'filed_under_blank')
@@ -72,5 +72,36 @@ describe('the blank rule number of the impleadment provision', () => {
 
   it('the default provision itself carries the blank the warning names', () => {
     expect(definition().questions.find((q) => q.key === 'filed_under')?.defaultAnswer).toBe(DEFAULT_PROVISION)
+  })
+
+  it('warns when the untouched suggestion is saved with surrounding spaces', () => {
+    const g = gate(matter({ filed_under: `  ${DEFAULT_PROVISION}  ` }))
+    expect(g.canExport).toBe(true)
+    expect(warning(g)?.status).toBe('warn')
+  })
+
+  it('stays quiet for another paper with a section blank', () => {
+    const g = gate(matter({ filed_under: 'Section ___ of the Invented Act' }, 'criminal_application'))
+    expect(warning(g)?.status).toBe('pass')
+    expect(warning(g)?.detail).toEqual([])
+  })
+
+  it('stays quiet for another paper with a rule blank', () => {
+    const g = gate(matter({ filed_under: 'Order XXXIX Rule __ of the Code of Civil Procedure, 1908' },
+      'injunction_application'))
+    expect(warning(g)?.status).toBe('pass')
+    expect(warning(g)?.detail).toEqual([])
+  })
+
+  it('stays quiet for the stay application with a blank', () => {
+    const g = gate(matter({ filed_under: 'Section ___ of the Invented Act' }, 'stay'))
+    expect(warning(g)?.status).toBe('pass')
+    expect(warning(g)?.detail).toEqual([])
+  })
+
+  it('stays quiet on the impleadment paper when the typed provision is not its own suggestion', () => {
+    const g = gate(matter({ filed_under: 'Section ___ of the Invented Act' }))
+    expect(warning(g)?.status).toBe('pass')
+    expect(warning(g)?.detail).toEqual([])
   })
 })

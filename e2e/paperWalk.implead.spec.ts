@@ -20,6 +20,10 @@ const COUNSEL_FOR = 'Invented Side';
 const PLACE = 'Invented Town';
 const DATE = '12 March 2030';
 const FILED_UNDER_ANSWER = 'Invented provision of the Invented Act';
+const HINDI_NAME_A = 'ज़ोरवन क्विलफ़ेदर';
+const HINDI_NAME_B = 'मिरेल टंडकर';
+const HINDI_NAME_C = 'तारिणी मोस';
+const HINDI_FACTS = `${HINDI_NAME_A} को ${HINDI_NAME_B} ने ३ मार्च २०३१ को सेवा से हटा दिया।`;
 const SECTIONS = [['Application', 'application'], ['Prayer', 'application_prayer'],
   ['Affidavit in support', 'application_affidavit']] as const;
 
@@ -197,9 +201,7 @@ test('the impleadment application walks from a new draft to its Word file and ke
   }
 });
 
-test('the impleadment application walks in Hindi with its Hindi title and side words', async ({ page }) => {
-  test.fail(true, 'The Hindi Word file prints the English document title: the Hindi catalogue title carries an English gloss');
-  test.setTimeout(240_000);
+const walkHindiDraft = async (page: Page): Promise<string> => {
   await page.setViewportSize({ width: 1280, height: 1800 });
   // Sign in and switch the screen and draft language to Hindi before the draft is made.
   await page.clock.setFixedTime(new Date('2026-12-23T06:00:00Z'));
@@ -254,9 +256,6 @@ test('the impleadment application walks in Hindi with its Hindi title and side w
     await expect(sheet).toBeHidden();
   };
 
-  const HINDI_NAME_A = 'ज़ोरवन क्विलफ़ेदर';
-  const HINDI_NAME_B = 'मिरेल टंडकर';
-  const HINDI_NAME_C = 'तारिणी मोस';
   await addSideHi(HINDI_NAME_A, hi('parties.role.petitioner'));
   await addSideHi(HINDI_NAME_B, hi('parties.role.respondent'));
   await addSideHi(HINDI_NAME_C, hi('parties.role.other_person'));
@@ -282,7 +281,6 @@ test('the impleadment application walks in Hindi with its Hindi title and side w
   await page.getByRole('group', { name: hi(questionKey('made_by_new_party')), exact: true })
     .getByLabel(hi('doctype.answer.no'), { exact: true }).check();
 
-  const HINDI_FACTS = `${HINDI_NAME_A} को ${HINDI_NAME_B} ने ३ मार्च २०३१ को सेवा से हटा दिया।`;
   await openStepHi(hi('stagesix_brief.step.order'));
   await page.getByLabel(hi('facts.bare_facts')).fill(HINDI_FACTS);
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
@@ -329,6 +327,13 @@ test('the impleadment application walks in Hindi with its Hindi title and side w
   const xml = await readDocxPart(bytes, 'word/document.xml');
   expect(xml).not.toBeNull();
   const text = wordText(xml ?? '');
+  expect(world.escaped, 'no real network').toEqual([]);
+  return text;
+};
+
+test('the impleadment application walks in Hindi with its Hindi side words and headings', async ({ page }) => {
+  test.setTimeout(240_000);
+  const text = await walkHindiDraft(page);
   // The sides and headings read in Hindi.
   for (const side of [hi('parties.role.petitioner'), hi('parties.role.respondent'), hi('doctype.side.other_person')]) {
     expect(text).toContain(side);
@@ -340,8 +345,14 @@ test('the impleadment application walks in Hindi with its Hindi title and side w
   for (const value of [ADVOCATE, ENROLMENT, COUNSEL_FOR, PLACE, `Date: ${DATE}`]) expect(text).toContain(value);
   expect(text).not.toContain('{{');
   expect(text).not.toContain('[[');
-  expect(world.escaped, 'no real network').toEqual([]);
-  // The Hindi title prints without the screen's English gloss (the known fault this test marks expected).
+});
+
+// The known fault (MEDIUM 3): the Hindi catalogue title carries an English gloss, so the printed Word title falls back
+// to the English words. Only that assertion is marked expected to fail; the rest of the Hindi walk above stays enforced.
+test('the Hindi Word file prints the Hindi document title', async ({ page }) => {
+  test.fail(true, 'The Hindi Word file prints the English document title: the Hindi catalogue title carries an English gloss');
+  test.setTimeout(240_000);
+  const text = await walkHindiDraft(page);
   expect(text).toContain('पक्षकार बनाए जाने हेतु आवेदन');
 });
 

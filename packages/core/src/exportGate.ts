@@ -27,6 +27,7 @@ import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 import { docAnswerOf } from './docAnswers';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
+import { IMPLEADMENT_FILED_UNDER_DEFAULT } from './doctypes/caseApplications';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
@@ -614,9 +615,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const filedUnderText = definition !== null && asksFiledUnder(definition)
     ? filedUnderAnswer(input.matter, definition) : '';
   const filedUnderMissing = definition !== null && filedUnderRequired(definition) && filedUnderText === '';
-  // A suggested provision can carry a blank rule number ("Order I Rule __"): the file is written and the blank is
-  // named before the download, never a stop. The detail is a fixed phrase, never the provision itself.
-  const filedUnderBlank = filedUnderText !== '' && /_{2,}/.test(filedUnderText);
+  // The impleadment paper suggests a provision whose rule number is blank ("Order I Rule __"): leaving that
+  // suggestion untouched is a warning before the download, never a stop. Any other answer, and every other paper,
+  // passes. The detail is a fixed phrase, never the provision itself.
+  const filedUnderBlank = definition !== null && definition.id === 'other_party_application'
+    && filedUnderText.trim() === IMPLEADMENT_FILED_UNDER_DEFAULT;
   // A nonempty affidavit that prints no closing verification is held with the sworn texts: the file would swear to it unsigned.
   const sworn = [...new Set([...swornWithoutBasis(input.matter, document),
     ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
