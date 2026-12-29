@@ -24,6 +24,8 @@ export const partiesWords: UiCatalogue = {
   'parties.role.petitioner': { en: 'Petitioner', hi: 'याचिकाकर्ता' },
   'parties.role.respondent': { en: 'Respondent', hi: 'प्रतिवादी' },
   'parties.role.proforma_respondent': { en: 'Proforma respondent', hi: 'प्रपत्र प्रतिवादी' },
+  // translator: check
+  'parties.role.proforma_defendant': { en: 'Proforma defendant', hi: 'प्रपत्र प्रतिवादी' },
   'parties.role.deponent': { en: 'Deponent', hi: 'शपथकर्ता' },
   'parties.role.other_person': { en: 'Other person', hi: 'अन्य व्यक्ति' },
   // The printed side word of an appeal. It is not a register role, so it has no parties.role key of its own.
