@@ -221,6 +221,21 @@ describe('hearingSheet repairs', () => {
     const removed = [entry('1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-20', removedAt: '2030-03-11T00:00:00.000Z' })]
     expect(hearingSheet(input({ diary: removed }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-03-10')
   })
+  it('never shows a next date on or before the last recorded hearing, and names it missing when the last hearing has none', () => {
+    const diary = [
+      entry('d1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-01', updatedAt: '2031-01-01T00:00:00.000Z' }),
+      entry('d2', '2030-04-01', 'heard and disposed', { nextDate: null, updatedAt: '2031-01-02T00:00:00.000Z' }),
+    ]
+    const sheet = hearingSheet(input({ diary }, { nextDate: '2030-04-01' }))
+    expect(sheet.nextDate).toBeNull()
+    expect(sheet.missing).toContain('next_date')
+    expect(hearingSheetText(sheet, en)).toMatch(/Not in this draft: .*Next date/)
+    // A next date the advocate typed after that last hearing still stands.
+    expect(hearingSheet(input({ diary }, { nextDate: '2030-05-01' })).nextDate).toBe('2030-05-01')
+    // A later hearing with its own next date still gives that next date.
+    const moved = [...diary.slice(0, 1), entry('d2', '2030-04-01', 'Adjourned.', { nextDate: '2030-05-01', updatedAt: '2031-01-02T00:00:00.000Z' })]
+    expect(hearingSheet(input({ diary: moved }, { nextDate: '2030-04-01' })).nextDate).toBe('2030-05-01')
+  })
   it('chooses the last order and next date across several diary rows', () => {
     const diary = [
       entry('1', '2030-03-01', 'Old order.'),
@@ -229,7 +244,7 @@ describe('hearingSheet repairs', () => {
     ]
     expect(hearingSheet(input({ diary }, { nextDate: '2030-06-01' }))).toMatchObject({
       lastOrder: { date: '2030-06-01', text: 'Newest order.', court: 'Court 2' },
-      nextDate: '2030-06-01',
+      nextDate: null,
     })
     // A row without a date never beats a dated one, even when held after it.
     const undated = [...diary, entry('4', null, 'Undated order.')]
