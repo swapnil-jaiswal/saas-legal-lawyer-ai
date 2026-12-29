@@ -219,4 +219,39 @@ export const sectionsWords: UiCatalogue = {
   'sections.preview.confirm': { en: 'Confirm and send', hi: 'पुष्टि करके भेजें' },
   'sections.preview.make_again': { en: 'Make the preview again', hi: 'पूर्वावलोकन फिर बनाएँ' },
   'sections.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  'sections.draft_all.button': { en: 'Draft all', hi: 'सभी तैयार करें' },
+  'sections.draft_all.title': { en: 'Draft all sections', hi: 'सभी खंड तैयार करें' },
+  'sections.draft_all.sum': {
+    en: '{count} sections will be drafted, one request each.',
+    hi: '{count} खंड तैयार किए जाएँगे, हर एक के लिए एक अनुरोध।',
+  },
+  'sections.draft_all.note_context': {
+    en: 'Words from {sections} will be added before this section is sent.',
+    hi: 'यह खंड भेजने से पहले {sections} के शब्द जोड़े जाएँगे।',
+  },
+  'sections.draft_all.confirm': { en: 'Confirm and send all', hi: 'पुष्टि करके सभी भेजें' },
+  'sections.draft_all.stop': { en: 'Stop', hi: 'रोकें' },
+  'sections.draft_all.go_on': { en: 'Go on', hi: 'आगे बढ़ें' },
+  'sections.draft_all.progress': { en: '{done} of {total} done', hi: '{total} में से {done} पूरे' },
+  'sections.draft_all.stopped': {
+    en: 'The run stopped. Finished sections are kept.',
+    hi: 'चाल रुक गई। पूरे हुए खंड सुरक्षित हैं।',
+  },
+  'sections.draft_all.failed': {
+    en: 'The run stopped after a failed call. Finished sections are kept.',
+    hi: 'एक असफल कॉल के बाद चाल रुक गई। पूरे हुए खंड सुरक्षित हैं।',
+  },
+  'sections.draft_all.changed': {
+    en: 'The request changed since the preview. Check it and press Confirm and send.',
+    hi: 'पूर्वावलोकन के बाद अनुरोध बदल गया। उसे देखें और पुष्टि करके भेजें दबाएँ।',
+  },
+  'sections.draft_all.names': {
+    en: 'A name question or a new name came up. Answer it before going on.',
+    hi: 'नाम का प्रश्न या नया नाम आया है। आगे बढ़ने से पहले उसका उत्तर दें।',
+  },
+  'sections.draft_all.done': { en: 'All the chosen sections are drafted.', hi: 'चुने हुए सभी खंड तैयार हो गए।' },
+  'sections.draft_all.none': {
+    en: 'Every section already has words.',
+    hi: 'हर खंड में पहले से शब्द हैं।',
+  },
 }
