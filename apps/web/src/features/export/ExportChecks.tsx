@@ -37,6 +37,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   sections_missing: 'export_panel.places.sections_missing',
   required_answer_missing: 'export_panel.places.required_answer_missing',
   verification_numbers: 'export_panel.places.verification_numbers',
+  cheque_demand_amount: 'export_panel.places.cheque_demand_amount',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -182,6 +183,9 @@ const PLACE_RULES: readonly { re: RegExp; catalog: string;
   { re: /^(.+), written answer$/, catalog: '', params: (m) => ({ key: ANSWER_SUBJECT_KEY[m[1] ?? ''] ?? '' }) },
   { re: /^(.+), paragraph (\d+)$/, catalog: 'export_panel.place.paragraph',
     params: (m, t) => ({ section: sectionWords(t, m[1] ?? ''), n: m[2] ?? '' }) },
+  { re: /^Cheque amount: (.+)$/, catalog: 'export_panel.detail.cheque_amount', params: (m) => ({ amount: m[1] ?? '' }) },
+  { re: /^Amount demanded: (.+)$/, catalog: 'export_panel.detail.demand_amount', params: (m) => ({ amount: m[1] ?? '' }) },
+  { re: /^Check that both amounts are the same$/, catalog: 'export_panel.detail.amount_check_same', params: () => ({}) },
 ];
 
 /** The words of a document-type field, when the catalogue names it; a row key the catalogue does not name stays as it is. */
