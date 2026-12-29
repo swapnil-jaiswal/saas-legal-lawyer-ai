@@ -15,9 +15,9 @@ import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSess
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
 const DIFFERENT_ACCOUNT = 'Google Drive is signed in with a different account.';
-const CHECK_FAILED = 'Google Drive could not be checked for this account. Try connecting again.';
-const DRIVE_UNREACHABLE = 'Google Drive could not be reached. Nothing on this device was changed.';
-const SYNC_FAILED = 'Sync failed. Your drafts are safe on this device.';
+export const CHECK_FAILED = 'Google Drive could not be checked for this account. Try connecting again.';
+export const DRIVE_UNREACHABLE = 'Google Drive could not be reached. Nothing on this device was changed.';
+export const SYNC_FAILED = 'Sync failed. Your drafts are safe on this device.';
 
 const PENDING_IDLE_MS = 20_000;
 const PENDING_MAX_MS = 120_000;
@@ -26,6 +26,8 @@ const RETRY_DELAYS_MS = [60_000, 120_000, 300_000] as const;
 /** The snapshot with the extra flag the quiet line reads: true while a local change waits for Drive. */
 export interface SyncSnapshotPending extends SyncSnapshot {
   pending?: boolean;
+  /** After a failed run: how many drafts on Drive could not be read. */
+  unfetched?: number;
 }
 
 /** The sync session the app talks to: a SyncSession that also takes the mark of every successful local write. */
@@ -230,6 +232,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
     const run = (async () => {
       let failed = false;
+      let unfetched = 0;
       let accountFailure: { message: string; mismatch: boolean; refused: boolean } | null = null;
       try {
         await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, {
@@ -239,6 +242,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
       } catch (error) {
         // A failed run may still have written some drafts, so the list is reloaded below.
         failed = true;
+        unfetched = (error as { unfetched?: number } | null)?.unfetched ?? 0;
         if (error instanceof DriveAccountError) {
           accountFailure = {
             message: error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED,
@@ -305,7 +309,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
           if (firstPendingAt === null) firstPendingAt = Date.now();
           clearPendingTimer();
         }
-        publish({ state: 'error', lastSyncedAt: snapshot.lastSyncedAt, message: SYNC_FAILED, pending });
+        publish({ state: 'error', lastSyncedAt: snapshot.lastSyncedAt, message: SYNC_FAILED, pending, unfetched });
         d.onSynced();
         scheduleRetry();
         return;

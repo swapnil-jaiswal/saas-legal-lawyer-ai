@@ -296,6 +296,8 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   const failures: string[] = [];
   // Drafts this run had to leave for the next sync (a save won the compare-and-set or a copy id was taken).
   const skipped: string[] = [];
+  // Drafts whose Drive files could not be read in this run, so the screen can say how many did not arrive.
+  let unfetched = 0;
 
   // Records every upload of this run has tried, across all passes: a record is never uploaded twice.
   const triedIds = new Set<string>();
@@ -439,7 +441,10 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
     for (const id of ids) {
       if (aborted()) break;
       try {
-        const downloaded = await downloadFiles(remoteGroups.get(id) ?? []);
+        const downloaded = await downloadFiles(remoteGroups.get(id) ?? []).catch((error: unknown) => {
+          if (!(error instanceof DriveAccountError)) unfetched += 1;
+          throw error;
+        });
         if (aborted()) break;
         const plan = await settleOne(id, downloaded);
         if (plan !== null) planned.push(plan);
@@ -550,7 +555,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   const problems: string[] = [];
   if (failures.length > 0) problems.push(`${failures.length} failed draft(s): ${failures.join('; ')}`);
   if (skipped.length > 0) problems.push(`${skipped.length} skipped draft(s): ${skipped.join('; ')}`);
-  if (problems.length > 0) throw new Error(`sync finished with ${problems.join('; ')}`);
+  if (problems.length > 0) throw Object.assign(new Error(`sync finished with ${problems.join('; ')}`), { unfetched });
 
   return report;
 };

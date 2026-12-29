@@ -67,6 +67,19 @@ export const frameWords: UiCatalogue = {
     en: 'Sync failed. Your drafts are safe on this device.',
     hi: 'सिंक नहीं हो सका। आपके मसौदे इसी डिवाइस पर सुरक्षित हैं।',
   },
+  // Drafts that did not arrive from Drive: nothing on this device can vouch for them.
+  'frame.sync.unfetched': {
+    en: 'Drafts from Google Drive not fetched yet. Press Sync now.',
+    hi: 'Google Drive से मसौदे अभी नहीं आए। “अभी सिंक करें” दबाएँ।',
+  },
+  'frame.sync.unfetched_connect': {
+    en: 'Drafts from Google Drive not fetched yet. Press Connect Google Drive.',
+    hi: 'Google Drive से मसौदे अभी नहीं आए। “Google Drive जोड़ें” दबाएँ।',
+  },
+  'frame.sync.unfetched_count': {
+    en: 'Drafts not fetched from Google Drive: {count}. Press Sync now.',
+    hi: 'Google Drive से न आ सके मसौदे: {count}। “अभी सिंक करें” दबाएँ।',
+  },
   // A change typed for a draft that another device deleted.
   'frame.unsaved.kept': { en: '{label}, kept here so you can copy it:', hi: '{label}, यहाँ रखा गया है ताकि आप इसे कॉपी कर सकें:' },
   'frame.unsaved.field': { en: 'Your change, not saved', hi: 'आपका बदलाव, सहेजा नहीं गया' },

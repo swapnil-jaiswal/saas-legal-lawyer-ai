@@ -84,6 +84,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { CHECK_FAILED, DRIVE_UNREACHABLE, SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
@@ -3110,7 +3111,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }
 
   const lostHere = sessionSub === null ? [] : (lostChanges[sessionSub] ?? []);
-  const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
+  // Drafts that never arrived from Drive are not "safe on this device": say what was not fetched.
+  const unfetched = drafts.sync.message === SYNC_FAILED ? (drafts.sync.unfetched ?? 0) : 0;
+  const nothingFetched = !loading && rows.length === 0 && drafts.sync.lastSyncedAt === null
+    && [SYNC_FAILED, DRIVE_UNREACHABLE, CHECK_FAILED].includes(drafts.sync.message ?? '');
+  const fetchProblem = unfetched > 0
+    ? t('frame.sync.unfetched_count', { count: unfetched })
+    : nothingFetched
+      ? t(drafts.sync.state === 'error' ? 'frame.sync.unfetched' : 'frame.sync.unfetched_connect')
+      : null;
+  const notice = usageError ?? drafts.notice ?? restoreNotice ?? fetchProblem ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
   const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
@@ -3406,6 +3416,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             onSyncNow={drafts.syncNow}
             onConnect={drafts.connectDrive}
             checking={drafts.driveChecking}
+            problem={fetchProblem}
             pending={drafts.sync.pending === true}
           />
         )}
@@ -3578,6 +3589,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
           checking={drafts.driveChecking}
+          problem={fetchProblem}
           pending={drafts.sync.pending === true}
         />
       ) : (
@@ -3587,6 +3599,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
           checking={drafts.driveChecking}
+          problem={fetchProblem}
           pending={drafts.sync.pending === true}
           line
         />

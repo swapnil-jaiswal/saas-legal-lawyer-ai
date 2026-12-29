@@ -16,7 +16,7 @@ export const formatSyncTime = (iso: IsoDateTime): string => {
   return `${date} ${pad(india.getUTCHours())}:${pad(india.getUTCMinutes())} IST`;
 };
 
-export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean; checking?: boolean }> = ({
+export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean; checking?: boolean; problem?: string | null }> = ({
   state,
   lastSyncedAt,
   onSyncNow,
@@ -24,6 +24,7 @@ export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolea
   line,
   pending = false,
   checking = false,
+  problem = null,
 }) => {
   const t = useT();
 
@@ -113,7 +114,7 @@ export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolea
           <time dateTime={lastSyncedAt}>{t('frame.sync.last_synced', { time: formatSyncTime(lastSyncedAt) })}</time>
         )}
       </p>
-      {state === 'error' && <p role="alert">{t('frame.sync.failed')}</p>}
+      {state === 'error' && <p role="alert">{problem ?? t('frame.sync.failed')}</p>}
       {offline && <p>{t('frame.sync.offline')}</p>}
       <button type="button" onClick={onSyncNow} disabled={syncing || offline}>
         {syncing ? t('frame.sync.syncing') : t('frame.sync.now')}

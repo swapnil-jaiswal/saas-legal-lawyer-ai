@@ -20,6 +20,7 @@ import type { OneSignIn } from '../contractAuth';
 /** The snapshot the quiet line reads: pending true while a local change waits for Drive. */
 export interface DraftsSyncSnapshot extends SyncSnapshot {
   pending?: boolean;
+  unfetched?: number;
 }
 
 const MAX_WRITE_ATTEMPTS = 3;

@@ -759,7 +759,7 @@ test('print keeps the Settings and Due sync card at 1.16.0 when a sync fails', a
   await page.goto('/');
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   await signedInReady(page);
-  await expect(page.getByRole('alert').filter({ hasText: 'Sync failed.' }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert').filter({ hasText: 'not fetched yet' }).first()).toBeVisible({ timeout: 30_000 });
 
   // Due carries the full error card in its status row.
   for (const width of WIDTHS) {
