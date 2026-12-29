@@ -1,6 +1,6 @@
-// When more than one deponent-role party is recorded as signing in an office, no office is placed on the signature:
-// the note before the download says so once. One deponent-role party with an office prints it; no deponent-role party
-// with an office stays quiet. Invented words only.
+// When more than one deponent-role party is recorded as signing in a capacity, no capacity is placed on the signature:
+// the note before the download says so once. One deponent-role party with a capacity prints it; no deponent-role party
+// with a capacity stays quiet. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { PARTY_REGISTER_PLACE, notesBeforeDownload } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
@@ -36,10 +36,10 @@ const paper = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
 const notes = (m: MatterBodyV1, document: DocumentId = 'petition'): DownloadNote[] =>
   notesBeforeDownload({ matter: m, document, template: null, left: [] })
 const unplaced = (list: readonly DownloadNote[]): DownloadNote[] =>
-  list.filter((note) => note.kind === 'office_unplaced')
+  list.filter((note) => note.kind === 'capacity_unplaced')
 
-describe('notesBeforeDownload: an office that could not be placed', () => {
-  it('stays quiet when exactly one deponent-role party signs in an office', () => {
+describe('notesBeforeDownload: a capacity that could not be placed', () => {
+  it('stays quiet when exactly one deponent-role party signs in a capacity', () => {
     const m = paper({
       parties: [
         party('p-1', 'petitioner', 1, 'Sita Devi'),
@@ -50,7 +50,7 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
     expect(unplaced(notes(m))).toEqual([])
   })
 
-  it('gives one note when more than one deponent-role party signs in an office', () => {
+  it('gives one note when more than one deponent-role party signs in a capacity', () => {
     const list = unplaced(notes(paper({
       parties: [
         party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
@@ -67,7 +67,7 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
     expect(note.document).toBe('petition')
   })
 
-  it('stays quiet when only non-deponent parties sign in an office', () => {
+  it('stays quiet when only non-deponent parties sign in a capacity', () => {
     const m = paper({
       parties: [
         party('p-1', 'petitioner', 1, 'Sita Devi W/o Invented Father', { signingAs: 'attorney' }),
@@ -78,7 +78,7 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
     expect(unplaced(notes(m))).toEqual([])
   })
 
-  it('stays quiet when no deponent-role party carries an office, even with two signing parties left out', () => {
+  it('stays quiet when no deponent-role party carries a capacity, even with two signing parties left out', () => {
     expect(unplaced(notes(paper()))).toEqual([])
   })
 
@@ -93,11 +93,11 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
     expect(unplaced(notes(m, 'notice_ni_138'))).toEqual([])
   })
 
-  it('has the note in English and Hindi saying more than one deponent-role party signs in an office', () => {
-    const en = translate('en', 'notes_before_download.kind.office_unplaced')
-    const hi = translate('hi', 'notes_before_download.kind.office_unplaced')
+  it('has the note in English and Hindi saying more than one deponent-role party signs in a capacity', () => {
+    const en = translate('en', 'notes_before_download.kind.capacity_unplaced')
+    const hi = translate('hi', 'notes_before_download.kind.capacity_unplaced')
     expect(en).toContain('More than one deponent-role party')
-    expect(en).toContain('office')
+    expect(en).toContain('capacity')
     expect(hi).toContain('एक से अधिक')
     expect(hi).toContain('पद')
   })

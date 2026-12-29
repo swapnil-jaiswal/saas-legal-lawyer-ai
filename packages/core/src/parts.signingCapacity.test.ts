@@ -1,5 +1,5 @@
-// A guardian, next friend or attorney signs in that office: the signature shows the office in brackets and the
-// affidavit carries the authority paragraph. The office comes only from the deponent-role party's signingAs and
+// A guardian, next friend or attorney signs in that capacity: the signature shows the capacity in brackets and the
+// affidavit carries the authority paragraph. The capacity comes only from the deponent-role party's signingAs and
 // signingFor fields. An ordinary signatory prints exactly as before. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { buildPart } from './parts'
@@ -45,7 +45,7 @@ const CASES = [
   ['attorney', { signingAs: 'attorney' }, 'Ram Prakash (attorney)', 'as attorney.'],
 ] as const
 
-describe('a signatory who acts in an office', () => {
+describe('a signatory who acts in a capacity', () => {
   it.each(CASES)('prints %s in the signature and the affidavit paragraph', (_name, over, signature, authority) => {
     const m = matter(over)
     expect(texts(run('deponent_signature', m).blocks)).toEqual([signature])
@@ -65,7 +65,7 @@ describe('a signatory who acts in an office', () => {
     ])
   })
 
-  it('keeps the office in Hindi in a Hindi draft', () => {
+  it('keeps the capacity in Hindi in a Hindi draft', () => {
     const m = matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }, { draftLanguage: 'hi' })
     expect(texts(run('deponent_signature', m).blocks)).toEqual(['Ram Prakash (नाबालिग का संरक्षक Zorvan Minor)'])
     const opening = texts(run('affidavit_opening', m).blocks)
@@ -73,7 +73,7 @@ describe('a signatory who acts in an office', () => {
     expect(opening[1]).toContain('नाबालिग का संरक्षक Zorvan Minor')
   })
 
-  it('keeps the office fields when the draft body is read again', () => {
+  it('keeps the capacity fields when the draft body is read again', () => {
     const parsed = parseMatterBody(matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
@@ -82,7 +82,7 @@ describe('a signatory who acts in an office', () => {
     expect(deponent?.signingFor).toBe('Zorvan Minor')
   })
 
-  it('prints the office of the one deponent-role party that has signingAs, whatever name is printed', () => {
+  it('prints the capacity of the one deponent-role party that has signingAs, whatever name is printed', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
@@ -99,7 +99,7 @@ describe('a signatory who acts in an office', () => {
     expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
   })
 
-  it('prints DEPONENT when only a non-deponent petitioner signs in an office', () => {
+  it('prints DEPONENT when only a non-deponent petitioner signs in a capacity', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
@@ -117,7 +117,7 @@ describe('a signatory who acts in an office', () => {
   })
 
   it.each(['petition', 'counter_affidavit'] as const)(
-    'never prints a non-deponent party office on a %s', (docTypeId) => {
+    'never prints a non-deponent party capacity on a %s', (docTypeId) => {
       const m: MatterBodyV1 = {
         ...matter(),
         docTypeId,

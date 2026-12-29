@@ -1,4 +1,4 @@
-// The office a signatory acts in is offered on the party who signs the affidavit, whatever that party's role is.
+// The capacity a signatory acts in is offered on the party who signs the affidavit, whatever that party's role is.
 // Invented words only.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -15,7 +15,7 @@ const openDetails = async (lang: 'en' | 'hi' = 'en') => {
   await userEvent.click(screen.getByRole('button', { name: translate(lang, 'stagesix_parties.address_details') }));
 };
 
-describe('the signing office controls on the party sheet', () => {
+describe('the signing capacity controls on the party sheet', () => {
   it('offers Signs as on a petitioner who signs the affidavit on an ordinary petition', async () => {
     const onPatch = vi.fn();
     render(<PartySheet open party={ram} paper="petition" onPatch={onPatch} onClose={() => {}} />);
@@ -26,7 +26,7 @@ describe('the signing office controls on the party sheet', () => {
     expect(onPatch).toHaveBeenCalledWith({ signingAs: 'guardian' });
   });
 
-  it('offers Signs for on that petitioner once the office is guardian and records the minor name', async () => {
+  it('offers Signs for on that petitioner once the capacity is guardian and records the minor name', async () => {
     const onPatch = vi.fn();
     render(<PartySheet open party={{ ...ram, signingAs: 'guardian' }} paper="petition"
       onPatch={onPatch} onClose={() => {}} />);
