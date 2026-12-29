@@ -9,6 +9,7 @@ import type { CourtTemplateV1 } from './courtFormat';
 import { paragraphLabels } from './paragraphLabels';
 import { revisionInForce } from './sections';
 import { asRead, asciiDigits } from './printedTexts';
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { hasVisibleText } from './visibleText';
 
 const PRELIMINARY = 'preliminary';
@@ -63,9 +64,9 @@ const RANGE_SEP = /^\s*(?:to|through|up\s*to|till|से|लगायत|लग�
 const LIST_SEP = /^\s*(?:,\s*(?:(?:and|&|और|एवं|तथा|व)\s+)?|;|and|&|और|एवं|तथा|व(?![\u0900-\u097F]))\s*/i;
 // After "and", "to" and the like a number may begin something else: a year, a date, a count of days or persons.
 const NO_PARAGRAPH_AFTER = new RegExp(String.raw`^(?:[./-]\d{1,2}[./-]\d|\s*(?:years?|months?|weeks?|days?|hours?|witness(?:es)?|persons?|people|acres?)\b`
-  + String.raw`|\s*(?:jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+\d{4}`
+  + String.raw`|\s*(?:${MONTH_NAMES.flat().sort((a, b) => b.length - a.length).join('|')})[a-z]*\.?,?\s+\d{4}`
   + String.raw`|\s*(?:वर्ष(?:ों)?|माह|महीन(?:ा|े|ों)|सप्ताह(?:ों)?|दिन(?:ों)?|बजे|गवाह(?:ों)?|साक्षी|साक्षियों|व्यक्ति(?:यों)?|लोग(?:ों)?|रुपय(?:े|ों)|रुपए`
-  + String.raw`|जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\p{L}\p{M}]))`, 'iu');
+  + String.raw`|${MONTH_NAMES_HI.flat().sort((a, b) => b.length - a.length).join('|')})(?![\p{L}\p{M}]))`, 'iu');
 const laterNumber = (text: string): RegExpExecArray | null => {
   const found = NUMBER_AT.exec(text);
   if (found === null || /^(?:19|20)\d{2}$/.test(found[1] ?? '')) return null;

@@ -1,6 +1,7 @@
 // Parsers for the three model tasks, plus grounding: nothing ungrounded reaches a draft.
 // Pure: no I/O, no clock, no platform imports. `now` and `newId` always arrive as parameters.
 import { HINDI_ERA, HINDI_ERA_WORD } from './hindiEra'
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
 import type {
   ChronologyEntry, ExtractOutput, Fact, GroundingResult, Paragraph, Question, SectionOutput, SupportOutput,
 } from './matter'
@@ -145,11 +146,9 @@ const isoDay = (text: string): string | null => {
   return match[0]
 }
 
-const MONTH_NUMBER: Readonly<Record<string, number>> = {
-  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
-  july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
-  november: 11, nov: 11, december: 12, dec: 12,
-}
+// The English months of the one shared list (monthNames.ts).
+const MONTH_NUMBER: Readonly<Record<string, number>> = Object.fromEntries(
+  MONTH_NAMES.flatMap((names, at) => names.map((name) => [name.toLowerCase(), at + 1] as const)))
 // Longest name first, so 'sept' is tried before 'sep' and 'january' before 'jan'.
 const MONTH_PATTERN = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.length).join('|')
 const DAYS_IN_MONTH: readonly number[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -212,16 +211,10 @@ export const plainForReading = (text: string): string => text.normalize('NFD')
   .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
-// The Hindi months in their usual spellings, each folded the same way, with the number it stands for. सितंबर and
-// सितम्बर are different letters, so both are listed.
+// The Hindi months of the one shared list (monthNames.ts), each folded the same way, with the number it stands for.
 const HINDI_MONTH_NUMBER: Readonly<Record<string, number>> = (() => {
   const table: Record<string, number> = {}
-  const rows: readonly (readonly [string, number])[] = [
-    ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
-    ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10],
-    ['नवंबर', 11], ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
-  ]
-  for (const [name, number] of rows) table[plainForReading(name)] = number
+  MONTH_NAMES_HI.forEach((names, at) => { for (const name of names) table[plainForReading(name)] = at + 1 })
   return table
 })()
 

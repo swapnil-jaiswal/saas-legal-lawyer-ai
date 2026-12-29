@@ -15,14 +15,14 @@
 // 4. A missed real name is worse than an extra suggestion (the rule the Latin check states too): only the words named
 //    below are refused, and every other Devanagari word is read as part of a name.
 import { compareForm } from '@arzi/core/masking'
+import { MONTH_NAMES_HI } from '@arzi/core/monthNames'
 import { HINDI_COMMON_WORDS, isMostlyName, isOrdinaryHindiWord, isOrdinaryWordAndName } from '@arzi/core/hindiOrdinaryWords'
 
 /** A word of the everyday language of a petition: it is never part of a name. */
 const COMMON: ReadonlySet<string> = new Set(HINDI_COMMON_WORDS.map(compareForm))
 
-/** The Hindi months, in both common spellings. Beside a number a month is part of a date, never of a name. */
-const MONTHS: ReadonlySet<string> = new Set(['जनवरी', 'फ़रवरी', 'फरवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त',
-  'सितंबर', 'सितम्बर', 'अक्टूबर', 'अक्तूबर', 'नवंबर', 'नवम्बर', 'दिसंबर', 'दिसम्बर'].map(compareForm))
+/** The Hindi months of the shared list (monthNames.ts), in every spelling. Beside a number a month is part of a date, never of a name. */
+const MONTHS: ReadonlySet<string> = new Set(MONTH_NAMES_HI.flat().map(compareForm))
 const HOLDS_DIGIT = /\p{Nd}/u
 
 const DEVANAGARI_WORD = /^[\p{Script=Devanagari}\p{M}]+$/u
