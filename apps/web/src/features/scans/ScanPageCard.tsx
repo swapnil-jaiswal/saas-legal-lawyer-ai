@@ -73,6 +73,8 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
   const waitId = useId();
   const [large, setLarge] = useState<ScanColour | null>(null);
   const [largeState, setLargeState] = useState<'drawing' | 'ready' | 'failed'>('drawing');
+  // The large view fits the page to the width of the screen; Actual size shows its own pixels and scrolls.
+  const [actualSize, setActualSize] = useState(false);
   const largeClose = useRef<HTMLButtonElement>(null);
   const largeCanvas = useRef<HTMLCanvasElement>(null);
   const triggers = useRef<Partial<Record<ScanColour, HTMLButtonElement | null>>>({});
@@ -136,7 +138,7 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
         className="scans__zoom"
         ref={(node) => { triggers.current[one] = node; }}
         aria-label={t('scans.enlarge', { n, colour: t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') })}
-        onClick={() => { setLargeState('drawing'); setLarge(one); }}
+        onClick={() => { setLargeState('drawing'); setActualSize(false); setLarge(one); }}
       >
         <img className="scans__img" src={view.address} alt={alt} />
       </button>
@@ -239,15 +241,22 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
       {large !== null && (
         <div className="scans__overlay" role="dialog" aria-modal="true" aria-label={t('scans.enlarge', { n, colour: t(large === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') })}>
           <div className="scans__large">
-            <canvas
-              ref={largeCanvas}
-              className={largeState === 'ready' ? 'scans__large-img' : 'scans__large-img scans__large-img--wait'}
-              role={largeState === 'ready' ? 'img' : undefined}
-              aria-label={largeState === 'ready' ? t(large === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n }) : undefined}
-            />
+            <div className="scans__large-bar">
+              <button type="button" className="scans__btn" aria-pressed={actualSize} onClick={() => { setActualSize((showing) => !showing); }}>
+                {t(actualSize ? 'scans.fit_width' : 'scans.actual_size')}
+              </button>
+              <button type="button" ref={largeClose} className="scans__btn" onClick={closeLarge}>{t('scans.close')}</button>
+            </div>
+            <div className="scans__large-scroll">
+              <canvas
+                ref={largeCanvas}
+                className={`scans__large-img ${actualSize ? 'scans__large-img--actual' : 'scans__large-img--fit'}${largeState === 'ready' ? '' : ' scans__large-img--wait'}`}
+                role={largeState === 'ready' ? 'img' : undefined}
+                aria-label={largeState === 'ready' ? t(large === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n }) : undefined}
+              />
+            </div>
             {largeState === 'drawing' && <p className="scans__wait">{t('scans.picture_wait')}</p>}
             {largeState === 'failed' && <p className="scans__wait">{t('scans.picture_failed')}</p>}
-            <button type="button" ref={largeClose} className="scans__btn" onClick={closeLarge}>{t('scans.close')}</button>
           </div>
         </div>
       )}

@@ -59,11 +59,21 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.undo_done': { en: 'Undo done: the colours you chose before are back.', hi: 'वापस लिया गया: पहले चुने हुए रंग फिर से हैं।' },
   // translator: check
+  'scans.bw_warning': { en: 'Pale stamps and signatures can vanish in black and white. Look at each page.', hi: 'काले और सफ़ेद में हल्की मुहरें और हस्ताक्षर गायब हो सकते हैं। हर पृष्ठ देख लें।' },
+  // translator: check
   'scans.enlarge': { en: 'See page {n} larger ({colour})', hi: 'पृष्ठ {n} बड़ा देखें ({colour})' },
   // translator: check
   'scans.picture_wait': { en: 'Drawing the page', hi: 'पृष्ठ बनाया जा रहा है' },
   // translator: check
+  'scans.actual_size': { en: 'Actual size', hi: 'वास्तविक आकार' },
+  // translator: check
+  'scans.fit_width': { en: 'Fit to width', hi: 'चौड़ाई में फ़िट करें' },
+  // translator: check
   'scans.picture_failed': { en: 'This page could not be shown.', hi: 'यह पृष्ठ दिखाया नहीं जा सका।' },
+  // translator: check
+  'scans.make_picture_wait': { en: 'Wait until the pictures are drawn, then make the PDF.', hi: 'चित्र बन जाने तक रुकें, फिर पीडीएफ बनाएँ।' },
+  // translator: check
+  'scans.make_picture_failed': { en: 'Page {n} could not be shown. Choose Grey for that page or remove it, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। उस पृष्ठ के लिए धूसर चुनें या उसे हटाएँ, फिर पीडीएफ बनाएँ।' },
   // translator: check
   'scans.turn_left': { en: 'Turn left', hi: 'बाएँ घुमाएँ' },
   // translator: check

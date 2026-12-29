@@ -132,6 +132,7 @@ describe('the pages', () => {
     fireEvent.change(screen.getByLabelText(en('scans.tilt')), { target: { value: '-2.5' } });
     fireEvent.change(screen.getByLabelText(en('scans.cut_top')), { target: { value: '10' } });
     fireEvent.change(screen.getByLabelText(en('scans.cut_left')), { target: { value: '5' } });
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     await screen.findByRole('button', { name: en('scans.download') });
     const [pages, options] = all.build.mock.calls[0]!;
@@ -225,7 +226,7 @@ describe('colour by page', () => {
     await waitFor(() => { expect(within(cards()[0]!).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
     // All, then page 2 is chosen grey again: Undo must leave page 2 grey and restore page 1.
     press(en('scans.all_bw'));
-    await waitFor(() => { expect(within(cards()[1]!).getByLabelText(en('scans.colour_grey'))).toBeEnabled(); });
+    await waitFor(() => { expect(within(cards()[1]!).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
     fireEvent.click(within(cards()[1]!).getByLabelText(en('scans.colour_grey')));
     press(en('scans.undo'));
     press(en('scans.make'));
@@ -250,6 +251,7 @@ describe('colour by page', () => {
     press(onPage('remove', 1));
     press(en('scans.undo'));
     press(en('scans.put_back'));
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     await screen.findByRole('button', { name: en('scans.download') });
     expect(third.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
@@ -272,6 +274,7 @@ describe('the finished PDF', () => {
     const all = await withPages();
     fireEvent.click(screen.getByLabelText(en('scans.paper_a4')));
     fireEvent.change(screen.getByLabelText(en('scans.limit')), { target: { value: '20' } });
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     expect(await screen.findByText(en('scans.ready', { pages: 2, size: '18' }))).toBeInTheDocument();
     expect(all.build.mock.calls[0]![1]).toEqual({ colour: 'grey', paper: 'a4', sizeLimitMb: 20 });

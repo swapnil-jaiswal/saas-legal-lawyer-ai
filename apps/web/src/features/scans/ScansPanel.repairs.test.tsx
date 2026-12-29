@@ -216,6 +216,53 @@ describe('the words that were missing', () => {
   });
 });
 
+describe('making waits for the pictures', () => {
+  it('waits for a turned page’s picture and keeps Grey pressable while it is drawn', async () => {
+    const waiting: (() => void)[] = [];
+    const picture: PagePicture = async (page, edits, colour) => {
+      if (edits.turn === 90) await new Promise<void>((done) => { waiting.push(done); });
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    await withPages({ picture });
+    const make = () => screen.getByRole('button', { name: en('scans.make') });
+    const first = screen.getAllByTestId('scan-page')[0]!;
+    await waitFor(() => { expect(within(first).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
+    expect(make()).toBeEnabled();
+    press(onPage('turn_right', 1));
+    await waitFor(() => { expect(waiting.length).toBeGreaterThan(0); });
+    expect(make()).toBeDisabled();
+    const card = screen.getAllByTestId('scan-page')[0]!;
+    expect(within(card).getByLabelText(en('scans.colour_grey'))).toBeEnabled();
+    await act(async () => {
+      for (let round = 0; round < 4; round += 1) {
+        while (waiting.length > 0) waiting.shift()!();
+        await Promise.resolve();
+      }
+    });
+    await waitFor(() => { expect(make()).toBeEnabled(); });
+  });
+  it('names a page whose chosen picture failed, offers Grey, and makes after Grey is chosen', async () => {
+    const picture: PagePicture = async (page, edits, colour) => {
+      if (colour === 'black_white' && edits.turn === 90 && page.pageNumber === 2) throw new Error('no');
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    const all = await withPages({ picture });
+    const card = () => screen.getAllByTestId('scan-page')[1]!;
+    const bw = within(card()).getByLabelText(en('scans.colour_bw'));
+    await waitFor(() => { expect(bw).toBeEnabled(); });
+    fireEvent.click(bw);
+    press(onPage('turn_right', 2));
+    await waitFor(() => { expect(screen.getByText(en('scans.make_picture_failed', { n: 2 }))).toBeInTheDocument(); });
+    expect(screen.getByRole('button', { name: en('scans.make') })).toBeDisabled();
+    const grey = within(card()).getByLabelText(en('scans.colour_grey'));
+    expect(grey).toBeEnabled();
+    fireEvent.click(grey);
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
+});
 describe('making', () => {
   it('starts one making when Make is pressed twice', async () => {
     const build = vi.fn<BuildScanPdf>(() => new Promise(() => undefined));
