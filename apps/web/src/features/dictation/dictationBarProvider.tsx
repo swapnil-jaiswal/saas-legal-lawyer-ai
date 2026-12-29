@@ -1376,6 +1376,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   } else {
     if (tooLongError !== null) errorText = tooLongError
     else if (insertUnavailable && phase === 'review') setErrorWord('dictation.bar.box_unavailable')
+    else if (dict.micLost) {
+      // The microphone track ended or the device went away: say so plainly, with the words already sent kept.
+      // A failed part does not hide it: the loss is its own news and retrying a part cannot bring it back.
+      setErrorWord('dictation.error.mic_lost')
+    }
     else if (dict.state === 'paused' || dict.error === 'paused') setErrorWord('dictation.error.paused')
     else if (dict.error === 'case_blocked') {
       // The register's own sentence for this refusal, as the client gave it; the plain one when it gave none.
@@ -1399,10 +1404,6 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       setErrorWord('dictation.error.unsupported')
     } else if (dict.state === 'error' && dict.failedCount === 0) {
       setErrorWord('dictation.error.unavailable')
-    } else if (dict.micLost) {
-      // The microphone track ended or the device went away: say so plainly, with the words already sent kept.
-      // A failed part does not hide it: the loss is its own news and retrying a part cannot bring it back.
-      setErrorWord('dictation.error.mic_lost')
     } else if (dict.noSpeech && dict.failedCount === 0 && text.trim() === '') {
       setErrorWord('dictation.error.no_speech')
     }
