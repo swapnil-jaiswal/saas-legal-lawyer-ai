@@ -2371,7 +2371,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const notesLeft = useMemo(() => readLeftNotes(matter), [matter]);
   const everyNote = useMemo(() => notesBeforeDownload({
     matter: settledMatter, document: exporter.documentId, template: exporter.template, left: [],
-  }), [settledMatter, exporter.documentId, exporter.template]);
+    registerStops: registerBlocks?.redraft ?? [],
+  }), [settledMatter, exporter.documentId, exporter.template, registerBlocks]);
   const openNotes = useMemo(() => everyNote.filter((note) => !noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leftNotesHeld = useMemo(() => everyNote.filter((note) => noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leaveNote = useCallback((note: DownloadNote): void => {

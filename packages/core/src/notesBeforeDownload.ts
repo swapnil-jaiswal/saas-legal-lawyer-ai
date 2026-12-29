@@ -33,6 +33,7 @@ import { hindiSideLabel } from './hindiPrint'
 import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
+import { PARTY_NAME_REASON } from './exportGate'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -46,6 +47,7 @@ export type NoteKind =
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
+  | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -75,6 +77,8 @@ export interface NotesBeforeDownloadInput {
   template: CourtTemplateV1 | null
   /** The records read from the draft (readLeftNotes): a note whose key and fingerprint are both held is not given. */
   left?: readonly string[]
+  /** Sections the case register holds the download for (registerBlocks redraft): the gate names them already. */
+  registerStops?: readonly string[]
 }
 
 // ---- dates as a paper writes them ---------------------------------------------------------------------------------
@@ -705,6 +709,18 @@ const blankNotes = (document: DocumentId, printed: readonly PrintedText[]): Draf
   })
 }
 
+// A section marked out of date still prints its old words, and the gate holds the file only for a changed party name
+// or the case register: those two are not said twice. Redrafting or approving the section ends the mark and the note.
+const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readonly string[]): Draft[] =>
+  (definitionFor(document)?.sections ?? []).flatMap((section) => {
+    const draft = m.sections[section.key]
+    if (draft?.status !== 'stale' || draft.staleBecause === PARTY_NAME_REASON
+      || registerStops.includes(section.key) || !sectionHasText(m, section.key)) return []
+    const reason = draft.staleBecause ?? ''
+    const text = revisionInForce(draft)?.paragraphs.map((paragraph) => paragraph.text).join('\n') ?? ''
+    return [noteOf(document, 'section_stale', section.title, section.key, null, reason, `${reason}\n${text}`)]
+  })
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -714,6 +730,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   // The printed text of every part is built once for the whole list, not once in each reader.
   const printed = printedTexts(m, input.document, input.template)
   return [
+    ...staleNotes(m, input.document, input.registerStops ?? []),
     ...blankNotes(input.document, printed),
     ...partNotes(m, input.document, input.template),
     ...referenceNotes(m, input.document, printed),
