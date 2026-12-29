@@ -13,7 +13,7 @@ const ORDER = 'The invented authority passed the impugned order on 3 March 2026.
 const TITLE = 'Invented first petition guide walk';
 const PASSWORD = ['invented', 'pass', 'word'].join('-');
 // The sentence the guide quotes at sign-in, word for word.
-const NOT_ALLOWED = 'This account is not on the approved list. Ask the \u006fffice to add it, then sign in again.';
+const NOT_ALLOWED = 'This account is not on the approved list. Ask the office to add it, then sign in again.';
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
