@@ -95,6 +95,7 @@ const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
 const pendingAfterEdit = (
   text: string,
   held: Held,
+  many = false,
 ): { start: number; word: string; editStart: number; editOldEnd: number } | null => {
   const pendingEnd = held.value.length - (held.base.length - held.start)
   if (held.start < 0 || pendingEnd <= held.start || pendingEnd > held.value.length) return null
@@ -110,8 +111,9 @@ const pendingAfterEdit = (
   const editStart = prefix
   const editOldEnd = held.value.length - suffix
   const editNewEnd = text.length - suffix
-  // A typed key is one code point; a sentence the app wrote in is not taken for keys.
-  if (Array.from(text.slice(editStart, editNewEnd)).length > 1) return null
+  // A typed key is one code point; a sentence the app wrote in is not taken for keys. A paste, a drop or a
+  // replacement is read whatever its length, as long as the pending word stands unchanged.
+  if (many === false && Array.from(text.slice(editStart, editNewEnd)).length > 1) return null
   if (editStart < pendingEnd && editOldEnd > held.start) return null
   const start = editOldEnd <= held.start ? held.start + (text.length - held.value.length) : held.start
   if (text.slice(start, start + word.length) !== word) return null
@@ -356,6 +358,32 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       lastField.current = field
       undoOf.current.delete(field)
       if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
+        if (/paste|drop|yank|replacement/.test(inputType)) {
+          // The waiting word is finished first, so the new text becomes the base with the word already in Hindi and
+          // the caret beside the new text; a paste on the word itself leaves the whole field as it is.
+          const base = baseOf.current.get(field)
+          const held = heldOf.current.get(field)
+          if (base !== undefined && held !== undefined && held.base === base) {
+            const sourceText = field.value
+            const caret = caretOf(field)
+            const pending = pendingAfterEdit(sourceText, held, true)
+            if (pending !== null) {
+              const converted = shushaToUnicode(pending.word)
+              if (converted !== pending.word) {
+                const shift = converted.length - pending.word.length
+                const before = pending.editOldEnd <= held.start
+                const text = sourceText.slice(0, pending.start) + converted
+                  + sourceText.slice(pending.start + pending.word.length)
+                const at = Math.min(Math.max(before ? caret : caret + shift, 0), text.length)
+                baseOf.current.set(field, text)
+                heldOf.current.delete(field)
+                undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: text, afterCaret: at, baseBefore: base })
+                writeField(field, text, at, false)
+                return
+              }
+            }
+          }
+        }
         baseOf.current.set(field, field.value)
         return
       }
