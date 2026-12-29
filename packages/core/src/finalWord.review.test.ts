@@ -88,8 +88,9 @@ describe('two values exchanged between lines', () => {
 
 describe('name codes left in the file', () => {
   it.each(['[PARTY]', '[[PARTY_X]]', '[PARTY 1A]', '[PARTY 1'])('finds %s', (code) => {
+    const draft = text('The record mentions the name in the list.')
     const edited = text(`The record mentions ${code} in the list.`)
-    const findings = checkFinalWord(edited, edited).findings
+    const findings = checkFinalWord(draft, edited).findings
     expect(findings[0]?.kind).toBe('namecode')
     expect(findings[0]?.words).toBe(code)
   })

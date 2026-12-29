@@ -226,8 +226,9 @@ describe('a leftover name code is its own kind and comes first', () => {
     ['a full-width bracket', '［［PARTY_6］］'],
     ['no bracket at all', 'PARTY_7'],
   ])('%s — %s', (_name, code) => {
+    const draft = text('The petitioner was present.')
     const edited = text(`The petitioner ${code} was present.`)
-    const findings = checkFinalWord(edited, edited).findings
+    const findings = checkFinalWord(draft, edited).findings
     expect(findings[0]).toEqual({ kind: 'namecode', change: 'added', words: code, line: `The petitioner ${code} was present.`, elsewhere: false })
   });
   it('comes before a changed value and is never listed as a number', () => {

@@ -262,13 +262,18 @@ const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
 // The kinds this smaller check reports. A leftover name code is its own finding kind ('namecode') and comes first.
 // Blanks, other numbers and paragraph references are read further down but are not reported here.
 export const REPORTED_KINDS: readonly FinalWordValueKind[] = ['citation', 'date', 'amount']
-// A name code the exporter writes for a hidden name ("[[PARTY_3]]"), left in the finished file: in small letters,
-// with spaces inside, with a bracket missing or a letter after the number, and the bare forms ("PARTY_7"). A word
-// that only ends in "party2" ("counterparty2") is not one.
+// A name code the exporter writes for a hidden name ([[PARTY_3]]), left in the finished file: in small letters, with
+// spaces inside, with a bracket missing or a letter after the number, or bare with its underscore (PARTY_7). A party
+// named in plain words ("party 2", "Party 1 shall pay") or a bracketed phrase that is no code ("[party in person]")
+// is not one. A code that stands in the draft too is not reported.
+const PARTY_NAME = '(?:PARTY|ＰＡＲＴＹ|[Pp][Aa][Rr][Tt][Yy]|ｐａｒｔｙ)'
+const CODE_ID = '(?:[0-9０-９]+[A-Za-z]?|[A-Z])'
 const NAME_CODE = new RegExp([
-  '[\\[［]{1,2}[ \\t]*(?:PARTY|ＰＡＲＴＹ)(?:[ \\t_＿]*[A-Za-z0-9０-９]+)?[ \\t]*[\\]］]{0,2}',
-  '(?<![\\p{L}\\p{N}])(?:PARTY|ＰＡＲＴＹ)[_＿]?[ \\t]*[0-9０-９]+[A-Za-z]?',
-].join('|'), 'giu')
+  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}(?:[ \\t_＿]*${CODE_ID})?[ \\t]*[\\]］]{1,2}`,
+  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}[ \\t]*[_＿][ \\t]*[0-9０-９]+[A-Za-z]?`,
+  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}[ \\t]+[0-9０-９]+[A-Za-z]?`,
+  `(?<![\\p{L}\\p{N}])${PARTY_NAME}[ \\t]*[_＿][ \\t]*[0-9０-９]+[A-Za-z]?(?![\\p{L}\\p{N}])`,
+].join('|'), 'gu')
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
 interface Occurrence {
@@ -1007,14 +1012,17 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   return findings
 }
 
-// A leftover name code in the finished file, each place its own finding, read in the order of the text.
-const nameCodeFindings = (lines: readonly ReadLine[]): FinalWordFinding[] => {
+// A leftover name code in the finished file, each place its own finding, read in the order of the text. A code that
+// already stands in the draft is not reported.
+const nameCodeFindings = (lines: readonly ReadLine[], draft: readonly ReadLine[]): FinalWordFinding[] => {
   const found: FinalWordFinding[] = []
+  const inDraft = new Set<string>()
+  for (const line of draft) for (const hit of line.display.matchAll(NAME_CODE)) inDraft.add(hit[0].trim())
   for (const line of lines) {
     const seen = new Set<string>()
     for (const hit of line.display.matchAll(NAME_CODE)) {
       const words = hit[0].trim()
-      if (words === '' || seen.has(words)) continue
+      if (words === '' || seen.has(words) || inDraft.has(words)) continue
       seen.add(words)
       found.push({ kind: 'namecode', change: 'added', words, line: line.display, elsewhere: false })
     }
@@ -1867,7 +1875,7 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const editedNorms = editedLines.map((line) => line.norm)
   const standing = standingLines(draftLines, editedLines)
   const findings: FinalWordFinding[] = [
-    ...nameCodeFindings(editedLines),
+    ...nameCodeFindings(editedLines, draftLines),
     ...valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS, standing),
   ]
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked: true }

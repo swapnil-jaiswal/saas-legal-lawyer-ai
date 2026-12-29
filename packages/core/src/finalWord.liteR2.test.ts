@@ -18,3 +18,22 @@ describe('lines that stand unchanged in both files give no finding', () => {
     expect(checkFinalWord(text(...lines), text(...edited)).findings).toEqual([])
   })
 })
+
+describe('name codes are read only in the forms the app writes', () => {
+  const draft = '1. The record mentions the name in the list.'
+  it.each(['[[PARTY_3]]', '[[party_2]]', '[[ PARTY _ 4 ]]', '[[PARTY_5]', '［［PARTY_6］］', 'PARTY_7', '[PARTY 1',
+    '[[PARTY_X]]', '[PARTY]', '[PARTY 1A]'])('finds a new code %s', (code) => {
+    const edited = `1. The record mentions ${code} in the list.`
+    const findings = checkFinalWord(draft, edited).findings
+    expect(findings[0]?.kind).toBe('namecode')
+    expect(findings[0]?.words).toBe(code)
+  })
+  it.each(['opposite party 2', 'Party 1', '[party in person]'])('does not read %s as a name code', (words) => {
+    const edited = `1. The ${words} shall file a reply.`
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+  it('gives nothing for a code that stands in the draft too', () => {
+    const same = '1. The record mentions [[PARTY_3]] in the list.'
+    expect(checkFinalWord(same, same).findings).toEqual([])
+  })
+})
