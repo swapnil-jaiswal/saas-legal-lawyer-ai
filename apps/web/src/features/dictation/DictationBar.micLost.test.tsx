@@ -131,6 +131,26 @@ describe('the bar when the microphone is lost mid-recording', () => {
     expect(screen.getByText(MIC_LOST, { selector: 'p.dictation-bar__error' })).toBeTruthy()
   })
 
+  it('says the microphone was lost when a piece failed offline, and still offers Retry for that piece', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Facts')
+    await startFromHeader()
+    await emitPiece(4000)
+    await reply(0, { ok: false, error: 'offline', secondsLeft: 290 })
+    await micLost()
+
+    expect(barNow().phase).toBe('review')
+    expect(barNow().gaps).toHaveLength(1)
+    expect(barNow().gaps[0]!.retryable).toBe(true)
+    expect(barNow().errorKey).toBe('dictation.error.mic_lost')
+    expect(barNow().errorText).toBe(MIC_LOST)
+    expect(screen.getByText(MIC_LOST, { selector: 'p.dictation-bar__error' })).toBeTruthy()
+    expect(screen.queryByText(translate('en', 'dictation.error.offline'))).toBeNull()
+    expect(screen.getByText('0:00–0:04 missing')).toBeTruthy()
+    const retry = screen.getByRole('button', { name: 'Retry (counts again)' }) as HTMLButtonElement
+    expect(retry.disabled).toBe(false)
+  })
+
   it('has the line in English and Hindi under dictation.error.mic_lost', () => {
     expect(translate('en', 'dictation.error.mic_lost')).toBe(MIC_LOST)
     const hindi = translate('hi', 'dictation.error.mic_lost')
