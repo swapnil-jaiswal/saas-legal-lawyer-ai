@@ -24,7 +24,11 @@ export interface HindiFixedLine {
 
 export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   { en: 'VERSUS', hi: 'बनाम' },
-  { en: 'UNDER', hi: 'अधीन', note: 'के अधीन also common' },
+  // translator: check
+  { en: 'UNDER', hi: 'अन्तर्गत', note: 'old form: अधीन; के अधीन also common' },
+  // translator: check
+  { en: 'Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908',
+    hi: 'आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं.', note: 'the injunction application default filed-under answer' },
   { en: 'Place:', hi: 'स्थान:' },
   { en: 'Date:', hi: 'दिनांक:' },
   { en: 'Civil Misc. Stay Application No.', hi: 'सिविल मिस. स्थगन आवेदन संख्या', note: 'सिविल मिस. स्टे आवेदन संख्या also common' },

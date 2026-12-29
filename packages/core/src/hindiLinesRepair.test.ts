@@ -43,3 +43,18 @@ describe('point 1: the UNDER lookaheads', () => {
     expect(underLine('U/s 5 Limitation Act')).toBeUndefined()
   })
 })
+
+describe('point 2: the injunction default provision line in Hindi', () => {
+  const injunction = (hindiLines: boolean): string[] =>
+    lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'injunction_application' } as unknown as MatterBodyV1,
+      'injunction_application', hindiLines))
+  it('prints अन्तर्गत and the whole provision in Hindi with the switch on', () => {
+    const all = injunction(true)
+    expect(all).toContain('अन्तर्गत आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं.')
+    expect(all.some((line) => line.includes('अधीन Order'))).toBe(false)
+    expect(all.some((line) => line.includes('Order XXXIX'))).toBe(false)
+  })
+  it('keeps the English line with the switch off', () => {
+    expect(injunction(false)).toContain('UNDER Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908')
+  })
+})
