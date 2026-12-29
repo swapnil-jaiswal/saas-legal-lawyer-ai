@@ -25,6 +25,8 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.dates': { en: 'Key dates', hi: 'मुख्य तारीखें' },
   // translator: check
+  'hearing_sheet.more_dates': { en: '{count} more dates in this draft', hi: 'इस मसौदे में {count} और तारीखें' },
+  // translator: check
   'hearing_sheet.relief': { en: 'Relief sought', hi: 'माँगी गई राहत' },
   // translator: check
   'hearing_sheet.interim': { en: 'Interim relief', hi: 'अंतरिम राहत' },
@@ -44,6 +46,12 @@ export const hearingSheetWords: UiCatalogue = {
   'hearing_sheet.name_not_restored': { en: 'A hidden name could not be put back', hi: 'छिपाया गया नाम वापस नहीं रखा जा सका' },
   // translator: check
   'hearing_sheet.not_approved': { en: 'Not approved yet', hi: 'अभी स्वीकृत नहीं' },
+  // translator: check
+  'hearing_sheet.citation_not_checked': { en: 'Citation not yet checked', hi: 'उद्धरण की जाँच अभी नहीं हुई' },
+  // translator: check
+  'hearing_sheet.citation_not_found': { en: 'Citation not found in the check', hi: 'जाँच में उद्धरण नहीं मिला' },
+  // translator: check
+  'hearing_sheet.citation_details_differ': { en: 'Details differ from the judgment found', hi: 'मिले निर्णय से विवरण अलग हैं' },
   // translator: check
   'hearing_sheet.choose': { en: 'Choose up to {count} dates', hi: 'ज़्यादा से ज़्यादा {count} तारीखें चुनें' },
   // translator: check

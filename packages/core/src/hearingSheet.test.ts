@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText } from './hearingSheet'
+import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText, rowDay } from './hearingSheet'
+import type { HearingSheetCitationNote } from './hearingSheet'
+import type { AuthorityEntry } from './citations'
 import { resolveExportRefs } from './exportRefs'
 import { diaryNextDate } from './caseDiaryTracker'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
@@ -63,6 +65,34 @@ describe('hearingSheet', () => {
     expect(hearingSheet(input({ chronology: [withWords, noWords] })).dates.map((one) => one.id)).toEqual(['a', 'b'])
     expect(hearingSheet(input({ chronology: [withWords, noWords, unreadable] })).dates.map((one) => one.id)).toEqual(['a', 'b', 'c'])
   })
+  it('reads the one full date inside the written words, and keeps the old rule for two dates or a range', () => {
+    expect(rowDay(row('a', '2030-05-01', { dateText: 'दिनांक ०५.०५.२०३० को आदेश' }))).toBe('2030-05-05')
+    expect(rowDay(row('x', null, { dateText: '12.03.2030 ई.' }))).toBe('2030-03-12')
+    expect(rowDay(row('y', null, { dateText: 'order dated 1st March 2030' }))).toBe('2030-03-01')
+    // The printed words decide the order even where the picker date differs.
+    const words = row('a', '2030-05-01', { dateText: 'दिनांक ०५.०५.२०३० को आदेश' })
+    const later = row('b', '2030-04-01', { dateText: '2 April 2030' })
+    expect(hearingSheet(input({ chronology: [words, later] })).dates.map((one) => one.id)).toEqual(['b', 'a'])
+    // A row whose words hold one date stands and is not reported as Key dates missing.
+    const alone = hearingSheet(input({ chronology: [row('x', null, { dateText: '12.03.2030 ई.' })] }))
+    expect(alone.dates.map((one) => one.id)).toEqual(['x'])
+    expect(alone.missing).not.toContain('dates')
+    // Two different dates or a range keep the old rule: the whole field only, else the picker date.
+    expect(rowDay(row('r', '2030-04-01', { dateText: '01.03.2030 to 05.03.2030' }))).toBe('2030-04-01')
+    expect(rowDay(row('r', null, { dateText: '01.03.2030 to 05.03.2030' }))).toBeNull()
+    expect(hearingSheet(input({ chronology: [row('r', null, { dateText: '01.03.2030 to 05.03.2030' })] })).missing).toContain('dates')
+    // Words with no full date and no picker date stay undated.
+    expect(rowDay(row('u', null, { dateText: 'early January' }))).toBeNull()
+  })
+  it('names plainly how many more dates the draft holds than the sheet shows', () => {
+    const six = [0, 1, 2, 3, 4, 5].map((n) => row(`c${n}`, '2030-01-01', { dateText: '01.01.2030' }))
+    const sheet = hearingSheet(input({ chronology: six }))
+    expect(sheet.dates.map((one) => one.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5'])
+    expect(sheet.moreDates).toBe(1)
+    expect(hearingSheetText(sheet, en)).toContain('1 more dates in this draft')
+    expect(hearingSheetText(sheet, hiT)).toContain('इस मसौदे में 1 और तारीखें')
+    expect(hearingSheet(input({ chronology: six.slice(0, 5) })).moreDates).toBeUndefined()
+  })
   it('names the sides, without a hidden word or a party whose role is not chosen', () => {
     const parties = [party('p1', 'respondent', 'Invented Board'), party('p2', 'petitioner', 'Meena Verma'), party('p3', 'petitioner', 'Hidden', { hidden: true }), party('p4', 'petitioner', 'Undecided', { roleChosen: false }), party('p5', 'petitioner', ' ')]
     expect(hearingSheet(input({ parties })).sides).toEqual({ first: ['Meena Verma'], second: ['Invented Board'] })
@@ -78,7 +108,59 @@ describe('hearingSheet', () => {
     const authority = (id: string, citation: string) => ({ id, ikDocId: '', title: `A${id} v. B`, citation, court: '', date: null, fetchedAt: '' })
     const authorities = [{ authority: authority('1', 'Invented Reports 1'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
       { authority: authority('2', ''), source: 'manual', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { authorityId: '2', paragraphNumber: '14', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }]
-    expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([{ title: 'A1 v. B', citation: 'Invented Reports 1', paragraph: '' }, { title: 'A2 v. B', citation: '', paragraph: '14' }])
+    expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([
+      { title: 'A1 v. B', citation: 'Invented Reports 1', paragraph: '', citationNote: 'not_checked' },
+      { title: 'A2 v. B', citation: '', paragraph: '14', citationNote: 'not_checked' },
+    ])
+  })
+  it('notes a judgment whose citation check is not done or did not come out as found, and leaves a found or confirmed one plain', () => {
+    const authority = (id: string, title: string, citation: string) => ({ id, ikDocId: '', title, citation, court: '', date: null, fetchedAt: '' })
+    const manual = { authorityId: 'm1', paragraphNumber: '7', sourceUrl: 'https://example.com/judgment/7', passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' }
+    const authorities = [
+      { authority: authority('n1', 'One v. Two', 'Invented Reports 1'), source: 'search', addedAt: '', identity: 'not_checked', passages: [] },
+      { authority: authority('n2', 'Three v. Four', 'Invented Reports 2'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
+      { authority: authority('n3', 'Five v. Six', 'Invented Reports 3'), source: 'search', addedAt: '', identity: 'not_found', passages: [] },
+      { authority: authority('n4', 'Seven v. Eight', 'Invented Reports 4'), source: 'search', addedAt: '', identity: 'details_differ', passages: [] },
+      { authority: authority('n5', 'Nine v. Ten', 'Invented Reports 5'), source: 'link', addedAt: '', identity: 'lookup_failed', passages: [] },
+      { authority: authority('f1', 'Eleven v. Twelve', 'Invented Reports 6'), source: 'search', addedAt: '', identity: 'found', passages: [] },
+      { authority: authority('m1', 'Thirteen v. Fourteen', 'Invented Reports 7'), source: 'manual', addedAt: '', identity: 'not_checked', passages: [], manualConfirmation: manual },
+      { authority: authority('l1', 'Fifteen v. Sixteen', 'Invented Reports 8'), source: 'search', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { ...manual, authorityId: 'l1' } },
+    ]
+    const sheet = hearingSheet(input({ authorities: authorities as never }))
+    expect(sheet.authorities.map((one) => one.citationNote)).toEqual([
+      'not_checked', 'not_checked', 'not_found', 'details_differ', 'not_checked', '', '', 'not_checked',
+    ])
+    const enText = hearingSheetText(sheet, en)
+    expect(enText).toContain('Five v. Six, Invented Reports 3, Citation not found in the check')
+    expect(enText).toContain('Seven v. Eight, Invented Reports 4, Details differ from the judgment found')
+    expect(enText).toContain('Nine v. Ten, Invented Reports 5, Citation not yet checked')
+    expect(enText).toContain('One v. Two, Invented Reports 1, Citation not yet checked')
+    expect(enText).toContain('Thirteen v. Fourteen, Invented Reports 7, paragraph 7')
+    expect(enText).not.toMatch(/Thirteen v\. Fourteen[^\n]*Citation/)
+    expect(enText).not.toMatch(/Eleven v\. Twelve[^\n]*Citation/)
+    const hiText = hearingSheetText(sheet, hiT)
+    expect(hiText).toContain('One v. Two, Invented Reports 1, उद्धरण की जाँच अभी नहीं हुई')
+    expect(hiText).toContain('Five v. Six, Invented Reports 3, जाँच में उद्धरण नहीं मिला')
+    expect(hiText).toContain('Seven v. Eight, Invented Reports 4, मिले निर्णय से विवरण अलग हैं')
+    expect(hiText).not.toMatch(/Eleven v\. Twelve[^\n]*उद्धरण/)
+  })
+  it('gives the citation note for every identity the type holds, and none for a valid manual confirmation', () => {
+    const expectedNotes: Record<NonNullable<AuthorityEntry['identity']>, HearingSheetCitationNote> = {
+      found: '',
+      details_differ: 'details_differ',
+      not_found: 'not_found',
+      lookup_failed: 'not_checked',
+      not_checked: 'not_checked',
+      pending: 'not_checked',
+    }
+    const manual = { authorityId: 'm1', paragraphNumber: '7', sourceUrl: 'https://example.com/judgment/7', passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' }
+    for (const identity of Object.keys(expectedNotes) as AuthorityEntry['identity'][]) {
+      const one = { authority: { id: `a-${identity}`, ikDocId: '', title: 'One v. Two', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
+        source: 'search', addedAt: '', identity, passages: [] }
+      expect(hearingSheet(input({ authorities: [one] as never })).authorities[0]?.citationNote).toBe(expectedNotes[identity])
+      const confirmed = { ...one, source: 'manual', manualConfirmation: { ...manual, authorityId: `a-${identity}` } }
+      expect(hearingSheet(input({ authorities: [confirmed] as never })).authorities[0]?.citationNote).toBe('')
+    }
   })
   it('never throws on a damaged body and does not change the one it reads', () => {
     const matter = { chronology: undefined, parties: null, annexures: undefined, authorities: undefined, stay: undefined, reliefSought: undefined, impugnedOrder: undefined }
@@ -148,6 +230,21 @@ describe('hearingSheet repairs', () => {
     const removed = [entry('1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-20', removedAt: '2030-03-11T00:00:00.000Z' })]
     expect(hearingSheet(input({ diary: removed }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-03-10')
   })
+  it('never shows a next date on or before the last recorded hearing, and names it missing when the last hearing has none', () => {
+    const diary = [
+      entry('d1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-01', updatedAt: '2031-01-01T00:00:00.000Z' }),
+      entry('d2', '2030-04-01', 'heard and disposed', { nextDate: null, updatedAt: '2031-01-02T00:00:00.000Z' }),
+    ]
+    const sheet = hearingSheet(input({ diary }, { nextDate: '2030-04-01' }))
+    expect(sheet.nextDate).toBeNull()
+    expect(sheet.missing).toContain('next_date')
+    expect(hearingSheetText(sheet, en)).toMatch(/Not in this draft: .*Next date/)
+    // A next date the advocate typed after that last hearing still stands.
+    expect(hearingSheet(input({ diary }, { nextDate: '2030-05-01' })).nextDate).toBe('2030-05-01')
+    // A later hearing with its own next date still gives that next date.
+    const moved = [...diary.slice(0, 1), entry('d2', '2030-04-01', 'Adjourned.', { nextDate: '2030-05-01', updatedAt: '2031-01-02T00:00:00.000Z' })]
+    expect(hearingSheet(input({ diary: moved }, { nextDate: '2030-04-01' })).nextDate).toBe('2030-05-01')
+  })
   it('chooses the last order and next date across several diary rows', () => {
     const diary = [
       entry('1', '2030-03-01', 'Old order.'),
@@ -156,7 +253,7 @@ describe('hearingSheet repairs', () => {
     ]
     expect(hearingSheet(input({ diary }, { nextDate: '2030-06-01' }))).toMatchObject({
       lastOrder: { date: '2030-06-01', text: 'Newest order.', court: 'Court 2' },
-      nextDate: '2030-06-01',
+      nextDate: null,
     })
     // A row without a date never beats a dated one, even when held after it.
     const undated = [...diary, entry('4', null, 'Undated order.')]
@@ -371,7 +468,7 @@ describe('hearingSheet round three', () => {
     expect(sheet.counselFor).toBe('Asha Verma')
     expect(sheet.dates[0]).toMatchObject({ event: 'Asha Verma met Bhanu Rao.', annexure: 'P-1' })
     expect(sheet.annexures[0]).toEqual({ label: 'P-1', description: 'Letter of Asha Verma' })
-    expect(sheet.authorities[0]).toEqual({ title: 'Asha Verma v. Bhanu Rao', citation: 'Reports Asha Verma', paragraph: '' })
+    expect(sheet.authorities[0]).toEqual({ title: 'Asha Verma v. Bhanu Rao', citation: 'Reports Asha Verma', paragraph: '', citationNote: 'not_checked' })
     for (const text of [hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]) expect(text).not.toContain('[[')
 
     // A stand-in that cannot be put back reads as the line of the sheet's own language, never as the stand-in.
@@ -573,5 +670,128 @@ describe('the court and number a paper asks for as its own questions', () => {
   it('leaves a paper that asks neither as it was', () => {
     const sheet = sheetFor('petition')
     expect([sheet.court, sheet.caseNumber]).toEqual(['High Court', ''])
+  })
+})
+
+describe('the hearing sheet for an ordinary matter', () => {
+  const authorityOf = (id: string, title: string, citation: string, paragraph?: string) => ({
+    authority: { id, ikDocId: '', title, citation, court: '', date: null, fetchedAt: '' },
+    source: 'search', addedAt: '', identity: 'pending', passages: [],
+    ...(paragraph === undefined ? {} : { manualConfirmation: { authorityId: id, paragraphNumber: paragraph, sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }),
+  })
+  const matter = {
+    docTypeId: 'petition',
+    parties: [
+      party('p1', 'petitioner', 'Asha Verma', { order: 1 }),
+      party('p2', 'petitioner', 'Dev Verma', { order: 2 }),
+      party('p3', 'respondent', 'Bhanu Rao', { order: 3 }),
+      party('p4', 'respondent', 'Chand Iqbal', { order: 4 }),
+    ],
+    caseDetails: { court: 'Invented High Court', caseNumber: 'WP 44 of 2030', counselFor: 'the petitioners' },
+    impugnedOrder: { text: 'Long words.', date: '2030-02-02', authority: 'Invented Board', reference: 'R-4' },
+    annexures: [
+      { id: 'x1', label: 'P-1', description: 'Impugned order dated 2 February 2030', date: null, attached: true, scanned: false },
+    ] as Annexure[],
+    chronology: [
+      row('c1', '2030-02-02', { dateText: '2 February 2030', event: 'Impugned order passed.', annexureId: 'x1' }),
+      row('c2', '2030-03-10', { dateText: '10 March 2030', event: 'Stay application moved.' }),
+    ],
+    sections: {
+      prayer: sec('prayer', ['Quash the impugned order.', 'Direct the respondent to restore the service.']),
+    },
+    authorities: [
+      authorityOf('au1', 'Asha v. Bhanu', 'Invented Reports 1', '7'),
+      authorityOf('au2', 'Chand v. Dev', 'Invented Reports 2'),
+      authorityOf('au3', 'Ela v. Farid', 'Invented Reports 3'),
+    ],
+    stay: { sought: true, interimRelief: 'Stay the operation of the impugned order until the next hearing.' },
+    diary: [
+      entry('h1', '2030-03-10', 'Time granted to file a reply.', { courtOrJudge: 'Court 4', nextDate: '2030-05-05',
+        createdAt: '2030-03-10T10:00:00.000Z', updatedAt: '2030-03-10T10:00:00.000Z' }),
+      entry('h2', '2030-05-05', 'Stay granted until the next hearing.', { courtOrJudge: 'Court 4', nextDate: '2030-06-20',
+        createdAt: '2030-05-05T10:00:00.000Z', updatedAt: '2030-05-05T10:00:00.000Z' }),
+    ],
+  }
+  const sheet = hearingSheet(input(matter as never, { title: 'Writ Petition No. 44 of 2030', nextDate: '2030-05-05' }))
+
+  it('keeps every field the sheet returns for the ordinary matter', () => {
+    expect(sheet).toEqual({
+      title: 'Writ Petition No. 44 of 2030',
+      sides: { first: ['Asha Verma', 'Dev Verma'], second: ['Bhanu Rao', 'Chand Iqbal'] },
+      court: 'Invented High Court',
+      caseNumber: 'WP 44 of 2030',
+      counselFor: 'the petitioners',
+      nextDate: '2030-06-20',
+      lastOrder: { date: '2030-05-05', text: 'Stay granted until the next hearing.', court: 'Court 4' },
+      impugned: { date: '2030-02-02', authority: 'Invented Board', reference: 'R-4' },
+      dates: [
+        { id: 'c1', dateText: '2 February 2030', event: 'Impugned order passed.', annexure: 'P-1' },
+        { id: 'c2', dateText: '10 March 2030', event: 'Stay application moved.', annexure: null },
+      ],
+      relief: 'Quash the impugned order.\nDirect the respondent to restore the service.',
+      reliefNote: '',
+      interim: 'Stay the operation of the impugned order until the next hearing.',
+      interimNote: '',
+      annexures: [{ label: 'P-1', description: 'Impugned order dated 2 February 2030' }],
+      authorities: [
+        { title: 'Asha v. Bhanu', citation: 'Invented Reports 1', paragraph: '7', citationNote: 'not_checked' },
+        { title: 'Chand v. Dev', citation: 'Invented Reports 2', paragraph: '', citationNote: 'not_checked' },
+        { title: 'Ela v. Farid', citation: 'Invented Reports 3', paragraph: '', citationNote: 'not_checked' },
+      ],
+      missing: [],
+    })
+  })
+
+  it('keeps the plain lines of the ordinary sheet in English and in Hindi', () => {
+    const english = [
+      'Writ Petition No. 44 of 2030',
+      'Asha Verma, Dev Verma versus Bhanu Rao, Chand Iqbal',
+      'Court: Invented High Court',
+      'Case number: WP 44 of 2030',
+      'Counsel for: the petitioners',
+      'Next date: 20.06.2030',
+      'Last order: 05.05.2030, Court 4, Stay granted until the next hearing.',
+      'Impugned order: 02.02.2030, Invented Board, R-4',
+      'Relief sought',
+      'Quash the impugned order.',
+      'Direct the respondent to restore the service.',
+      'Interim relief',
+      'Stay the operation of the impugned order until the next hearing.',
+      'Key dates',
+      '2 February 2030: Impugned order passed. (P-1)',
+      '10 March 2030: Stay application moved.',
+      'Annexures',
+      'P-1: Impugned order dated 2 February 2030',
+      'Judgments',
+      'Asha v. Bhanu, Invented Reports 1, paragraph 7, Citation not yet checked',
+      'Chand v. Dev, Invented Reports 2, Citation not yet checked',
+      'Ela v. Farid, Invented Reports 3, Citation not yet checked',
+    ].join('\n')
+    expect(hearingSheetText(sheet, en)).toBe(english)
+    const hindi = [
+      'Writ Petition No. 44 of 2030',
+      'Asha Verma, Dev Verma बनाम Bhanu Rao, Chand Iqbal',
+      'न्यायालय: Invented High Court',
+      'मुकदमा संख्या: WP 44 of 2030',
+      'किसकी ओर से अधिवक्ता: the petitioners',
+      'अगली तारीख: 20.06.2030',
+      'पिछला आदेश: 05.05.2030, Court 4, Stay granted until the next hearing.',
+      'आक्षेपित आदेश: 02.02.2030, Invented Board, R-4',
+      'माँगी गई राहत',
+      'Quash the impugned order.',
+      'Direct the respondent to restore the service.',
+      'अंतरिम राहत',
+      'Stay the operation of the impugned order until the next hearing.',
+      'मुख्य तारीखें',
+      '2 February 2030: Impugned order passed. (P-1)',
+      '10 March 2030: Stay application moved.',
+      'संलग्नक',
+      'P-1: Impugned order dated 2 February 2030',
+      'निर्णय',
+      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7, उद्धरण की जाँच अभी नहीं हुई',
+      'Chand v. Dev, Invented Reports 2, उद्धरण की जाँच अभी नहीं हुई',
+      'Ela v. Farid, Invented Reports 3, उद्धरण की जाँच अभी नहीं हुई',
+    ].join('\n')
+    expect(hearingSheetText(sheet, hiT)).toBe(hindi)
   })
 })
