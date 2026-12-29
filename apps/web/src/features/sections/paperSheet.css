@@ -131,6 +131,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A date and a column's heading are not broken inside a word: on a phone "03.02.2029" stood on three lines. */
+.paper-sheet__dates th,
+.paper-sheet__dates td:first-child {
+  overflow-wrap: break-word;
+}
+
 .paper-sheet__dates th {
   font-family: inherit;
   font-size: var(--small-text, 13px);
