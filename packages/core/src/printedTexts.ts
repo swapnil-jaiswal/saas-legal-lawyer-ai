@@ -640,10 +640,11 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       printedAt += 1;
       // The place names the number the paragraph prints as, which skips a paragraph the builder leaves out.
       const label = labelsByParagraph === null ? paragraphLabelsHere.get(paragraph.id) : labelsByParagraph.get(paragraph);
-      // With no template there is no numbering rule to read, so the paragraph's visible position is its number.
-      const placed = label ?? (template === null ? String(printedAt) : undefined);
+      // Where no label is printed (no template, or a template with no numbering rule for this section), the
+      // paragraph's visible position still names its place.
+      const placed = label ?? String(printedAt);
       const title = titleOf(document, sectionId);
-      const place = placed === undefined ? `${title}, paragraph` : `${title}, paragraph ${placed}`;
+      const place = `${title}, paragraph ${placed}`;
       out.push({ place, section: title, text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
