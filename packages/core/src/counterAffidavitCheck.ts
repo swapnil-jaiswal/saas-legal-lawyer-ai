@@ -81,8 +81,13 @@ const OTHER_PAPER = /^\s*(?:of|in)\s+(?:(?:the|a|an|his|her|their|said|aforesaid
 const BARE_REPLY = /^\s*(?:of|in|from)\s+(?:the\s+)?reply\b/i;
 // The verification keeps its own run, starting at 1, so "paragraph 2 of the verification" is not a narrative number.
 const VERIFICATION_AFTER = /^\s*(?:(?:of|in|from)\s+(?:(?:the|this|said|aforesaid)\s+)?verification\b|(?:इस\s+|उक्त\s+)?सत्यापन\s*(?:का|की|के|में|से))/i;
-// "the verification of the counter affidavit / of the petitioner" names another paper's verification, not this one.
-const VERIFICATION_OTHER = /^\s+(?:of|for|by)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:counter(?:[\s-]+affidavits?)?|affidavits?|petition(?:er|ers)?|respondents?|opposite\s+part(?:y|ies)|writ\s+petitions?|plaints?|complaints?|suits?|written\s+statements?)(?![a-z])/i;
+// Another paper's or person's verification, named on either side of the word: "the verification of the petitioner",
+// "the petitioner's verification", "प्रति शपथ पत्र के सत्यापन".
+const OTHER_VERIFIER = String.raw`(?:counter(?:[\s-]+affidavits?)?|affidavits?|petition(?:er|ers)?|respondents?|opposite\s+part(?:y|ies)|writ\s+petitions?|plaints?|complaints?|suits?|written\s+statements?)(?![a-z])`;
+const OTHER_VERIFICATION = new RegExp(
+  String.raw`(?:^\s+(?:of|for|by)\s+(?:the\s+)?(?:(?:said|aforesaid)\s+)?${OTHER_VERIFIER}`
+  + String.raw`|(?<!this\s+)(?<!present\s+)(?:(?:the\s+)?${OTHER_VERIFIER}(?:['’]s)?|(?:प्रति|जवाबी|काउंटर)\s*शपथ\s*पत्र)\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$)`,
+  'i');
 // The verification named before the paragraph word: "the verification paragraph 2", "सत्यापन के पैरा 2".
 const VERIFICATION_BEFORE = /(?:\bverification|सत्यापन)\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$/i;
 const DATE_THING = /^\s*(?:dated|on|w\.e\.f\.?|अंकित|दिनांक)\b/i;
@@ -174,8 +179,10 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
   else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
   else {
     const verificationAfter = VERIFICATION_AFTER.exec(after);
-    if (verificationAfter !== null && VERIFICATION_OTHER.test(after.slice(verificationAfter[0].length))) return null;
-    if (verificationAfter !== null || VERIFICATION_BEFORE.test(before)) part = VERIFICATION;
+    const verificationBefore = VERIFICATION_BEFORE.exec(before);
+    if (verificationAfter !== null && OTHER_VERIFICATION.test(after.slice(verificationAfter[0].length))) return null;
+    if (verificationBefore !== null && OTHER_VERIFICATION.test(before.slice(0, verificationBefore.index))) return null;
+    if (verificationAfter !== null || verificationBefore !== null) part = VERIFICATION;
   }
   return { spans, part };
 };
