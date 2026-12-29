@@ -158,4 +158,49 @@ describe('a signatory who acts in an office', () => {
       expect(opening[0]).toContain('I, Ram Prakash, aged about 40 years')
       expect(opening[0]).not.toContain('duly authorised')
     })
+
+  it.each([
+    ['a title', 'Shri Ram Prakash'],
+    ['a parentage form', 'Ram Prakash S/o Invented Father'],
+  ])('takes the deponent own entry when the printed name carries %s and that entry signs in person', (_kind, printed) => {
+    const m: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+        party('r1', 'respondent', 1, 'Mirel Tandakar',
+          { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+      ],
+      caseDetails: { deponent: printed },
+    }
+    expect(texts(run('deponent_signature', m, { deponent: printed }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: printed }).blocks)
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain(`I, ${printed}`)
+    expect(opening[0]).not.toContain('duly authorised')
+  })
+
+  it('prints no office on a printed deponent name that no register entry owns, even when one other party signs in an office', () => {
+    const m: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+        party('r1', 'respondent', 1, 'Mirel Tandakar', { signingAs: 'attorney' }),
+        party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+      ],
+      caseDetails: { deponent: 'Asha Imaginary' },
+    }
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain('I, Asha Imaginary')
+    expect(opening[0]).toContain('the deponent')
+    expect(opening[0]).not.toContain('duly authorised')
+  })
 })
