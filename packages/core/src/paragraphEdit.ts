@@ -16,6 +16,7 @@ import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
 import { namesParty, PARTY_NAME_REASON } from './staleReasons';
+import { ONE_BASIS_SECTION, setOneBasis } from './oneBasis';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
@@ -132,6 +133,9 @@ const revisionOf = (draft: SectionDraft | undefined): SectionDraft['revisions'][
  */
 export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null,
   basis: Basis | null): MatterBodyV1 => {
+  // The screens carry the draft-wide choice through the one existing basis callback, with no paragraph; it writes the
+  // top-level field only and never a paragraph.
+  if (sectionId === ONE_BASIS_SECTION) return paragraphId === null ? setOneBasis(m, basis) : m;
   const draft = m.sections[sectionId];
   if (draft === undefined) return m;
   let target = -1;
