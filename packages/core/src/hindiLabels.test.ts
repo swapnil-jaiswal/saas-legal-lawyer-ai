@@ -98,6 +98,7 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
       deponent: 'ज़ोरवन क्विलफ़ेदर', applicationNumber: 'काल्पनिक 1', place: 'काल्पनिक नगर', date: '2030-01-10',
       earlierPetition: 'none_filed' },
     docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', applicationSides: 'applicant', fieldValues, docAnswers,
+    dateValues: Object.fromEntries(def.dateFields.map((field) => [field.key, '2026-02-02'])),
   } as unknown as MatterBodyV1
 }
 const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {

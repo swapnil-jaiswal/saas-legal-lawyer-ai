@@ -46,7 +46,8 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
   }
   const docAnswers = Object.fromEntries(d.questions.filter((q) => q.required === true).map((q) => [q.key, 'Invented answer.']))
   const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
-  return { ...emptyMatter(), docTypeId: d.id, sections, docAnswers, interview, ...over }
+  const dateValues = Object.fromEntries(d.dateFields.map((field) => [field.key, '2026-02-02']))
+  return { ...emptyMatter(), docTypeId: d.id, sections, docAnswers, dateValues, interview, ...over }
 }
 
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }

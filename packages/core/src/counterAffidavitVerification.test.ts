@@ -38,7 +38,7 @@ const matter = (verification: string, over: Partial<MatterBodyV1> = {}): MatterB
     para_wise_reply: sec('para_wise_reply', ['Invented reply one.', 'Invented reply two.']),
     verification: sec('verification', [verification]),
   },
-  docTypeId: 'counter_affidavit', ...over,
+  docTypeId: 'counter_affidavit', dateValues: { filing_date: '2026-02-02' }, ...over,
 })
 const gate = (m: MatterBodyV1, document: DocumentId = 'counter_affidavit') => exportGate({
   matter: m, template: tpl(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
