@@ -147,7 +147,7 @@ const PLACE_RULES: readonly { re: RegExp; catalog: string;
   { re: /^Answered questions, row (\d+), question$/, catalog: 'export_panel.place.answered_question', params: (m) => ({ n: m[1] ?? '' }) },
   { re: /^Answered questions, row (\d+), answer$/, catalog: 'export_panel.place.answered_answer', params: (m) => ({ n: m[1] ?? '' }) },
   { re: /^Section heading, (.+)$/, catalog: 'export_panel.place.section_heading',
-    params: (m, t) => ({ section: sectionWords(t, SECTION_TITLE_OF_KEY.get(m[1] ?? '') ?? m[1] ?? '') }) },
+    params: (m, t) => ({ section: sectionKeyWords(t, m[1] ?? '') }) },
   { re: /^Document title, heading$/, catalog: 'export_panel.place.document_title', params: () => ({}) },
   { re: /^Template heading, line (\d+)$/, catalog: 'export_panel.place.template_heading', params: (m) => ({ n: m[1] ?? '' }) },
   { re: /^Stay title, line (\d+), application number$/, catalog: 'export_panel.place.stay_title_app_number', params: (m) => ({ n: m[1] ?? '' }) },
@@ -166,11 +166,25 @@ const PLACE_RULES: readonly { re: RegExp; catalog: string;
   { re: /^Relief sought, typed text$/, catalog: 'export_panel.place.relief_sought', params: () => ({}) },
   { re: /^Interim relief, typed text$/, catalog: 'export_panel.place.interim_relief', params: () => ({}) },
   { re: /^Table of particulars$/, catalog: 'export_panel.place.table_of_particulars', params: () => ({}) },
-  { re: /^Appeal particulars, (.+)$/, catalog: 'export_panel.place.appeal_particulars', params: (m) => ({ row: m[1] ?? '' }) },
+  { re: /^Appeal particulars, (.+)$/, catalog: 'export_panel.place.appeal_particulars',
+    params: (m, t) => ({ row: fieldWords(t, m[1] ?? '') }) },
   { re: /^(.+), written answer$/, catalog: '', params: (m) => ({ key: ANSWER_SUBJECT_KEY[m[1] ?? ''] ?? '' }) },
   { re: /^(.+), paragraph (\d+)$/, catalog: 'export_panel.place.paragraph',
     params: (m, t) => ({ section: sectionWords(t, m[1] ?? ''), n: m[2] ?? '' }) },
 ];
+
+/** The words of a document-type field, when the catalogue names it; a row key the catalogue does not name stays as it is. */
+const fieldWords = (t: T, key: string): string => {
+  const catalogKey = `doctype.field.${key}`;
+  return Object.hasOwn(UI_CATALOGUE, catalogKey) ? t(catalogKey) : key;
+};
+
+/** The words of a section key: the key's own heading when the catalogue has one, else its single title's words. */
+const sectionKeyWords = (t: T, key: string): string => {
+  const direct = `sections.title.${key}`;
+  if (Object.hasOwn(UI_CATALOGUE, direct)) return t(direct);
+  return sectionWords(t, SECTION_TITLE_OF_KEY.get(key) ?? key);
+};
 
 /** The words of a section title in the reader's language, when the catalogue names it. */
 const sectionWords = (t: T, name: string): string => {
