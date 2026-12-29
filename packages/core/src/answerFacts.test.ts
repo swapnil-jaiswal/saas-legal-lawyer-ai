@@ -100,16 +100,22 @@ describe('withDateFacts: the answered questions of a paper that asks for them as
       grounds_for_bail: 'आवेदक निर्दोष है।' } })
     const out = withDateFacts(m, bail())
     expect(out.facts.find((f) => f.id === 'answer:custody_period')?.text)
-      .toBe('हिरासत में बिताई गई कुल अवधि (Custody undergone), अधिवक्ता के कथनानुसार: 14 months')
+      .toBe('हिरासत में बिताई गई कुल अवधि, अधिवक्ता के कथनानुसार: 14 months')
     expect(out.facts.find((f) => f.id === 'answer:grounds_for_bail')?.text)
-      .toBe('ज़मानत के आधार (Grounds for bail), अधिवक्ता के कथनानुसार: आवेदक निर्दोष है।')
+      .toBe('ज़मानत के आधार, अधिवक्ता के कथनानुसार: आवेदक निर्दोष है।')
+    const named = withDateFacts(matter({ draftLanguage: 'hi',
+      docAnswers: { filed_under: 'धारा 483', witnesses_examined: '3' } }), bail())
+    expect(named.facts.find((f) => f.id === 'answer:filed_under')?.text)
+      .toBe('किसके अंतर्गत दायर, अधिवक्ता के कथनानुसार: धारा 483')
+    expect(named.facts.find((f) => f.id === 'answer:witnesses_examined')?.text)
+      .toBe('अभियोजन के परीक्षित गवाह, अधिवक्ता के कथनानुसार: 3')
   })
 
   it('writes a yes or no answer in Hindi words in a Hindi draft', () => {
     for (const [answer, word] of [[false, 'नहीं'], [true, 'हाँ']] as const) {
       const out = withDateFacts(matter({ draftLanguage: 'hi', docAnswers: { before_arrest: answer } }), bail())
       expect(out.facts.find((f) => f.id === 'answer:before_arrest')?.text)
-        .toBe(`गिरफ़्तारी से पहले ज़मानत (Bail before arrest), अधिवक्ता के कथनानुसार: ${word}`)
+        .toBe(`गिरफ़्तारी से पहले ज़मानत, अधिवक्ता के कथनानुसार: ${word}`)
     }
   })
 

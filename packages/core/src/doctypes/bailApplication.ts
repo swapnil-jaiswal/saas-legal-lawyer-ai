@@ -90,7 +90,7 @@ export const BAIL_TABLE: DocAnswersTable = {
     { kind: 'answer', question: 'witnesses_cited', label: 'Total number of witnesses cited in the chargesheet',
       labelHi: 'आरोप-पत्र में उद्धृत कुल गवाहों की संख्या' },
     { kind: 'answer', question: 'witnesses_examined', label: 'Number of prosecution witnesses examined',
-      labelHi: 'परीक्षित अभियोजन गवाहों की संख्या' },
+      labelHi: 'अभियोजन के परीक्षित गवाहों की संख्या' },
     { kind: 'heading', label: 'D. Criminal antecedents', labelHi: 'घ. आपराधिक पूर्ववृत्त' },
     { kind: 'answer', question: 'other_cases', label: 'Other criminal cases', labelHi: 'अन्य आपराधिक मामले' },
     { kind: 'heading', label: 'E. Bail applications', labelHi: 'ङ. ज़मानत आवेदन' },

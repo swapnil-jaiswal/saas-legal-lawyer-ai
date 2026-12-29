@@ -126,10 +126,13 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       }
       const name = (question.short ?? question.label).replace(/[?.]+$/, '').trim()
       // A Hindi draft takes the Hindi short name from the catalogue, as a date fact takes the date field's Hindi label.
+      // The catalogue keeps the English in brackets until a translator confirms it; the fact sent to the model
+      // carries the Hindi name alone.
       const shortKey = `doctype.question_short.${definition.id}.${question.key}`
       const hindiName = translate('hi', shortKey)
+      const nameOnly = hindiName === shortKey ? name : hindiName.replace(/\s*\([^)]*[A-Za-z][^)]*\)\s*$/, '').trim()
       const text = hindi
-        ? translate('hi', 'doctype.answer_fact.stated', { name: hindiName === shortKey ? name : hindiName, answer })
+        ? translate('hi', 'doctype.answer_fact.stated', { name: nameOnly, answer })
         : `${name}, as the advocate states: ${answer}`
       const sameIdConfirmed = sameId.filter((fact) => fact.status === 'confirmed')
       const matchingSameId = sameIdConfirmed.filter((fact) => fact.text === text)

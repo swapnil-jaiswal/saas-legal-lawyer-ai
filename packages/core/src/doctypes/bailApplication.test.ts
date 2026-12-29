@@ -224,7 +224,7 @@ describe('the bail application contract used to write the model drafting instruc
       ['answer', 'trial_stage', 'Stage of proceedings', 'कार्यवाही का चरण'],
       ['answer', 'witnesses_cited', 'Total number of witnesses cited in the chargesheet',
         'आरोप-पत्र में उद्धृत कुल गवाहों की संख्या'],
-      ['answer', 'witnesses_examined', 'Number of prosecution witnesses examined', 'परीक्षित अभियोजन गवाहों की संख्या'],
+      ['answer', 'witnesses_examined', 'Number of prosecution witnesses examined', 'अभियोजन के परीक्षित गवाहों की संख्या'],
       ['heading', 'D. Criminal antecedents', 'घ. आपराधिक पूर्ववृत्त'],
       ['answer', 'other_cases', 'Other criminal cases', 'अन्य आपराधिक मामले'],
       ['heading', 'E. Bail applications', 'ङ. ज़मानत आवेदन'],

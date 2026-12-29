@@ -77,7 +77,7 @@ export const bailApplicationWords: UiCatalogue = {
   // translator: check
   'doctype.question.criminal_application.witnesses_examined': {
     en: 'Number of prosecution witnesses examined',
-    hi: 'परीक्षित अभियोजन गवाहों की संख्या (Number of prosecution witnesses examined)',
+    hi: 'अभियोजन के परीक्षित गवाहों की संख्या (Number of prosecution witnesses examined)',
   },
   // translator: check
   'doctype.question.criminal_application.other_cases': {
@@ -147,7 +147,7 @@ export const bailApplicationWords: UiCatalogue = {
   },
   // translator: check
   'doctype.question_short.criminal_application.filed_under': {
-    en: 'Filed under', hi: 'जिसके अधीन दायर (Filed under)',
+    en: 'Filed under', hi: 'किसके अंतर्गत दायर (Filed under)',
   },
   // translator: check
   'doctype.question_short.criminal_application.before_arrest': {
@@ -191,7 +191,7 @@ export const bailApplicationWords: UiCatalogue = {
   },
   // translator: check
   'doctype.question_short.criminal_application.witnesses_examined': {
-    en: 'Prosecution witnesses examined', hi: 'परीक्षित अभियोजन गवाह (Prosecution witnesses examined)',
+    en: 'Prosecution witnesses examined', hi: 'अभियोजन के परीक्षित गवाह (Prosecution witnesses examined)',
   },
   // translator: check
   'doctype.question_short.criminal_application.other_cases': {
