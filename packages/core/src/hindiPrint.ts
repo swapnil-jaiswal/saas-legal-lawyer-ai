@@ -163,7 +163,8 @@ export const hindiPartyLabel = (englishLabel: string, hindiLines = false): strin
   const fromTable = hindiLines && word !== ''
     ? hindiFixedLine(word, { language: 'hi', hindiLines: true })
     : word;
-  const wordHindi = hindiWordForEnglish(word) ?? (fromTable !== word ? fromTable : null);
+  // The fixed-line table is the proposed wording for a Hindi paper and comes before the catalogue's screen word.
+  const wordHindi = fromTable !== word ? fromTable : hindiWordForEnglish(word);
   if (wordHindi === null) return null;
   const bracket = plural === null ? ''
     : /^\(\s*(?:s|es)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');

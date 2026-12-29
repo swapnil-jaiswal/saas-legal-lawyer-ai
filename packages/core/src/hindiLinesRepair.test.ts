@@ -141,6 +141,25 @@ describe('point 7: the Hindi heading literals are not wrapped in the unreachable
   })
 })
 
+describe('point 8: the table party labels reach a built paper with the switch on', () => {
+  const parties = [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 1, name: 'Tavish Cordal', aliases: [], description: '' }]
+  it('prints प्रार्थी and विपक्षी in a Hindi criminal application, not the catalogue screen words', () => {
+    const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'criminal_application',
+      parties } as unknown as MatterBodyV1, 'criminal_application', true))
+    expect(all).toContain('…प्रार्थी(गण)')
+    expect(all).toContain('…विपक्षी')
+    expect(all).not.toContain('…आवेदक(गण)')
+    expect(all).not.toContain('…प्रत्यर्थी')
+  })
+  it('prints प्रत्यर्थी for the respondent of a Hindi petition', () => {
+    const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
+      parties } as unknown as MatterBodyV1, 'petition', true))
+    expect(all).toContain('…प्रत्यर्थी(गण)')
+    expect(all).not.toContain('…प्रतिवादी(गण)')
+  })
+})
+
 describe('point 6: the vakalatnama follows the switch for its side labels', () => {
   const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string) =>
     ({ id, role, order, name, aliases: [], description: '' })
