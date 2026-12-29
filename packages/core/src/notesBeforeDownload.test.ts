@@ -525,6 +525,19 @@ describe('notesBeforeDownload: a party with no address', () => {
     }
   })
 
+  it('reads an English Post Office as a place, like the Hindi one', () => {
+    for (const description of ['Post Office, Zorvanpur', 'Post Office Zorvanpur']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
   it('counts common address words, English and Hindi, as a place in a description', () => {
     const table = ['Civil Lines', 'Zorvan Chauraha', 'Qasba Zorvanpur', 'Indira Purwa', 'गांधी चौराहा', 'सिविल लाइन्स',
       'Zorvan Tiraha', 'Mohan Kheda', 'Zorvan Kasba', 'Mohan Katra', 'Sadar Cantt', 'Zorvan Extension']
