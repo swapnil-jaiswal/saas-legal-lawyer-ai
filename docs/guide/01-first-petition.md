@@ -64,7 +64,7 @@ Open "Check and download". The verdict line comes first, then the list under "Be
 
 Press "Download Word file" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
 
-The petition and the stay application are two files. Choose "Petition" in the "Document" list and download, then choose "Stay application" and download again. Look at the list before each press.
+The petition and the stay application are two files. Choose "Petition" in the "Document" list and download, then choose "Stay application" and download again. The line above "Download Word file" names the paper the button writes. Look at it before each press.
 
 What to look at in Word is on [the Word file and what to check in Word](10-the-word-file.md).
 

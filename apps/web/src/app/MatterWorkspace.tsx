@@ -3963,6 +3963,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {document === 'petition' || document === 'stay' ? (
             <ExportPanel
               documentId={exporter.documentId}
+              severalPapers={docType === 'petition'}
               onDocument={exporter.onDocument}
               paperOptions={exporter.paperOptions}
               paperSize={exporter.paperSize}

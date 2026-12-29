@@ -115,6 +115,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginError?: boolean
   /** Stored sides outside 0.25 to 3 inches for this document: named beside the margin fields, as DocTypeExport does. */
   marginNotes?: readonly number[]
+  severalPapers?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -147,7 +148,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   onMargins,
   marginError,
   marginNotes,
+  severalPapers,
 }: ExportPanelProps & {
+  /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
+  severalPapers?: boolean
   selfChecked?: boolean
   checklist?: ReactNode
   onRepair?(target: string): void
@@ -243,6 +247,11 @@ export const ExportPanel: FC<ExportPanelProps & {
 
       {/* The one filled button of the screen, with the receipt of the download just made. */}
       <div className="check-foot" style={pageStyle}>
+        {severalPapers === true ? (
+          <p style={{ ...lineStyle, fontWeight: 600 }}>
+            {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
+          </p>
+        ) : null}
         <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
         {fileTools}
         <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
