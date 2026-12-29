@@ -79,7 +79,7 @@ const byteCap = (limits: { maxBytes: number }): number =>
 const fromImport = (name: string, source: 'docx' | 'text', result: E.ImportResult): ReadOutcome => {
   if (result.messageKey === 'unsupported') return failed('unsupported')
   if (result.messageKey === 'empty') return failed('empty')
-  if (result.messageKey !== 'imported') return failed('damaged')
+  if (result.messageKey !== 'imported' && result.messageKey !== 'imported_old_font') return failed('damaged')
   const doc: ReadDocument = documentFromParagraphs(name, source, result.text.split('\n'))
   // A file of nothing but blank lines is empty, even though the import counted no paragraph to complain about.
   if (doc.pages.length === 0) return failed('empty')
