@@ -75,6 +75,10 @@ test('printing the reading view prints the paper, not the tabs and buttons besid
     await expect(page.getByRole('button', { name: 'Continue to Authorities' })).toBeHidden();
     // Nothing that can be pressed or typed in is left on the page, inside the paper or beside it.
     await expect(page.locator('button:visible, select:visible, input:visible, textarea:visible')).toHaveCount(0);
+    // The note on the reading view is screen only, on a laptop as on a phone.
+    const printed = await page.evaluate<string>('document.body.innerText');
+    expect(printed).toContain(NAME_A);
+    expect(printed).not.toContain('Reading view, not the final Word layout');
     await page.emulateMedia({ media: 'screen' });
   }
   // The paper stays in the page while another stage is open: that stage must still print its own words.
@@ -118,9 +122,66 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   const points = page.getByRole('region', { name: 'Points' });
   await expect(points).toBeVisible();
-  await page.emulateMedia({ media: 'print' });
-  await expect(points).toBeVisible();
-  await expect(page.locator('.stage-stepper')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
-  await expect(page.locator('.reading-result button:visible')).toHaveCount(0);
+  for (const width of [375, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(points).toBeVisible();
+    await expect(page.locator('.stage-stepper')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
+    await expect(page.locator('.reading-result button:visible')).toHaveCount(0);
+    // The reading result prints alone: its own words stay, the Brief step's boxes, headings, follow-up box and
+    // the Back and Continue row are left out.
+    const printed = await page.evaluate<string>('document.body.innerText');
+    for (const kept of [
+      'Reading result',
+      'An AI made working note. Check every point against the document before you rely on it.',
+      'Document: order.pdf',
+      'Summary',
+      'Points',
+      'A suit for rent was filed.',
+      'filed the suit for recovery of rent',
+    ]) {
+      expect(printed, `print keeps ${JSON.stringify(kept)}`).toContain(kept);
+    }
+    for (const gone of ['Bare facts', 'Check what will be sent', 'Ask a follow-up question', 'Your question']) {
+      expect(printed, `print leaves out ${JSON.stringify(gone)}`).not.toContain(gone);
+    }
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
+    await expect(page.getByRole('button', { name: /^Continue to / })).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+  }
+});
+
+test('printing a page with a banner shown leaves the banner words off the paper', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 860 });
+  const notice = 'Invented banner line for the print check.';
+  await fakeWorld(page, {
+    me: {
+      status: 200,
+      json: {
+        email: ['advocate', 'example.com'].join('@'),
+        month: '2026-12',
+        usage: {
+          month: '2026-12',
+          drafts: { used: 2, limit: 10, remaining: 8 },
+          summaryReview: { used: 0, limit: 15, remaining: 15 },
+        },
+        limits: { pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 3 },
+        announcement: { id: 'print-banner-1', text: notice },
+      },
+    },
+  });
+  await page.goto('/');
+  await signIn(page);
+  const banner = page.locator('.app-banner').filter({ hasText: notice });
+  await expect(banner).toBeVisible();
+  for (const width of [375, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(banner).toBeHidden();
+    const printed = await page.evaluate<string>('document.body.innerText');
+    expect(printed).not.toContain(notice);
+    await page.emulateMedia({ media: 'screen' });
+  }
+  await expect(banner).toBeVisible();
 });
