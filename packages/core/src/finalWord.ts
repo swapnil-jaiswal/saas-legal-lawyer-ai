@@ -804,9 +804,39 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   })
   // A word that stands on too many lines cannot pair two lines; it is dropped only when pairing large files.
   const skipCommon = editedNorms.length > 1000
+  if (!skipCommon) {
+    // For a file of this size the words of every edited line stay in the index, so the shared words are counted in a
+    // typed array and read out as soon as one edited line shares enough of them.
+    const counts = new Uint32Array(editedNorms.length)
+    const touched: number[] = []
+    for (const entry of rest) {
+      const own = words(entry.line)
+      if (own.length === 0) continue
+      const need = Math.floor((own.length * 7 + 9) / 10)
+      let touchedCount = 0
+      let enough = false
+      for (const word of own) {
+        const list = allWords.get(word)
+        if (!list) continue
+        for (const at of list) {
+          const count = (counts[at] as number) + 1
+          counts[at] = count
+          if (count === 1) touched[touchedCount++] = at
+          if (count >= need) { enough = true; break }
+        }
+        if (enough) break
+      }
+      for (let at = 0; at < touchedCount; at += 1) counts[touched[at] as number] = 0
+      if (enough) {
+        stands += 1
+        if (stands * 10 >= draftNorms.length * 3) return false
+      }
+    }
+    return stands * 10 < draftNorms.length * 3
+  }
   const index = new Map<string, number[]>()
   for (const [word, list] of allWords) {
-    if (skipCommon && list.length > COMMON_LINES) continue
+    if (list.length > COMMON_LINES) continue
     index.set(word, list)
   }
   for (const entry of rest) {
