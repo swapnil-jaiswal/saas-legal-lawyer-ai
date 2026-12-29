@@ -3335,6 +3335,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 // A cleared answer leaves no key, exactly as a question the advocate never answered.
                 if (value === undefined) delete docAnswers[key];
                 else docAnswers[key] = value;
+                // The last answer cleared leaves no empty map either: an untouched draft stores no docAnswers.
+                if (Object.keys(docAnswers).length === 0) {
+                  const without = { ...current };
+                  delete without.docAnswers;
+                  return without;
+                }
                 return { ...current, docAnswers };
               })}
             />
