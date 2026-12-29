@@ -2,6 +2,7 @@
 // matter's authority list with its identity status. The panel is controlled: it
 // holds no store and makes no request of its own, every action is a prop.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties, FC } from 'react';
 import type { AuthoritiesPanelProps, CallResult } from '../../contract';
 import type { T } from '../../contractNext';
@@ -512,7 +513,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
               return (
               <li key={hit.docId} style={rowItemStyle}>
                 <div style={titleStyle}>{hit.title}</div>
-                <div className="muted figures" style={metaStyle}>{[hit.court, hit.date, hit.citation].filter(Boolean).join(' · ')}</div>
+                <div className="muted figures" style={metaStyle}>{[hit.court, screenDateBy(hit.date, t), hit.citation].filter(Boolean).join(' · ')}</div>
                 <p data-snippet={hit.docId} data-snippet-open={open ? 'true' : undefined}
                   className={clamped ? 'authorities-snippet--clamped' : undefined} style={snippetStyle}>{hit.snippet}</p>
                 {longExtract ? (
@@ -648,7 +649,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
               <li key={entry.authority.id} style={rowItemStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>
                 <div className="muted figures" style={metaStyle}>
-                  {[orderCitationText(entry.authority.citation, reportOrder), entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
+                  {[orderCitationText(entry.authority.citation, reportOrder), entry.authority.court, screenDateBy(entry.authority.date, t)].filter(Boolean).join(' · ')}
                 </div>
                 <div style={{ margin: '6px 0' }}>
                   {confirmed === null ? (

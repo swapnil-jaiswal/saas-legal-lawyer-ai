@@ -2,6 +2,7 @@
 // or filters. Text arrives through `t`, and the document type is shown by its title, as the picker and the workspace
 // show it; a type this build has no definition for is shown by the id it was stored with.
 import { useEffect, useRef, useState } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties } from 'react';
 import type { IsoDate } from '@arzi/core/types';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
@@ -162,12 +163,12 @@ export const TrackerTable = ({ t, rows, today, onOpen }: Omit<TrackerTableProps,
               <td style={cellStyle} data-label={labelOf('status')}>{t(`status.${row.meta.status}`)}</td>
               <td style={dueCellStyle(row, today)} data-label={labelOf('due')}>
                 {/* The draft's own due date, never the nearer of the two dates the row is sorted by. */}
-                <span className="figures">{row.meta.dueDate ?? ''}</span>
+                <span className="figures">{screenDateBy(row.meta.dueDate, t)}</span>
                 {hasGone(row, row.meta.dueDate, today)
                   ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>
               <td style={hasGone(row, row.meta.nextDate, today) ? goneStyle : cellStyle} data-label={labelOf('next_date')}>
-                <span className="figures">{row.meta.nextDate ?? ''}</span>
+                <span className="figures">{screenDateBy(row.meta.nextDate, t)}</span>
                 {hasGone(row, row.meta.nextDate, today)
                   ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>

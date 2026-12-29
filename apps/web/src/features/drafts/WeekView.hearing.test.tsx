@@ -12,7 +12,9 @@ const meta = (over: Partial<DraftMeta>): DraftMeta => ({
   versions: { d: 1 }, revision: 1, deleted: false, ...over,
 });
 const t = (key: string) => key;
-const dayOf = (date: string) => screen.getByRole('region', { name: new RegExp(`${date}$`) });
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const shown = (iso: string): string => `${Number(iso.slice(8, 10))} screen_date.month.${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+const dayOf = (date: string) => screen.getByRole('region', { name: new RegExp(`${shown(date)}$`) });
 const show = (draft: DraftMeta, today: string) =>
   render(<WeekView t={t} week={weekView([draft], today)} onOpen={() => undefined} />);
 
@@ -21,13 +23,13 @@ describe('the week of a draft with a due date and a court date', () => {
     show(meta({ dueDate: '2026-12-10', nextDate: '2026-12-31' }), '2026-12-29');
     expect(within(dayOf('2026-12-31')).getByRole('button', { name: 'Invented petition' })).toBeInTheDocument();
     expect(within(dayOf('2026-12-31')).queryByText('tracker.overdue')).toBeNull();
-    expect(screen.getByRole('region', { name: 'tracker.overdue_heading' })).toHaveTextContent('2026-12-10');
+    expect(screen.getByRole('region', { name: 'tracker.overdue_heading' })).toHaveTextContent(shown('2026-12-10'));
   });
 
   it('shows both dates of one week, across the new year', () => {
     show(meta({ dueDate: '2026-12-29', nextDate: '2027-01-02' }), '2026-12-28');
     expect(within(dayOf('2026-12-29')).getByRole('button', { name: 'Invented petition' })).toBeInTheDocument();
-    expect(within(dayOf('2027-01-02')).getByText('2027-01-02')).toBeInTheDocument();
+    expect(within(dayOf('2027-01-02')).getByText(shown('2027-01-02'))).toBeInTheDocument();
   });
 
   it('shows the due date on its day when the court date was earlier', () => {

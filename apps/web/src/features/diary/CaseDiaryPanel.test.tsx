@@ -70,7 +70,7 @@ describe('CaseDiaryPanel', () => {
     await open();
     const first = rows()[0]!;
     expect(within(first).getByText('Next date and note saved with the draft')).toBeInTheDocument();
-    expect(first.textContent).toContain('2026-03-01');
+    expect(first.textContent).toContain('1 Mar 2026');
     expect(first.textContent).toContain('Last order noted on the list.');
     expect(within(first).queryAllByRole('textbox')).toHaveLength(0);
     expect(within(first).queryAllByRole('button', { name: 'Delete' })).toHaveLength(0);

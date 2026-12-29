@@ -1,5 +1,6 @@
 // C6b: every flag of a paper on one screen.
 import { useEffect, useRef, useState } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { FC, MouseEvent } from 'react';
 import type { FlagReason } from '@arzi/core/caseFlags';
 import type { EntryContent, FlagChoice } from '@arzi/core/caseTypes';
@@ -34,7 +35,7 @@ const fieldRows = (t: T, content: EntryContent): { label: string; value: string 
   if (content.kind === 'order') {
     return [
       { label: t('case_register.field.court'), value: content.court },
-      { label: t('case_register.field.date'), value: content.date ?? '' },
+      { label: t('case_register.field.date'), value: screenDateBy(content.date, t) },
       { label: t('case_register.field.reference'), value: content.reference },
       { label: t('case_register.field.finality'), value: t(`case_register.order_finality.${content.finality}`) },
       { label: t('case_register.field.order_state'), value: t(`case_register.order_state.${content.state}`) },

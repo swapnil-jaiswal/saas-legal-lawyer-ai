@@ -4,6 +4,7 @@
 // Judgment text is only ever rendered from props. It is never copied into state,
 // storage or a cache, and it is never shown when the terms do not permit it.
 import { useEffect, useId, useRef, useState } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
@@ -256,7 +257,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
         {authority.title}
       </h2>
       <p className="muted figures" style={metaStyle}>
-        {[orderCitationText(authority.citation, reportOrder), authority.court, authority.date].filter((part): part is string => Boolean(part)).join(' · ')}
+        {[orderCitationText(authority.citation, reportOrder), authority.court, screenDateBy(authority.date, t)].filter((part): part is string => Boolean(part)).join(' · ')}
       </p>
 
       {status === 'loading' ? <p role="status" style={noticeStyle}>{t('authorities.viewer.loading')}</p> : null}

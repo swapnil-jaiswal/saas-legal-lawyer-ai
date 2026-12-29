@@ -1,6 +1,7 @@
 // C3b: the two (or more) versions in force of one entry, side by side with the day each was approved.
 // Nothing is picked until the advocate presses; a press that is already doing its work is not taken twice.
 import { useEffect, useId, useRef } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties, FC } from 'react';
 import type { CaseVersion } from '@arzi/core/caseTypes';
 import type { EntryConflictProps } from '../../contractCaseRegister';
@@ -34,7 +35,7 @@ export const versionRows = (t: T, version: CaseVersion): VersionRow[] => {
   if (source.kind === 'paper') {
     rows.push({ label: t('case_register.field.document'), value: t('case_register.source_paper', { title: source.title }) });
   } else {
-    const document = source.date === null ? source.document : `${source.document} (${source.date})`;
+    const document = source.date === null ? source.document : `${source.document} (${screenDateBy(source.date, t)})`;
     rows.push({ label: t('case_register.field.document'), value: document });
     rows.push({ label: t('case_register.field.paragraph'), value: source.paragraph });
     rows.push({ label: t('case_register.field.page'), value: source.page });
@@ -44,12 +45,12 @@ export const versionRows = (t: T, version: CaseVersion): VersionRow[] => {
   if (content.kind === 'order') {
     rows.push({ label: t('case_register.field.court'), value: content.court });
     rows.push({ label: t('case_register.field.reference'), value: content.reference });
-    rows.push({ label: t('case_register.field.date'), value: content.date ?? '' });
+    rows.push({ label: t('case_register.field.date'), value: screenDateBy(content.date, t) });
     rows.push({ label: t('case_register.field.finality'), value: t(`case_register.order_finality.${content.finality}`) });
     rows.push({ label: t('case_register.field.order_state'), value: t(`case_register.order_state.${content.state}`) });
   }
   if (content.kind !== 'order' && content.asOn !== null) {
-    rows.push({ label: t('case_register.field.as_on'), value: content.asOn });
+    rows.push({ label: t('case_register.field.as_on'), value: screenDateBy(content.asOn, t) });
   }
   if (version.reason !== null) rows.push({ label: t('case_register.field.reason'), value: t(`case_register.reason.${version.reason}`) });
   return rows.filter((row) => row.value !== '');
