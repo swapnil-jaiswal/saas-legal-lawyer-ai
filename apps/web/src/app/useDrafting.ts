@@ -382,6 +382,9 @@ export interface Drafting {
 // sample in wrangler.toml, so a slow good answer is still on its way until then; the rest is room for the upload, the
 // relay's own steps and the download.
 export const STOP_WAITING_AFTER_MS = 310_000;
+// A judgment search or lookup has no "Stop waiting": it is given up by itself, and sooner, since the relay's own limit
+// for one is about half a minute.
+export const LOOKUP_WAIT_MS = 75_000;
 
 /**
  * The marked passages a request leaves out of itself, as a reason and a count for each: nothing the model was not

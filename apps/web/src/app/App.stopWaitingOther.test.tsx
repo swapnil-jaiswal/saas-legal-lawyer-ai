@@ -8,7 +8,7 @@ import { contextText, sha256Hex } from '@arzi/core/checks';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, meOk, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
-import { STOP_WAITING_AFTER_MS } from './useDrafting';
+import { LOOKUP_WAIT_MS, STOP_WAITING_AFTER_MS } from './useDrafting';
 
 const parties: Party[] = [
   { id: 'p1', role: 'petitioner', order: 1, name: ['Zorvan', 'Quillfeather'].join(' '), aliases: [], description: '' },
@@ -56,6 +56,14 @@ const until = async (check: () => boolean): Promise<void> => {
 beforeEach(() => { held.length = 0; vi.useFakeTimers({ shouldAdvanceTime: true }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+describe('the waits', () => {
+  it('are longer than the relay may take: 280 seconds for the model, 30 for a lookup', () => {
+    expect(STOP_WAITING_AFTER_MS).toBeGreaterThanOrEqual(280_000 + 30_000);
+    expect(LOOKUP_WAIT_MS).toBeGreaterThanOrEqual(30_000 + 30_000);
+    expect(LOOKUP_WAIT_MS).toBeLessThan(120_000);
+  });
+});
+
 describe('a lookup that is never answered', () => {
   const addLink = async (): Promise<void> => {
     mount();
@@ -68,7 +76,7 @@ describe('a lookup that is never answered', () => {
   it('lets the link be tried again, drops the late answer and says no answer came', async () => {
     await addLink();
     expect(button('Add link').disabled).toBe(true);
-    await pass(STOP_WAITING_AFTER_MS - 1_000);
+    await pass(LOOKUP_WAIT_MS - 1_000);
     expect(button('Add link').disabled).toBe(true);
     await pass(2_000);
     expect(button('Add link').disabled).toBe(false);
@@ -90,7 +98,7 @@ describe('a lookup that is never answered', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search Indian Kanoon' }), { target: { value: 'boundary wall' } });
     await press(button('Search'));
     expect(button('Search').disabled).toBe(true);
-    await pass(STOP_WAITING_AFTER_MS + 1_000);
+    await pass(LOOKUP_WAIT_MS + 1_000);
     expect(button('Search').disabled).toBe(false);
     expect(held).toHaveLength(1);
   }, 20000);
