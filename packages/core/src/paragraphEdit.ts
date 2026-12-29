@@ -23,6 +23,11 @@ export interface ParagraphSnapshot {
   editedAt: Paragraph['editedAt'];
   /** The new parts a split made, in order. Undo removes them so the one paragraph comes back. */
   added?: { id: string; text: string }[];
+  /** A basis change: the paragraph's basis before it. Undo puts it back with the words. */
+  basis?: Basis | null;
+  /** A basis change: the section's mark before it, which Undo puts back as it stood (the words never changed). */
+  sectionStatus?: SectionDraft['status'];
+  staleBecause?: SectionDraft['staleBecause'];
 }
 
 /** One part of an edited paragraph: the first keeps the paragraph's id, a later part gets a new one. */
@@ -136,22 +141,35 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
+  const revision = draft.revisions[target];
+  if (revision === undefined) return m;
+  const named = (paragraph: Paragraph): boolean => paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
+  // Setting the same basis again changes no printed word, so it changes nothing: no approval lapses.
+  if (!revision.paragraphs.some((paragraph) => named(paragraph) && paragraph.basis !== basis)) return m;
   return {
     ...m,
     sections: {
       ...m.sections,
       [sectionId]: {
         ...draft,
-        revisions: draft.revisions.map((revision, index) => index !== target ? revision : {
-          ...revision,
-          paragraphs: revision.paragraphs.map((paragraph) =>
-            (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId)
-              ? { ...paragraph, basis } : paragraph),
+        // The printed verification changed, so the approval lapses exactly as it does when the words change.
+        status: 'drafted',
+        staleBecause: null,
+        revisions: draft.revisions.map((other, index) => index !== target ? other : {
+          ...other,
+          paragraphs: other.paragraphs.map((paragraph) =>
+            named(paragraph) ? { ...paragraph, basis } : paragraph),
         }),
       },
     },
   };
 };
+
+/** What Undo needs to put back after a basis change: the paragraph's words, its basis and the section's mark. */
+export const basisSnapshotOf = (paragraph: Paragraph, draft: SectionDraft): ParagraphSnapshot => ({
+  ...snapshotOf(paragraph), basis: paragraph.basis,
+  sectionStatus: draft.status, staleBecause: draft.staleBecause,
+});
 
 /**
  * Replaces the words of one paragraph in the revision in force. A blank line in the typed text makes a new paragraph
@@ -216,6 +234,7 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   const paragraph = revision.paragraphs.find((candidate) => candidate.id === paragraphId);
   if (paragraph === undefined) return m;
   const restored: Paragraph = { ...paragraph, text: before.text };
+  if (Object.hasOwn(before, 'basis')) restored.basis = before.basis ?? null;
   if (before.editedBy === undefined) {
     delete restored.editedBy;
     delete restored.editedAt;
@@ -227,9 +246,18 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   // A split made new parts after this one. Undo removes them (while they still hold the words the split gave them)
   // and puts the one paragraph back as it was.
   const addedText = new Map((before.added ?? []).map((part) => [part.id, part.text]));
-  return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
+  const undone = withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
     .map((candidate) => candidate.id === paragraphId ? restored : candidate));
+  // A basis change took the approval away without touching a word: Undo gives back the mark it found.
+  if (before.sectionStatus === undefined) return undone;
+  const section = undone.sections[sectionId];
+  if (section === undefined) return undone;
+  return {
+    ...undone,
+    sections: { ...undone.sections, [sectionId]: { ...section, status: before.sectionStatus,
+      staleBecause: before.staleBecause ?? null } },
+  };
 };
 
 /**

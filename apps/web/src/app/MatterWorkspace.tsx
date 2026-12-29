@@ -40,7 +40,7 @@ import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Pa
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
-import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
+import { basisSnapshotOf, editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -2836,7 +2836,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
-    autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
+    let before: ParagraphSnapshot | null = null;
+    let rev = 0;
+    let after = '';
+    const changed = autosave.editWith((current) => {
+      const next = setParagraphBasis(current, sectionId, paragraphId, basis);
+      if (next === current) return current;
+      // One paragraph named: its own Undo, beside "Edit paragraph", puts back the basis and the approval.
+      const draft = current.sections[sectionId];
+      const inForce = revisionInForce(draft);
+      const paragraph = paragraphId === null || inForce === null
+        ? undefined : inForce.paragraphs.find((one) => one.id === paragraphId);
+      if (draft !== undefined && inForce !== null && paragraph !== undefined) {
+        before = basisSnapshotOf(paragraph, draft);
+        rev = inForce.rev;
+        after = paragraph.text;
+      }
+      return next;
+    });
+    const kept: ParagraphSnapshot | null = before;
+    if (changed && kept !== null && paragraphId !== null) {
+      setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev, after }));
+    }
   }, [autosave]);
 
   // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
