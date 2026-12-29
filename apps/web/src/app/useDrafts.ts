@@ -472,7 +472,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   }, [reload]);
 
   // A new draft starts with the screen-only defaults of its type saved as its own answers, so a later print, gate
-  // or request reads the draft and not the definition. An old draft, created before this rule, holds no such answer.
+  // or request reads the draft and not the definition. A draft started from a copy keeps the answers it already
+  // holds, and an old draft, created before this rule, holds no such answer.
   const withSavedScreenDefaults = (body: Record<string, unknown>, docType: DocTypeId | undefined): Record<string, unknown> => {
     if (docType === undefined) return body;
     const definition = definitionFor(docType);
@@ -577,7 +578,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           body = input.pageSettings === undefined ? copy
             : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         }
-        body = withSavedScreenDefaults(body, input.docType);
+        // A copied or case-starting body keeps the answers it already holds; only a fresh draft takes the defaults.
+        if (input.startBody === undefined) body = withSavedScreenDefaults(body, input.docType);
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
