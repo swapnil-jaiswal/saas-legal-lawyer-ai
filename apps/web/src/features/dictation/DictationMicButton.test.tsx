@@ -104,7 +104,7 @@ describe('dictation below the laptop width', () => {
     expect(micStatus()).toHaveTextContent('')
     fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
     expect(bar.start).not.toHaveBeenCalled()
-    expect(micStatus()).toHaveTextContent('Tap a box in the draft first, then tap the mic.')
+    expect(micStatus()).toHaveTextContent('Tap a box in the draft first, then tap Dictate.')
     // The visible bubble is not read a second time.
     expect(document.querySelector('.dictation-mic__nudge')).toHaveAttribute('aria-hidden', 'true')
     act(() => {
@@ -214,7 +214,7 @@ describe('dictation below the laptop width', () => {
     stubScreen(true, true)
     render(tree(makeBar({ target: null }), 'hi'))
     fireEvent.click(screen.getByRole('button', { name: 'बोलकर लिखें' }))
-    expect(micStatus()).toHaveTextContent('पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर माइक पर टैप करें।')
+    expect(micStatus()).toHaveTextContent('पहले ड्राफ़्ट के किसी बॉक्स पर टैप करें, फिर “बोलकर लिखें” पर टैप करें।')
   })
 
   it('stands Stop in the listening bar where the mic was, and hides the mic and the header Stop', () => {
