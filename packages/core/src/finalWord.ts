@@ -630,7 +630,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }, mark
 // of them is an amount by value.
 const LIST_FIGURE = /^\s*(,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
 // A "to" range closes at its last figure ("Rs. 10,000 to 15,000 in cash"); "to 2 witnesses" is no range.
-const RANGE_TAIL = /^\s*(?:$|[.,;:!?।)\]}]|\s*(?:only|in|per|each|for|as|towards|by|at|of|and|or|rupees?|rs\.?|रुपये|रूपये|रुपए|रूपए|रुपया|रूपया|रु|₹|was|were|is|are|be|been|being|had|has|have|will|would|shall|should|can|could|may|might|must|do|does|did|remains?|stand(?:s|ing)?|stood|lies?|lay|says?|said|goes|go|went|become|becomes|became)(?![\p{L}]))/iu
+const RANGE_TAIL = /^\s*(?:$|[.,;:!?।)\]}]|\s*(?:only|in|per|each|for|as|towards|by|at|of|and|or|rupees?|rs\.?|रुपये|रूपये|रुपए|रूपए|रुपया|रूपया|रु|₹|was|were|is|are|be|been|being|had|has|have|will|would|shall|should|can|could|may|might|must|do|does|did|remains?|stand(?:s|ing)?|stood|lies?|lay|says?|said|goes|go|went|become|becomes|became|दिया|दिए|दी|देना|है|हैं|था|थी|थे|को|का|की|के|में|से|पर|तक|कुल|मात्र|केवल)(?![\p{L}]))/iu
 const MONEY_MARKED = /₹|\/-(?=\s|$|[)\].,;:])|(?<![\p{L}])(?:rs\.?|inr)(?![\p{L}])|रु|रूपय|रुपय|(?<![\p{L}])rupees?(?![\p{L}])/iu
 const listedAmounts = (work: string, from: number): { start: number; end: number; value: number; written: string }[] => {
   const out: { start: number; end: number; value: number; written: string }[] = []
@@ -645,11 +645,21 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
     if ((connector === 'to' || connector === 'से') && !RANGE_TAIL.test(work.slice(end))) break
     const value = Math.round(Number(asAscii(figure).replace(/,/g, '')) * 100)
     if (!Number.isFinite(value) || value <= 0) break
+    // A figure followed by a noun is a count, not another sum of the list: "Rs. 500 and 2 books".
+    if (!RANGE_TAIL.test(work.slice(end))) break
     out.push({ start: at, end, value, written: work.slice(at, end).trim() })
     cursor = end
   }
   return out
 }
+
+// Words of a count, not a sum: "Rs. 500 and two books" lists 500 rupees and two books, never 502 rupees.
+const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|'
+  + 'sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
+const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or)\\s+)(${BARE_COUNT_WORDS})`
+  + '(?=\\s+(?!(?:hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|only|and|or|more|odd|each|per)(?![\\p{L}]))[\\p{L}])', 'giu')
+const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
+  source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
 
 // `markedOnly` is the smaller check: a sum is compared only when a rupee mark or word stands at it.
 const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
@@ -701,7 +711,8 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
     const hiSums = hindiSums(masked, folded, markedOnly)
     const amountCursors = new Map<string, number>()
     const amountPlaced: { span: Span; written: string }[] = []
-    for (const item of statedSums(masked)) {
+    const sumText = blankCountsAfterSum(masked)
+    for (const item of statedSums(sumText)) {
       if (markedOnly && !MONEY_MARKED.test(item.written)) continue
       const span = inLine(place(folded.folded, item.written, amountCursors))
       // A Hindi sum in number words that holds this span is the fuller reading, and is used instead.
