@@ -391,8 +391,9 @@ describe('Hindi buildDocument', () => {
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
       // Same words as before; its UNDER line now keeps with the subject line below it.
-      notice_tpa_106: '810b9c18691351e822f79a74a97c17cf13880b3f3fc3cf166770f5962bbb7283',
-      notice_ni_138: '53bf2d6d264479e524a50b886bc727418056ed837681eaaef2b2f10aba716de7',
+      // Re-taken: the notice opening reads "my clients" and "We" when two senders are given.
+      notice_tpa_106: 'ecd269f6c2bbabb756c9aa95bb7d3e8c4a6b0a1d84b25b7b7db4f89ce5f2ffe2',
+      notice_ni_138: '94d15590c6b18189cfc60e316017e9d8d354d6a12ac92fa3afa9be606081e805',
       replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',

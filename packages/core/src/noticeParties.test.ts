@@ -216,4 +216,51 @@ describe('notice opening and closing', () => {
     expect(out).toContain('दिनांक:')
     expect(out).toMatch(/[\u0900-\u097F]/)
   })
+
+  it('prints the Hindi opening with and without an advocate, for one and two senders', () => {
+    const single = 'Zorvan Quillfeather, son of Shri Arvind Quillfeather, 14 Mall Road, Invented Town'
+    const hiOne = lines(build(make('notice_ni_138', { draftLanguage: 'hi' }))).join('\n')
+    expect(hiOne).toContain(`मेरे मुवक्किल ${single} के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है:`)
+    expect(hiOne).not.toContain('सूचना की सेवा')
+    const hiNoAdv = lines(build(make('notice_ni_138', { draftLanguage: 'hi', caseDetails: { place: 'Lucknow' } }))).join('\n')
+    expect(hiNoAdv).toContain(`मेरी (${single}) ओर से आपको निम्नलिखित नोटिस दिया जाता है:`)
+    const two = [
+      party('s1', 'petitioner', 1, 'Zorvan Quillfeather', { address: 'Addr 1' }),
+      party('s2', 'petitioner', 2, 'Second Sender', { address: 'Addr 2' }),
+      party('a1', 'respondent', 2, 'Mirel Tandakar', { address: '22 Station Road, Invented Town' }),
+    ]
+    const both = 'Zorvan Quillfeather, Addr 1; Second Sender, Addr 2'
+    const hiTwo = lines(build(make('notice_ni_138', { draftLanguage: 'hi', parties: two }))).join('\n')
+    expect(hiTwo).toContain(`मेरे मुवक्किलों ${both} के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है:`)
+    const hiTwoNoAdv = lines(build(make('notice_ni_138', { draftLanguage: 'hi', parties: two, caseDetails: { place: 'Lucknow' } }))).join('\n')
+    expect(hiTwoNoAdv).toContain(`हमारी (${both}) ओर से आपको निम्नलिखित नोटिस दिया जाता है:`)
+    const one = 'Zorvan Quillfeather, son of Shri Arvind Quillfeather, 14 Mall Road, Invented Town'
+    const enTwo = lines(build(make('notice_ni_138', { parties: two }))).join('\n')
+    expect(enTwo).toContain(`Under instructions from and on behalf of my clients, ${both}, I hereby serve upon you the following notice:`)
+    const enTwoNoAdv = lines(build(make('notice_ni_138', { parties: two, caseDetails: { place: 'Lucknow' } }))).join('\n')
+    expect(enTwoNoAdv).toContain(`We, ${both}, hereby serve upon you the following notice:`)
+    const enOne = lines(build(make('notice_ni_138'))).join('\n')
+    expect(enOne).toContain(`Under instructions from and on behalf of my client, ${one}, I hereby serve upon you the following notice:`)
+  })
+
+  it('does not print a second opening when an old draft body holds the new or the old Hindi opening', () => {
+    const count = (text: string, needle: string) => text.split(needle).length - 1;
+    const draft = (body: string, over: Partial<MatterBodyV1> = {}) => lines(build(make('notice_ni_138', {
+      draftLanguage: 'hi', ...over,
+      sections: {
+        notice_subject: sec('notice_subject', ['Subject words.']),
+        notice_body: sec('notice_body', [body]),
+      } as MatterBodyV1['sections'],
+    }))).join('\n');
+    const who = 'Zorvan Quillfeather, son of Shri Arvind Quillfeather, 14 Mall Road, Invented Town';
+    const newAdv = draft(`मेरे मुवक्किल ${who} के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है: The cheque bounced.`);
+    expect(count(newAdv, 'नोटिस दिया जाता है')).toBe(1);
+    expect(count(newAdv, 'मेरे मुवक्किल')).toBe(1);
+    const newNoAdv = draft(`मेरी (${who}) ओर से आपको निम्नलिखित नोटिस दिया जाता है: The cheque bounced.`, { caseDetails: { place: 'Lucknow' } });
+    expect(count(newNoAdv, 'नोटिस दिया जाता है')).toBe(1);
+    expect(count(newNoAdv, 'मेरी (')).toBe(1);
+    const old = draft(`मेरे मुवक्किल ${who} के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ: The cheque bounced.`);
+    expect(count(old, 'सेवा देता हूँ')).toBe(1);
+    expect(count(old, 'नोटिस दिया जाता है')).toBe(0);
+  })
 })

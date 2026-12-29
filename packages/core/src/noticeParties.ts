@@ -72,7 +72,7 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
   const leading = paragraphs.slice(0, 3);
   const TO_OPENER = /^\s*(?:to|प्रति)\s*,/iu;
   const SALUTATION = /^\s*(?:sir\s*\/\s*madam|madam\s*\/\s*sir|dear\s+(?:sir|madam)|महोदय\s*\/\s*महोदया|महोदय|महोदया|प्रिय\s+महोदय)\s*[,:!]?\s*$/iu;
-  const OPENING = /^\s*under\s+instructions\b|hereby\s+serve\b|निर्देशों\s+से|सेवा\s+देता\s+हूँ|सेवा\s+देती\s+हूँ/iu;
+  const OPENING = /^\s*under\s+instructions\b|hereby\s+serve\b|निर्देशों\s+से|निर्देशानुसार|सेवा\s+देता\s+हूँ|सेवा\s+देती\s+हूँ|नोटिस\s+दिया\s+जाता\s+है/iu;
   const startsWithTo = leading.some((text) => TO_OPENER.test(text));
   const hasSalutation = leading.some((text) => SALUTATION.test(text));
   const hasOpening = leading.some((text) => OPENING.test(text));
@@ -131,11 +131,14 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
     }).join('; ');
     const whoText = who === '' ? NOTICE_FILL : who;
     const hasAdvocate = noticeText(matter.caseDetails?.advocateName) !== '';
+    const many = senders.length > 1;
     const opening = hasAdvocate
-      ? (hindi ? `मेरे मुवक्किल ${whoText} के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ:`
-        : `Under instructions from and on behalf of my client, ${whoText}, I hereby serve upon you the following notice:`)
-      : (hindi ? `मैं, ${whoText}, आपको निम्नलिखित सूचना की सेवा देता हूँ:`
-        : `I, ${whoText}, hereby serve upon you the following notice:`);
+      ? (hindi
+        ? `मेरे ${many ? 'मुवक्किलों' : 'मुवक्किल'} ${whoText} के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है:`
+        : `Under instructions from and on behalf of my ${many ? 'clients' : 'client'}, ${whoText}, I hereby serve upon you the following notice:`)
+      : (hindi
+        ? `${many ? 'हमारी' : 'मेरी'} (${whoText}) ओर से आपको निम्नलिखित नोटिस दिया जाता है:`
+        : `${many ? 'We' : 'I'}, ${whoText}, hereby serve upon you the following notice:`);
     after.push(opening);
     addPrinted('Notice opening, opening sentence', 'Notice opening', 'notice_opening', 'opening_sentence', opening);
   }
