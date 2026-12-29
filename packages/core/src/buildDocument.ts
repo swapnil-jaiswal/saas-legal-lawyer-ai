@@ -465,9 +465,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // paragraph case adds the confirmation times it carries; a cell of a table or a line of a part carries none.
   const referencesOf = (text: string): ReturnType<typeof d.refs> => {
     const rewritten = rewriteVerificationRefs(text, (id) => verificationRefIds.has(id));
-    // An unusual sentence around a verification link blocks the download; it is left exactly as typed, never half
-    // replaced and never resolved to a blank line.
-    if (rewritten.unusual.length > 0) return { text: rewritten.text, missingRefs: [], citations: [], damaged: [] };
     const out = d.refs(rewritten.text, labels, m.authorities);
     for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
     for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });

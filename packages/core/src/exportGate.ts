@@ -433,10 +433,6 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
   let blocking = false;
   for (const one of printed) {
     const rewritten = rewriteVerificationRefs(asRead(one.text), (id) => verificationIds.has(id));
-    if (rewritten.unusual.length > 0) {
-      blocking = true;
-      if (!unreworded.includes(one.place)) unreworded.push(one.place);
-    }
     for (const id of refIdsIn(rewritten.text)) {
       // A verification paragraph is unnumbered by design: its link is judged by the usual-sentence rule above.
       if (labels.has(id) || verificationIds.has(id)) continue;

@@ -159,6 +159,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'A blank is still to be filled in here.',
     hi: 'यहाँ एक खाली जगह अभी भरनी बाकी है।',
   },
+  'notes_before_download.kind.verification_reference': {
+    en: 'A reference to the verification was replaced by "the verification" here. Read this sentence to check it still says what you mean.',
+    hi: 'यहाँ सत्यापन के संदर्भ को केवल "सत्यापन" से बदला गया है। कृपया यह वाक्य पढ़कर देखें कि इसका अर्थ वही है।', // translator: check
+  },
   'notes_before_download.kind.party_address': {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',

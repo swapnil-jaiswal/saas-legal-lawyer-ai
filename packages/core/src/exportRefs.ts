@@ -67,25 +67,35 @@ export const scrubExportText = (text: string): ScrubResult => {
 
 const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAPE : TOKEN_SHAPE);
 
-// A paragraph of the verification prints without a number. An old draft that links to it in one of the usual
-// sentences ("paragraph {{para:id}} of the verification", "sub-paragraph ...", "paragraphs ... of this verification",
-// Hindi "सत्यापन के अनुच्छेद {{para:id}}" / "सत्यापन अनुच्छेद {{para:id}}") prints the clause's own name in place of the
-// whole phrase: "the verification", Hindi "सत्यापन". Any other sentence around the link is reported as unusual, so
-// the download stops and names the paragraph to reword; the sentence is then left exactly as typed, never half
-// replaced and never printed as a blank.
+// A paragraph of the verification prints without a number. An old draft that links to it in the one exact phrase
+// ("[the|said] [sub-]paragraph[s] {{para:id}} of the verification", Hindi "सत्यापन के अनुच्छेद {{para:id}}") prints
+// "the verification" in place of the whole phrase. In every other sentence only the mark becomes "the verification"
+// (Hindi "सत्यापन"), the id is reported in `unusual` so a note asks the advocate to read that sentence, and the
+// download is not stopped. No determiner is doubled and no raw mark or blank ever prints.
 export interface VerificationRefRewrite { readonly text: string; readonly unusual: readonly string[] }
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
   let out = text.replace(
-    /(?<![\p{L}\p{M}])(?:sub[-\s]+)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:(?:the|this|that|our|said|aforesaid)\s+){0,2}verification(?![\p{L}\p{M}])/giu,
+    /(?<![\p{L}\p{M}-])(?:(?:the\s+)?said\s+|the\s+)?(?:sub[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+the\s+verification(?![\p{L}\p{M}])/giu,
     (whole: string, id: string) => (isVerification(id) ? 'the verification' : whole));
   out = out.replace(
     /(?<![\p{L}\p{M}])(?:(?:इस|उक्त|कथित)\s+)?(सत्यापन)\s+(?:(?:के|का|की)\s+)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\s+\{\{para:([A-Za-z0-9_-]+)\}\}/gu,
     (whole: string, word: string, id: string) => (isVerification(id) ? word : whole));
   const unusual: string[] = [];
-  out = out.replace(/\{\{para:([A-Za-z0-9_-]+)\}\}/g, (whole: string, id: string) => {
+  const hindi = /[\u0900-\u097F]/u.test(text);
+  const target = hindi ? 'सत्यापन' : 'the verification';
+  // "the mark" with its own determiner directly before it: the determiner is taken too, so no word is doubled.
+  out = out.replace(/(?<![\p{L}\p{M}])(?:the\s+said\s+|the\s+|said\s+)\{\{para:([A-Za-z0-9_-]+)\}\}/giu,
+    (whole: string, id: string) => {
+      if (!isVerification(id)) return whole;
+      if (!unusual.includes(id)) unusual.push(id);
+      return target;
+    });
+  // Any other mark of the verification, even one typed against the word before it: the mark alone is replaced.
+  out = out.replace(/\{\{para:([A-Za-z0-9_-]+)\}\}/g, (whole: string, id: string, offset: number, full: string) => {
     if (!isVerification(id)) return whole;
     if (!unusual.includes(id)) unusual.push(id);
-    return whole;
+    const before = full[offset - 1] ?? '';
+    return /[\p{L}\p{M}]/u.test(before) ? ` ${target}` : target;
   });
   return { text: out, unusual };
 };

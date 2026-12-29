@@ -124,6 +124,8 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     }
     case 'blank_left':
       return t('notes_before_download.kind.blank_left')
+    case 'verification_reference':
+      return t('notes_before_download.kind.verification_reference')
     case 'deponent_particulars':
       return t(note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
         : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'

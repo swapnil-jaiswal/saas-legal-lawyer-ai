@@ -38,6 +38,9 @@ import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
+import { rewriteVerificationRefs } from './exportRefs'
+import { paragraphLabels } from './paragraphLabels'
+import { paragraphPrints } from './paragraphPrints'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -53,6 +56,7 @@ export type NoteKind =
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
   | 'section_party'         // a drafted section that still names a party as the register no longer does
+  | 'verification_reference' // a verification link was replaced by "the verification" alone: read the sentence
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -828,6 +832,25 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
       ...(!party || other !== undefined ? [note('section_stale', other ?? '')] : [])]
   })
 
+// A link to an unnumbered paragraph of the verification in a sentence that is not the one exact phrase: only the
+// mark was replaced by "the verification", so the advocate is asked to read that sentence.
+const verificationRefNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  printed: readonly PrintedText[]): Draft[] => {
+  if (template === null) return []
+  const revision = revisionInForce(m.sections.verification)
+  if (revision === null) return []
+  const labels = paragraphLabels(m, document, template.numbering)
+  const ids = new Set(revision.paragraphs.filter((p) => paragraphPrints(p) && !labels.has(p.id)).map((p) => p.id))
+  if (ids.size === 0) return []
+  const out: Draft[] = []
+  for (const place of placesOf(printed)) {
+    const text = place.texts.find((one) => rewriteVerificationRefs(one, (id) => ids.has(id)).unusual.length > 0)
+    if (text === undefined) continue
+    out.push(noteOf(document, 'verification_reference', place.place, place.sectionId, place.itemId, 'read', text))
+  }
+  return out
+}
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -846,6 +869,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...partyNotes(m, input.document, input.template, printed),
     ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
+    ...verificationRefNotes(m, input.document, input.template, printed),
   ]
 }
 
