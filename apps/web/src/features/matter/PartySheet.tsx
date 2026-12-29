@@ -28,6 +28,9 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
 // A notice and an appeal title their two sides in their own words, not a writ petition's. Only the word shown changes:
+const APPLICANT_APPLICATIONS: ReadonlySet<string> = new Set(['misc_application', 'condonation_application',
+  'early_hearing_application', 'amendment_application', 'substitution_application']);
+
 // the stored role is the same. The screen follows the word the built paper prints, mapped to a catalogue key so no
 // English word reaches a Hindi screen.
 const SIDE_KEYS: readonly (readonly [string, string])[] = [
@@ -58,6 +61,10 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
   const found = paper === undefined ? undefined
     : typeof paper === 'string' ? definitionFor(paper) : paper;
   const definition = found === null ? undefined : found;
+  if (definition !== undefined && APPLICANT_APPLICATIONS.has(definition.id)) {
+    if (role === 'petitioner') return 'parties.side.applicant';
+    if (role === 'respondent') return 'parties.side.opposite_party';
+  }
   if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
   if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
   if (definition !== undefined && (role === 'petitioner' || role === 'respondent')) {

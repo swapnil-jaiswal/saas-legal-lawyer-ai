@@ -1,8 +1,8 @@
-// A notice and an appeal title the two sides in the paper's own words, not a writ petition's.
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Party } from '@arzi/core/matter';
+import { UiLangProvider } from '../../i18n/language';
 import { PartyRegister } from './PartyRegister';
 
 const realMatchMedia = window.matchMedia;
@@ -24,14 +24,33 @@ const rolesFor = (paper: string): string[] => {
   return within(select).getAllByRole('option').map((option) => option.textContent ?? '');
 };
 
+const rolesForHindi = (paper: string): string[] => {
+  render(<UiLangProvider value="hi"><Register paper={paper} /></UiLangProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'पक्षकार जोड़ें' }));
+  const select = screen.getByLabelText('भूमिका चुनें');
+  return within(select).getAllByRole('option').map((option) => option.textContent ?? '');
+};
+
+const APPLICANT_APPS = ['misc_application', 'condonation_application', 'early_hearing_application',
+  'amendment_application', 'substitution_application'] as const;
+
 describe('the words of the paper', () => {
   it.each([
     ['notice_ni_138', 'Sender', 'Addressee'], ['notice_tpa_106', 'Sender', 'Addressee'],
     ['first_appeal', 'Appellant', 'Respondent'], ['second_appeal', 'Appellant', 'Respondent'],
-    ['counter_affidavit', 'Petitioner', 'Respondent'], ['misc_application', 'Petitioner', 'Respondent'],
+    ['counter_affidavit', 'Petitioner', 'Respondent'],
+    ['interim_relief_application', 'Petitioner', 'Respondent'],
     ['petition', 'Petitioner', 'Respondent'],
   ])('%s titles the two sides %s and %s', (paper, first, second) => {
     expect(rolesFor(paper).slice(1, 3)).toEqual([first, second]);
+  });
+
+  it.each(APPLICANT_APPS)('%s titles the two sides Applicant and Opposite party', (paper) => {
+    expect(rolesFor(paper).slice(1, 3)).toEqual(['Applicant', 'Opposite party']);
+  });
+
+  it.each(APPLICANT_APPS)('%s titles the two sides आवेदक and प्रत्यर्थी in Hindi', (paper) => {
+    expect(rolesForHindi(paper).slice(1, 3)).toEqual(['आवेदक', 'प्रत्यर्थी']);
   });
 
   it('numbers a row by the same title', () => {

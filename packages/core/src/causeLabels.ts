@@ -26,6 +26,17 @@ export const APPELLANT_RESPONDENT: CauseSideLabels = {
 // label carries no plural bracket.
 export const APPLICANT_OPPOSITE_PARTY: CauseSideLabels = { petitioner: side('Applicant'), respondent: '\u2026Opposite party' };
 
+// The five general applications in a pending case: the moving side is the applicant and the other side the
+// opposite parties. The plural bracket of the opposite party reads 'Opposite parties' when the label follows count.
+const GENERAL_APPLICATIONS: ReadonlySet<string> = new Set([
+  'misc_application', 'condonation_application', 'early_hearing_application', 'amendment_application',
+  'substitution_application',
+]);
+export const GENERAL_APPLICATION_SIDES: CauseSideLabels = {
+  petitioner: side('Applicant'),
+  respondent: side('Opposite party'),
+};
+
 /**
  * The labels this document type prints instead of the template's, or undefined when the template's own labels
  * stay.
@@ -55,6 +66,7 @@ export const causeSideLabelsFor = (
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) return { ...explicit };
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
   // comment at the head of this file). A notice and the writ petition keep their own labels as before.
+  if (GENERAL_APPLICATIONS.has(definition.id)) return { ...GENERAL_APPLICATION_SIDES };
   if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
     return undefined;
   }
