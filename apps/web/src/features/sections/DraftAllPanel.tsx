@@ -49,6 +49,16 @@ export const DraftAllPanel = () => {
         {running ? (
           <button type="button" onClick={() => draftAllActions.stop()}>{t('sections.draft_all.stop')}</button>
         ) : null}
+        {view.askJudgments && !running ? (
+          <>
+            <button type="button" onClick={() => draftAllActions.addJudgments()}>
+              {t('sections.draft_all.add_judgments')}
+            </button>
+            <button type="button" onClick={() => draftAllActions.withoutJudgments()}>
+              {t('sections.draft_all.without_judgments')}
+            </button>
+          </>
+        ) : null}
         {view.canGoOn && !running ? (
           <button type="button" onClick={() => draftAllActions.goOn()}>{t('sections.draft_all.go_on')}</button>
         ) : null}

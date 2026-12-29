@@ -1025,6 +1025,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     message: string | null;
     canGoOn: boolean;
     sent: Set<ModelSectionId>;
+    judgmentsAsked?: boolean;
+    askJudgments?: boolean;
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
@@ -1037,7 +1039,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const next = nextId === null ? null : { sectionId: nextId, title: nextItem?.title ?? nextId };
     const view: DraftAllView = {
       phase: b.phase, items: b.items, current: b.current, done: b.done, total: b.total, message: b.message,
-      canGoOn: b.canGoOn, canStop: b.phase === 'running', next,
+      canGoOn: b.canGoOn, canStop: b.phase === 'running', next, askJudgments: b.askJudgments === true,
     };
     setDraftAll(view);
   }, []);
@@ -1111,7 +1113,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (restrict !== undefined) order = order.filter((id) => restrict.includes(id));
     if (order.length === 0) {
       publishBatch({ phase: 'idle', order: [], items: [], previews: new Map(), done: 0, total: 0, current: null,
-        message: t('sections.draft_all.none'), canGoOn: false, sent: batchRef.current?.sent ?? new Set() });
+        message: t('sections.draft_all.none'), canGoOn: false, sent: batchRef.current?.sent ?? new Set(),
+        judgmentsAsked: batchRef.current?.judgmentsAsked });
       return;
     }
     const items: DraftAllItem[] = [];
@@ -1130,7 +1133,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
     publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
-      message: null, canGoOn: false, sent });
+      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked });
   }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t]);
 
   const startDraftAll = useCallback((): void => {
@@ -1156,11 +1159,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = true;
     let done = b.done;
     const sent = b.sent;
-    publishBatch({ ...b, phase: 'running', current: sections[0] ?? null, done, message: null, canGoOn: false });
+    publishBatch({ ...b, phase: 'running', current: sections[0] ?? null, done, message: null, canGoOn: false,
+      askJudgments: false });
     const stopWith = (message: string, canGoOn: boolean, phase: DraftAllPhase): void => {
       running.current = false;
       setBusy(null);
-      publishBatch({ ...b, phase, current: null, done, message, canGoOn });
+      publishBatch({ ...b, phase, current: null, done, message, canGoOn, askJudgments: false });
     };
     for (const sectionId of sections) {
       if (batchStop.current || stopped()) {
@@ -1169,8 +1173,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       if (sent.has(sectionId)) continue;
       if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
+      if (sectionId === 'grounds' || (sectionId as string) === 'grounds_of_appeal') {
+        if (b.judgmentsAsked !== true && !latest.current.authorities.some((entry) => entry.passages.length > 0)) {
+          running.current = false;
+          setBusy(null);
+          publishBatch({ ...b, phase: 'paused', current: null, done, message: t('sections.draft_all.judgments_ask'),
+            canGoOn: false, askJudgments: true, judgmentsAsked: true });
+          return;
+        }
+      }
       setBusy(sectionId);
-      publishBatch({ ...b, phase: 'running', current: sectionId, done, message: null, canGoOn: false });
+      publishBatch({ ...b, phase: 'running', current: sectionId, done, message: null, canGoOn: false,
+        askJudgments: false });
       const listed = b.previews.get(sectionId);
       const built = buildBatchOne(latest.current, sectionId, null, deps.newId());
       if (!built.ok) {
@@ -1210,8 +1224,23 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     setBusy(null);
     running.current = false;
-    publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false });
+    publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
+      askJudgments: false });
   }, [buildBatchOne, chosenDocType, deps, possibleNamesOf, publishBatch, sendPreview, stopped, t]);
+
+  const addJudgmentsDraftAll = useCallback((): void => {
+    const b = batchRef.current;
+    if (b === null || running.current || b.askJudgments !== true) return;
+    publishBatch({ ...b, phase: 'stopped', current: null, message: t('sections.draft_all.add_judgments_first'),
+      canGoOn: true, askJudgments: false });
+  }, [publishBatch, t]);
+
+  const withoutJudgmentsDraftAll = useCallback((): void => {
+    const b = batchRef.current;
+    if (b === null || running.current || b.askJudgments !== true) return;
+    const remaining = b.order.filter((id) => !b.sent.has(id) && revisionInForce(latest.current.sections[id]) === null);
+    void runBatch({ ...b, judgmentsAsked: true, askJudgments: false }, remaining);
+  }, [runBatch]);
 
   const confirmDraftAll = useCallback((): void => {
     const b = batchRef.current;
@@ -1254,9 +1283,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [stopped]);
 
   const draftAllControlRef = useRef({ start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
-    confirm: confirmDraftAll, previewSection: previewSectionDraftAll });
+    confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
+    previewSection: previewSectionDraftAll });
   draftAllControlRef.current = { start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
-    confirm: confirmDraftAll, previewSection: previewSectionDraftAll };
+    confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
+    previewSection: previewSectionDraftAll };
   useEffect(() => {
     const off = registerDraftAll({
       start: () => draftAllControlRef.current.start(),
@@ -1264,6 +1295,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       goOn: () => draftAllControlRef.current.goOn(),
       cancel: () => draftAllControlRef.current.cancel(),
       confirm: () => draftAllControlRef.current.confirm(),
+      addJudgments: () => draftAllControlRef.current.addJudgments(),
+      withoutJudgments: () => draftAllControlRef.current.withoutJudgments(),
       previewSection: (sectionId) => draftAllControlRef.current.previewSection(sectionId),
     });
     return () => {

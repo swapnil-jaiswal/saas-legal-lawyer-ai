@@ -32,11 +32,13 @@ export interface DraftAllView {
   canStop: boolean;
   /** The next section to draft after a section was drafted in the run, else null. It is only offered, never sent. */
   next: DraftAllNext | null;
+  /** True while the run waits for the answer about adding judgments before Grounds. */
+  askJudgments: boolean;
 }
 
 export const IDLE_DRAFT_ALL: DraftAllView = {
   phase: 'idle', items: [], current: null, done: 0, total: 0, message: null, canGoOn: false, canStop: false,
-  next: null,
+  next: null, askJudgments: false,
 };
 
 type Listener = () => void;
@@ -62,6 +64,8 @@ export interface DraftAllControl {
   goOn(): void;
   cancel(): void;
   confirm(): void;
+  addJudgments(): void;
+  withoutJudgments(): void;
   previewSection(sectionId: ModelSectionId): boolean;
 }
 
@@ -81,6 +85,8 @@ export const draftAllActions = {
   goOn(): void { control?.goOn(); },
   cancel(): void { control?.cancel(); },
   confirm(): void { control?.confirm(); },
+  addJudgments(): void { control?.addJudgments(); },
+  withoutJudgments(): void { control?.withoutJudgments(); },
   previewSection(sectionId: ModelSectionId): boolean {
     return control === null ? false : control.previewSection(sectionId);
   },
