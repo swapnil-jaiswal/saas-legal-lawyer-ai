@@ -105,6 +105,45 @@ describe('suit papers', () => {
     expect(allTexts(doc).join('\n')).not.toContain('(Application for temporary injunction)')
   })
 
+  it('does not print bare headings for a whitespace-only evidence affidavit and blocks the download', () => {
+    const ws: MatterBodyV1 = {
+      ...emptyMatter(), docTypeId: 'evidence_affidavit', draftLanguage: 'en', parties: PARTIES, caseDetails: CASE,
+      sections: {
+        deponent_particulars: sec('deponent_particulars', [para('deponent_particulars-1', '   ')]),
+        statement_of_facts: sec('statement_of_facts', [para('statement_of_facts-1', '   ')]),
+        affidavit_closing: sec('affidavit_closing', [para('affidavit_closing-1', '   ')]),
+      },
+    } as MatterBodyV1
+    const printed = headings(build(ws, 'evidence_affidavit'))
+    expect(printed).not.toContain('The deponent and their particulars')
+    expect(printed).not.toContain('Statement of the deponent')
+    expect(printed).not.toContain('Closing of the affidavit')
+    const g = gate(ws, 'evidence_affidavit')
+    expect(g.canExport).toBe(false)
+    const item = g.items.find((one) => one.id === 'sections_missing')
+    expect(item?.status).toBe('block')
+    expect(item?.detail).toContain('The deponent and their particulars')
+    expect(item?.detail).toContain('Statement of the deponent')
+    expect(item?.detail).toContain('Closing of the affidavit')
+  })
+
+  it('does not print a bare reply heading for a whitespace-only rejoinder reply and blocks the download', () => {
+    const ws: MatterBodyV1 = {
+      ...emptyMatter(), docTypeId: 'rejoinder', draftLanguage: 'en', parties: PARTIES, caseDetails: CASE,
+      sections: {
+        reply: sec('reply', [para('reply-1', '   ')]),
+        rejoinder_affidavit: sec('rejoinder_affidavit', [para('rejoinder_affidavit-1', '   ')]),
+      },
+    } as MatterBodyV1
+    expect(headings(build(ws, 'rejoinder'))).not.toContain('Reply to the replication')
+    const g = gate(ws, 'rejoinder')
+    expect(g.canExport).toBe(false)
+    const item = g.items.find((one) => one.id === 'sections_missing')
+    expect(item?.status).toBe('block')
+    expect(item?.detail).toContain('Reply to the replication')
+    expect(item?.detail).toContain('Affidavit in support of the rejoinder')
+  })
+
   it('does not print a bare reply heading for a whitespace-only reply and blocks the download', () => {
     const ws = replication('en', { reply: sec('reply', [para('reply-1', '   ')]),
       verification: sec('verification', [para('verification-1', '   ')]) })

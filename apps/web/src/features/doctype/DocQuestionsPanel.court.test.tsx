@@ -62,6 +62,18 @@ describe('the court choice of an injunction application', () => {
     expect((screen.getByLabelText('कोर्ट नंबर') as HTMLInputElement).value).toBe('4')
   })
 
+  it('matches a plain legacy court name to its own option once and enables the court number', () => {
+    render(<DocQuestionsPanel definition={definition} answers={{ court: 'District Judge' }} onChange={noop} />)
+    const select = screen.getByLabelText('Court') as HTMLSelectElement
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      'Choose a court', 'Civil Judge (Senior Division)', 'Civil Judge (Junior Division)',
+      'Additional District Judge', 'District Judge',
+    ])
+    expect(select.value).toBe('District Judge')
+    expect((screen.getByLabelText('Court number') as HTMLInputElement).disabled).toBe(false)
+    expect(screen.queryByText('Choose a court to add a court number')).toBeNull()
+  })
+
   it('keeps a court line typed before this choice as it was and editable in its own box', () => {
     const onChange = vi.fn()
     const typed = 'In the Court of the Civil Judge (Senior Division), Lucknow'
