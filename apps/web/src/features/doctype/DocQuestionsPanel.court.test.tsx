@@ -67,7 +67,8 @@ describe('the court choice of an injunction application', () => {
     const select = screen.getByLabelText('Court') as HTMLSelectElement
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
       'Choose a court', 'Civil Judge (Senior Division)', 'Civil Judge (Junior Division)',
-      'Additional District Judge', 'District Judge',
+      'Additional District Judge', 'District Judge', 'Judge, Small Causes Court', 'Family Court',
+      'Other court, as typed',
     ])
     expect(select.value).toBe('District Judge')
     expect((screen.getByLabelText('Court number') as HTMLInputElement).disabled).toBe(false)

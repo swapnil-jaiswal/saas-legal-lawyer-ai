@@ -102,7 +102,7 @@ describe('placeholder forms in the builder and the checks', () => {
       docAnswers: { court: '{{ court }}', suit_number: 'Suit No. { court }' } })
     expect(item(gate(m, 'injunction_application'), 'placeholder_left')?.status).toBe('block')
     expect(printedTexts(m, 'injunction_application', tpl()).map((one) => one.text))
-      .toEqual(expect.arrayContaining(['{{ court }}', 'Suit No. { court }']))
+      .toEqual(expect.arrayContaining(['BEFORE THE COURT OF {{ court }}', 'Suit No. { court }']))
   })
 
   it('reports a placeholder-like text in a paragraph of a drafted section', () => {
