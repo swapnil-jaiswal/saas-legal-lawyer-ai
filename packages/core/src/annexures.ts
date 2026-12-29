@@ -415,7 +415,7 @@ const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
   return out
 }
 
-// A reply names the annexures of the paper it answers ("Annexure No. 5 to the writ petition" in a counter affidavit).
+// A reply names the annexures of the paper it answers (a counter affidavit those "to the writ petition").
 // Those are the other side's: they are not on this list and they take no number from it. Only a numbered annexure
 // followed at once by "to" or "of" and the full name of that paper is read so. Every other wording still counts, a bare
 // "petition" and the Hindi forms included: they are also said of this side's own papers ("the petition to vacate the
