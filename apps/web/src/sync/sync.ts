@@ -7,6 +7,7 @@
 // another device.
 import type { DraftRecord } from '@arzi/core/types';
 import { clearBadDraftDates, isIsoDateTime } from '@arzi/core/drafts';
+import { courtOf, docTypeOf } from '@arzi/core/tracker';
 import { repairDraft } from '@arzi/core/draftRepair';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import { DriveAccountError, UnreadableDraftError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
@@ -226,6 +227,10 @@ export const EDITABLE_FIELDS = ['title', 'status', 'dueDate', 'urgent', 'nextDat
 export const editedKey = (record: DraftRecord): string => {
   const fields: Record<string, unknown> = {};
   for (const field of EDITABLE_FIELDS) fields[field] = record.meta[field];
+  // Court and type are read the way the tracker and the workspace read them: a missing or blank type is the
+  // version 1 petition, and a missing, blank or untrimmed court is the same trimmed court.
+  fields.docType = docTypeOf(record.meta);
+  fields.court = courtOf(record.meta) ?? '';
   return canonicalJson({ ...fields, body: record.body });
 };
 
