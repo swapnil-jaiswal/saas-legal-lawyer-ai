@@ -214,7 +214,7 @@ const datesOf = (text: string): string[] => {
 // ---- words this file reads -----------------------------------------------------------------------------------------
 // Families of reference: the words a paper uses for a thing it should be able to point to. The family of a phrase and
 // the family of an identifying sentence are the same table, so a reference and its identification can never disagree.
-type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter'
+type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter' | 'agreement'
 
 // "कोई आदेश", "अथवा अन्य निर्देश या आदेश", "उचित आदेश": no one order or notice is meant, so there is none to date. "ऐसा आदेश"
 // and "उक्त अन्य आदेश" point at one. Hindi has no "the", so the bare word is a reference everywhere else.
@@ -234,6 +234,8 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
   { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
+  { what: 'agreement', word: /\bagreements?\b|करार|अनुबंध|समझौता/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+agreements?\b|(?:प्रश्नगत|उक्त)\s+(?:करार|अनुबंध|समझौता)/iu },
 ]
 
 // On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
@@ -466,7 +468,21 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
-  const isNotice = definitionFor(document)?.family === 'notice'
+  const familyOf = definitionFor(document)?.family
+  const isNotice = familyOf === 'notice'
+  // A paper that speaks of itself needs no note: an application says "the application" of itself (and an affidavit,
+  // petition, appeal, plaint or reply its own word, which is no reference family in this file).
+  const speaksOfItself = (what: ReferenceWhat): boolean => familyOf === 'application' && what === 'application'
+  // In an appeal the judgment, decree and order of the decision under appeal are one thing: once one of them is dated
+  // anywhere in the paper, or the answer gives the date of the order under challenge, all three count as named.
+  const appealDecisionDated = familyOf === 'appeal' && (() => {
+    const orderDate = m.impugnedOrder?.date
+    if (typeof orderDate === 'string' && orderDate.trim() !== '') return true
+    if (identifies(corpus, 'judgment') || identifies(corpus, 'order')) return true
+    return corpus.some((text) => sentencesOf(text).some((sentence) =>
+      /\bdecrees?\b|डिक्री|डिग्री/iu.test(sentence)
+      && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
+  })()
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -478,10 +494,12 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
+        if (speaksOfItself(family.what)) continue
         if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
+            || (appealDecisionDated && (family.what === 'judgment' || family.what === 'order'))
           known.set(family.what, identified)
         }
         if (identified) continue
