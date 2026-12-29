@@ -534,6 +534,8 @@ export const ParagraphEditor = ({
               <button type="button" disabled={disabled} onClick={() => {
                 onUndo(paragraph.id, undo);
                 if (!undoHeld) setUndo(null);
+                // This button goes once used: the Edit button beside it takes the focus, as on the paper.
+                editRef.current?.focus({ preventScroll: true });
               }}>
                 {t('paragraph_edit.undo')}
               </button>
