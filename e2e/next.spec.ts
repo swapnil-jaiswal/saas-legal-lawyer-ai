@@ -24,7 +24,7 @@ import {
 } from './fixtures/flow';
 
 /** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
-const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' | 'Sender' | 'Addressee'): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
@@ -456,7 +456,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
 
   await openStep(page, 'Court and counsel');
   await page.getByLabel('Date of the notice').fill(NOTICE_DATE);
-  await addPartyWithRole(page, NAME_A, 'Petitioner');
+  await addPartyWithRole(page, NAME_A, 'Sender');
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();

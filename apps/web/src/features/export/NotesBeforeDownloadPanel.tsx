@@ -11,6 +11,7 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { T } from '../../contractNext'
 import { useT } from '../../i18n/language'
+import { staleWords } from '../sections/staleReason'
 
 export interface NotesBeforeDownloadPanelProps {
   /** The notes of the paper as it stands, the ones the advocate left left out. */
@@ -113,6 +114,12 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     case 'party_unnamed':
       return t(note.detail === 'sender' ? 'notes_before_download.kind.party_unnamed.sender'
         : 'notes_before_download.kind.party_unnamed.addressee')
+    case 'section_stale': {
+      // The reason of an answered question holds the question's internal id, which is never shown.
+      const why = note.detail === '' || note.detail.startsWith('answered question ') ? null : staleWords(note.detail, t)
+      return why === null ? t('notes_before_download.kind.section_stale')
+        : t('notes_before_download.kind.section_stale.why', { reason: why })
+    }
     case 'blank_left':
       return t('notes_before_download.kind.blank_left')
     case 'deponent_particulars':
@@ -130,7 +137,7 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
  */
 export const notePlace = (t: T, note: DownloadNote): string => {
   // A part named on its own is a title of the screen, so it is said in the reader's language as well.
-  if (note.kind === 'part_missing') return partName(t, note.place)
+  if (note.kind === 'part_missing' || note.kind === 'section_stale') return partName(t, note.place)
   if (note.sectionId === 'party_register') {
     const row = note.place.replace(/[^0-9]/g, '')
     return row === '' ? t('design_m.party_register') : t('notes_before_download.party_row', { row })
@@ -238,7 +245,10 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
       {notes.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
           {notes.map((note) => (
-            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen} onLeave={onLeave} onMoveUp={onMoveUp} />
+            // A section out of date is settled by approving or redrafting it. Left aside, the note would stay away
+            // the next time a fact changed, because the words it is remembered by are the same.
+            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen}
+              onLeave={note.kind === 'section_stale' ? undefined : onLeave} onMoveUp={onMoveUp} />
           ))}
         </ul>
       )}

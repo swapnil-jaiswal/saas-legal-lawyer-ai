@@ -130,10 +130,10 @@ export const workspaceWords: UiCatalogue = {
     hi: 'कुछ नया नहीं आया, इसलिए खंड जैसा था वैसा ही है।',
   },
   'workspace.msg.confirm_fact_first': {
-    en: 'Confirm at least one fact in the Brief step Facts and dates first.',
-    hi: 'पहले सार के तथ्य और तिथियाँ चरण में कम से कम एक तथ्य की पुष्टि करें।',
+    en: 'Confirm at least one fact in the Brief step Check facts and dates first.',
+    hi: 'पहले सार के “तथ्य और तारीखें जाँचें” चरण में कम से कम एक तथ्य की पुष्टि करें।',
   },
-  'workspace.msg.open_entry_tab': { en: 'Open Facts and dates', hi: 'तथ्य और तिथियाँ खोलें' },
+  'workspace.msg.open_entry_tab': { en: 'Open Check facts and dates', hi: '“तथ्य और तारीखें जाँचें” खोलें' },
   'workspace.msg.open_questions_tab': { en: 'Open the questions', hi: 'प्रश्न खोलें' },
   // Why every drafted paragraph was left out, on the Sections screen; each line sends the advocate to the question
   // that says the same in the questions panel of the Draft stage.
@@ -202,12 +202,12 @@ export const workspaceWords: UiCatalogue = {
   'workspace.msg.added_one_dates': { en: '{what} was added', hi: '{what} जोड़ी गई' },
   'workspace.msg.added_many_dates': { en: '{what} were added', hi: '{what} जोड़ी गईं' },
   'workspace.msg.check_one': {
-    en: '{what}. Open Facts and dates to check it.',
-    hi: '{what}। जाँचने के लिए तथ्य और तिथियाँ खोलें।',
+    en: '{what}. Open Check facts and dates to check it.',
+    hi: '{what}। जाँचने के लिए “तथ्य और तारीखें जाँचें” खोलें।',
   },
   'workspace.msg.check_many': {
-    en: '{what}. Open Facts and dates to check them.',
-    hi: '{what}। जाँचने के लिए तथ्य और तिथियाँ खोलें।',
+    en: '{what}. Open Check facts and dates to check them.',
+    hi: '{what}। जाँचने के लिए “तथ्य और तारीखें जाँचें” खोलें।',
   },
   'workspace.msg.try_again': { en: 'Try again.', hi: 'फिर से कोशिश करें।' },
   'workspace.msg.try_generate': { en: 'Try Generate again.', hi: 'फिर से बनाएँ दबाएँ।' },
@@ -232,8 +232,8 @@ export const workspaceWords: UiCatalogue = {
     hi: 'यह उत्तर इस मसौदे में नहीं जोड़ा जा सका, जो जैसा था वैसा ही है। फिर से कोशिश करें।',
   },
   'workspace.msg.extract_nothing_new': {
-    en: 'No new facts or dates were added. Open Facts and dates to check the text.',
-    hi: 'कोई नया तथ्य या तिथि नहीं जोड़ी गई। पाठ जाँचने के लिए तथ्य और तिथियाँ खोलें।',
+    en: 'No new facts or dates were added. Open Check facts and dates to check the text.',
+    hi: 'कोई नया तथ्य या तिथि नहीं जोड़ी गई। पाठ जाँचने के लिए “तथ्य और तारीखें जाँचें” खोलें।',
   },
 
   // The authorities screen's own refusals.

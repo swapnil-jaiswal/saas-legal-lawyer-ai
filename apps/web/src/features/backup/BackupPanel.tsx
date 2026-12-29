@@ -423,6 +423,11 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             })()}
           </p>
         ) : null}
+        {importNotice && importNotice.imported === 0 && importNotice.conflictCopies === 0 && !importNotice.failed
+          && (importNotice.removedTitles?.length ?? 0) === 0 ? (
+          // A count of nought alone does not say what became of the words on this device.
+          <p role="status" className="callout callout--info">{t('backup.nothing_changed')}</p>
+        ) : null}
         {importNotice?.failed ? (
           // Shown here as well as on the page, so it stays with the import result and a page notice cannot hide it.
           <p role="alert" className="callout callout--danger">

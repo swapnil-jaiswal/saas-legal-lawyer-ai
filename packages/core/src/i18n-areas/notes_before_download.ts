@@ -21,6 +21,14 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.restore': { en: 'Show it again', hi: 'फिर दिखाएँ' },
 
   // What each kind of note says. A fixed sentence, and one fixed word for the thing it is about.
+  'notes_before_download.kind.section_stale': {
+    en: 'This section is out of date.',
+    hi: 'यह खंड पुराना है।',
+  },
+  'notes_before_download.kind.section_stale.why': {
+    en: 'This section is out of date: {reason}.',
+    hi: 'यह खंड पुराना है: {reason}।',
+  },
   'notes_before_download.kind.part_missing': {
     en: 'This part is empty: {part}.',
     hi: 'यह भाग खाली है: {part}।',

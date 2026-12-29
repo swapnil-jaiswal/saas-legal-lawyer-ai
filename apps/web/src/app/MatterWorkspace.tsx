@@ -2371,7 +2371,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const notesLeft = useMemo(() => readLeftNotes(matter), [matter]);
   const everyNote = useMemo(() => notesBeforeDownload({
     matter: settledMatter, document: exporter.documentId, template: exporter.template, left: [],
-  }), [settledMatter, exporter.documentId, exporter.template]);
+    registerStops: registerBlocks?.redraft ?? [],
+  }), [settledMatter, exporter.documentId, exporter.template, registerBlocks]);
   const openNotes = useMemo(() => everyNote.filter((note) => !noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leftNotesHeld = useMemo(() => everyNote.filter((note) => noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
   const leaveNote = useCallback((note: DownloadNote): void => {
@@ -2905,6 +2906,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const conflictNoteRef = useRef<HTMLParagraphElement | null>(null);
   const unreadableNoticeRef = useRef<HTMLParagraphElement | null>(null);
+  // A refused or failed drafting press is explained up here, and its button can be far down the page: bring the
+  // reason into view. 'nearest' leaves the page where it is when the line is already on screen.
+  useEffect(() => {
+    const line = noticeRef.current;
+    if (drafting.error !== null && line !== null && typeof line.scrollIntoView === 'function') {
+      line.scrollIntoView({ block: 'nearest' });
+    }
+  }, [drafting.error, drafting.refused]);
   // "Not saved, see why" puts the focus on the notice that says why: the autosave notice, the conflict-copy line, or
   // the unreadable-body alert. A ref with nothing drawn for it is skipped.
   const focusSaveWhy = useCallback((): void => {
@@ -3151,6 +3160,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <div>
           <PasteEntry
+            paper={docType}
             orderBoxId={IMPUGNED_ORDER_BOX}
             orderText={orderText}
             bareFacts={matter.bareFacts}
@@ -3266,7 +3276,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     {
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
-      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />,
+      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType} />,
     },
     {
       id: 'questions' as const,
@@ -3954,6 +3964,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {document === 'petition' || document === 'stay' ? (
             <ExportPanel
               documentId={exporter.documentId}
+              severalPapers={docType === 'petition'}
               onDocument={exporter.onDocument}
               paperOptions={exporter.paperOptions}
               paperSize={exporter.paperSize}

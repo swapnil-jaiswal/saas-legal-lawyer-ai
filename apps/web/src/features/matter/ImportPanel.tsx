@@ -5,7 +5,7 @@
 import { createContext, useContext, useId, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FC } from 'react';
 import type { ImportPanelProps } from '../../contract45';
-import { useT } from '../../i18n/language';
+import { useMessage, useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { FileButton } from '../../ui/FileButton';
 
@@ -126,6 +126,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     questionHint: useId(),
   };
   const t = useT();
+  const message = useMessage();
   const embedded = useContext(ImportEmbeddedContext);
   const scope = draftScope();
   const [pasted, setPastedState] = useState(() => (scope === '' ? '' : pastedByDraft.get(scope) ?? ''));
@@ -229,6 +230,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
       {shown !== null ? (
         <p role="status" className="callout callout--info" style={{ marginTop: 16 }}>
           {resultText(shown.messageKey)}
+          {shown.footnotesLeft === true ? ` ${message('imported_footnotes_left')}` : null}
         </p>
       ) : null}
 

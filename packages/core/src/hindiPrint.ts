@@ -91,7 +91,8 @@ const hindiWordForEnglish = (label: string): string | null => {
   }
   const words = new Set<string>();
   for (const [key, entry] of Object.entries(UI_CATALOGUE)) {
-    if (entry === undefined || !forms.has(entry.en.trim().toLowerCase())) continue;
+    // Words of the screen alone (parties.shown) never decide what a paper prints.
+    if (entry === undefined || key.startsWith('parties.shown.') || !forms.has(entry.en.trim().toLowerCase())) continue;
     const hi = catalogueHindi(key);
     if (hi !== null) words.add(hi);
   }

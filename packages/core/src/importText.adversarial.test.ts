@@ -214,7 +214,7 @@ describe('a Word file as Word writes it: text in every place it can sit', () => 
     expect(r.text).toBe('moved here')
   })
 
-  it('takes no text from a footnote, an endnote, a comment or a header: only word/document.xml is read', async () => {
+  it('takes no text from a footnote, an endnote, a comment or a header: only word/document.xml gives words', async () => {
     const unzip = vi.fn(async (_zip: Uint8Array, entry: string) => (entry === 'word/document.xml'
       ? enc(docx('<w:p><w:r><w:t>The order was read</w:t></w:r>'
         + '<w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:endnoteReference w:id="3"/></w:r>'
@@ -222,8 +222,8 @@ describe('a Word file as Word writes it: text in every place it can sit', () => 
       : null))
     const r = await extractImportText(file('invented-order.docx', PK), { unzip })
     expect(r.text).toBe('The order was read')
-    expect(unzip).toHaveBeenCalledTimes(1)
-    expect(unzip).toHaveBeenCalledWith(PK, 'word/document.xml')
+    // The note parts are opened only to say that notes were left out; their words never come in.
+    expect(unzip.mock.calls.map((call) => call[1])).toEqual(['word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml'])
   })
 })
 

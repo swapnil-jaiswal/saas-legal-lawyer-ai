@@ -18,13 +18,13 @@ The app opens on "Due". Choose "Drafts", fill in "Case title", pick a "Document 
 
 Press "Create and open draft". The new draft opens itself on its "Overview".
 
-The draft has four stages: "Brief", "Draft", "Authorities" and "Check and download". "Brief" is cut into steps under "Steps of the brief": "Overview", "The order and the facts", "Parties", "Questions about the case", "Court and counsel", "Annexures", "Check facts and dates" and "Hearing diary". On a laptop the steps stand in a rail on the left, one step at a time; the foot button reads "Next:" and the name of the next step. On a phone every step is a fold you open.
+The draft has four stages: "Brief", "Draft", "Authorities" and "Check and download". "Brief" is cut into steps under "Steps of the brief": "Overview", "The order and the facts", "Parties", "Questions about the case", "Court and counsel", "Annexures", "Check facts and dates" and "Hearing diary". On a laptop the steps stand in a rail on the left, one step at a time; the button at the foot names the next step. On a phone every step is a fold you open.
 
 ## Minutes 4 to 8: paste the order and the facts
 
 The "Brief" stage opens on "Overview". Open the step "The order and the facts". Paste the text of the order under "Impugned order", or press "Upload the order" to bring it in from a file. Type the facts you are willing to swear to under "Bare facts", one event per line.
 
-Then open the step "Parties" and add the parties. Press "Add party"; a side sheet opens with "Name as it should appear in court" (the field is "Name") and "Choose the role". If a party is written in two ways, open "Address and other details" and put the other spellings under "Other spellings of this name" with "Add another spelling". Press "Close" when the party is done.
+Then open the step "Parties" and add the parties. Press "Add party"; a side sheet opens with "Name as it should appear on the paper" (the field is "Name") and "Choose the role". If a party is written in two ways, open "Address and other details" and put the other spellings under "Other spellings of this name" with "Add another spelling". Press "Close" when the party is done. Choose a role for every party. No Word file is written while a party has none.
 
 Open the step "Questions about the case". The app asks its questions; on a laptop one topic at a time with "Not applicable", "Answer later" and "Next topic". Answer what you can and leave the rest for later. The page [the questions the app asks](05-questions.md) explains them.
 
@@ -36,9 +36,15 @@ Read it. Check that no name is still in plain view. If a heading says "Names not
 
 When the text looks right, press "Confirm and send" on the sheet.
 
+Then open the step "Check facts and dates". Read each fact against your papers, correct it and press "Confirm this fact". The sections cannot be drafted until at least one fact is confirmed.
+
 ## Minutes 10 to 14: draft the sections
 
 Open the stage "Draft". It opens as "Reading view", the petition on paper; press "Edit sections" for the cards. Each section that the drafting step writes has a "Draft this section" button. The parts the app builds itself, such as the cause title, have none.
+
+The affidavit and the verification are sworn. Every paragraph they swear to, the facts among them, needs a "Basis of verification". Choose it on the cards before you draft the "Verification". [The basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md) explains the three choices.
+
+For a stay application with the writ, press "Stay application" at the top of the "Draft" stage. Draft its sections and choose their bases in the same way.
 
 Read every paragraph. To change one, type an instruction in "Tell Arzi what to change" and press "Redraft". A new revision is made and the old one is kept.
 
@@ -57,6 +63,8 @@ The four checks are explained on [the authorities and the four checks](08-author
 Open "Check and download". The verdict line comes first, then the list under "Before the file is written". The lines that need you say "Blocked" or "Warning". The checks that passed are only counted, behind one button.
 
 Press "Download Word file" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
+
+The petition and the stay application are two files. Choose "Petition" in the "Document" list and download, then choose "Stay application" and download again. The line above "Download Word file" names the paper the button writes. Look at it before each press.
 
 What to look at in Word is on [the Word file and what to check in Word](10-the-word-file.md).
 

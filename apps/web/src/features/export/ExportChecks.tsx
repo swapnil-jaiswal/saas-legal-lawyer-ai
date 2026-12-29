@@ -10,7 +10,7 @@ import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/ex
 import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
 import { MARGIN_OVERRIDE_KEYS, marginRangeProblem, parseMarginText } from '@arzi/core/margins';
-import { PLACEHOLDER_TEXT } from '@arzi/core/exportGate';
+import { PLACEHOLDER_TEXT, type ExportGateSaid } from '@arzi/core/exportGate';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -603,8 +603,18 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
+  // "Ready" must be true: a paper with an empty required section or no party at all may still be downloaded, and the
+  // verdict says what is missing from it.
+  const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
+    .map((key) => sectionKeyWords(t, key)).join(', ');
+  const noParty = (gate as ExportGateSaid).noParty === true;
+  const lacking = noParty
+    ? parts === '' ? t('polish_q2.verdict.no_party') : t('polish_q2.verdict.no_party_empty', { parts })
+    : parts === '' ? null : t('polish_q2.verdict.empty_parts', { parts });
   const verdict = ready
-    ? notesCount === 1
+    ? lacking !== null ? [lacking, ...(notesCount === 1 ? [t('polish_q2.verdict.also_one')]
+      : notesCount > 1 ? [t('polish_q2.verdict.also_many', { count: String(notesCount) })] : [])].join(' ')
+    : notesCount === 1
       ? t('polish_q2.verdict.things_one')
       : notesCount > 1
         ? t('polish_q2.verdict.things_many', { count: String(notesCount) })
@@ -625,7 +635,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
     target.focus({ preventScroll: true });
   };
   if (ready) {
-    return <p className="check-verdict callout callout--ok">{verdict}</p>;
+    return <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>;
   }
   const countLine = link ? (
     <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={goToChecks}>

@@ -859,7 +859,17 @@ const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> =
   return pairs
 }
 
-interface ParagraphRef { words: string; at: number; written: number[]; numbers: number[]; answered: boolean; pointsHere: boolean }
+// Words before or after a number that make it this paper's own paragraph: "for the reasons given in para 10".
+const OWN_CUE = /\b(?:stated|submitted|given|mentioned|explained|set\s+out|discussed|detailed|narrated|shown|reasons?)\b[^.;]{0,30}\b(?:in|at)\s+$/iu
+const OWN_CUE_HI = /^\s*में\s+(?:\S+\s+){0,2}?(?:दिए|दिये|दिया|कहा|बताए|बताया|वर्णित|उल्लिखित|स्पष्ट|कथित)(?![\p{L}\p{M}])/u
+// ... unless the line answers what is stated there: "the facts stated in para 12 are denied", "in reply to ...".
+const ANSWERS_IT = /\b(?:denied|disputed|admitted|incorrect|false|wrong|untrue|baseless|misconceived|misleading|matters?\s+of\s+record)\b|असत्य|अस्वीकार|स्वीकार|इनकार|इन्कार|गलत|ग़लत|मिथ्या|निराधार|खंडन|खण्डन|अभिलेख/iu
+const REPLYING_TO = /\b(?:reply|response|answer)\s+to\b[^.;]*$/iu
+// The other side's paragraph is not a paragraph of a judgment or an order that the line cites.
+const CITED_BEFORE = /(?:\b(?:judge?ment|order|award|decree|report)\b|\(\d{4}\)|\b(?:19|20)\d{2}\b)[^.;]{0,25}$/iu
+const CITED_AFTER = /^\s+of\s+(?!(?:the\s+)?(?:said\s+)?(?:writ\s+)?(?:petition|plaint|appeal|application|counter|rejoinder|affidavit))/iu
+
+interface ParagraphRef { asked: boolean; mine: boolean; sub: string; words: string; at: number; written: number[]; numbers: number[]; answered: boolean; pointsHere: boolean }
 
 // The paragraph references of a line with ranges widened to their numbers. "Answered" ones are the other paper's.
 const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
@@ -878,7 +888,13 @@ const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
       for (let n = Number(range[1]) + 1; n < Number(range[2]) && n < Number(range[1]) + 200; n += 1) numbers.push(n)
     }
     const pointsHere = POINTS_HERE.test(safe.slice(end, end + 30)) || POINTS_HERE.test(safe.slice(Math.max(0, at - 20), at))
-    return [{ words: hit[0], at, written, numbers, pointsHere, answered: answered || (!article && standingOf(scan, at, end, draftKind) === 'other') }]
+    const other = answered || (!article && standingOf(scan, at, end, draftKind) === 'other')
+    const before = safe.slice(Math.max(0, at - 70), at)
+    const answersIt = ANSWERS_IT.test(/^[^.;।]*/u.exec(safe.slice(end))?.[0] ?? '') || REPLYING_TO.test(before)
+    const mine = !other && (pointsHere || (!answersIt && (OWN_CUE.test(before) || OWN_CUE_HI.test(safe.slice(end)))))
+    const asked = other && !CITED_AFTER.test(safe.slice(end)) && !CITED_BEFORE.test(before) && !/(?:निर्णय|आदेश|रिपोर्ट)\s+के\s+$/u.test(before)
+    const sub = /^\s*\(([\p{L}\p{M}]{1,2})\)/u.exec(safe.slice(end))?.[1] ?? ''
+    return [{ asked, mine, sub, words: hit[0], at, written, numbers, pointsHere, answered: other }]
   })
 }
 
@@ -894,8 +910,9 @@ const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string
   const pairs = pairLines(draft, edited)
   const paired = new Set(pairs.values())
   const loose = new Set(before.filter((_, d) => !paired.has(d)).flat().flatMap((ref) => ref.numbers))
-  return edited.map((line, e) => {
-    const refs = refsOf(line.safe, draftKind)
+  const after = edited.map((line) => refsOf(line.safe, draftKind))
+  const results = edited.map((line, e) => {
+    const refs = after[e] as ParagraphRef[]
     const partner = pairs.get(e)
     const old = partner === undefined ? [] : (before[partner] as ParagraphRef[])
     const was = new Set(old.flatMap((ref) => ref.numbers))
@@ -912,12 +929,39 @@ const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string
       const grown = ref.answered && ref.written.some((n) => was.has(n)) && ref.written.some((n) => !was.has(n))
       const moved = (left || grown) && !joined && ref.numbers.some((n) => !was.has(n) && (wasAnswered || ref.answered || answeredAnywhere.has(n))
         && !(!ref.answered && old.some((one) => one.numbers.some((m) => renumbered(one, m, n)))))
-      if (moved) answers.changed.push({ kind: 'reference', words: ref.words, line: line.display })
-      else if (!ref.pointsHere && ref.numbers.every((n) => (partner === undefined ? answeredAnywhere.has(n) && !own.has(n)
+      const same = old.filter((one) => one.written.join() === ref.written.join())
+      const relettered = ref.sub !== '' && same.length > 0 && same.every((one) => one.sub !== '' && one.sub !== ref.sub) && same.some((one) => one.answered || ref.answered)
+      if (moved || relettered) answers.changed.push({ kind: 'reference', words: ref.words, line: line.display })
+      else if (!ref.pointsHere && !ref.mine && ref.numbers.every((n) => (partner === undefined ? answeredAnywhere.has(n) && !own.has(n)
         : old.some((one) => one.answered && one.numbers.includes(n)) || (joined && loose.has(n) && answeredAnywhere.has(n))))) answers.kept.add(ref.at)
     }
     return answers
   })
+  // A paragraph that no line answers any more may be read as admitted: the line it left is named. A deleted line is not,
+  // as removed paragraphs are not compared.
+  const still = new Set(after.flat().filter((ref) => !ref.mine).flatMap((ref) => ref.numbers))
+  const editedAt = new Map([...pairs].map(([e, d]) => [d, e]))
+  before.forEach((old, d) => {
+    const gone = old.find((ref) => ref.asked && ref.numbers.some((n) => !still.has(n)))
+    if (!gone) return
+    const list = new Set(old.filter((ref) => ref.asked).flatMap((ref) => ref.numbers))
+    const holds = (e: number): boolean => (after[e] as ParagraphRef[]).some((ref) => !ref.mine && ref.numbers.some((n) => list.has(n)))
+    const pieces = edited.map((_, e) => e).filter((e) => !pairs.has(e) && holds(e))
+    const e = editedAt.get(d)
+    // The partner is the line it left when it still names a paragraph or still says what the old line said.
+    const words = contentWords((draft[d] as ReadLine).norm)
+    const partner = e !== undefined && ((after[e] as ParagraphRef[]).some((ref) => !ref.mine)
+      || [...contentWords((edited[e] as ReadLine).norm)].filter((word) => words.has(word)).length * 2 >= Math.max(1, words.size)) ? [e] : []
+    // A piece of a split line that also holds a number the draft never answered is where the wrong one went.
+    const wrong = pieces.filter((one) => (after[one] as ParagraphRef[]).some((ref) => ref.numbers.some((n) => !answeredAnywhere.has(n))))
+    const targets = partner.length + wrong.length > 0 ? [...partner, ...wrong] : pieces.slice(0, 1)
+    for (const at of targets) {
+      const answers = results[at] as LineAnswers
+      const named = (after[at] as ParagraphRef[]).find((ref) => !ref.mine)
+      if (answers.changed.length === 0) answers.changed.push({ kind: 'reference', words: (named ?? gone).words, line: (edited[at] as ReadLine).display })
+    }
+  })
+  return results
 }
 
 interface ReferenceContext {

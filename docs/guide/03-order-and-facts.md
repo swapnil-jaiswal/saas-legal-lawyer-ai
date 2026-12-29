@@ -9,6 +9,8 @@ The step is headed "The order and the facts". Under the heading sit one line of 
 - "Impugned order": paste the text of the order you are challenging.
 - "Bare facts": type the facts of your case, in your own words.
 
+On a notice the first box is labelled "Order or document (optional)", because a notice challenges no order.
+
 Type, or paste and carry on. There is no save button. The top of the draft says "Saved" with the time of the last saved change, or "Saving" while the app writes and the draft keeps itself.
 
 ## What makes good bare facts
@@ -28,7 +30,9 @@ The file prints the words in "Date as written" when that box is filled. When it 
 
 A row deleted by mistake comes back with "Undo delete".
 
-If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021. With other words in the box, or a full stop at the end, the app does not compare the two.
+If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021 or dated 12 April 2021. With other words in the box, the app does not compare the two.
+
+A full date that no calendar holds, such as 31 February 2021, shows "This date is not in the calendar." beside its row. If a row is earlier than the row above it, the "Check and download" stage notes it and offers "Move it up to its place".
 
 ## Bringing the text in from a file
 
@@ -40,6 +44,8 @@ Press "Upload the order". On a laptop a panel opens under the order box. On a ph
 The text is then held to one side under "Text waiting". The app shows nothing of it in the matter until you press "Keep imported text". Press "Discard imported text" to drop it.
 
 Kept text is added to the impugned order. The file stays on this device and is not sent anywhere.
+
+A Word file brings in the paragraph numbers that Word puts before its paragraphs, where the app can read them. Footnotes are not brought in, and the panel then says "The footnotes of this file were not brought in. Add what you need by hand."
 
 ## A PDF is read page by page, and listed
 

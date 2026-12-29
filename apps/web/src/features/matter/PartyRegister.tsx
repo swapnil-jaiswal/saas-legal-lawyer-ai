@@ -9,7 +9,7 @@ import type { Party, PartyRole } from '@arzi/core/matter';
 import type { PartyRegisterProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
-import { PARTY_ROLES, PartySheet } from './PartySheet';
+import { PartySheet, roleLabelKeyFor } from './PartySheet';
 import './parties.css';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -98,9 +98,6 @@ const renumbered = (parties: readonly Party[]): Party[] => parties.map((party, i
 // The token the masker gives this party: n counts all parties by order, aliases share it (masking.ts).
 const maskLabel = (position: number): string => `[[PARTY_${position + 1}]]`;
 
-const roleLabelKey = (role: PartyRole): string =>
-  PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
-
 interface PartyRowProps {
   party: Party;
   // The role word with its number ("Petitioner 1"), or null while a new party still waits for its role.
@@ -137,7 +134,7 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   );
 };
 
-export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
+export const PartyRegister = ({ parties, onChange, paper }: PartyRegisterProps & { paper?: string }) => {
   const t = useT();
   const ordered = byOrder(parties);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -248,7 +245,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
     }
     const ordinal = (roleCounts.get(party.role) ?? 0) + 1;
     roleCounts.set(party.role, ordinal);
-    return { party, position: index, roleText: `${t(roleLabelKey(party.role))} ${ordinal}` };
+    return { party, position: index, roleText: `${t(roleLabelKeyFor(party.role, paper))} ${ordinal}` };
   });
 
   const editingIndex = ordered.findIndex((party) => party.id === editingId);
@@ -284,6 +281,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
         {t('parties.register.add')}
       </button>
       <PartySheet
+        paper={paper}
         open={editing !== null}
         party={editing}
         roleChosen={editingRoleChosen}

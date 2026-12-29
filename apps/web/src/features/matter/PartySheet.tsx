@@ -10,6 +10,7 @@ import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
+import { definitionFor } from '@arzi/core/buildDocument';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -23,6 +24,16 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
+// A notice and an appeal title their two sides in their own words, not a writ petition's. Only the word shown changes:
+// the stored role is the same. An application follows the main petition (causeTitleContext.ts), so it is not here.
+export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
+  const family = paper === undefined ? undefined : definitionFor(paper)?.family;
+  if (family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
+  if (family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
+  if (family === 'appeal' && role === 'petitioner') return 'parties.side.appellant';
+  return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
+};
+
 const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
   { field: 'age', labelKey: 'parties.register.age' },
   { field: 'parentage', labelKey: 'parties.register.parentage' },
@@ -157,6 +168,8 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
 };
 
 export interface PartySheetProps {
+  /** The paper's type, for the words of its two sides. */
+  paper?: string;
   open: boolean;
   party: Party | null;
   // False while the party's role is not chosen yet (Party.roleChosen false): the select starts unselected and asks for
@@ -181,7 +194,7 @@ const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
-export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
+export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
   canMoveDown = false, onMove, onRemove, adding = false }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
@@ -273,7 +286,7 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
             )}
             {PARTY_ROLES.map((role) => (
               <option key={role.value} value={role.value}>
-                {t(role.labelKey)}
+                {t(roleLabelKeyFor(role.value, paper))}
               </option>
             ))}
           </select>

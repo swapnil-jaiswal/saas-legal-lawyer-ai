@@ -46,6 +46,7 @@ export type NoteKind =
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
+  | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -75,6 +76,8 @@ export interface NotesBeforeDownloadInput {
   template: CourtTemplateV1 | null
   /** The records read from the draft (readLeftNotes): a note whose key and fingerprint are both held is not given. */
   left?: readonly string[]
+  /** Sections the case register holds the download for (registerBlocks redraft): the gate names them already. */
+  registerStops?: readonly string[]
 }
 
 // ---- dates as a paper writes them ---------------------------------------------------------------------------------
@@ -185,9 +188,15 @@ const writtenDates = (text: string): WrittenDate[] => {
  * A date a person typed, read as the paper writes it: the whole field, and only a whole field, gives a date. A field
  * that holds anything else gives null, so a check that needs the filing date stays quiet instead of guessing it.
  */
+// What may stand round one clear full date in a date box without changing it: "dt." or "dated" before it, one stop
+// after it, and the hyphens of 12-Mar-2020.
+const DATE_LEAD = /^(?:(?:dt\.|dtd\.|(?:dt|dtd|dated|दिनांक)(?![\p{L}\p{M}]))\s*(?::-?|-)?\s*)/iu
+const DATE_STOP = /\s*[.,;।]$/u
+const HYPHENED = /^(\d{1,2}(?:st|nd|rd|th)?)-(\p{L}[\p{L}\p{M}]*\.?)-(\d{4})$/u
+
 export const readWrittenDate = (text: string): string | null => {
   if (typeof text !== 'string') return null
-  const folded = fold(text).trim()
+  const folded = fold(text).trim().replace(DATE_LEAD, '').replace(DATE_STOP, '').replace(HYPHENED, '$1 $2 $3')
   if (folded === '') return null
   const dates = writtenDates(folded)
   if (dates.length !== 1) return null
@@ -675,7 +684,17 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
 
 // A place left to fill in the words of a drafted paragraph: a bracketed stand-in or a ruled blank. "XXX" is not read:
 // it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
-const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
+// Words a template leaves between brackets. A closed list: brackets in a quotation hold the writer's own insertions
+// ("[the Court]", "[sic]", "[blank]"), so only a label of something still to be typed is read.
+const BLANK_LABEL = [
+  String.raw`insert\b[^[\]]{0,60}`, String.raw`(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?`,
+  String.raw`(?:(?:petitioner|respondent|applicant|deponent|father|mother|husband|case|order)(?:['’]s)?\s{1,3}){1,2}(?:name|date|number|no\.?|address|age)`,
+  'number', 'age', 'tbd', String.raw`to\s+be\s+filled\b[^[\]]{0,40}`, String.raw`(?:fill\s+in|specify)\b[^[\]]{0,40}`,
+  String.raw`dd[./-]mm[./-]yyyy`, '●{1,6}', '•{1,6}',
+  String.raw`(?:(?:आदेश|याचिकाकर्ता|प्रत्यर्थी|आवेदक|पिता|पति|माता|प्रकरण|वाद)\s{1,3}(?:का|की)\s{1,3})?(?:दिनांक|तारी(?:ख\u093C?|\u0959)|तिथि|नाम|धनराशि|राशि|स्थान|पता|संख्या|क्रमांक)`,
+  String.raw`रिक्त(?:\s{1,3}स्थान)?`,
+].join('|')
+const STAND_IN_BLANK = new RegExp(String.raw`\[\s*(?:${BLANK_LABEL})\s*\]`, 'iu')
 // Three inside a word are a file name or an email address, and a rule before a figure is a number hidden on purpose.
 const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{2,}(?![\p{N}_])|(?<!_)_{2,}(?=[\u0900-\u0963\u0970-\u097F])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
 // Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
@@ -705,6 +724,18 @@ const blankNotes = (document: DocumentId, printed: readonly PrintedText[]): Draf
   })
 }
 
+// A section marked out of date still prints its old words, and the gate holds the file only for the case register:
+// that is not said twice. Redrafting or approving the section ends the mark and the note.
+const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readonly string[]): Draft[] =>
+  (definitionFor(document)?.sections ?? []).flatMap((section) => {
+    const draft = m.sections[section.key]
+    if (draft?.status !== 'stale'
+      || registerStops.includes(section.key) || !sectionHasText(m, section.key)) return []
+    const reason = draft.staleBecause ?? ''
+    const text = revisionInForce(draft)?.paragraphs.map((paragraph) => paragraph.text).join('\n') ?? ''
+    return [noteOf(document, 'section_stale', section.title, section.key, null, reason, `${reason}\n${text}`)]
+  })
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -714,6 +745,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   // The printed text of every part is built once for the whole list, not once in each reader.
   const printed = printedTexts(m, input.document, input.template)
   return [
+    ...staleNotes(m, input.document, input.registerStops ?? []),
     ...blankNotes(input.document, printed),
     ...partNotes(m, input.document, input.template),
     ...referenceNotes(m, input.document, printed),

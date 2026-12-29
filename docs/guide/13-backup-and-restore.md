@@ -32,7 +32,11 @@ Sign in on the new device, open "Backup" and go to the panel headed "Import a ba
 3. Press "Import backup". The panel names the file and asks before anything is added.
 4. Press "Yes, add these drafts", or "Cancel" to leave everything as it is.
 
-A draft that is the same on both sides is left alone. A draft with a newer save in the backup is brought up to date. A draft changed in both places is kept twice, the second time as a copy, so no work is lost.
+A draft that is the same on both sides is left alone. So is a draft with a newer save on this device. A draft with a newer save in the backup is brought up to date. A draft changed in both places is kept twice, the second time as a copy, so no work is lost.
+
+A draft you deleted after the backup was made comes back. A draft that the backup holds as deleted is removed here unless this device has a newer change to it and the panel names each one removed.
+
+The panel then says how many drafts it wrote, such as "Imported 2 drafts.". A draft left alone is not counted. "Imported 0 drafts." with "No draft on this device was changed. A newer draft here stays as it is." means the file held no newer draft.
 
 The registry defect checks and the order of law reports in the backup replace those on this device. When that changes something, a line at the top of the screen says "Your registry defect checks were taken from the backup." or "The order of law reports was taken from the backup.".
 
@@ -42,6 +46,8 @@ The messages you may see are these.
 
 - "Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.".
 - "That file is not an Arzi backup. Choose a backup file and try again.".
+- "This backup file is damaged or incomplete. The drafts on this device are unchanged. Try another copy of the backup." when the file is cut off.
+- "This backup was made by a newer version of Arzi. Update the app and try again.".
 - "The backup could not be imported. Check the file and the password.".
 - "Choose a backup file first." and "Enter the backup password.".
 - "The backup could not be prepared. Try again." when the export fails.

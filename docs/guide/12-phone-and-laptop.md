@@ -8,11 +8,15 @@ Sign in, open "Settings", then press "Connect Google Drive" under the line "Goog
 
 Google asks for permission to use a folder of its own in your Drive. Say yes to that folder only. The app asks for no other file. The drafts go into a folder Drive keeps out of your normal list, so nothing of yours is moved or shared.
 
+If Google refuses the Drive access, for example after its permission was taken away, the line "Google Drive is not connected. Drafts stay on this device until you connect." comes back with "Connect Google Drive" under it.
+
 Do this once on each device, with the same Google account.
 
 ## What sync does
 
-Every draft is copied to your Drive as it changes and the copies from your other devices come back the same way.
+A change is copied to your Drive about 20 seconds after you stop or when you leave the tab. Until then the short line says "Saved on this device, going to Drive".
+
+Changes from your other devices do not arrive by themselves in a page that is already open. They arrive when you load the page, when you press "Sync now" and when the page sends a change of its own.
 
 The Drive lines under "Settings" say where the work has got to. At the foot of "Due" and "Drafts" one short line says it too, such as "Saved to Drive" or "Saved on this device only".
 
@@ -32,7 +36,9 @@ Editing the same draft on two devices at the same time is the one case to avoid.
 
 If a draft changed elsewhere while you had it open, the app says "This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.". The older version is a draft of its own, with the words conflict copy in its title.
 
-Close a draft on one device before you open it on the other. That is enough to keep the copies apart.
+Before you move to the other device, wait for "Saved to Drive". On the other device press "Sync now" and let it finish before you open the draft. Closing the draft is not enough, because a page left open still holds the older words.
+
+A draft you delete on one device goes from the other at its next sync. A message says so only if the draft is open there. A change made there that the first device had not seen wins over the deletion.
 
 ## Two Google accounts
 

@@ -86,11 +86,11 @@ describe('the workspace words after stage 6', () => {
     }
   });
 
-  it('asks for a fact in the Brief step Facts and dates, in both languages', () => {
+  it('asks for a fact in the Brief step Check facts and dates, in both languages', () => {
     expect(UI_CATALOGUE['workspace.msg.confirm_fact_first']?.en).toBe(
-      'Confirm at least one fact in the Brief step Facts and dates first.');
+      'Confirm at least one fact in the Brief step Check facts and dates first.');
     expect(UI_CATALOGUE['workspace.msg.confirm_fact_first']?.hi).toContain('सार');
-    expect(UI_CATALOGUE['workspace.msg.confirm_fact_first']?.hi).toContain('तथ्य और तिथियाँ');
+    expect(UI_CATALOGUE['workspace.msg.confirm_fact_first']?.hi).toContain('तथ्य और तारीखें जाँचें');
   });
 
   it('sends the two gate messages to the Draft stage and Brief, with no old tab name', () => {

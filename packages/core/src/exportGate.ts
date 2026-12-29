@@ -598,7 +598,10 @@ function partyRoleRepairs(m: MatterBodyV1): string[] {
     .map((party) => `Choose a role for ${party.name.trim()}`);
 }
 
-export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => {
+/** The gate, saying also that a paper which prints a cause title has no party at all, for the verdict line. */
+export type ExportGateSaid = ExportGate & { noParty?: true };
+
+export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid => {
   const document = input.documentId ?? 'petition';
   const register = input.registerBlocks;
   // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
@@ -728,5 +731,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id)) : ITEM_ORDER;
   const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
-  return { canExport: blockedBy.length === 0, items, blockedBy };
+  const noParty = definition !== null && printsCauseTitle(definition)
+    && !realParties(input.matter.parties).some((party) => party.name.trim() !== '');
+  return { canExport: blockedBy.length === 0, items, blockedBy, ...(noParty ? { noParty } : {}) };
 };

@@ -87,6 +87,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   // What an import produced.
   imported: 'The text was imported. Read it through before you draft from it.',
   imported_old_font: 'Part of this text looks like Hindi in an old font such as Kruti Dev, which the app cannot read. Type those parts again in Unicode Hindi before you draft.',
+  imported_footnotes_left: 'The footnotes of this file were not brought in. Add what you need by hand.',
   pdf_attached_not_read: 'The PDF was not read and its file is not kept. It is added to the list of annexures; type or paste the text you need.',
   unreadable: 'That file could not be read. Try another file, or paste the text instead.',
   unsupported: 'That kind of file is not supported. Use a text file or a Word file, or paste the text.',

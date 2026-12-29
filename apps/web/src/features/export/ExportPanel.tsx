@@ -23,7 +23,7 @@ const NOTES_OPEN: NotesFraming = { blocked: false, headingInFold: false };
 const NOTES_BLOCKED: NotesFraming = { blocked: true, headingInFold: false };
 const NOTES_BLOCKED_FOLD: NotesFraming = { blocked: true, headingInFold: true };
 
-/** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
+/** The two documents a petition draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
   { value: 'petition', key: 'export_panel.document.petition' },
   { value: 'stay', key: 'export_panel.document.stay' },
@@ -115,6 +115,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginError?: boolean
   /** Stored sides outside 0.25 to 3 inches for this document: named beside the margin fields, as DocTypeExport does. */
   marginNotes?: readonly number[]
+  severalPapers?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -147,7 +148,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   onMargins,
   marginError,
   marginNotes,
+  severalPapers,
 }: ExportPanelProps & {
+  /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
+  severalPapers?: boolean
   selfChecked?: boolean
   checklist?: ReactNode
   onRepair?(target: string): void
@@ -233,7 +237,9 @@ export const ExportPanel: FC<ExportPanelProps & {
             onDocument(event.target.value as DocumentId);
           }}
         >
-          {DOCUMENT_OPTIONS.map((option) => (
+          {/* A "Stay application only" draft holds no petition: its Petition choice wrote an empty one. */}
+          {DOCUMENT_OPTIONS.filter((option) => severalPapers !== false || option.value === 'stay'
+            || option.value === documentId).map((option) => (
             <option key={option.value} value={option.value}>
               {t(option.key)}
             </option>
@@ -243,6 +249,11 @@ export const ExportPanel: FC<ExportPanelProps & {
 
       {/* The one filled button of the screen, with the receipt of the download just made. */}
       <div className="check-foot" style={pageStyle}>
+        {severalPapers === true ? (
+          <p className="check-foot__paper" style={{ ...lineStyle, fontWeight: 600 }}>
+            {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
+          </p>
+        ) : null}
         <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
         {fileTools}
         <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>

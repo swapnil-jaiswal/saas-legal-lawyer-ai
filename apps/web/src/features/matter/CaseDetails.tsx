@@ -17,6 +17,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
+import { noSuchDate } from '@arzi/core/noSuchDate';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 
@@ -190,6 +191,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
     setEditing({ field, inGroup: false });
   };
 
+  // A date no calendar holds prints under the signature as typed: the same quiet line as beside a row of the list of
+  // dates. It stops nothing.
+  const dateNote = (field: keyof CaseDetailsValue) => (field === 'date' && noSuchDate(rawOf(field))
+    ? <p role="status" className="muted" style={lineStyle}>{t('facts.date_not_in_calendar')}</p> : null);
+
   const renderField = (field: keyof CaseDetailsValue, labelKey: string, hintKey: string) => {
     const fieldId = `${id}-${field}`;
     const hintId = `${fieldId}-hint`;
@@ -225,6 +231,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
             onChange({ ...details, [field]: value });
           }}
         />
+        {dateNote(field)}
       </div>
     );
   };
@@ -267,6 +274,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
             >
               {t('stagesix_entry.change')}
             </button>
+            {dateNote(field)}
           </div>
         );
       })}

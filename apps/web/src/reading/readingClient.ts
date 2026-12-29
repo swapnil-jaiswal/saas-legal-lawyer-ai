@@ -423,7 +423,8 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   const language = args.language === 'hi' ? { language: 'hi' as const } : {}
 
   // A summary or a review sends every part in page order and then one join; a follow-up sends the one part it picked.
-  const collect = async (): Promise<{ ok: true; output: unknown; truncated: boolean; stopped?: ReadingStopped }
+  const collect = async (): Promise<{ ok: true; output: unknown; truncated: boolean; stopped?: ReadingStopped;
+      unsent?: PlaceRef[] }
     | { ok: false; outcome: RunReadingOutcome }> => {
     if (task === 'followup') {
       return once({
@@ -494,7 +495,9 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       if (!sent.ok || sent.truncated) {
         if (sent.ok || sent.cut === true) dropPending(store, docId, task, signature)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
-        return { ok: true, output: { points }, truncated: true }
+        // No further part is sent, so its pages were never read, nor were those of a cut part that gave nothing.
+        const unsent = parts.slice(sent.ok ? index + 1 : index).flat().map((page) => page.ref)
+        return { ok: true, output: { points }, truncated: true, unsent }
       }
     }
     // More than one part: the parts are joined in one call, and the joined answer is the result. A part reply is
@@ -572,7 +575,9 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   }
   // The ORIGINAL second paper, never the masked one: the reference quote is checked against its own text.
   if (refOriginal !== null) checkArgs.refDoc = refOriginal
-  const result = checkPoints(checkArgs)
+  const checked = checkPoints(checkArgs)
+  const result = answered.unsent === undefined || answered.unsent.length === 0 ? checked
+    : { ...checked, unread: [...checked.unread, ...answered.unsent].sort((a, b) => a.n - b.n) }
   if (answered.stopped !== undefined) {
     // incomplete stays set: headings of the parts never read must say so on screen, in the copied text and in Word.
     // The screen itself shows the stop notice instead of the cut-off line.

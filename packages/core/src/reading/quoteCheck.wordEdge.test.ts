@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { quoteIsOnPage } from './quoteCheck'
+
+const on = (text: string, quote: string): boolean => quoteIsOnPage(
+  { name: 'a.pdf', source: 'pdf', pages: [{ ref: { kind: 'page', n: 1 }, status: 'read', text }] },
+  { kind: 'page', n: 1 }, quote)
+
+describe('a quotation does not cut a word or a number of the page', () => {
+  it.each([
+    ['The defendant is in unlawful possession of the suit house.', 'lawful possession of the suit house'],
+    ['प्रतिवादी का मकान पर अवैध कब्जा बना हुआ है।', 'वैध कब्जा बना हुआ है'],
+    ['The claim of the plaintiff is inadmissible.', 'claim of the plaintiff is in'],
+    ['He paid a sum of Rs. 50,00,000 to the seller.', 'paid a sum of Rs. 50,00'],
+    ['He paid a sum of Rs. 2500 to the seller.', 'paid a sum of Rs. 250'],
+    ['The notice was served on 112.03.2019 as claimed.', '12.03.2019 as claimed'],
+    ['A decree for Rs. 1,25,000 was passed by the court.', '25,000 was passed by the court'],
+    ['The interest was fixed at 7.5 per cent a year.', 'the interest was fixed at 7'],
+    ['The order was passed on 12.03.2019 in his absence.', 'order was passed on 12.03'],
+  ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
+
+  it.each([
+    ['The tenant is in possession of the house.3 He has not left.', 'possession of the house'],
+    ['The tenant is in possession of the house3 and has not left.', 'possession of the house'],
+    ['The offence alleged is non-bailable in its nature.', 'bailable in its nature'],
+    ['He paid Rs. 5000, and no receipt was given to him.', 'He paid Rs. 5000'],
+    ['unlawful entry was made. The lawful entry was denied.', 'lawful entry was'],
+    ['The notice was served on 5 May 2020.3 He did not reply.', 'served on 5 May 2020'],
+    ['The notice was served on 5 May 2020\u00b2 and he did not reply.', 'served on 5 May 2020'],
+    ['The notice was served on 5 May 20203 and he did not reply.', 'served on 5 May 2020'],
+    ['It was so entered in the ledger at folio 1461.12 The clerk went on.', 'ledger at folio 1461'],
+    ['Charges under Sections 302,307 and 34 were framed.', 'Charges under Sections 302'],
+    ['An order under Order 39 Rule 1,2 was sought by him.', 'under Order 39 Rule 1'],
+    ['He came in 2019,3 plots were sold in that year.', '3 plots were sold in that year'],
+  ])('%s holds "%s"', (text, quote) => expect(on(text, quote)).toBe(true))
+})

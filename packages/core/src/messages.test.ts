@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { messageFor } from './messages'
+import { messageFor, messageIn } from './messages'
 import type { MessageKey } from './signatures45'
 
 // Typed list: adding a MessageKey to the contract without adding it here fails to compile, and so does a stray key.
@@ -18,7 +18,7 @@ const KEYS: Record<MessageKey, true> = {
   dates_unconfirmed: true, dates_not_printed: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
   register_undecided: true, register_redraft: true, register_unread: true,
-  imported: true, imported_old_font: true, pdf_attached_not_read: true, unreadable: true, unsupported: true, empty: true,
+  imported: true, imported_old_font: true, pdf_attached_not_read: true, imported_footnotes_left: true, unreadable: true, unsupported: true, empty: true,
   attached: true, not_attached: true, scanned_not_read: true, referenced_not_listed: true, listed_not_referenced: true,
   gate_blocked: true, write_failed: true, save_failed: true,
 }
@@ -33,7 +33,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(80) // + imported_old_font; + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers + dictation_piece_failed + register_undecided and register_redraft (C6b, the two case register gate items) + register_unread
+    expect(ALL.length).toBe(81) // + imported_footnotes_left; + imported_old_font; + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers + dictation_piece_failed + register_undecided and register_redraft (C6b, the two case register gate items) + register_unread
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')
@@ -83,9 +83,16 @@ describe('messageFor', () => {
   })
 
   it('import and annexure status texts are distinct within their group', () => {
-    const imports: MessageKey[] = ['imported', 'imported_old_font', 'pdf_attached_not_read', 'unreadable', 'unsupported', 'empty']
+    const imports: MessageKey[] = ['imported', 'imported_old_font', 'imported_footnotes_left', 'pdf_attached_not_read', 'unreadable', 'unsupported', 'empty']
     const statuses: MessageKey[] = ['attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed', 'listed_not_referenced']
     expect(new Set(imports.map((k) => messageFor(k))).size).toBe(imports.length)
     expect(new Set(statuses.map((k) => messageFor(k))).size).toBe(statuses.length)
   })
 })
+
+describe('one spelling for one paper in Hindi', () => {
+  it('spells the affidavit of a missing verification as the other screens do', () => {
+    expect(messageIn('hi', 'verification_missing')).toContain('शपथपत्र');
+    expect(messageIn('hi', 'verification_missing')).not.toContain('शपथ-पत्र');
+  });
+});

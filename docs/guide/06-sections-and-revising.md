@@ -35,11 +35,11 @@ Once a section has two revisions, "Earlier versions" appears. Press it and choos
 
 Press "Approve" when the section reads as you want it. The button then reads "Approved" and the section is marked as read.
 
-A section that was approved and then has to change shows a "Stale" badge with the reason beside it, such as a fact that changed. Read it again and approve it once more.
+A section that was approved and then has to change shows a "Stale" badge with the reason beside it, such as a fact that changed. Read it again and approve it once more. On the "Check and download" stage a section that is out of date gets the note "This section is out of date.".
 
 ## When the facts change
 
-A change to a fact marks the sections that lean on it as stale. The app does not rewrite them behind your back. It tells you which ones to read.
+A change to a fact marks the sections that lean on it as stale. The app does not rewrite them behind your back. It tells you which ones to read. Giving an answer marks the section that asked, and every section that leans on the answer, as out of date.
 
 ## Sending one section
 

@@ -89,3 +89,38 @@ describe('unreadRefs and describeRefs', () => {
     expect(describeRefs([{ kind: 'para', n: 3 }])).toBe('para 3')
   })
 })
+
+describe('a line that ends at a written hyphen', () => {
+  const two = (a: string, b: string): string => orderPageText([item(a, 50, 700), item(b, 50, 686)])
+
+  it('keeps the hyphen of a word written with one', () => {
+    const cases: [string, string, string][] = [
+      ['his cross-', 'examination was closed', 'his cross-examination was closed'],
+      ['Cross-', 'objections were filed', 'Cross-objections were filed'],
+      ['the sister-in-', 'law of the deceased', 'the sister-in-law of the deceased'],
+      ['the sister-', 'in-law of the deceased', 'the sister-in-law of the deceased'],
+      ['her examination-in-', 'chief', 'her examination-in-chief'],
+      ['a non-', 'bailable warrant', 'a non-bailable warrant'],
+      ['the self-', 'acquired property', 'the self-acquired property'],
+      ['the co-', 'accused was', 'the co-accused was'],
+      ['an ex-', 'parte order', 'an ex-parte order'],
+      ['under sub-', 'section (2)', 'under sub-section (2)'],
+      ['vis-a-', 'vis the State', 'vis-a-vis the State'],
+    ]
+    for (const [a, b, want] of cases) expect(two(a, b)).toBe(want)
+  })
+
+  it('still joins a word that the line really broke', () => {
+    const cases: [string, string, string][] = [
+      ['the peti-', 'tioner', 'the petitioner'],
+      ['was sub-', 'mitted', 'was submitted'],
+      ['a cross-', 'ing', 'a crossing'],
+      ['cross-exam-', 'ination', 'cross-examination'],
+      ['the sec-', 'tion', 'the section'],
+      ['was pro-', 'duced', 'was produced'],
+      ['the Mexi-', 'co accused', 'the Mexico accused'],
+      ['none-', 'theless', 'nonetheless'],
+    ]
+    for (const [a, b, want] of cases) expect(two(a, b)).toBe(want)
+  })
+})

@@ -336,6 +336,8 @@ export interface Drafting {
   /** Why "Confirm and send" cannot be pressed, in plain words, while another call runs; else null. */
   busyReason: string | null;
   error: string | null;
+  // Counts the presses refused before the preview, so that the same words twice are still shown twice.
+  refused: number;
   /**
    * A call the relay refused, in the advocate's words: what happened, that the text is safe, whether it counted and
    * what to do now. Null when the last failure was raised by the browser or nothing failed.
@@ -497,6 +499,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(0);
   // N5: the relay's refusal in the advocate's words. It is cleared by the next action that can replace it.
   const [fault, setFault] = useState<RelayFault | null>(null);
   // The call that caused the fault shown, so Try again repeats that action and no other. A Draft pressed while a call runs
@@ -653,6 +656,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // as it is. Nothing is sent in either case.
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
+      setRefused((n) => n + 1);
       setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
@@ -1092,7 +1096,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status, refused,
     statusTab, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),

@@ -86,6 +86,53 @@ const normalisedPageText = (page: object, text: string): string => {
   return normalised
 }
 
+// A passage begins and ends where a word or a number does: 'lawful possession' is not found in 'unlawful possession',
+// nor 'Rs. 50,00' in 'Rs. 50,00,000'. Footnote numbers and lists stand close to other numbers ('May 2020.3 He',
+// 'Sections 302,307'), so a stop or a comma between two numbers joins them only in a clear date or a clear amount.
+const WORD_CHAR = /[\p{L}\p{M}]/u
+const DIGIT = /\p{Nd}/u
+const YEAR_AT_END = /(?<!\p{Nd})(?:1[89]|20|१[८९]|२०)\p{Nd}{2}$/u
+const AMOUNT_AT_END = /(?:(?:rs|inr|₹|रु|रुपये)[.\s]*\p{Nd}{1,3}|(?<!\p{Nd})\p{Nd}{1,3}(?:,\p{Nd}{2,3})+)$/iu
+const GROUP_AHEAD = /^,\p{Nd}{2,3}(?!\p{Nd})/u
+const GROUP_AT_START = /^\p{Nd}{2,3},\p{Nd}{2,3}(?!\p{Nd})/u
+const DATE_CUT = /(?<!\p{Nd})\p{Nd}{1,2}(?:\.\p{Nd}{1,2})?$/u
+const DATE_AHEAD = /^\.(?:\p{Nd}{1,2}\.)?(?:1[89]|20|१[८९]|२०)\p{Nd}{2}(?!\p{Nd})/u
+const DATE_AT_START = /^\p{Nd}{1,2}\.(?:1[89]|20|१[८९]|२०)\p{Nd}{2}(?!\p{Nd})/u
+const DECIMAL_AHEAD = /^\.\p{Nd}{1,2}\s?(?:%|per\s?cent|acres?|hectares?|lakhs?|crores?|प्रतिशत|एकड़|हेक्टेयर|लाख|करोड़)/iu
+
+const cutsBefore = (text: string, at: number): boolean => {
+  const before = text.charAt(at - 1)
+  const first = text.charAt(at)
+  if (WORD_CHAR.test(before) && WORD_CHAR.test(first)) return true
+  if (!DIGIT.test(first)) return false
+  if (DIGIT.test(before)) return true
+  if (!DIGIT.test(text.charAt(at - 2))) return false
+  const ahead = text.slice(at, at + 12)
+  return (before === '.' && DATE_AT_START.test(ahead)) || (before === ',' && GROUP_AT_START.test(ahead))
+}
+
+const cutsAfter = (text: string, end: number): boolean => {
+  const last = text.charAt(end - 1)
+  const next = text.charAt(end)
+  if (WORD_CHAR.test(last) && WORD_CHAR.test(next)) return true
+  if (!DIGIT.test(last)) return false
+  const here = text.slice(Math.max(0, end - 24), end)
+  // A footnote number can stand right behind a year.
+  if (DIGIT.test(next)) return !(YEAR_AT_END.test(here) && !/^\p{Nd}{3}/u.test(text.slice(end, end + 3)))
+  const ahead = text.slice(end, end + 14)
+  return (next === ',' && AMOUNT_AT_END.test(here) && GROUP_AHEAD.test(ahead))
+    || (next === '.' && (DECIMAL_AHEAD.test(ahead) || (DATE_CUT.test(here) && DATE_AHEAD.test(ahead))))
+}
+
+/** The first place at or after `from` where `wanted` stands in `text` without cutting a word or a number; else -1. */
+const wholeAt = (text: string, wanted: string, from = 0): number => {
+  for (let at = text.indexOf(wanted, from); at !== -1; at = text.indexOf(wanted, at + 1)) {
+    // A long quote cut at the limit where it had no space to end at is not held to this at its end.
+    if (!cutsBefore(text, at) && (wanted.length === MAX_QUOTE_CHARS || !cutsAfter(text, at + wanted.length))) return at
+  }
+  return -1
+}
+
 // A page break is a word break unless a hyphen at the line end joins the word. The bodies are joined with one space
 // then, so two words on either side stay two words and a quotation that runs them together is refused. When the last
 // word has a capital and the next page starts in lower case, the page end may also have cut a name ("As" / "ha"), so
@@ -129,10 +176,10 @@ const runsOverTheEnd = (pages: readonly unknown[], n: number, wanted: string): b
   const here = pageAtRef(pages, 'page', n)
   if (next === null || here === null) return false
   return seamReadings(seamText(here.text, '').slice(0, -1), seamText('', next.text).slice(1)).some(({ joined, edge }) => {
-    let at = joined.indexOf(wanted)
+    let at = wholeAt(joined, wanted)
     while (at !== -1) {
       if (at < edge && at + wanted.length > edge) return true
-      at = joined.indexOf(wanted, at + 1)
+      at = wholeAt(joined, wanted, at + 1)
     }
     return false
   })
@@ -171,9 +218,9 @@ export const passageIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   const wanted = normaliseForMatch(quote)
   if (wanted.length < MIN_QUOTE_CHARS) return false
   if (!HAS_LETTER_OR_DIGIT.test(wanted)) return false
-  if (normalisedPageText(found.page, found.text).includes(wanted)) return true
+  if (wholeAt(normalisedPageText(found.page, found.text), wanted) !== -1) return true
   const kept = found.text.replace(HINDI_HYPHEN_AT_LINE_END, '$1')
-  if (kept !== found.text && normaliseForMatch(kept).includes(wanted)) return true
+  if (kept !== found.text && wholeAt(normaliseForMatch(kept), wanted) !== -1) return true
   // A name cut by the end of a page is hidden as its whole token on both pages, so a right quotation of it comes
   // back with the full name, which is not on either page alone. Such a passage runs over the end: it is found in the
   // body of this page and the body of the next one together, and it is never shown as a wrong quotation.
