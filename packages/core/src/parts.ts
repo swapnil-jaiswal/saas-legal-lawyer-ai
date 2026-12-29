@@ -42,7 +42,7 @@ export const partyLabel = (label: string, count: number): string => {
   const stem = label.slice(0, found.index).replace(/\s+$/, '');
   if (count === 1) return stem;
   const plural = found[1] ?? '';
-  return plural === 's' ? `${stem}s` : `${stem}${plural}`;
+  return plural === 's' ? `${/[^aeiou]y$/i.test(stem) ? `${stem.slice(0, -1)}ies` : `${stem}s`}` : `${stem}${plural}`;
 };
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
