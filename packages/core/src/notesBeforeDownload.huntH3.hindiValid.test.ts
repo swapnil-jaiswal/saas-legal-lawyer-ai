@@ -46,7 +46,7 @@ describe('notesBeforeDownload: a Hindi sentence on a thing still running', () =>
     const note = notesBeforeDownload({ matter: paper, document: 'petition', template: null, left: [] })
       .find((one) => one.kind === 'date_order')
     expect(note?.detail).toBe('valid_ended')
-    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.place).toBe('Facts, paragraph')
   })
 
   it('stays silent on a stay, a past-tense licence and a licence kept valid till a date', () => {

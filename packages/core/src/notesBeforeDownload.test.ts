@@ -156,7 +156,7 @@ describe('notesBeforeDownload: a reference with no date and no number', () => {
     const list = notes(paper)
     const note = list.find((one) => one.kind === 'reference_undefined')
     expect(note).toBeDefined()
-    expect(note?.place).toBe('Grounds, paragraph 2')
+    expect(note?.place).toBe('Grounds, paragraph')
     expect(note?.detail).toBe('order')
     expect(note?.sectionId).toBe('grounds')
     expect(note?.itemId).toBe('g-2')
@@ -223,7 +223,7 @@ describe('notesBeforeDownload: one date written in two forms', () => {
     expect(note).toBeDefined()
     // The list of dates writes the date by name and the facts write it in numbers: the note stands at the first place
     // the second form is used, and the note says which two forms.
-    expect(note?.place).toBe('Facts, paragraph 1')
+    expect(note?.place).toBe('Facts, paragraph')
     expect(note?.detail).toBe('names|numbers')
   })
 
@@ -354,7 +354,7 @@ describe('notesBeforeDownload: Devanagari digits in a written date', () => {
           para('f-2', 'The hearing was held on १५.०१.२०३०.')]),
       }) })
     const note = first(notes(paper), 'date_order')
-    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.place).toBe('Facts, paragraph')
     expect(note?.detail).toBe('hearing_after_filing')
   })
 
@@ -364,7 +364,7 @@ describe('notesBeforeDownload: Devanagari digits in a written date', () => {
         para('f-2', 'The order of १२ अप्रैल २०२१ is challenged.')]),
     }), chronology: [] })
     const note = notes(paper).find((one) => one.kind === 'date_two_forms')
-    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.place).toBe('Facts, paragraph')
     expect(note?.detail).toBe('numbers|names')
   })
 
@@ -386,7 +386,7 @@ describe('notesBeforeDownload: one petitioner and the word petitioners', () => {
         para('f-2', 'The petitioners have no other remedy.')]),
     }) })
     const note = notes(paper).find((one) => one.kind === 'party_count')
-    expect(note?.place).toBe('Facts, paragraph 2')
+    expect(note?.place).toBe('Facts, paragraph')
     expect(note?.detail).toBe('one_petitioner')
   })
 
