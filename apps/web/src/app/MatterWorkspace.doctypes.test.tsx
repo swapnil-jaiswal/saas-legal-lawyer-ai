@@ -277,9 +277,10 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     await opened();
 
     addParty(NAME_A, 'petitioner');
-    // The appeal cannot be downloaded without the three particulars its file requires: the provision it is filed
-    // under (the Questions step), the court fee on the memo of appeal (the Court step) and the annexure ticked as the
-    // impugned order or decree (the Annexures step).
+    // The appeal cannot be downloaded without the particulars its file requires: the provision it is filed
+    // under (the Questions step), the court fee on the memo of appeal (the Court step), the annexure ticked as the
+    // impugned order or decree (the Annexures step) and the date of the decree (the Brief step's date fields).
+    fireEvent.change(screen.getByLabelText('Date of the decree'), { target: { value: '2026-03-05' } });
     fireEvent.change(screen.getByLabelText('Filed under (section, order or rule, and the Act)'), {
       target: { value: 'Section 100 of the Code of Civil Procedure' },
     });
