@@ -9,6 +9,7 @@ import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -226,6 +227,9 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
 
   if (party === null) return null;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
+  // The vakalatnama is named only while the new papers are switched on; the paper is not there while they are off.
+  const particularsHintKey = readNewPapersSetting().enabled
+    ? 'parties.register.particulars_hint_new_papers' : 'parties.register.particulars_hint';
   const descriptionLabel = t('parties.register.description');
   const descriptionBoxLabel = party.name.trim() === '' ? descriptionLabel : `${party.name}: ${descriptionLabel}`;
 
@@ -301,7 +305,7 @@ export const PartySheet = ({ open, party, roleChosen, onPatch, onClose, maskCode
           <SpellingsEditor aliases={party.aliases} onChange={(aliases) => onPatch({ aliases })} />
 
           <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
-            {t('parties.register.particulars_hint')}
+            {t(particularsHintKey)}
           </span>
           {PARTICULARS.map(({ field, labelKey }) => (
             <div style={fieldStyle} key={field}>
