@@ -223,6 +223,10 @@ export const doctypeWords: UiCatalogue = {
     en: 'Court number',
     hi: 'कोर्ट नंबर', // translator: check
   },
+  'doctype.court_number_needs_court': {
+    en: 'Choose a court to add a court number',
+    hi: 'कोर्ट नंबर जोड़ने के लिए न्यायालय चुनें', // translator: check
+  },
   'doctype.question.injunction_application.suit_number': {
     en: 'Suit number and date of filing',
     hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',
