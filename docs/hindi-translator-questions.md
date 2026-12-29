@@ -61,6 +61,15 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Valuation of the appeal | Appeal particulars line under the memo of parties | अपील का मूल्यांकन | |
 | Declaration about other proceedings | Appeal particulars line under the memo of parties | अन्य कार्यवाहियों के बारे में घोषणा | |
 | Maintainability of the appeal | Appeal particulars line under the memo of parties | अपील की पोषणीयता | |
+| Is this reply being filed late? If so, why? | Question on the replication, rejoinder and rejoinder affidavit screens | क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों? | |
+| Which new facts in the reply must be answered? | Question on the replication and rejoinder screens | जवाब में किन नए तथ्यों का उत्तर देना है? | |
+| Explain or deny them. Do not start a new case here. | Guidance under the new facts question on the replication and rejoinder screens | उन्हें समझाएँ या नकारें। यहाँ नया मुकदमा शुरू न करें। | |
+| Has the court allowed this paper? Give the order and its date. | Question on the replication and rejoinder screens | क्या न्यायालय ने इस आलेख की अनुमति दी है? आदेश और उसकी तिथि लिखें। | |
+| The court's leave is needed, except to answer a set-off or counter-claim. | Guidance under the leave question on the replication and rejoinder screens | सम-दावा (set-off) या प्रति-दावे (counter-claim) का उत्तर देने के अतिरिक्त न्यायालय की अनुमति आवश्यक है। | |
+| Written statement or reply you are answering (optional) | Paste screen box label for replication and rejoinder | जिस लिखित कथन या जवाब का उत्तर दिया जा रहा है (वैकल्पिक) | |
+| Counter affidavit you are answering (optional) | Paste screen box label for the rejoinder affidavit | जिस प्रति शपथपत्र का उत्तर दिया जा रहा है (वैकल्पिक) | |
+| Paste the written statement or reply you are answering, and the bare facts as you have them. The interview follows. | Paste screen intro for replication and rejoinder | जिस लिखित कथन या जवाब का उत्तर दिया जा रहा है उसे, और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे। | |
+| Paste the counter affidavit you are answering, and the bare facts as you have them. The interview follows. | Paste screen intro for the rejoinder affidavit | जिस प्रति शपथपत्र का उत्तर दिया जा रहा है उसे, और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे। | |
 
 ## Where each word comes from in the app
 
@@ -110,6 +119,13 @@ uses none of them.
 - Appeal particulars: `APPEAL_FIELDS` in `packages/core/src/doctypes/appeals.ts`; screen Hindi is
   `doctype.field.court_fee`, `doctype.field.valuation`, `doctype.field.other_proceedings` and
   `doctype.field.maintainability` in `packages/core/src/i18n-areas/doctypes.ts`.
+- Reply questions: `packages/core/src/doctypes/pleadings.ts` and `writRejoinder.ts`; screen Hindi is
+  `doctype.question.<type>.delay`, `doctype.question.<type>.new_facts`,
+  `doctype.question.<type>.leave_of_court`, `doctype.guidance.<type>.new_facts` and
+  `doctype.guidance.<type>.leave_of_court` in `packages/core/src/i18n-areas/doctypes.ts` and
+  `writ_rejoinder.ts`. Paste screen labels and intros: proposed `facts.reply_document`,
+  `facts.counter_affidavit_document`, `facts.paste_intro_reply` and `facts.paste_intro_counter_affidavit`
+  in `packages/core/src/i18n-areas/facts.ts` (for the L1 branch that edits `PasteEntry.tsx`).
 
 ## Known issue not changed here: Hindi send preview
 

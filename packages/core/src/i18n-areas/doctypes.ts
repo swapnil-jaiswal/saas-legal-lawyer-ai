@@ -176,6 +176,38 @@ export const doctypeWords: UiCatalogue = {
     en: 'Is this reply being filed late? If so, why?',
     hi: 'क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों?',
   },
+  'doctype.question.replication.new_facts': {
+    en: 'Which new facts in the reply must be answered?',
+    hi: 'जवाब में किन नए तथ्यों का उत्तर देना है?',
+  },
+  'doctype.question.rejoinder.new_facts': {
+    en: 'Which new facts in the reply must be answered?',
+    hi: 'जवाब में किन नए तथ्यों का उत्तर देना है?',
+  },
+  'doctype.question.replication.leave_of_court': {
+    en: 'Has the court allowed this paper? Give the order and its date.',
+    hi: 'क्या न्यायालय ने इस आलेख की अनुमति दी है? आदेश और उसकी तिथि लिखें।',
+  },
+  'doctype.question.rejoinder.leave_of_court': {
+    en: 'Has the court allowed this paper? Give the order and its date.',
+    hi: 'क्या न्यायालय ने इस आलेख की अनुमति दी है? आदेश और उसकी तिथि लिखें।',
+  },
+  'doctype.guidance.replication.new_facts': {
+    en: 'Explain or deny them. Do not start a new case here.',
+    hi: 'उन्हें समझाएँ या नकारें। यहाँ नया मुकदमा शुरू न करें।',
+  },
+  'doctype.guidance.rejoinder.new_facts': {
+    en: 'Explain or deny them. Do not start a new case here.',
+    hi: 'उन्हें समझाएँ या नकारें। यहाँ नया मुकदमा शुरू न करें।',
+  },
+  'doctype.guidance.replication.leave_of_court': {
+    en: "The court's leave is needed, except to answer a set-off or counter-claim.",
+    hi: 'सम-दावा (set-off) या प्रति-दावे (counter-claim) का उत्तर देने के अतिरिक्त न्यायालय की अनुमति आवश्यक है।',
+  },
+  'doctype.guidance.rejoinder.leave_of_court': {
+    en: "The court's leave is needed, except to answer a set-off or counter-claim.",
+    hi: 'सम-दावा (set-off) या प्रति-दावे (counter-claim) का उत्तर देने के अतिरिक्त न्यायालय की अनुमति आवश्यक है।',
+  },
   'doctype.question.earlier_proceedings': {
     en: 'Earlier proceedings',
     hi: 'पूर्व कार्यवाहियाँ (Earlier proceedings)',

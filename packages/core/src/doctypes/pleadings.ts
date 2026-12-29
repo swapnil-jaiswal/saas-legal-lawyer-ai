@@ -33,6 +33,11 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = ([
     questions: [
       { key: 'reply_being_answered', label: 'Which reply this answers', interviewKey: null },
       { key: 'delay', label: 'Is this reply being filed late? If so, why?', interviewKey: 'delay' },
+      { key: 'new_facts', label: 'Which new facts in the reply must be answered?', interviewKey: null,
+        guidance: 'Explain or deny them. Do not start a new case here.' },
+      { key: 'leave_of_court', label: 'Has the court allowed this paper? Give the order and its date.',
+        interviewKey: null,
+        guidance: "The court's leave is needed, except to answer a set-off or counter-claim." },
     ],
     dateFields: [
       { key: 'reply_served_date', label: 'Date the reply was served', required: true },
@@ -65,6 +70,11 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = ([
     questions: [
       { key: 'reply_being_answered', label: 'Which reply this answers', interviewKey: null },
       { key: 'delay', label: 'Is this reply being filed late? If so, why?', interviewKey: 'delay' },
+      { key: 'new_facts', label: 'Which new facts in the reply must be answered?', interviewKey: null,
+        guidance: 'Explain or deny them. Do not start a new case here.' },
+      { key: 'leave_of_court', label: 'Has the court allowed this paper? Give the order and its date.',
+        interviewKey: null,
+        guidance: "The court's leave is needed, except to answer a set-off or counter-claim." },
     ],
     dateFields: [
       { key: 'reply_served_date', label: 'Date the reply was served', required: true },
