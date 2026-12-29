@@ -49,13 +49,12 @@ test('shows each day, keeps the typed dates and makes the calendar file', async 
   await box(page).screenshot({ path: `${SHOTS}/1-empty.png` });
 
   await fill(page);
-  // Received 24 November: 15 days end 9 December, a complaint from 10 December to 10 January 2027, a Sunday.
+  // Received 24 November: 15 days end 9 December, a complaint from 10 December to 9 January 2027 (earlier than one month).
   await expect(row(page, 'present').locator('time')).toHaveText('1 January 2027');
   await expect(row(page, 'notice').locator('time')).toHaveText('21 November 2026');
   await expect(row(page, 'pay').locator('time')).toHaveText('9 December 2026');
   await expect(row(page, 'complaint_from').locator('time')).toHaveText('10 December 2026');
-  await expect(row(page, 'complaint_by').locator('time')).toHaveText('10 January 2027');
-  await expect(row(page, 'complaint_by')).toContainText(en('cheque.sunday'));
+  await expect(row(page, 'complaint_by').locator('time')).toHaveText('9 January 2027');
   await row(page, 'complaint_by').locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(row(page, 'complaint_by').locator('details')).toHaveAttribute('open', '');
@@ -64,7 +63,7 @@ test('shows each day, keeps the typed dates and makes the calendar file', async 
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: en('cheque.calendar') }).click();
   const file = await readFile(await (await download).path(), 'utf8');
-  expect([...file.matchAll(/DTSTART;VALUE=DATE:(\d+)/g)].map((m) => m[1])).toEqual(['20270107', '20270110']);
+  expect([...file.matchAll(/DTSTART;VALUE=DATE:(\d+)/g)].map((m) => m[1])).toEqual(['20270106', '20270109']);
   await expect(box(page).getByRole('status')).toHaveText(en('cheque.calendar_saved'));
 
   // A receipt before the notice shows no day at all.
@@ -79,7 +78,7 @@ test('shows each day, keeps the typed dates and makes the calendar file', async 
   await reopenDraft(page, TITLE);
   await openStep(page, en('stagesix_brief.step.court'));
   await expect(page.getByLabel(en('cheque.label.notice_received_date'))).toHaveValue('2026-11-24');
-  await expect(row(page, 'complaint_by').locator('time')).toHaveText('10 January 2027');
+  await expect(row(page, 'complaint_by').locator('time')).toHaveText('9 January 2027');
   expect(errors).toEqual([]);
 });
 
@@ -101,7 +100,7 @@ test('fits a phone, and speaks Hindi', async ({ page }) => {
   await openStep(page, hi('stagesix_brief.step.court'));
   const hindi = page.getByRole('region', { name: hi('cheque.heading') });
   await expect(hindi).toBeVisible();
-  await expect(hindi).toContainText('10 जनवरी 2027');
+  await expect(hindi).toContainText('9 जनवरी 2027');
   await expectNoHorizontalScroll(page, 375, 'cheque dates in Hindi');
   await hindi.screenshot({ path: `${SHOTS}/4-phone-hindi.png` });
 });
@@ -140,10 +139,10 @@ test('a notice dated before the return memo holds the days until it is corrected
   await page.getByLabel(en('doctype.date.notice_date')).fill('2026-11-12');
   await expect(box(page).getByText(en('cheque.problem.before_earlier_step', {
     field: en('cheque.field.notice_date'), than: en('cheque.field.return_memo_date') }))).toHaveCount(0);
-  // Received 28 November: 15 days end 13 December, a complaint from 14 December to 14 January 2027.
+  // Received 28 November: 15 days end 13 December, a complaint from 14 December to 13 January 2027.
   await expect(row(page, 'pay').locator('time')).toHaveText('13 December 2026');
   await expect(row(page, 'complaint_from').locator('time')).toHaveText('14 December 2026');
-  await expect(row(page, 'complaint_by').locator('time')).toHaveText('14 January 2027');
+  await expect(row(page, 'complaint_by').locator('time')).toHaveText('13 January 2027');
 
   const back = page.waitForEvent('download');
   await page.getByRole('button', { name: en('cheque.calendar') }).click();
@@ -153,7 +152,7 @@ test('a notice dated before the return memo holds the days until it is corrected
   // The pay day, 13 December, is already past, so only the complaint's last day comes into the file.
   expect(unfolded).toContain(en('cheque.step.complaint_by'));
   expect(unfolded).not.toContain(en('cheque.step.pay'));
-  expect([...file.matchAll(/DTSTART;VALUE=DATE:(\d+)/g)].map((m) => m[1])).toContain('20270114');
+  expect([...file.matchAll(/DTSTART;VALUE=DATE:(\d+)/g)].map((m) => m[1])).toContain('20270113');
 });
 
 test('another document type has no such box', async ({ page }) => {
