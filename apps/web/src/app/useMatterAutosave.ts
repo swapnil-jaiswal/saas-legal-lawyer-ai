@@ -678,7 +678,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (sameBody(snapshot, base.body)) continue;
 
         const bumped = bumpVersion(base.meta, deviceId, now());
-        const savedMeta = onSaveMeta === undefined ? bumped : onSaveMeta(bumped, snapshot);
+        const savedMeta = onSaveMeta === undefined ? bumped : onSaveMeta(bumped, matterRef.current);
         const meta = snapshot.applicationSides === 'applicant' ? { ...savedMeta, applicationSides: 'applicant' as const } : savedMeta;
         const next = markDiarySave(base, { ...base, meta, body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
