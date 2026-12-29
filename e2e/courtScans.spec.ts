@@ -224,7 +224,7 @@ test.describe('prepare scans for filing', () => {
     await addFiles(page);
     // Grey is every page's default. The clean scans are chosen black and white; the photo stays grey.
     await page.getByRole('button', { name: en('scans.all_bw') }).click();
-    await page.getByTestId('scan-page').first().getByLabel(en('scans.colour_grey')).check();
+    await page.getByTestId('scan-page').first().getByRole('radio', { name: en('scans.colour_grey') }).check();
     await check(page, 1280, 'the pages', 'laptop-2-pages');
     await page.getByLabel(en('scans.limit')).fill('20');
     await page.getByRole('button', { name: en('scans.make') }).click();
