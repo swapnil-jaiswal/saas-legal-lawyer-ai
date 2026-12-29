@@ -425,7 +425,15 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
       }
       const statement = t.parts.noEarlierPetition;
-      if (choice === 'none_filed') return done(block(spec, statement === undefined ? [] : lines(statement)));
+      if (choice === 'none_filed') {
+        // One petitioner is "the petitioner", not "the petitioners". The template line is the court's wording and is
+        // not edited: the word is put right as it prints, in English only (a Hindi draft prints the line as it stands).
+        const said = statement === undefined ? [] : lines(statement);
+        const sole = !hindiDraft && register.petitioners.filter((p) => p.name.trim() !== '').length === 1;
+        const fixed = sole ? said.map((p) => ({ ...p, runs: p.runs.map((run) =>
+          ({ ...run, text: run.text.replace(/\bpetitioners\b/g, 'petitioner') })) })) : said;
+        return done(block(spec, fixed));
+      }
       return done([]);
     }
 
