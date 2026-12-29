@@ -88,6 +88,19 @@ export const CalendarFilePanel = ({
   const [said, setSaid] = useState<'saved' | 'choose_one' | null>(null);
 
   const ticked = (item: CalendarDateItem): boolean => moved[keyOf(item)] ?? item.date >= today;
+  // Several untitled drafts read alike; each gets a numbered name so the date rows tell them apart.
+  const untitled = (item: CalendarPanelCase): boolean => {
+    const name = (item.namedReference ?? '').trim();
+    return name === '' || name === 'Untitled draft';
+  };
+  const untitledIds = cases.filter(untitled).map((item) => item.id);
+  const nameOf = (item: CalendarPanelCase): string => {
+    const name = (item.namedReference ?? '').trim() || item.reference;
+    if (!untitled(item)) return name;
+    return untitledIds.length > 1
+      ? say('calendar.untitled_draft_number', { number: untitledIds.indexOf(item.id) + 1 })
+      : say('calendar.untitled_draft');
+  };
   // The choice is offered wherever there is something to show with it: a party name, or a title that differs from
   // the neutral reference of the file.
   const canChoose = (item: CalendarPanelCase): boolean =>
@@ -208,7 +221,7 @@ export const CalendarFilePanel = ({
             const box = `${id}-date-${index}`;
             // Among several drafts a date alone names none, so the screen says whose it is. The file is not changed.
             const owner = cases.length > 1 ? cases.find((one) => one.id === item.caseId) : undefined;
-            const whose = owner === undefined ? '' : ` — ${(owner.namedReference ?? '').trim() || owner.reference}`;
+            const whose = owner === undefined ? '' : ` — ${nameOf(owner)}`;
             return (
               <label key={key} style={choiceRow} htmlFor={box}>
                 <input

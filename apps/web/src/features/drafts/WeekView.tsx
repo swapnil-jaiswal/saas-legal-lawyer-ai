@@ -43,9 +43,9 @@ const emptyStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px
 // The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
 type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
 
-const Row = ({ t, row, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; onOpen: OpenDraft }) => (
+const Row = ({ t, row, name, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; name?: string; onOpen: OpenDraft }) => (
   <li style={itemStyle}>
-    <button type="button" className="title-link week-title-button" style={titleButtonStyle} onClick={(event) => onOpen(row.meta.id, event.currentTarget)}>
+    <button type="button" className="title-link week-title-button" style={titleButtonStyle} aria-label={name} onClick={(event) => onOpen(row.meta.id, event.currentTarget)}>
       {row.meta.title}
     </button>
     {row.meta.urgent ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.urgent')}</span> : null}
@@ -64,11 +64,13 @@ const DaySection = ({
   t,
   label,
   rows,
+  names,
   onOpen,
 }: {
   t: WeekViewProps['t'];
   label: string;
   rows: TrackerRow[];
+  names: ReadonlyMap<string, string>;
   onOpen: OpenDraft;
 }) => (
   <section aria-label={label} style={sectionStyle}>
@@ -81,15 +83,33 @@ const DaySection = ({
     ) : (
       <ul className="row-list" style={listStyle}>
         {rows.map((row) => (
-          <Row key={row.meta.id} t={t} row={row} onOpen={onOpen} />
+          <Row key={row.meta.id} t={t} row={row} name={names.get(row.meta.id)} onOpen={onOpen} />
         ))}
       </ul>
     )}
   </section>
 );
 
+// A stored title that only says the draft is unnamed, or no title at all, reads alike across several drafts.
+const UNTITLED = 'Untitled draft';
+const isUntitled = (title: string): boolean => {
+  const trimmed = title.trim();
+  return trimmed === '' || trimmed === UNTITLED;
+};
+
 export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { onOpen: OpenDraft }) => {
   const empty = week.overdue.length === 0 && week.days.every((day) => day.rows.length === 0);
+  // One number for each untitled draft across the week, so a row on two days keeps the same name.
+  const untitledIds: string[] = [];
+  for (const row of [...week.overdue, ...week.days.flatMap((day) => day.rows)]) {
+    if (isUntitled(row.meta.title) && !untitledIds.includes(row.meta.id)) untitledIds.push(row.meta.id);
+  }
+  const names = new Map<string, string>();
+  for (const id of untitledIds) {
+    names.set(id, untitledIds.length > 1
+      ? t('tracker.untitled_draft_number', { number: untitledIds.indexOf(id) + 1 })
+      : t('tracker.untitled_draft'));
+  }
   return (
   <div className="week-view" style={pageStyle}>
     <h2 className="section-title" style={titleStyle}>{t('tracker.this_week')}</h2>
@@ -107,7 +127,7 @@ export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { 
         </h4>
         <ul className="row-list" style={listStyle}>
           {week.overdue.map((row) => (
-            <Row key={row.meta.id} t={t} row={row} onOpen={onOpen} />
+            <Row key={row.meta.id} t={t} row={row} name={names.get(row.meta.id)} onOpen={onOpen} />
           ))}
         </ul>
       </section>
@@ -119,6 +139,7 @@ export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { 
         t={t}
         label={`${t(`tracker.weekday.${WEEKDAYS[index] ?? 'mon'}`)} ${day.date}`}
         rows={day.rows}
+        names={names}
         onOpen={onOpen}
       />
     ))}
