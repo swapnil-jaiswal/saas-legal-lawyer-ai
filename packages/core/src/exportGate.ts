@@ -26,7 +26,7 @@ import { caseNumberFor } from './caseNumber';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
-import { docAnswerOf } from './docAnswers';
+import { docAnswerOf, questionShown } from './docAnswers';
 import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
@@ -459,8 +459,7 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
   if (definition === null) return [];
   return definition.questions
     .filter((question) => question.required === true)
-    .filter((question) => question.showWhen === undefined
-      || docAnswerOf(m.docAnswers, question.showWhen.question) === question.showWhen.answer)
+    .filter((question) => questionShown(question, m.docAnswers))
     .filter((question) => {
       const value = docAnswerOf(m.docAnswers, question.key);
       if (question.kind === 'yes_no') return value !== true && value !== false;

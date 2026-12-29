@@ -235,10 +235,12 @@ describe('title variants from answers', () => {
 describe('answers to a question whose condition is not met', () => {
   const definition = definitionFor('injunction_application')!
   const reasonsLabel = 'Reasons for not giving notice before seeking an ex parte order'
+  const filedUnderLine = { question: 'Filed under (section, order or rule, and the Act)',
+    answer: 'Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908' }
 
   it('leaves the dependent answer out when the controlling answer is No or cleared', () => {
     const no = docAnswerLines(definition, { ex_parte_ad_interim: false, ex_parte_reasons: 'Invented stale reasons.' })
-    expect(no).toEqual([{ question: 'Is an ex parte ad interim order sought?', answer: 'No' }])
+    expect(no).toEqual([filedUnderLine, { question: 'Is an ex parte ad interim order sought?', answer: 'No' }])
     const cleared = docAnswerLines(definition, { ex_parte_reasons: 'Invented stale reasons.' })
     expect(cleared.map((line) => line.question)).not.toContain(reasonsLabel)
   })
@@ -246,6 +248,7 @@ describe('answers to a question whose condition is not met', () => {
   it('keeps the dependent answer while the controlling answer is Yes', () => {
     expect(docAnswerLines(definition, { ex_parte_ad_interim: true, ex_parte_reasons: 'Invented reasons.' }))
       .toEqual([
+        filedUnderLine,
         { question: 'Is an ex parte ad interim order sought?', answer: 'Yes' },
         { question: reasonsLabel, answer: 'Invented reasons.' },
       ])

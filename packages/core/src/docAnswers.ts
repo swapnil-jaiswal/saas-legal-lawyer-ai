@@ -100,6 +100,10 @@ export const docAnswerScreenLine = (definition: DocTypeDefinition | null,
   return { question: label, answer: screenCatalogueWord(answerKey, language, line.answer) };
 };
 
+/** True when a question's own condition holds, or when it has none: an answer to a question that is not shown is no answer. */
+export const questionShown = (question: DocQuestion, answers: DocAnswers | undefined): boolean =>
+  question.showWhen === undefined || docAnswerOf(answers, question.showWhen.question) === question.showWhen.answer;
+
 /** The first title variant whose yes/no question is answered with its own answer, or null when none is selected. */
 export const matchingTitleVariant = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): DocTitleVariant | null => {
@@ -132,6 +136,7 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): { question: string; answer: string }[] => {
   const lines: { question: string; answer: string }[] = [];
   for (const question of definition.questions ?? []) {
+    if (!questionShown(question, answers)) continue;
     const value = docSentAnswerOf(question, answers);
     if (value === undefined) continue;
     const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
@@ -153,7 +158,7 @@ export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAn
   interview: readonly { key: string; answer: string }[] = []): string[] => {
   const out = interview.map((entry) => entry.answer).filter((answer) => answer.trim() !== '');
   for (const question of definition.questions ?? []) {
-    if (question.kind === 'yes_no') continue;
+    if (question.kind === 'yes_no' || !questionShown(question, answers)) continue;
     const value = docAnswerOf(answers, question.key);
     if (typeof value === 'string' && value.trim() !== '') out.push(value);
   }
