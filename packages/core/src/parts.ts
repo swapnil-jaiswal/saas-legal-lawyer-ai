@@ -181,7 +181,7 @@ function deponentCapacity(m: MatterBodyV1, printedName: string | null | undefine
   if (typeof printedName !== 'string' || entry.name.trim() !== printedName.trim()) return null;
   const capacity = entry.signingAs as SigningCapacity;
   const word = (lang: 'en' | 'hi'): string => translate(lang, CAPACITY_KEY[capacity]);
-  const forName = capacity === 'guardian' ? (entry.signingFor ?? '').trim() : '';
+  const forName = capacity === 'guardian' || capacity === 'next_friend' ? (entry.signingFor ?? '').trim() : '';
   if (forName === '') return { phrase: (lang) => word(lang) };
   return {
     phrase: (lang) => {
