@@ -241,6 +241,21 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
     expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(false)
   })
 
+  it('a stay or interim paper with a cleared Filed under box ignores an older blank answer', () => {
+    for (const id of ['stay', 'interim_order_application'] as const) {
+      const m = filled(def(id), {
+        docAnswers: { filed_under: '' },
+        interview: [{ key: 'filed_under', answer: 'Order I Rule __ CPC', notApplicable: false, answeredAt: NOW }],
+      })
+      const g = gateOf(m, id)
+      expect(gateItem(g, 'filed_under_missing')?.status, id).toBe('pass')
+      expect(g.blockedBy, id).not.toContain('filed_under_missing')
+      const doc = build(m, id)
+      expect(parasOf(doc).some((p) => textOf(p).startsWith('UNDER ')), id).toBe(false)
+      expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), id).toBe(false)
+    }
+  })
+
   it('a stay application with a Filed under value prints it and passes the gate', () => {
     const answer = 'Section 151 of the Invented Code of Civil Procedure'
     for (const over of [
