@@ -498,6 +498,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // is not in the notice.
   const printsAdvocate = holdsPart('advocate_block');
   const printsVerification = holdsPart('verification_block');
+  const notice = definition?.family === 'notice';
   // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES and
   // SHARED_OPENING in buildDocument) prints it. The verification's closing signature alone does not name anyone.
   const printsAffidavitOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id));
@@ -509,7 +510,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
         return templatePrintsCaseDetail(m, document, template, field);
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
       case 'deponent': return printsAffidavitOpening;
-      case 'place': case 'date': return printsAdvocate || printsVerification;
+      case 'date': return notice ? false : printsAdvocate || printsVerification;
+      case 'place': return printsAdvocate || printsVerification;
       default: return false;
     }
   };
@@ -578,6 +580,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
 
   for (const { field, label } of DETAIL_LABELS) {
+    // A notice prints its one date at the head (noticePrintedTexts) and never the signature date box, so no date
+    // typed in the case details is printed text of a notice.
+    if (notice && field === 'date') continue;
     if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
     const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     if (typeof value === 'string' && hasVisibleText(value)) {
@@ -586,7 +591,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // A paper date the file prints on its date line is text of the file, in the same form the builder writes it.
-  const paperDate = definition === null ? null : requiredPaperDate(m, definition);
+  const paperDate = definition === null || definition.family === 'notice' ? null : requiredPaperDate(m, definition);
   if (paperDate?.text !== null && paperDate?.text !== undefined) {
     out.push({ place: 'Advocate block, date line', section: 'Case details', text: paperDate.text,
       sectionId: 'advocate_block', itemId: paperDate.key, checked: false });
