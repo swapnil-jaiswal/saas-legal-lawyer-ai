@@ -4,8 +4,9 @@ import type { PartContext } from './export';
 import type { DocTypeDefinition } from './doctype';
 import type { MatterBodyV1 } from './matter';
 import { BLANK_DETAIL } from './parts';
-import { causeSideLabelsFor } from './causeLabels';
-import { printLanguageOf } from './hindiPrint';
+import { causeSideLabelsFor, type CauseSideLabels } from './causeLabels';
+import { printLanguageOf, sameEnglishLabel } from './hindiPrint';
+import { translate } from './i18n';
 import { hasVisibleText } from './visibleText';
 import { docAnswerOf } from './docAnswers';
 import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
@@ -31,6 +32,19 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
     answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
   const language = printLanguageOf(m);
   const hindiDraft = language === 'hi';
+  // A pleading's own Plaintiff and Defendant have no paper word in the catalogue yet, so a Hindi draft takes their
+  // Hindi side words from the screen's side-word entries, keeping the court format's ellipsis and plural bracket.
+  const hindiPleadingLabels = (labels: CauseSideLabels): CauseSideLabels => {
+    const convert = (label: string): string => {
+      const word = sameEnglishLabel(label, 'Plaintiff') ? translate('hi', 'parties.shown.plaintiff')
+        : sameEnglishLabel(label, 'Defendant') ? translate('hi', 'parties.shown.defendant') : undefined;
+      if (word === undefined) return label;
+      return label.replace(/Plaintiff|Defendant/i, word).replace(/\(s\)/i, '(गण)');
+    };
+    return { petitioner: convert(labels.petitioner), respondent: convert(labels.respondent),
+      proforma: labels.proforma === undefined
+        ? `\u2026${translate('hi', 'parties.role.proforma_respondent')}(गण)` : convert(labels.proforma) };
+  };
   const definitionPartyLabels = {
     petitioner: labelForRole('petitioner') ?? '',
     respondent: labelForRole('respondent') ?? '',
@@ -47,7 +61,8 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   // cause-title questions and for a notice, whose sender and addressee labels are its own. An appeal, a bail
   // application and the five general applications print their own side pair; an excluded application keeps the
   // template's Petitioner and Respondent in both languages.
-  const partyLabels = causeLabels !== undefined ? causeLabels
+  const partyLabels = causeLabels !== undefined
+    ? (hindiDraft && definition.family === 'pleading' ? hindiPleadingLabels(causeLabels) : causeLabels)
     : hindiDraft
       ? (followsMainPetition ? undefined
         : (definition.parties.length > 0 ? definitionPartyLabels : undefined))

@@ -129,12 +129,22 @@ describe('cause-title side labels', () => {
       expect(en, id).toContain('Defendant');
       expect(en, id).not.toContain('…Petitioner(s)');
       expect(en, id).not.toContain('…Respondent(s)');
+    }
+    const replicationEn = causeTexts(build(matter('replication', 'en'), 'replication'));
+    expect(replicationEn).toContain('…Plaintiff(s)');
+    expect(replicationEn).toContain('…Defendant(s)');
+    for (const id of ['injunction_application', 'evidence_affidavit']) {
       const hi = causeTexts(build(matter(id, 'hi',
         { docAnswers: { court: 'काल्पनिक न्यायालय', suit_number: 'काल्पनिक वाद १' } }), id));
       expect(hi, id).toContain('वादी');
       expect(hi, id).toContain('प्रतिवादी');
       expect(hi.join('\n'), id).not.toMatch(/Plaintiff|Defendant|अपीलार्थी|याचिकाकर्ता/);
     }
+    const replicationHi = causeTexts(build(matter('replication', 'hi'), 'replication'));
+    expect(replicationHi).toContain('…वादी(गण)');
+    expect(replicationHi).toContain('…प्रतिवादी(गण)');
+    expect(replicationHi.join('\n')).not.toContain('Plaintiff');
+    expect(replicationHi.join('\n')).not.toContain('Defendant');
   });
 
   it('names a notice sender by the typed label and the other side Addressee', () => {
