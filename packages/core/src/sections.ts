@@ -14,6 +14,7 @@ import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 import { paragraphPrints } from './paragraphPrints'
+import { chronologyHoldsSomething } from './printedTexts'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -75,7 +76,8 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
       : { name: p.name, role: p.role, description: p.description })),
     facts: confirmedFactsOf(m).map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
-    chronology: m.chronology.filter((c) => c.status === 'confirmed')
+    // A row the advocate left blank holds nothing: it prints nothing, is not sent and is not counted.
+    chronology: m.chronology.filter((c) => c.status === 'confirmed' && chronologyHoldsSomething(c))
       // A date chosen only in the calendar travels as it is stored, like the order's date below: the list of dates
       // prints it, so the draft is told it too.
       .map((c) => ({ id: c.id, dateText: hasVisibleText(c.dateText) ? c.dateText : c.date ?? '', event: c.event,

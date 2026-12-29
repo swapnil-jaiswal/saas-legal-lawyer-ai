@@ -12,6 +12,8 @@ import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core
 import { contradictionIn } from '../../i18n/contradictions';
 import { readWrittenDate } from '@arzi/core/notesBeforeDownload';
 import { noSuchDate } from '@arzi/core/noSuchDate';
+import { chronologyHoldsSomething } from '@arzi/core/printedTexts';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -172,13 +174,15 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   }, [focusMark]);
 
   // The count of facts confirmed, in one line above the list. One fact is said in words, not counted; a screen with
-  // no fact at all has nothing to count, and the words that say the list is empty stand there already.
-  const confirmedFacts = facts.filter((fact) => fact.status === 'confirmed').length;
-  const countLine = facts.length === 0
+  // no fact at all has nothing to count, and the words that say the list is empty stand there already. A blank row
+  // holds nothing, so it is not counted, as the request builder does not count or send it.
+  const countedFacts = facts.filter((fact) => hasVisibleText(fact.text));
+  const confirmedFacts = countedFacts.filter((fact) => fact.status === 'confirmed').length;
+  const countLine = countedFacts.length === 0
     ? null
-    : facts.length === 1
+    : countedFacts.length === 1
       ? t(confirmedFacts === 1 ? 'facts.count_one_confirmed' : 'facts.count_one_unconfirmed')
-      : t('facts.count', { confirmed: confirmedFacts, total: facts.length });
+      : t('facts.count', { confirmed: confirmedFacts, total: countedFacts.length });
 
   /** A contradiction marks a row only when it names both the section and the row id. */
   const marksFor = (section: SectionId, id: string): Contradiction[] =>
@@ -303,9 +307,10 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
 
   // One press confirms every row still open. A row is left out when it is doubtful (a model row with no word it could
   // show, or a date whose written and chosen days differ) or in conflict (a contradiction marks it), and the count of
-  // rows left is named beside the button. The whole press is undone in one press: only the rows it confirmed go back.
-  const openFacts = facts.filter((fact) => fact.status === 'proposed');
-  const openDates = chronology.filter((entry) => entry.status === 'proposed');
+  // rows left is named beside the button. A blank row holds nothing, so it is neither counted nor confirmed. The
+  // whole press is undone in one press: only the rows it confirmed go back.
+  const openFacts = facts.filter((fact) => fact.status === 'proposed' && hasVisibleText(fact.text));
+  const openDates = chronology.filter((entry) => entry.status === 'proposed' && chronologyHoldsSomething(entry));
   const bulkFactIds = openFacts.filter((fact) => !heldFact(fact)).map((fact) => fact.id);
   const bulkDateIds = openDates.filter((entry) => !heldDate(entry)).map((entry) => entry.id);
   const bulkCount = bulkFactIds.length + bulkDateIds.length;
