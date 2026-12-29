@@ -74,9 +74,11 @@ export const wrongNames = (before: readonly Party[], now: readonly Party[], side
     const side = sides ? sideOf(party) : null;
     return namesOf(party).flatMap(({ full, head }) => {
       // "Secretary, Ministry of ..." is the same office only with the same ministry; a place or a detail added after a
-      // comma, or taken off, is no change only on the party that held the name, never on another that holds the head.
+      // comma to a name that stood alone is no change on any party, but a detail taken off is no change only on the
+      // party that held the name, never on another party that holds the head alone.
       const sameName = (one: string, other: Spelling): boolean => nameKey(other.full) === nameKey(full)
-        || (one === party.id && nameKey(other.head) === nameKey(head) && (other.full === other.head || full === head));
+        || ((one === party.id || full === head) && nameKey(other.head) === nameKey(head)
+          && (other.full === other.head || full === head));
       const whole = wholeName(full);
       const right = carried.some((one) => (side === null || one.side === null || one.side === side)
         && one.names.some((other) => sameName(one.id, other) || (one.id === party.id && whole !== null
