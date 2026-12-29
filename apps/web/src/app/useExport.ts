@@ -32,6 +32,7 @@ import { useMessage, useT } from '../i18n/language';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import { exportFileName } from '../export/download';
+import { caseNumberFor } from '@arzi/core/caseNumber';
 import { indiaDay } from '../features/export/indiaDay';
 import { runExport } from '../export/runExport';
 import { browserDownload, createExportDeps } from './exportDeps';
@@ -313,7 +314,7 @@ export const useExport = (o: ExportOptions): ExportState => {
           place: details.place ?? null,
           // The date is free text the advocate types, so it is read from the case details rather than as an ISO date.
           date: null,
-          caseNumber: details.caseNumber ?? null,
+          caseNumber: caseNumberFor(matter, documentId) || null,
           deponent: details.deponent ?? deponent,
         },
         now: at,

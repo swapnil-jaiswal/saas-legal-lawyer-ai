@@ -10,6 +10,7 @@ import type { CalendarPanelCase } from './CalendarFilePanel';
 import { safeCourtName } from './caseReference';
 import type { T } from '../../contractNext';
 import { neutralCaseReference } from './draftsCalendar';
+import { calendarCaseNumberOf } from '@arzi/core/caseNumber';
 
 /**
  * The diary as the calendar reads it when the stored record has moved on: entry by entry and field by field. The base
@@ -103,7 +104,7 @@ const partyNamesOf = (matter: MatterBodyV1): string[] =>
 /** One case for the open draft: safe by default, with the free title and party names only if the advocate chooses. */
 export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, t?: T): CalendarPanelCase[] => {
   const partyNames = partyNamesOf(matter);
-  const caseNumber = (matter.caseDetails?.caseNumber ?? '').trim();
+  const caseNumber = calendarCaseNumberOf(matter, meta.docType || matter.docTypeId || 'petition').trim();
   const rawCourt = (matter.caseDetails?.court ?? '').trim() || (meta.court ?? '').trim();
   const court = safeCourtName(rawCourt, { partyNames, title: meta.title });
   const docType = meta.docType || matter.docTypeId || 'petition';

@@ -44,7 +44,12 @@ describe('runReading', () => {
   it('stops at a refusal and passes its code on', async () => {
     const t: ReadingTransport = { post: vi.fn(async () => ({ ok: false as const, status: 429, code: 'quota_exceeded', message: 'm' })) }
     expect(await runReading({ ...base, task: 'summary' }, { transport: t, approve: async () => true }))
-      .toEqual({ ok: false, stage: 'refused', code: 'quota_exceeded', message: 'm' })
+      .toEqual({ ok: false, stage: 'refused', code: 'quota_exceeded', message: 'm', asked: 'summary' })
+  })
+  it('marks a refused follow-up with what was asked, so the screen can tell it from a spent month', async () => {
+    const t: ReadingTransport = { post: vi.fn(async () => ({ ok: false as const, status: 429, code: 'quota_exceeded', message: 'm' })) }
+    expect(await runReading({ ...base, task: 'followup', question: `Did ${NAME} pay?` }, { transport: t, approve: async () => true }))
+      .toMatchObject({ ok: false, stage: 'refused', code: 'quota_exceeded', asked: 'followup' })
   })
   it('a follow-up sends the question masked and the same docId', async () => {
     const { t, sent } = transport({ points: [] })

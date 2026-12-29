@@ -5,6 +5,7 @@ describe('noSuchDate', () => {
   it('speaks of a full date no calendar holds, in the forms an advocate writes', () => {
     for (const text of ['31.02.2020', '29/02/2021', '31-04-2019', '2020-02-30', '31 February 2020', '31st Feb., 2020',
       'February 30, 2020', '31-Sep-2020', '३१.०२.२०२०', '३१ फरवरी २०२०', '३१ फ़रवरी सन् २०२०', '31.02.2020.',
+      '31 फरवरी ईसवी 2020', '31 फरवरी ईस्वी सन् 2020',
       ' 31.02.2020\u00a0', '31\u00a0February\u00a02020', '00.05.2020', '32.01.2020', '31.13.2020']) {
       expect(noSuchDate(text), text).toBe(true);
     }

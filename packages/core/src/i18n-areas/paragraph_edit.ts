@@ -55,7 +55,7 @@ export const paragraphEditWords: UiCatalogue = {
   'paragraph_edit.ask_heading': { en: 'This section holds your own words', hi: 'इस खंड में आपके अपने शब्द हैं' },
   'paragraph_edit.ask_body': {
     en: 'A new draft by the model will replace the paragraphs you wrote. Do you want to go ahead?',
-    hi: 'मॉडल का नया मसौदा आपके लिखे अनुच्छेदों को बदल देगा। क्या आप आगे बढ़ना चाहते हैं?',
+    hi: 'मॉडल का नया मसौदा आपके लिखे अनुच्छेदों को बदल देगा। क्या आप आगे बढ़ना चाहें?',
   },
   'paragraph_edit.ask_go': { en: 'Go ahead', hi: 'आगे बढ़ें' },
   'paragraph_edit.ask_stay': { en: 'Keep my words', hi: 'मेरे शब्द रहने दें' },

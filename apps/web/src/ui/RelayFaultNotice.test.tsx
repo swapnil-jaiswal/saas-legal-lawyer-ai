@@ -79,7 +79,7 @@ describe('RelayFaultNotice', () => {
   it('reads the Indian Kanoon cap in that route\'s own words', () => {
     render(<RelayFaultNotice fault={relayFault('ik', 'ik_cap_reached')} />);
     const notice = screen.getByRole('alert');
-    expect(notice).toHaveTextContent('Your research searches for today are used up.');
+    expect(notice).toHaveTextContent('You have used all the research searches your account allows this month.');
     expect(notice).toHaveTextContent('This did not use one of your research searches.');
   })
 

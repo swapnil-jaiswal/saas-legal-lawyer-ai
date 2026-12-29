@@ -170,7 +170,7 @@ const WRITTEN_HYPHENS: readonly (readonly [string, string])[] = [
   ['vis', '[a\u00e0]-vis(?![\\p{L}])'],
   ['counter', 'affidavits?(?![\\p{L}])'],
   ['court', 'fees?(?![\\p{L}])'],
-  ['e', '(?:filings?|sign(?:ed|ing)?|stamp(?:ed|s)?)(?![\\p{L}])'],
+  ['e', '(?:filings?|sign(?:ature|ed|ing)?|stamp(?:ed|s)?)(?![\\p{L}])'],
   ['well', 'settled(?![\\p{L}])'],
   ['above', '(?:named|mentioned)(?![\\p{L}])'],
   ['para', 'wise(?![\\p{L}])'],
@@ -187,7 +187,7 @@ const WRITTEN_BREAK = new RegExp(WRITTEN_HYPHENS
     const first = before.replace(/^([a-z])/, (c) => `[${c}${c.toUpperCase()}]`)
     return `(?<=${whole}${first}-)\\n(?=${after})`
   })
-  .join('|'), 'gu')
+  .join('|'), 'giu')
 
 /**
  * Lines of one block as text. A hyphen at a line end before a lower case letter is one word broken in two, save in a
@@ -270,7 +270,9 @@ const CONTROLS = /(?<=[\u0900-\u097F])[\u0001-\u0008\u000e-\u001f]|[\u0001-\u000
 
 function looksLikeBrokenHindi(text: string): boolean {
   const controls = countOf(text, CONTROLS)
-  return controls >= 5 && controls * 100 >= countOf(text, DEVANAGARI) && countOf(text, DEVANAGARI) >= countOf(text, LATIN)
+  // Judge the Hindi part by itself: a page half English and half broken Hindi is still not read, however many
+  // Latin letters the English half carries. Sound Hindi beside English has no control beside a Devanagari letter.
+  return controls >= 5 && controls * 100 >= countOf(text, DEVANAGARI)
 }
 
 export const pageStatus: PageStatusFn = (text) => {

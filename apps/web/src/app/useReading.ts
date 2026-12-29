@@ -473,7 +473,13 @@ const faultFor = (outcome: Extract<RunReadingOutcome, { ok: false }>): RelayFaul
   if (outcome.stage === 'bad_output') return relayFault('reading', 'invalid_output')
   if (outcome.stage !== 'refused') return null
   const code = outcome.code
-  const fault = typeof code === 'string' && isKnownFaultCode(code) ? relayFault('reading', code) : null
+  // The relay answers a used-up follow-up allowance with the same 429 quota_exceeded as a spent month; what was asked
+  // tells them apart, never the message text.
+  const asked = (outcome as { asked?: unknown }).asked
+  const fault = typeof code === 'string' && isKnownFaultCode(code)
+    ? relayFault('reading', code, asked === 'followup' ? 'followup' : asked === 'summary' ? 'summary'
+      : asked === 'review' ? 'review' : undefined)
+    : null
   if (fault === null) return null
   // Once any part of this run (or a kept saved part) was answered, a later refusal cannot say nothing was used.
   if ((outcome as { partsCharged?: unknown }).partsCharged === true && fault.counted === 'not_counted') {

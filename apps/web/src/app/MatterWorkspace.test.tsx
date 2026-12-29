@@ -1887,7 +1887,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
     const factsCard = screen.getByRole('region', { name: 'Facts' });
-    expect(factsCard.textContent).toContain('Confirm at least one fact in the Brief step Check facts and dates first.');
+    expect(factsCard.textContent).toContain('Confirm at least one fact in the Brief step "Check facts and dates" first.');
     expect(within(factsCard).getByRole('button', { name: /^Draft this section / })).toBeDisabled();
     await act(async () => {
       fireEvent.click(within(factsCard).getByRole('button', { name: /^Check the facts / }));

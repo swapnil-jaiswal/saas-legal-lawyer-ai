@@ -15,6 +15,7 @@
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
+import { namesParty, PARTY_NAME_REASON } from './staleReasons';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
@@ -254,8 +255,10 @@ const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDra
     [draft.sectionId]: {
       ...draft,
       // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
-      status: 'drafted',
-      staleBecause: null,
+      // Except a party name mark: the old name may stand in another paragraph. The app ends it when it knows none does.
+      ...(draft.status === 'stale' && namesParty(draft.staleBecause)
+        ? { status: 'stale' as const, staleBecause: PARTY_NAME_REASON }
+        : { status: 'drafted' as const, staleBecause: null }),
       // Only the revision in force is changed. An older record may hold two revisions with the same number;
       // the later one is the one in force, so the earlier one stays as it was instead of being edited with it.
       revisions: draft.revisions.map((revision) => revision !== target ? revision : {

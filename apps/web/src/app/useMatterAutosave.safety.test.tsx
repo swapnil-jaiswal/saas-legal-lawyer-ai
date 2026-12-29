@@ -5,7 +5,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { DraftStore } from '../contract';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
-import { useMatterAutosave } from './useMatterAutosave';
+import { BODY_CHANGE, useMatterAutosave } from './useMatterAutosave';
 
 const body = (bareFacts: string): Record<string, unknown> => ({ ...emptyMatter(), bareFacts });
 const matterOf = (bareFacts: string) => ({ ...emptyMatter(), bareFacts });
@@ -491,26 +491,110 @@ describe('a late answer after another tab saved', () => {
     await act(async () => { await h.result.current.reload(); });
     let went = '';
     await act(async () => { went = await h.result.current.editLine(line, add); });
-    return { went, matter: h.result.current.matter };
+    return { went, matter: h.result.current.matter, unreadable: h.result.current.unreadable };
   };
+  const hash = (letter: string) => letter.repeat(64);
 
-  it.each([
-    ['a case detail', { caseDetails: { ...emptyMatter().caseDetails, advocateName: 'Invented Counsel' } }],
-    ['the hearing diary', { diary: [{ id: 'e1', hearingDate: '2026-04-02', orderNote: 'Invented order.', nextDate: null,
+  // One valid stored change for every field that cannot change the words a section answer was written from.
+  const SETTINGS: [string, Record<string, unknown>][] = [
+    ['entryMode', { entryMode: 'full_form' }],
+    ['caseDetails', { caseDetails: { court: 'Invented District Court', advocateName: 'Invented Counsel' } }],
+    ['diary', { diary: [{ id: 'e1', hearingDate: '2026-04-02', orderNote: 'Invented order.', nextDate: null,
       courtOrJudge: '', toDo: '', createdAt: NOW, updatedAt: NOW, removedAt: null }] }],
-  ])('is still added when only %s was changed there', async (_name, change) => {
-    const { went, matter } = await takeUp(change);
+    ['pageSettings', { pageSettings: { kind: 'arzi-draft-page', version: 1, setId: 'set-1',
+      setName: 'Invented Forum Pages' } }],
+    ['paperChoices', { paperChoices: { dateStyle: 'dmy_words' } }],
+    ['filingChecks', { filingChecks: ['signed_by_advocate'] }],
+    ['stayFilingChecks', { stayFilingChecks: ['signed_by_advocate'] }],
+    ['stayTitle', { stayTitle: { kind: 'arzi-stay-title', version: 1, lines: ['Invented Court', 'In re:'] } }],
+    ['fieldValues', { fieldValues: { courtFee: 'Invented amount' } }],
+    ['confirmations', { confirmations: [{ id: 'c1', authorityId: 'au1', passageId: 'p1', paragraphId: 'para1',
+      passageHash: hash('a') }] }],
+    ['earlierProceedingRefs', { earlierProceedingRefs: ['Invented Earlier Case No. 12'] }],
+    ['selfChecks', { selfChecks: [{ key: 'p1', paragraphId: 'p1', citationHash: hash('a'),
+      paragraphHash: hash('b'), propositionHash: hash('c'), where: 'book', reference: 'Invented Law Book',
+      checkedOn: '2026-01-02', affirmed: true, recordedAt: NOW }] }],
+    ['leftOutDetails', { leftOutDetails: [{ key: 'd1', fingerprint: 'fp1' }] }],
+    ['readings', { readings: [{ id: 'r1' }] }],
+    ['referencePapers', { referencePapers: [{ name: 'invented.pdf' }] }],
+    ['caseLink', { caseLink: { root: 'd1', sourceDraftId: 'd0' } }],
+    ['annexureNumberUsed', { annexureNumberUsed: 3 }],
+    ['annexureRecords', { annexureRecords: { kind: 'arzi-annexure-records', version: 1, byId: {} } }],
+    ['annexureDismissed', { annexureDismissed: { kind: 'arzi-annexure-dismissed', version: 1, ids: ['a1'] } }],
+    ['notesLeftBeforeDownload', { notesLeftBeforeDownload: [{ id: 'n1' }] }],
+    ['citationQuotationFindings', { citationQuotationFindings: [{ id: 'q1' }] }],
+    ['caseRegister', { caseRegister: { version: 1, state: 'in', links: [] } }],
+    ['pdf-filing', { 'pdf-filing': { kind: 'arzi-pdf-filing', version: 1 } }],
+  ];
+
+  // One valid stored change for every field that can change the words a section answer was written from.
+  const ANSWER_INPUTS: [string, Record<string, unknown>][] = [
+    ['templateId', { templateId: 'invented-court' }],
+    ['impugnedOrder', { impugnedOrder: { text: 'Invented order text', date: null, authority: 'Invented Authority',
+      reference: 'Invented Reference' } }],
+    ['bareFacts', { bareFacts: 'their facts' }],
+    ['reliefSought', { reliefSought: 'Invented relief' }],
+    ['stay', { stay: { sought: true, interimRelief: 'Invented interim relief' } }],
+    ['parties', { parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Invented Party', aliases: [],
+      description: '' }] }],
+    ['facts', { facts: [{ id: 'f1', text: 'Invented fact', source: 'advocate', status: 'confirmed', quote: null,
+      createdAt: NOW }] }],
+    ['chronology', { chronology: [{ id: 'c1', date: null, dateText: '', event: 'Invented event', factIds: [],
+      annexureId: null, quote: null, status: 'confirmed' }] }],
+    ['annexures', { annexures: [{ id: 'a1', label: 'Annexure A-1', description: 'Invented description', date: null,
+      attached: false, scanned: false }] }],
+    ['interview', { interview: [{ key: 'urgency', answer: 'Invented answer', notApplicable: false,
+      answeredAt: NOW }] }],
+    ['authorities', { authorities: [{ authority: { id: 'au1', title: 'Invented', citation: 'Invented' },
+      passages: [] }] }],
+    ['docTypeId', { docTypeId: 'first_appeal' }],
+    ['dateValues', { dateValues: { decree_date: '2026-01-05' } }],
+    ['draftLanguage', { draftLanguage: 'hi' }],
+    ['draftNumerals', { draftNumerals: 'devanagari' }],
+    ['docAnswers', { docAnswers: { contains_doubt: true } }],
+  ];
+
+  it.each(SETTINGS)('is still added when only the setting %s was changed there', async (name, change) => {
+    expect(BODY_CHANGE[name as keyof typeof BODY_CHANGE]).toBe('setting');
+    const { went, matter, unreadable } = await takeUp(change);
+    expect(unreadable).toBe(false);
     expect(went).toBe('here');
     expect(matter.bareFacts).toBe('start + answer');
     expect(matter).toMatchObject(change);
   });
 
-  it.each(['bareFacts', 'orderText', 'facts', 'chronology', 'parties', 'sections', 'questions', 'authorities', 'annexures',
-    'draftLanguage'])('is not added when %s was changed there, with a case detail beside it', async (key) => {
-    const value = key === 'sections' ? { facts: { status: 'stale', revisions: [], currentRev: 0 } }
-      : key === 'bareFacts' || key === 'orderText' ? 'their words' : key === 'draftLanguage' ? 'hi' : [{ id: 'x1', text: 'their words' }];
-    const { went } = await takeUp({ [key]: value,
-      caseDetails: { ...emptyMatter().caseDetails, advocateName: 'Invented Counsel' } });
+  it.each(ANSWER_INPUTS)('is not added when the answer input %s was changed there', async (name, change) => {
+    expect(BODY_CHANGE[name as keyof typeof BODY_CHANGE]).toBe('answer');
+    const { went, unreadable } = await takeUp(change);
+    expect(unreadable).toBe(false);
     expect(went).toBe('gone');
+  });
+
+  it.each(['sections', 'questions'])('is not added when %s changed in a way onlyDrafted does not allow', async (name) => {
+    expect(BODY_CHANGE[name as keyof typeof BODY_CHANGE]).toBe('drafted');
+    const change = name === 'sections'
+      ? { sections: { facts: { status: 'stale', revisions: [], currentRev: 0 } } }
+      : { questions: [{ id: 'q1', origin: 'model', sectionId: null, text: 'Their question?', factKey: null,
+        status: 'open', answer: null, createdAt: NOW, answeredAt: null }] };
+    const { went, unreadable } = await takeUp(change);
+    expect(unreadable).toBe(false);
+    expect(went).toBe('gone');
+  });
+
+  it.each([['kind', { kind: 'other' }], ['version', { version: 2 }]])(
+    'is not added when %s was changed there: the body is unreadable and never taken up', async (name, change) => {
+    expect(BODY_CHANGE[name as keyof typeof BODY_CHANGE]).toBe('answer');
+    const { went, unreadable } = await takeUp(change);
+    expect(unreadable).toBe(true);
+    expect(went).toBe('gone');
+  });
+
+  it('refuses an unknown extension field, and every field of the body has one decision and one checked change', async () => {
+    const unknown = await takeUp({ anUnknownField: 'their words' });
+    expect(unknown.went).toBe('gone');
+    const tested = new Set([...SETTINGS, ...ANSWER_INPUTS].map(([name]) => name));
+    const extra = ['kind', 'version', 'sections', 'questions'];
+    expect([...Object.keys(BODY_CHANGE)].sort()).toEqual([...tested, ...extra].sort());
+    expect(Object.keys(BODY_CHANGE).filter((key) => !tested.has(key) && !extra.includes(key))).toEqual([]);
   });
 });

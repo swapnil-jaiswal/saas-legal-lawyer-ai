@@ -21,6 +21,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.restore': { en: 'Show it again', hi: 'फिर दिखाएँ' },
 
   // What each kind of note says. A fixed sentence, and one fixed word for the thing it is about.
+  'notes_before_download.kind.section_party': {
+    en: 'This section still names a party as the register no longer does. Correct the name, then approve it.',
+    hi: 'इस खंड में किसी पक्षकार का नाम या पक्ष अब रजिस्टर जैसा नहीं है। नाम सुधारें, फिर खंड स्वीकृत करें।', // translator: check
+  },
   'notes_before_download.kind.section_stale': {
     en: 'This section is out of date.',
     hi: 'यह खंड पुराना है।',

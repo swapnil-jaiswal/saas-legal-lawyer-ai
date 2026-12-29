@@ -72,7 +72,7 @@ describe('runSection: facts rule comes from the document type, not the catalogue
   it('says where to confirm a fact in the stage 6 words', async () => {
     const { result } = await run('facts', matter(), []);
     expect(result).toMatchObject({ ok: false, code: 'invalid_output',
-      message: 'Confirm at least one fact in the Brief step Check facts and dates first.' });
+      message: 'Confirm at least one fact in the Brief step "Check facts and dates" first.' });
     expect(JSON.stringify(result)).not.toContain('Entry tab');
   });
 

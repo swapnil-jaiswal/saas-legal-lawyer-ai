@@ -128,6 +128,8 @@ describe('a line that ends at a written hyphen', () => {
       ['two e-', 'filings were made', 'two e-filings were made'],
       ['an e-', 'stamped paper', 'an e-stamped paper'],
       ['an e-', 'signed copy', 'an e-signed copy'],
+      ['an e-', 'signature was scanned', 'an e-signature was scanned'],
+      ['the Non-', 'Compliance report', 'the Non-Compliance report'],
       ['the section-', 'wise list', 'the section-wise list'],
       ['a post-', 'dated cheque', 'a post-dated cheque'],
       ['an issue-', 'wise finding', 'an issue-wise finding'],

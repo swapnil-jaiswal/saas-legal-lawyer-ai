@@ -168,4 +168,25 @@ describe('relayFault', () => {
       }
     }
   })
+
+  it('reads a used-up follow-up allowance apart from a spent month by what was asked, not by the message text', () => {
+    const followUp = relayFault('reading', 'quota_exceeded', 'followup');
+    const month = relayFault('reading', 'quota_exceeded');
+    const summary = relayFault('reading', 'quota_exceeded', 'summary');
+    expect(followUp.code).toBe('quota_exceeded');
+    expect(followUp.keys.happened).toBe('relay_fault.reading.follow_up.happened');
+    expect(followUp.keys.now).toBe('relay_fault.reading.follow_up.now');
+    expect(translate('en', followUp.keys.happened)).toContain('follow-up questions');
+    expect(translate('en', followUp.keys.happened)).not.toContain('month');
+    expect(translate('en', followUp.keys.now)).toContain('new reading');
+    expect(translate('hi', followUp.keys.happened)).toMatch(DEVANAGARI);
+    // The month's own allowance keeps its words on every other reading call.
+    for (const other of [month, summary]) {
+      expect(other.keys.happened).toBe('relay_fault.reading.allowance.happened');
+      expect(other.keys.now).toBe('relay_fault.reading.allowance.now');
+      expect(translate('en', other.keys.happened)).toContain('this month');
+      expect(translate('en', other.keys.now)).toContain('Wait for the month');
+    }
+    expect(ROUTE_CLASSES.reading).toContain(followUp.keys.happened.split('.')[2]);
+  })
 })

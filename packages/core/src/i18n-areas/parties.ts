@@ -104,6 +104,6 @@ export const partiesWords: UiCatalogue = {
   'parties.case.date': { en: 'Date', hi: 'दिनांक' },
   'parties.case.date_hint': {
     en: 'The date written above the signature, as you want it written.',
-    hi: 'हस्ताक्षर के ऊपर लिखी गई तिथि, जैसे आप उसे लिखना चाहते हैं।',
+    hi: 'हस्ताक्षर के ऊपर लिखी गई तिथि, जैसे आप उसे लिखना चाहें।',
   },
 }

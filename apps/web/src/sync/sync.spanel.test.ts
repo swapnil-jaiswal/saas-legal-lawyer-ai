@@ -87,6 +87,14 @@ describe('a damaged record holding the newest words', () => {
     }] } }));
   });
 
+  it('is left where it is when the Drive copy holds only page settings, paper choices or filing ticks', async () => {
+    const empty = { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] };
+    await untouched(draft('d1', {}, { ...empty, pageSettings: { version: 1, name: 'Invented set',
+      fontName: 'Invented Serif', values: { bodyFontPt: 12 } } }));
+    await untouched(draft('d1', {}, { ...empty, paperChoices: { dateStyle: 'dmy_words', order: ['index'] } }));
+    await untouched(draft('d1', {}, { ...empty, filingChecks: ['affidavit_sworn'], stayFilingChecks: ['dispatch_proof_kept'] }));
+  });
+
   const withMeta = (meta: object) => ({ schemaVersion: 1, meta: { title: 'Invented damaged', ...meta }, body: { text: 'newest words' } });
 
   it('is left where it is when the Drive copy is older, by its versions or else by its date', async () => {

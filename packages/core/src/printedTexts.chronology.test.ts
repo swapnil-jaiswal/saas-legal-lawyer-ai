@@ -43,3 +43,33 @@ describe('chronologyPrints: carried rows wait for confirmation', () => {
     expect(chronologyPrints(row({ status: 'confirmed' }))).toBe(true)
   })
 })
+
+describe('chronologyPrints: a row with no date and no text', () => {
+  const empty = row({ date: null, dateText: '', event: '', status: 'proposed' })
+
+  it('prints nowhere and counts nowhere, alone or beside another row', () => {
+    expect(chronologyPrints(empty)).toBe(false)
+    expect(printedChronology(matter([empty]))).toEqual([])
+    expect(unconfirmedChronology(matter([empty]))).toEqual([])
+  })
+
+  it('keeps behaving as before for a row with only a date or only text', () => {
+    expect(chronologyPrints({ ...empty, date: '2031-01-09' })).toBe(true)
+    expect(chronologyPrints({ ...empty, dateText: '9 January 2031' })).toBe(true)
+    expect(chronologyPrints({ ...empty, event: 'An invented event.' })).toBe(true)
+  })
+
+  it('counts a proposed row with only a chosen date as waiting for confirmation', () => {
+    const dated = row({ date: '2031-01-09', dateText: '', event: '', status: 'proposed', proposedBy: 'model' })
+    expect(chronologyPrints(dated)).toBe(false)
+    expect(printedChronology(matter([dated]))).toEqual([])
+    expect(unconfirmedChronology(matter([dated]))).toEqual([dated])
+    expect(chronologyPrints({ ...dated, status: 'confirmed' })).toBe(true)
+    expect(unconfirmedChronology(matter([{ ...dated, status: 'confirmed' }]))).toEqual([])
+  })
+
+  it('counts an empty row nowhere even when a model proposed it', () => {
+    const modelEmpty = row({ dateText: '', event: '', proposedBy: 'model' })
+    expect(unconfirmedChronology(matter([modelEmpty]))).toEqual([])
+  })
+})

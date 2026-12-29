@@ -26,7 +26,7 @@ describe('SectionCard HX2: no confirmed fact yet', () => {
   it('shows the line beside Draft this section and the Check the facts button on a section that needs a fact', async () => {
     const p = setup({ hasConfirmedFact: false, onOpenEntry: vi.fn() });
     const facts = card('Facts');
-    expect(facts.getByText('Confirm at least one fact in the Brief step Check facts and dates first.')).toBeInTheDocument();
+    expect(facts.getByText('Confirm at least one fact in the Brief step "Check facts and dates" first.')).toBeInTheDocument();
     expect(facts.getByRole('button', { name: /^Draft this section / })).toBeDisabled();
     await userEvent.click(facts.getByRole('button', { name: /^Check the facts / }));
     expect(p.onOpenEntry).toHaveBeenCalledTimes(1);
@@ -36,20 +36,20 @@ describe('SectionCard HX2: no confirmed fact yet', () => {
   it('leaves a section that needs no fact possible, with no line', () => {
     setup({ hasConfirmedFact: false, onOpenEntry: vi.fn() });
     const verification = card('Verification');
-    expect(verification.queryByText('Confirm at least one fact in the Brief step Check facts and dates first.')).not.toBeInTheDocument();
+    expect(verification.queryByText('Confirm at least one fact in the Brief step "Check facts and dates" first.')).not.toBeInTheDocument();
     expect(verification.getByRole('button', { name: /^Draft this section / })).not.toBeDisabled();
   });
 
   it('shows no line once a fact is confirmed', () => {
     setup({ hasConfirmedFact: true, onOpenEntry: vi.fn() });
     const facts = card('Facts');
-    expect(facts.queryByText('Confirm at least one fact in the Brief step Check facts and dates first.')).not.toBeInTheDocument();
+    expect(facts.queryByText('Confirm at least one fact in the Brief step "Check facts and dates" first.')).not.toBeInTheDocument();
     expect(facts.getByRole('button', { name: /^Draft this section / })).not.toBeDisabled();
   });
 
   it('keeps the old screen when the fact state is not given', () => {
     setup();
     expect(card('Facts').getByRole('button', { name: /^Draft this section / })).not.toBeDisabled();
-    expect(card('Facts').queryByText('Confirm at least one fact in the Brief step Check facts and dates first.')).not.toBeInTheDocument();
+    expect(card('Facts').queryByText('Confirm at least one fact in the Brief step "Check facts and dates" first.')).not.toBeInTheDocument();
   });
 });

@@ -397,14 +397,17 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       const code = typeof reply.code === 'string' ? reply.code : 'internal'
       const message = typeof reply.message === 'string' ? reply.message : ''
       const stop = stopOf(reply)
+      // What was asked rides on the refusal, so a follow-up's used-up questions are not read as a spent month.
       if (stop !== null) {
         // The stop rides on the refusal itself so the first part or a follow-up refused by a limit can name the limit
         // and its time; the hook reads it and shows the proper sentence, never the bare code.
         const outcome: RunReadingOutcome = { ok: false, stage: 'refused', code, message }
-        Object.assign(outcome, { stop })
+        Object.assign(outcome, { stop, asked: task })
         return { ok: false, outcome, stop }
       }
-      return { ok: false, outcome: { ok: false, stage: 'refused', code, message } }
+      const outcome: RunReadingOutcome = { ok: false, stage: 'refused', code, message }
+      Object.assign(outcome, { asked: task })
+      return { ok: false, outcome }
     }
     followUps = followUpsOf(reply.body)
     const answer = reply.body

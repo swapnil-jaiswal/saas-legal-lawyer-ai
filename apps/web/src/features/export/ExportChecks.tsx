@@ -123,6 +123,10 @@ const VERIFICATION_NUMBERS_WORD: Readonly<Record<string, string>> = {
   'Reply to the preliminary submissions': 'export_panel.detail.rejoinder_preliminary_numbers',
   'Para-wise reply to the counter affidavit': 'export_panel.detail.rejoinder_parawise_numbers',
 };
+/** The heading of each numbered section the paragraph-number warning can name, in English, as the gate writes it. */
+const NUMBERED_SECTION_TITLES: ReadonlySet<string> = new Set(
+  ALL_DEFINITIONS.flatMap((definition) => definition.sections.flatMap((section) =>
+    definition.numbering[section.key] === undefined ? [] : [section.title])));
 
 /** The catalogue key of each sentence the placeholder check writes after the place. */
 const PLACEHOLDER_KEY: readonly (readonly [string, string])[] = [
@@ -265,6 +269,14 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   if (numbers !== null) {
     const raw = numbers[2] === 'none' ? t('export_panel.detail.no_numbers') : (numbers[2] ?? '');
     return t(VERIFICATION_NUMBERS_WORD[numbers[1] ?? ''] ?? 'export_panel.detail.parawise_numbers', { numbers: raw });
+  }
+  // The same warning for every other numbered type: a numbered section's own heading and the numbers it now prints.
+  const sectionNumbers = /^(.+): (.+)$/.exec(label);
+  if (sectionNumbers !== null && NUMBERED_SECTION_TITLES.has(sectionNumbers[1] ?? '')) {
+    const raw = sectionNumbers[2] === 'none' ? t('export_panel.detail.no_numbers') : (sectionNumbers[2] ?? '');
+    return t('export_panel.detail.section_numbers', {
+      section: sectionWords(t, sectionNumbers[1] ?? ''), numbers: raw,
+    });
   }
   const key = DETAIL_WORD.get(label);
   if (key !== undefined) return t(key);

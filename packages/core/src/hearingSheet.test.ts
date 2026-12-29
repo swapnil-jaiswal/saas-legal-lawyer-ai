@@ -69,6 +69,7 @@ describe('hearingSheet', () => {
     expect(rowDay(row('a', '2030-05-01', { dateText: 'दिनांक ०५.०५.२०३० को आदेश' }))).toBe('2030-05-05')
     expect(rowDay(row('x', null, { dateText: '12.03.2030 ई.' }))).toBe('2030-03-12')
     expect(rowDay(row('y', null, { dateText: 'order dated 1st March 2030' }))).toBe('2030-03-01')
+    expect(rowDay(row('z', null, { dateText: '12 अप्रैल ईसवी 2021' }))).toBe('2021-04-12')
     // The printed words decide the order even where the picker date differs.
     const words = row('a', '2030-05-01', { dateText: 'दिनांक ०५.०५.२०३० को आदेश' })
     const later = row('b', '2030-04-01', { dateText: '2 April 2030' })

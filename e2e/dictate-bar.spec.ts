@@ -372,7 +372,7 @@ test.describe('touch phone 390x844: notice card and touch wording', () => {
 
     // A tap on the mic before any box is chosen says what to do, and starts nothing.
     await footMic(page).tap();
-    await expect(page.locator('.dictation-mic').getByRole('status')).toHaveText('Tap a box in the draft first, then tap the mic.');
+    await expect(page.locator('.dictation-mic').getByRole('status')).toHaveText('Tap a box in the draft first, then tap Dictate.');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).tap();

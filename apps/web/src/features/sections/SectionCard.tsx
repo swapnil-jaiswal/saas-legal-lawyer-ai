@@ -322,7 +322,7 @@ export const SectionCard = ({
                 {t('sections.stale')}
               </span>{' '}
               {/* The reason an answer leaves behind names the question by its internal id: the badge alone says it. */}
-              {draft.staleBecause?.startsWith('answered question ') ? null : <span>{staleWords(draft.staleBecause, t)}</span>}
+              <span>{staleWords(draft.staleBecause, t)}</span>
             </p>
           ) : null}
         </div>

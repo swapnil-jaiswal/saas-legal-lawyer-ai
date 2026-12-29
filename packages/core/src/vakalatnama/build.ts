@@ -108,7 +108,8 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
       ...(givenSide('proforma_respondent') === undefined ? {} : { proforma: ownLabel('proforma_respondent') }),
     } }
     : ownContext
-  const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values, ...titleContext }, newId)
+  const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values,
+    document: build.document, ...titleContext }, newId)
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
   const chosen = vakalatnamaClients(m).filter((p) => fields.clients.includes(p.id))

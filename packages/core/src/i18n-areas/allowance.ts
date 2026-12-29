@@ -12,7 +12,7 @@ export const allowanceWords: UiCatalogue = {
   },
   'allowance.ended': {
     en: 'Your drafting allowance is used up. You can still open, edit and download your drafts.',
-    hi: 'मसौदों की आपकी सीमा पूरी हो गई है। आप अपने मसौदे अब भी खोल सकते हैं, संपादित कर सकते हैं और डाउनलोड कर सकते हैं।',
+    hi: 'मसौदों की आपकी सीमा पूरी हो गई है। आपके मसौदे अब भी खोले, संपादित किए और डाउनलोड किए जा सकते हैं।',
   },
   'allowance.document': {
     en: 'This document has reached its safety limit. Your finished parts are saved. Ask for more if you need to go on.',
@@ -20,11 +20,11 @@ export const allowanceWords: UiCatalogue = {
   },
   'allowance.hour': {
     en: 'You have reached the limit for one hour. Your finished parts are saved. You can go on at {time}.',
-    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {time} आगे बढ़ सकते हैं।',
+    hi: 'आपकी एक घंटे की सीमा पूरी हो गई है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना {time} संभव होगा।',
   },
   'allowance.day': {
     en: "You have reached today's limit. Your finished parts are saved. You can go on from {date}.",
-    hi: 'आप आज की सीमा तक पहुँच गए हैं। आपके तैयार हुए भाग सहेजे गए हैं। आप {date} से आगे बढ़ सकते हैं।',
+    hi: 'आपकी आज की सीमा पूरी हो गई है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना {date} से संभव होगा।',
   },
   // The same three states on a page where no document is open: nothing is said about finished parts.
   'allowance.document_closed': {
@@ -33,11 +33,11 @@ export const allowanceWords: UiCatalogue = {
   },
   'allowance.hour_closed': {
     en: 'You have reached the limit for one hour. You can go on at {time}.',
-    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं। आप {time} आगे बढ़ सकते हैं।',
+    hi: 'आपकी एक घंटे की सीमा पूरी हो गई है। आगे बढ़ना {time} संभव होगा।',
   },
   'allowance.day_closed': {
     en: "You have reached today's limit. You can go on from {date}.",
-    hi: 'आप आज की सीमा तक पहुँच गए हैं। आप {date} से आगे बढ़ सकते हैं।',
+    hi: 'आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना {date} से संभव होगा।',
   },
 
   // Request more and its note form.
@@ -52,7 +52,7 @@ export const allowanceWords: UiCatalogue = {
   'allowance.cancel': { en: 'Cancel', hi: 'रद्द करें' },
   'allowance.sent': {
     en: 'Your request was sent. You will be able to go on once it is approved.',
-    hi: 'आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आप आगे बढ़ सकेंगे।',
+    hi: 'आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आगे बढ़ना संभव होगा।',
   },
   'allowance.failed': {
     en: 'The request could not be sent. Please try again.',

@@ -11,11 +11,12 @@ const HELD = [
   'party_3', 'Party-3', '[[Party_3]]', 'Party3', 'party3',
   '[[Party 3]]', '[Party 3]',
   'PARTY\u200B_1', 'PA\u200DRTY_3', '[[PARTY\u2060_1]]', 'Party\uFEFF3',
+  'PARTY 3 days before the hearing', 'PARTY 3 was served with the notice?', 'PARTY 2 paid the fee?',
+  'PARTY 3 को नोटिस मिला?',
 ]
 
 const ORDINARY = [
-  'PARTY 3 days before the hearing',
-  'party 3 days before', 'third party 3', 'opposite party 2', 'third-party-2 insurer',
+  'Party 3 days before', 'party 3 days before', 'third party 3', 'opposite party 2', 'third-party-2 insurer',
   'Party 1 or party 2', 'PARTY_WISE',
   'WHICH PARTY PAID THE FEE?', 'THIRD PARTY INSURANCE', 'PARTY WISE', 'PARTY NAME', 'PARTY LIST',
   'third\u200B party 3',

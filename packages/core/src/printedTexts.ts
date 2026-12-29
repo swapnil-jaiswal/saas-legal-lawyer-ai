@@ -23,8 +23,11 @@ import { docAnswerOf, variantHeadingFor } from './docAnswers';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
+import { caseNumberFor } from './caseNumber';
+import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -115,9 +118,17 @@ export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = 
 // waiting for confirmation again, so it never prints while it is still 'proposed': the advocate confirms it in the new
 // paper first. A row whose status is anything but 'proposed', a row stored with no status at all included, prints as
 // before: nothing is worked out about it, and no row a file printed before is lost.
+// A row the advocate added and left empty — no date chosen, no date written and no event — prints nothing: it is no
+// blank row on the page and it is not counted as a row waiting for confirmation. A row with a date or with text
+// behaves as the rule above says.
+const chronologyHoldsSomething = (entry: ChronologyEntry): boolean =>
+  (typeof entry.date === 'string' && isIsoDate(entry.date)) || hasVisibleText(entry.dateText)
+  || hasVisibleText(entry.event);
+
 export const chronologyPrints = (entry: ChronologyEntry): boolean =>
-  entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
-    && entry.carriedFrom !== 'earlier_paper');
+  (entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
+    && entry.carriedFrom !== 'earlier_paper'))
+  && chronologyHoldsSomething(entry);
 
 /** The rows of the list of dates one document prints, in the order the matter holds them. */
 export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
@@ -125,8 +136,7 @@ export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
 
 /** The rows the list leaves out: proposed rows that hold something to print. A row still being typed is no loss. */
 export const unconfirmedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
-  (m.chronology ?? []).filter((entry) => !chronologyPrints(entry)
-    && (hasVisibleText(entry.dateText) || hasVisibleText(entry.event)));
+  (m.chronology ?? []).filter((entry) => !chronologyPrints(entry) && chronologyHoldsSomething(entry));
 
 /**
  * The date one row of the list of dates prints: the words the advocate wrote when that box is filled, and otherwise
@@ -155,15 +165,8 @@ export const asciiDigits = (text: string): string => text.replace(DEVANAGARI_DIG
   (digit) => String.fromCharCode(digit.charCodeAt(0) - DEVANAGARI_ZERO + ASCII_ZERO));
 
 // The month names a date may be written with, January first. The usual short forms of English, and the Hindi months.
-export const MONTH_NAMES: readonly (readonly string[])[] = [
-  ['january', 'jan'], ['february', 'feb'], ['march', 'mar'], ['april', 'apr'], ['may'], ['june', 'jun'],
-  ['july', 'jul'], ['august', 'aug'], ['september', 'sept', 'sep'], ['october', 'oct'], ['november', 'nov'],
-  ['december', 'dec'],
-];
-export const MONTH_NAMES_HI: readonly (readonly string[])[] = [
-  ['जनवरी'], ['फ़रवरी', 'फरवरी'], ['मार्च'], ['अप्रैल', 'अप्रेल'], ['मई'], ['जून'], ['जुलाई'], ['अगस्त'],
-  ['सितंबर', 'सितम्बर'], ['अक्टूबर', 'अक्तूबर'], ['नवंबर', 'नवम्बर'], ['दिसंबर', 'दिसम्बर'],
-];
+// One list for every reader of a written date (monthNames.ts).
+export { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** True when this text holds the date in one of the usual written forms. */
@@ -342,7 +345,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const draftedText = (sectionId: SectionId): boolean => {
     const revision = revisionInForce(m.sections[sectionId]);
-    return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
+    return revision !== null && revision.paragraphs.some(paragraphPrints);
   };
   if (definition !== null) {
     const sectionSlots = slots.filter((slot) => slot.kind === 'model').map((slot) => slot.section);
@@ -358,7 +361,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
         printed = revision !== null && ((section.required === true && section.printOnlyWithText !== true)
-          || revision.paragraphs.some((p) => hasVisibleText(p.text)));
+          || revision.paragraphs.some(paragraphPrints));
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
       }
@@ -513,7 +516,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   for (const { field, label } of DETAIL_LABELS) {
     if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
-    const value = typed[field];
+    const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     if (typeof value === 'string' && hasVisibleText(value)) {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
@@ -601,7 +604,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
     revision.paragraphs.forEach((paragraph, at) => {
-      if (!hasVisibleText(paragraph.text)) return;
+      if (!paragraphPrints(paragraph)) return;
       out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });

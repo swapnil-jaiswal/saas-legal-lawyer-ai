@@ -134,7 +134,7 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   );
 };
 
-export const PartyRegister = ({ parties, onChange, paper }: PartyRegisterProps & { paper?: string }) => {
+export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyRegisterProps & { paper?: string }) => {
   const t = useT();
   const ordered = byOrder(parties);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -158,6 +158,12 @@ export const PartyRegister = ({ parties, onChange, paper }: PartyRegisterProps &
     returnFocusId.current = null;
     button?.focus();
   }, [editingId]);
+
+  // Told when the sheet closes, and when the register leaves the page with it open.
+  const sheetOpen = editingId !== null;
+  const sheetClosed = useRef(onSheetClose);
+  sheetClosed.current = onSheetClose;
+  useEffect(() => (sheetOpen ? () => sheetClosed.current?.() : undefined), [sheetOpen]);
 
   const emit = (next: readonly Party[]) => onChange(renumbered(next));
 

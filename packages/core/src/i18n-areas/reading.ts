@@ -261,15 +261,15 @@ export const readingWords: UiCatalogue = {
   },
   'reading.limit.hour_dollars': {
     en: 'You have reached the limit for one hour.',
-    hi: 'आप एक घंटे की सीमा तक पहुँच गए हैं।',
+    hi: 'आपकी एक घंटे की सीमा पूरी हो गई है।',
   },
   'reading.limit.day_dollars': {
     en: 'You have reached the limit for one day.',
-    hi: 'आप एक दिन की सीमा तक पहुँच गए हैं।',
+    hi: 'आपकी आज की सीमा पूरी हो गई है।',
   },
   'reading.limit.day_drafts': {
     en: 'You have reached the limit for one day.',
-    hi: 'आप एक दिन की सीमा तक पहुँच गए हैं।',
+    hi: 'आपकी आज की सीमा पूरी हो गई है।',
   },
   'reading.stopped': {
     en: 'Stopped: {limit} What was read is kept ({done} of {of} parts).',
@@ -277,12 +277,12 @@ export const readingWords: UiCatalogue = {
   },
   'reading.stopped_until': {
     en: 'You can go on at {time} India time.',
-    hi: 'आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
+    hi: 'आगे बढ़ना {time} (भारतीय समय) संभव होगा।',
   },
   // A day limit names the date from which one can go on, as the drafting banner does; the hour limit keeps its time.
   'reading.stopped_from': {
     en: 'You can go on from {date}.',
-    hi: 'आप {date} से आगे बढ़ सकते हैं।',
+    hi: 'आगे बढ़ना {date} से संभव होगा।',
   },
   'reading.stopped_ask_admin': {
     en: 'This stays so until your administrator renews it.',
@@ -306,15 +306,15 @@ export const readingWords: UiCatalogue = {
   // A refusal of the first part or of a follow-up: the limit's name and the time it gives, in one sentence.
   'reading.limit_stopped_plain': {
     en: 'You have reached one of your limits.',
-    hi: 'आप अपनी एक सीमा तक पहुँच गए हैं।',
+    hi: 'आपकी एक सीमा पूरी हो गई है।',
   },
   'reading.limit_stopped_until': {
     en: 'Stopped: {limit} You can go on at {time} India time.',
-    hi: 'रुक गया: {limit} आप {time} (भारतीय समय) आगे बढ़ सकते हैं।',
+    hi: 'रुक गया: {limit} आगे बढ़ना {time} (भारतीय समय) संभव होगा।',
   },
   'reading.limit_stopped_from': {
     en: 'Stopped: {limit} You can go on from {date}.',
-    hi: 'रुक गया: {limit} आप {date} से आगे बढ़ सकते हैं।',
+    hi: 'रुक गया: {limit} आगे बढ़ना {date} से संभव होगा।',
   },
   'reading.limit_stopped_admin': {
     en: 'Stopped: {limit} This stays so until your administrator renews it.',

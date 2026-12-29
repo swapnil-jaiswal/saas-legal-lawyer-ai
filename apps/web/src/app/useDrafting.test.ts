@@ -537,7 +537,7 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     act(() => t.result.current.generate('facts'));
     await act(async () => { void t.result.current.confirmSend(); });
     await act(async () => { t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: sent() }); });
-    expect(t.result.current.status).toBe('Nothing new came back, so the section is as it was. Try Generate again.');
+    expect(t.result.current.status).toBe('Nothing new came back, so the section is as it was. Try Draft this section again.');
   });
 
   it('the next action takes the last result away, so an old one is never read as the newest', async () => {
@@ -1129,10 +1129,10 @@ describe('useDrafting: a section cut at the output limit', () => {
     await act(async () => { void t.result.current.confirmSend(); });
     await act(async () => {
       t.sectionCall.resolve({ ok: false, code: 'invalid_output', retryable: false,
-        message: 'Confirm at least one fact in the Brief step Check facts and dates first.' });
+        message: 'Confirm at least one fact in the Brief step "Check facts and dates" first.' });
     });
     expect(t.result.current.fault).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Check facts and dates first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step "Check facts and dates" first.');
   });
 });
 

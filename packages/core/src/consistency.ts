@@ -11,6 +11,8 @@ import { realParties } from './hiddenWords'
 import { annexureLabelNumbers, numberOfLabel } from './annexureRuleFormat'
 import { printedChronology } from './printedTexts'
 import { HINDI_ERA } from './hindiEra'
+import { MONTH_NAMES as MONTH_NAMES_LIST, MONTH_NAMES_HI } from './monthNames'
+import { shortYearOf } from './shortYear'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -31,11 +33,8 @@ const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 interface FoundDate { iso: string; text: string }
 
-const MONTH_NAMES: Readonly<Record<string, number>> = {
-  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
-  july: 7, jul: 7, august: 8, aug: 8, september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11,
-  nov: 11, december: 12, dec: 12,
-}
+const MONTH_NAMES: Readonly<Record<string, number>> = Object.fromEntries(
+  MONTH_NAMES_LIST.flatMap((names, at) => names.map((name) => [name, at + 1] as const)))
 
 const monthNumber = (word: string): number | null => MONTH_NAMES[word.toLowerCase()] ?? null
 
@@ -59,13 +58,9 @@ const plain = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
-// The Hindi months in their usual spellings, folded the same way. सितंबर and सितम्बर are different letters, so both
-// are listed.
-const HINDI_MONTHS: readonly (readonly [string, number])[] = [
-  ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['अप्रेल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
-  ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10],
-  ['नवंबर', 11], ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
-]
+// The Hindi months in their usual spellings, folded the same way (one shared list, monthNames.ts).
+const HINDI_MONTHS: readonly (readonly [string, number])[] = MONTH_NAMES_HI.flatMap((names, at) =>
+  names.map((name): readonly [string, number] => [name, at + 1]))
 const HINDI_MONTH_OF: Readonly<Record<string, number>> = Object.fromEntries(
   HINDI_MONTHS.map(([name, number]) => [plain(name), number]))
 const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length - a.length).join('|')
@@ -152,7 +147,7 @@ const shortYearDate = (dateText: string): string | null => {
   const match = SHORT_YEAR.exec(plain(dateText))
   if (match === null) return null
   const year = numberAt(match, 4)
-  return normaliseDate((year < 50 ? 2000 : 1900) + year, numberAt(match, 3), numberAt(match, 1))
+  return normaliseDate(shortYearOf(year), numberAt(match, 3), numberAt(match, 1))
 }
 
 // A section date is supported when the chronology the list prints holds it, in either its machine date or its written

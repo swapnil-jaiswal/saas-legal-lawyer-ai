@@ -6,6 +6,7 @@ import { neededCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { hasNamedParty } from '../matter/partyNames';
+import { caseNumberFor } from '@arzi/core/caseNumber';
 
 export interface StepStatusExtra {
   diaryCount: number;
@@ -48,7 +49,8 @@ const questionsStatus = (matter: MatterBodyV1, paper: DocumentId): StepStatus =>
 const courtStatus = (matter: MatterBodyV1): StepStatus => {
   const details = matter.caseDetails ?? {};
   const needed = neededCaseDetailsFor(matter.docTypeId ?? 'petition');
-  const count = needed.filter(({ field }) => filled(details[field])).length;
+  const count = needed.filter(({ field }) => filled(field === 'caseNumber'
+    ? caseNumberFor(matter, matter.docTypeId ?? 'petition') : details[field])).length;
   if (count === 0) return NOT_STARTED;
   return count === needed.length ? DONE : STARTED;
 };

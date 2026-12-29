@@ -37,6 +37,12 @@ describe('joinPdfs, marks on a page larger than court paper', () => {
     for (const size of sizes) expect((size * 595.28) / 2250).toBeGreaterThanOrEqual(7)
   })
 
+  it('stay readable on a very wide page printed to fit A4', async () => {
+    const sizes = await markSizes([3000, 1000])
+    expect(sizes).toHaveLength(2)
+    for (const size of sizes) expect((size * 595.28) / 3000).toBeGreaterThanOrEqual(5)
+  })
+
   it('stay at ten points on A4, legal and landscape A4', async () => {
     for (const size of [[595.28, 841.89], [612, 1008], [841.89, 595.28]] as [number, number][]) {
       expect(await markSizes(size)).toEqual([10, 10])

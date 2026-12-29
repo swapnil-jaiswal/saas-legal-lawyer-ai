@@ -20,8 +20,13 @@ export const undoneFactDelete = (
   if (deleted === null) return null;
   const { fact, before, after } = deleted;
   if (!same(facts.find((one) => one.id === fact.id), fact)) return null;
-  if (!same(facts.filter((one) => one.id !== fact.id), matter.facts)) return null;
-  if (!same(besidesSections(matter), besidesSections(after))) return null;
+  // A reading between Delete and Undo may have proposed the deleted words once more; the undo drops that proposal, so
+  // it is no change of the facts.
+  const twin = (one: Fact): boolean => one.status === 'proposed' && one.text === fact.text
+    && !after.facts.some((old) => old.id === one.id);
+  const current = matter.facts.filter((one) => !twin(one));
+  if (!same(facts.filter((one) => one.id !== fact.id), current)) return null;
+  if (!same(besidesSections({ ...matter, facts: current }), besidesSections(after))) return null;
   const sections = { ...matter.sections };
   for (const key of Object.keys(sections) as (keyof typeof sections)[]) {
     if (before[key] !== undefined && same(sections[key], after.sections[key])) sections[key] = before[key];

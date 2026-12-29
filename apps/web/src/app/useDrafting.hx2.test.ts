@@ -75,7 +75,7 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     const t = setup({ matter: body({ facts: [] }) });
     act(() => t.result.current.generate('facts'));
     expect(t.result.current.preview).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Check facts and dates first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step "Check facts and dates" first.');
     expect(t.runSectionFn).not.toHaveBeenCalled();
   });
 
@@ -83,7 +83,7 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     const t = setup({ matter: body({ facts: [proposed()] }) });
     act(() => t.result.current.generate('grounds'));
     expect(t.result.current.preview).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Check facts and dates first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step "Check facts and dates" first.');
   });
 
   it('also refuses a revision of a section that needs a fact', () => {
@@ -92,7 +92,7 @@ describe('useDrafting HX2 A: no confirmed fact, no preview', () => {
     const t = setup({ matter: body({ facts: [], sections: { facts: drafted } }) });
     act(() => t.result.current.revise('facts', 'Shorter'));
     expect(t.result.current.preview).toBeNull();
-    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Check facts and dates first.');
+    expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step "Check facts and dates" first.');
   });
 
   it('leaves a section that needs no fact possible without a confirmed fact', () => {
@@ -177,7 +177,7 @@ describe('useDrafting HX2 B: why every paragraph was left out', () => {
   it('keeps "Nothing new came back" when no paragraph was left out and nothing new came', async () => {
     const t = setup();
     await send(t, 'facts', body());
-    expect(t.result.current.status).toBe('Nothing new came back, so the section is as it was. Try Generate again.');
+    expect(t.result.current.status).toBe('Nothing new came back, so the section is as it was. Try Draft this section again.');
     expect(t.result.current.statusTab).toBeNull();
   });
 });

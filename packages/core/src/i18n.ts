@@ -110,7 +110,7 @@ const BASE_WORDS: UiCatalogue = {
   // and the draft's own page carries the one control that deletes it.
   'drafts.deleted_elsewhere': {
     en: 'This draft was deleted in another tab or on another device. It stays here until you go back to your drafts. If you change it, your version is kept as a new draft.',
-    hi: 'यह ड्राफ़्ट किसी दूसरे टैब में या किसी दूसरे उपकरण पर हटा दिया गया। जब तक आप ड्राफ़्ट सूची पर वापस नहीं जाते, यह यहाँ रहेगा। इसे बदलने पर आपका रूप नए ड्राफ़्ट के रूप में रखा जाएगा।', // translator: check
+    hi: 'यह ड्राफ़्ट किसी दूसरे टैब में या किसी दूसरे उपकरण पर हटा दिया गया। जब तक आप ड्राफ़्ट सूची पर वापस न जाएँ, यह यहाँ रहेगा। इसे बदलने पर आपका संस्करण नए ड्राफ़्ट के रूप में रखा जाएगा।', // translator: check
   },
   'drafts.still_open': { en: 'Still open: {title}', hi: 'मसौदा अभी खुला है: {title}' },
   'drafts.back_to_draft': { en: 'Back to the draft', hi: 'मसौदे पर वापस' },

@@ -187,7 +187,7 @@ it('shows the panel in Hindi, with the Hindi download line', () => {
   );
   expect(screen.getByRole('heading', { name: 'वकालतनामा', level: 2 })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'वकालतनामा डाउनलोड करें (Word)' })).toBeTruthy();
-  expect(screen.getByRole('group', { name: 'कौन हस्ताक्षर करेगा?' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'कौन हस्ताक्षर करे?' })).toBeTruthy();
 });
 
 it('has a Hindi and an English line for every vakalatnama word, each under the vakalatnama prefix', () => {

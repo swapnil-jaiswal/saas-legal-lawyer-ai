@@ -498,19 +498,19 @@ describe('useReading stopped-reading and cost review cases', () => {
     await waitFor(() => expect(day.result.current.reading.busy).toBe(false))
     expect(day.result.current.reading.noticeKey).toBe('reading.limit_stopped_from')
     expect(day.result.current.reading.noticeParams).toEqual({
-      limit: 'आप एक दिन की सीमा तक पहुँच गए हैं।', date: '2 जनवरी 2030' })
+      limit: 'आपकी आज की सीमा पूरी हो गई है।', date: '2 जनवरी 2030' })
     expect(translate('hi', 'reading.limit_stopped_from', day.result.current.reading.noticeParams ?? {}))
-      .toBe('रुक गया: आप एक दिन की सीमा तक पहुँच गए हैं। आप 2 जनवरी 2030 से आगे बढ़ सकते हैं।')
+      .toBe('रुक गया: आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 2 जनवरी 2030 से संभव होगा।')
 
     const hour = setupHindi(fetchFor('hour_dollars', midnight))
     act(() => hour.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))
     await waitFor(() => expect(hour.result.current.reading.busy).toBe(false))
     expect(hour.result.current.reading.noticeKey).toBe('reading.limit_stopped_until')
     expect(hour.result.current.reading.noticeParams).toEqual({
-      limit: 'आप एक घंटे की सीमा तक पहुँच गए हैं।', time: 'आधी रात को' })
+      limit: 'आपकी एक घंटे की सीमा पूरी हो गई है।', time: 'आधी रात को' })
     // Decision: midnight reads आधी रात को (भारतीय समय), the wording of 1.16.0; other times carry no को.
     expect(translate('hi', 'reading.limit_stopped_until', hour.result.current.reading.noticeParams ?? {}))
-      .toBe('रुक गया: आप एक घंटे की सीमा तक पहुँच गए हैं। आप आधी रात को (भारतीय समय) आगे बढ़ सकते हैं।')
+      .toBe('रुक गया: आपकी एक घंटे की सीमा पूरी हो गई है। आगे बढ़ना आधी रात को (भारतीय समय) संभव होगा।')
   })
 
   it('a refused follow-up names the limit and its time in the notice', async () => {

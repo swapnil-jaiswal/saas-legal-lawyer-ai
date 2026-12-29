@@ -24,6 +24,7 @@ import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
+import { paragraphPrints } from './paragraphPrints';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -151,7 +152,7 @@ export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDe
     if (revision === null) continue;
     for (let at = 0; at < revision.paragraphs.length; at += 1) {
       const paragraph = revision.paragraphs[at]!;
-      if (!hasVisibleText(paragraph.text)) continue;
+      if (!paragraphPrints(paragraph)) continue;
       const label = labelOf(paragraph, at);
       if (label === null || seen.has(label)) return false;
       seen.add(label);
@@ -192,7 +193,7 @@ export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinitio
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
+  return revision !== null && revision.paragraphs.some(paragraphPrints);
 };
 
 // Word-safe bookmark name: a letter first, then letters, digits and underscores, at most forty characters. Uniqueness
@@ -455,7 +456,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
-    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine,
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine, document: i.document,
       ...causeTitleContext }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
@@ -558,7 +559,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // An optional section, and one marked to print only with text, stays out of the file (heading included) while
     // empty. The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
     if ((!required || sectionDefs.get(sectionId)?.printOnlyWithText === true)
-      && !revision.paragraphs.some((p) => hasVisibleText(p.text))) return null;
+      && !revision.paragraphs.some(paragraphPrints)) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
@@ -862,7 +863,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (!sectionDefs.has(key) && otherSectionKeys.has(key)) continue;   // the other document's sections are not this file's
     const revision = revisionInForce(draft);
     if (revision === null) continue;                                    // a pointer that names nothing is revision_missing
-    if (!revision.paragraphs.some((p) => hasVisibleText(p.text))) continue;
+    if (!revision.paragraphs.some(paragraphPrints)) continue;
     warnings.push({ code: 'section_not_printed', detail: key });
   }
   // A paper whose filing order holds no index lists no annexure anywhere, so annexures entered for it are named once.

@@ -56,12 +56,12 @@ const printedHeadings = (doc: CaseDocument): string[] =>
   doc.sections.flatMap((s) => s.blocks).filter((b) => b.kind === 'heading').map(textOf)
 
 describe('a broken paragraph reference', () => {
-  it('leaves a required section without text of its own and blocks under refs_missing', () => {
+  it('prints the blank the file prints, so the section is not missing text and the download blocks under refs_missing', () => {
     const m = baseMatter({ docTypeId: 'petition', sections: {
       facts: sec('facts', [para('f1', '{{para:gone}}')]),
     } })
     const g = gateOf(m, 'petition')
-    expect(item(g, 'sections_missing')?.detail).toContain('facts')
+    expect(item(g, 'sections_missing')?.detail ?? []).not.toContain('facts')
     expect(item(g, 'refs_missing')?.status).toBe('block')
     expect(item(g, 'refs_missing')?.detail).toEqual(['Facts: 1 reference'])
     expect(g.canExport).toBe(false)
