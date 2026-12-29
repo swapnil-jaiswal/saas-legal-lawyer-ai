@@ -29,7 +29,8 @@ import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctyp
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
-import { withRequestHidden } from '../drafting/docAnswerNames';
+import { requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
+import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
 import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
@@ -1138,6 +1139,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     openBatchPreview();
   }, [openBatchPreview]);
 
+  const possibleNamesOf = useCallback((m: MatterBodyV1, definition: ReturnType<typeof definitionFor>,
+    instruction: string | null, request: unknown): string[] => {
+    const texts = requestFreeTexts(request);
+    if (texts.length === 0) return [];
+    const registerNames = m.parties.flatMap((party) => [party.name, ...party.aliases]);
+    const registerMap = core.buildMaskMapFromParties(m.parties);
+    const requestMap = withOutgoingHidden(registerMap, definition, m, instruction, request);
+    return findPossibleNamesIn(texts, {
+      exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
+    }).names;
+  }, [core]);
+
   const runBatch = useCallback(async (b: BatchState, sections: ModelSectionId[]): Promise<void> => {
     batchStop.current = false;
     running.current = true;
@@ -1170,6 +1183,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         }
         return;
       }
+      if (listed !== undefined) {
+        const typeOfRun = chosenDocType ?? latest.current.docTypeId;
+        const runDefinition = definitionFor(typeOfRun ?? 'petition');
+        const had = new Set(possibleNamesOf(latest.current, runDefinition, null, listed.request)
+          .map((one) => one.toLowerCase()));
+        const fresh = possibleNamesOf(latest.current, runDefinition, null, built.preview.request)
+          .filter((one) => !had.has(one.toLowerCase()));
+        if (fresh.length > 0) {
+          stopWith(t('sections.draft_all.possible_name', { names: fresh.join(', ') }), true, 'paused');
+          showPreviewRef.current(sectionId, null);
+          return;
+        }
+      }
       if (listed === undefined || !sameBatchBody(built.preview.json, listed.json)) {
         stopWith(t('sections.draft_all.changed'), true, 'paused');
         showPreviewRef.current(sectionId, null);
@@ -1185,7 +1211,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setBusy(null);
     running.current = false;
     publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false });
-  }, [buildBatchOne, deps, publishBatch, sendPreview, stopped, t]);
+  }, [buildBatchOne, chosenDocType, deps, possibleNamesOf, publishBatch, sendPreview, stopped, t]);
 
   const confirmDraftAll = useCallback((): void => {
     const b = batchRef.current;

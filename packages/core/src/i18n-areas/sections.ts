@@ -253,6 +253,10 @@ export const sectionsWords: UiCatalogue = {
     en: 'A name question or a new name came up. Answer it before going on.',
     hi: 'नाम का प्रश्न या नया नाम आया है। आगे बढ़ने से पहले उसका उत्तर दें।',
   },
+  'sections.draft_all.possible_name': {
+    en: 'A new possible name came up in the next request: {names}. Check it before going on.',
+    hi: 'अगले अनुरोध में एक नया संभावित नाम आया है: {names}। आगे बढ़ने से पहले उसे जाँचें।',
+  },
   'sections.draft_all.next_section': {
     en: 'Draft next section: {section}',
     hi: 'अगला खंड तैयार करें: {section}',
