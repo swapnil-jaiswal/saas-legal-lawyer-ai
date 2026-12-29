@@ -131,9 +131,11 @@ describe('applicant and opposite party labels for the five general applications'
         en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',
         hi: '9eafaa9ce2c8f7725b7b1871ee64dba83a719884661a601169063261abe4b770',
       },
+      // Changed in 187a831c "Notice, counter affidavit, application and appeal headings": the paper now prints
+      // its own title heading, "Interim relief application" / "अंतरिम राहत आवेदन".
       interim_relief_application: {
-        en: 'e88a84e32432e69a99bddc31e1174a1294ad2acb57dc7ed66c2b9a0c5c379cef',
-        hi: '92f6e08922892c8264ae904e1d89e729af4c9e4b3e24a13112a1052d78112f5c',
+        en: '5875b1cf9ffb82e6badba63c0dcbc0469698379a043cfd485556102668d97f06',
+        hi: '6cd1c9bd24a7d378cad42b5f3d13d530463e76bd18b042f1698e1690954cae85',
       },
       // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
       // the under line now prints the suggested Order I provision instead of a blank.
