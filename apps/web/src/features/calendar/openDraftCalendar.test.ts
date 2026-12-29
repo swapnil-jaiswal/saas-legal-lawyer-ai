@@ -147,6 +147,17 @@ describe('calendarCasesOfOpenDraft case number', () => {
     })
 })
 
+describe('calendarCasesOfOpenDraft signing name', () => {
+  it('keeps the signing name out of the calendar court and reference, as it does a party name', () => {
+    const party = { id: 'd1', role: 'deponent' as const, order: 1, name: 'Invented Deponent', aliases: [], description: '',
+      signingAs: 'guardian' as const, signingFor: 'Zorvan West' }
+    const matter = { ...emptyMatter(), parties: [party], caseDetails: { court: 'Delhi High Court — West' } } as never as MatterBodyV1
+    const [item] = calendarCasesOfOpenDraft(meta({ title: 'Invented signing title' }), matter)
+    expect(item?.court).toBe('Delhi High Court')
+    expect(item?.reference ?? '').not.toContain('West')
+  })
+})
+
 describe('calendarItemsOfOpenDraft', () => {
   it('leaves an impossible diary date out of calendar items', () => {
     const items = calendarItemsOfOpenDraft(
