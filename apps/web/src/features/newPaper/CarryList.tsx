@@ -23,8 +23,9 @@ const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex:
   minWidth: 0, minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
 const noteStyle: CSSProperties = { flexBasis: '100%', margin: '0 0 8px', fontSize: 'var(--small-text, 13px)',
   overflowWrap: 'anywhere' };
-const rolesStyle: CSSProperties = { marginTop: 12, maxWidth: '100%', minWidth: 0 };
-const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
+const rolesStyle: CSSProperties = { margin: '4px 0 0', maxWidth: '100%', minWidth: 0 };
+const roleRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8,
+  marginBottom: 8, maxWidth: '100%', minWidth: 0 };
 const controlStyle: CSSProperties = { boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0,
   padding: '6px 8px', fontSize: 16 };
 const alertStyle: CSSProperties = { margin: '8px 0 0', fontSize: 14, overflowWrap: 'anywhere' };
@@ -85,6 +86,45 @@ export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions,
                 ) : null}
               </li>
               {offer.key === 'parties' && value.picks.parties ? (
+                <li style={{ listStyle: 'none' }}>
+                  <div style={rolesStyle}>
+                    <h3 style={{ margin: '0 0 4px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.roles_heading')}</h3>
+                    <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+                      {t('new_paper.roles_intro')}
+                    </p>
+                    {parties.map((party) => {
+                      const selectId = `${prefix}-role-${party.id}`;
+                      // A stored role that was never chosen shows as none; a role chosen here overrides the stored one.
+                      const chosen = Object.prototype.hasOwnProperty.call(value.roles, party.id)
+                        ? (value.roles[party.id] ?? '')
+                        : (party.roleChosen === false ? '' : party.role);
+                      const roles = uniqueRoles(roleOptions, chosen === '' ? null : chosen);
+                      return (
+                        <div key={party.id} style={roleRowStyle}>
+                          <label htmlFor={selectId} style={{ ...labelStyle, flex: '1 1 140px', marginBottom: 0 }}>
+                            {party.name}
+                          </label>
+                          <select
+                            id={selectId}
+                            aria-label={t('new_paper.role_of', { name: party.name })}
+                            style={{ ...controlStyle, flex: '1 1 160px', width: 'auto' }}
+                            value={chosen}
+                            onChange={(event) => setRole(party.id, event.target.value)}
+                          >
+                            <option value="">{t('new_paper.role_not_chosen')}</option>
+                            {roles.map((role) => (
+                              <option key={role} value={role}>
+                                {t(`parties.role.${role}`)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </li>
+              ) : null}
+              {offer.key === 'parties' && value.picks.parties ? (
                 <li style={rowStyle}>
                   <input
                     id={confirmId}
@@ -108,43 +148,6 @@ export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions,
         })}
       </ul>
 
-      {value.picks.parties ? (
-        <div style={rolesStyle}>
-          <h3 style={{ margin: '0 0 4px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.roles_heading')}</h3>
-          <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
-            {t('new_paper.roles_intro')}
-          </p>
-          {parties.map((party) => {
-            const selectId = `${prefix}-role-${party.id}`;
-            // A stored role that was never chosen shows as none; a role chosen here overrides the stored one.
-            const chosen = Object.prototype.hasOwnProperty.call(value.roles, party.id)
-              ? (value.roles[party.id] ?? '')
-              : (party.roleChosen === false ? '' : party.role);
-            const roles = uniqueRoles(roleOptions, chosen === '' ? null : chosen);
-            return (
-              <div key={party.id} style={fieldStyle}>
-                <label htmlFor={selectId} style={labelStyle}>
-                  {party.name}
-                </label>
-                <select
-                  id={selectId}
-                  aria-label={t('new_paper.role_of', { name: party.name })}
-                  style={controlStyle}
-                  value={chosen}
-                  onChange={(event) => setRole(party.id, event.target.value)}
-                >
-                  <option value="">{t('new_paper.role_not_chosen')}</option>
-                  {roles.map((role) => (
-                    <option key={role} value={role}>
-                      {t(`parties.role.${role}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
     </section>
   );
 };
