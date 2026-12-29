@@ -78,8 +78,9 @@ describe('notesBeforeDownload: reviewer sentences keep the release result for re
     ['आदेश दे दिया गया परन्तु कारण नहीं बताए गए', ['order']],
     ['विद्वान न्यायालय ने आदेश दे दिया है जिसके विरुद्ध यह अपील प्रस्तुत है।', ['order']],
     ['न्यायालय आदेश पारित करे', ['order']],
-    ['बिना निर्णय लेना अनुचित है', ['judgment']],
-    ['निर्णय की प्रति प्राप्त करने हेतु', ['judgment']],
+    // gf40: a bare निर्णय is an ordinary word; only a pointing word ("उक्त निर्णय", "उपर्युक्त निर्णय") makes it a reference.
+    ['बिना निर्णय लेना अनुचित है', []],
+    ['निर्णय की प्रति प्राप्त करने हेतु', []],
   ])('Hindi sentence %s', (text, expected) => {
     const m = paper('petition', { facts: sec('facts', text) }, { draftLanguage: 'hi' })
     expect(refs(m)).toEqual(expected)

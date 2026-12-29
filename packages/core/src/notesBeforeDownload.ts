@@ -221,21 +221,28 @@ type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' 
 const NOT_ONE_MEANT = String.raw`(?:(?:कोई(?:\s{1,5}भी)?|या|अथवा|एवं)\s{1,5}अन्य|कोई(?:\s{1,5}भी)?|(?<!\p{M}|\p{L})(?:उचित|समुचित))(?:\s{1,5}(?:उचित|समुचित|उपयुक्त))?\s{1,5}(?:निर्देश\s{0,5}(?:या|अथवा|एवं|व|\/)\s{0,5})?`
 // "ऐसा आदेश पारित करे", "तथा अन्य आदेश प्रदान किया जाए": the order asked for, in a prayer.
 const ASKED_FOR = String.raw`(?<=(?:ऐसा|ऐसे|अन्य)\s{1,5})(?:आदेश|नोटिस)\s{1,5}(?:पारित|जारी|प्रदान)\s{1,5}(?:करें?|करने\s{1,5}की\s{1,5}कृपा|कि(?:या|ए|ये)\s{1,5}जा(?:एं|एँ|ए|यें|ये|वें|वे))(?!\p{L}|\p{M})`
+// A thing said not to exist needs no date: "without notice", "no notice", "बिना नोटिस", "नोटिस के बिना",
+// "बिना किसी करार / आदेश" name no notice or order to identify.
+const NOT_GIVEN_BEFORE = String.raw`(?:\bno\s{1,5}|\bwithout\s{1,5}(?:any\s{1,5})?|(?:बिना|बगैर)\s{1,5}(?:किसी\s{1,5})?(?:(?:पूर्व|पहले|पिछले|पहला)\s{1,5})?(?:[\p{L}\p{M}]{1,20}\s{0,5}(?:[/,]\s{0,5}|(?:या|अथवा|एवं|और|व)\s{1,5})){0,2})`
+const NOT_GIVEN_AFTER = String.raw`(?:\s{0,5}(?:के\s{1,5})?(?:बिना|बगैर|अभाव)(?![\p{L}\p{M}]))`
+// Hindi has no "the": a bare नोटिस or निर्णय is an ordinary word ("वाद के निर्णय तक", "नोटिस देने का समय नहीं").
+// Only a word that points to a certain one makes it a reference: "उक्त नोटिस", "दिनांकित नोटिस", "उपर्युक्त निर्णय".
+const POINTED_HI = String.raw`(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित|उपर्युक्त|उपरोक्त|दिनांकित|उत्तराधीन|भेजा\s{1,5}गया|भेजे\s{1,5}गए|आपके|आपका|आपकी|पहला|पहले(?:\s{1,5}(?:भी|ही|में))?|पिछले|पूर्व(?:\s{1,5}में)?|इस|यह|प्रस्तुत|ऐसा|ऐसे|ऐसी)`
 const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[] = [
   { what: 'order', word: /\borders?\b|आदेश/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})आदेश`, 'u') },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_GIVEN_BEFORE})(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})आदेश(?!${NOT_GIVEN_AFTER})`, 'u') },
   { what: 'notice', word: /\bnotices?\b|नोटिस|सूचना/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})नोटिस`, 'iu') },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?<!${NOT_GIVEN_BEFORE})(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})(?:${POINTED_HI})\s{1,5}(?:(?:विधिक|कानूनी)\s{1,5})?नोटिस(?!${NOT_GIVEN_AFTER})|(?<!${NOT_GIVEN_BEFORE})(?:प्रश्नगत|उक्त|पूर्वोक्त)\s{1,5}(?:(?:विधिक|कानूनी)\s{1,5})?सूचना(?!${NOT_GIVEN_AFTER})`, 'iu') },
   { what: 'judgment', word: /\bjudg?ments?\b|निर्णय|फैसला/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|निर्णय/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?<!${NOT_GIVEN_BEFORE})(?:${POINTED_HI})\s{1,5}(?:निर्णय|फैसला)(?!${NOT_GIVEN_AFTER})`, 'iu') },
   { what: 'application', word: /\bapplications?\b|आवेदन|प्रार्थनापत्र/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)`, 'iu') },
   { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
-    phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट`, 'iu') },
   { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
-    phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र`, 'iu') },
   { what: 'agreement', word: /\bagreements?\b|करार|अनुबंध|समझौता/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+agreements?\b|(?:प्रश्नगत|उक्त)\s+(?:करार|अनुबंध|समझौता)/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+agreements?\b|(?:प्रश्नगत|उक्त)\s+(?:करार|अनुबंध|समझौता)`, 'iu') },
 ]
 
 // On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
