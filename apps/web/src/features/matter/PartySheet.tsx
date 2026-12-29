@@ -10,7 +10,7 @@ import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
-import { definitionFor } from '@arzi/core/buildDocument';
+import { definitionFor, printsDeponentSignature } from '@arzi/core/buildDocument';
 import { causeSideLabelsFor } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
@@ -290,6 +290,9 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
 
   if (party === null) return null;
   const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
+  const paperDefinition = paper === undefined ? undefined : definitionFor(paper);
+  const signaturePaper = paperDefinition !== undefined && paperDefinition !== null
+    && printsDeponentSignature(paperDefinition);
   const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
   // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
   // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
@@ -398,9 +401,11 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
               />
             </div>
           ))}
-          {/* Signs as is offered only on a deponent: the built paper prints the capacity only from the deponent's own
-              fields. On any other role the control is not shown and a stored value is left untouched. */}
-          {party.role === 'deponent' ? (
+          {/* Signs as is offered only on a deponent of a paper whose layout prints a deponent signature (an affidavit
+              or a sworn verification): the built paper reads the capacity only from the deponent's own fields, and an
+              appeal or a notice has no such line. On any other role or paper the control is not shown and a stored
+              value is left untouched. */}
+          {party.role === 'deponent' && signaturePaper ? (
             <>
               <div style={fieldStyle}>
                 <label style={labelStyle} htmlFor={`${roleId}-signing-as`}>

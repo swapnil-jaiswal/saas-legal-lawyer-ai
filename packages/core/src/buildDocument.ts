@@ -268,6 +268,18 @@ export const printsDeponentName = (definition: DocTypeDefinition): boolean => re
   (slot) => slot.kind === 'model'
     && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
 
+// True when the layout of a document type prints a deponent's signature line: a model section or a part carrying
+// a section whose printed lines close with the deponent's signature (an affidavit, or a sworn verification). A paper
+// with no such place, an appeal or a notice, never reads the capacity a deponent signs in.
+export const printsDeponentSignature = (definition: DocTypeDefinition): boolean => {
+  const closesWithSignature = (sectionId: SectionId): boolean =>
+    SECTION_LINES[sectionId]?.close === 'deponent_signature'
+    && (sectionId !== 'verification' || definition.sections.find((s) => s.key === sectionId)?.sworn === true);
+  return resolveSlots(definition).some((slot) => (slot.kind === 'model'
+    ? closesWithSignature(slot.section)
+    : slot.kind === 'part' && slot.sectionId !== null && closesWithSignature(slot.sectionId)));
+};
+
 export const printsCauseTitle = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
   (slot) => slot.kind === 'part'
     && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
