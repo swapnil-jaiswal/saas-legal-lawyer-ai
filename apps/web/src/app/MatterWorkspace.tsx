@@ -816,6 +816,10 @@ const numberOfLabel = (label: string, style: string | undefined): number | null 
   return null
 }
 
+// The brief's steps in the order the stage draws them, the one list the panes, the rail, the folds and the screen
+// reader all follow (Parties stands above The order and the facts).
+const STEP_ORDER: ReadonlyMap<string, number> = new Map(ENTRY_STEPS.map((entry, index) => [entry.id, index]));
+
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
   // language this browser kept is only the fallback for a workspace opened on its own.
@@ -3485,6 +3489,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('parties', matter, extraStatus),
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
         addRoleRequest={partyAddRequest}
+        suggestedNames={suggestedNotInRegister} foundText={`${orderText}\n${matter.bareFacts}`} onAddNameRole={onAddName}
         onSheetClose={partyMarks.close} />,
     },
     {
@@ -3917,7 +3922,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       ) : null}
 
       <StagePanel id="brief" shown={stage === 'brief'}>
-        <EntrySteps steps={stepPanes} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
+        <EntrySteps steps={[...stepPanes].sort((a, b) =>
+          (STEP_ORDER.get(a.id) ?? 0) - (STEP_ORDER.get(b.id) ?? 0))} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
           revealFocus={revealFocus} revealField={revealField} openNonce={p.openNonce}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />

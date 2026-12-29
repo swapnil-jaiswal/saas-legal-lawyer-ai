@@ -12,6 +12,9 @@ export const partiesWords: UiCatalogue = {
   },
   'parties.register.empty': { en: 'No parties yet', hi: 'अभी कोई पक्षकार नहीं है' },
   'parties.register.add': { en: 'Add party', hi: 'पक्षकार जोड़ें' },
+  // Under names a reading found in the text: the person the advocate adds who is not one of them.
+  // translator: check
+  'parties.register.add_another': { en: 'Add another person', hi: 'एक और व्यक्ति जोड़ें' },
   'parties.register.name': { en: 'Name', hi: 'नाम' },
   'parties.register.aliases': { en: 'Aliases', hi: 'अन्य नाम' },
   'parties.register.role': { en: 'Role', hi: 'भूमिका' },

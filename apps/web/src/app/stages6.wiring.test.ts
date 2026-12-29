@@ -33,7 +33,9 @@ describe('stage 6 address and stage ids', () => {
     expect(nextStage('draft')).toBe('authorities');
     expect(nextStage('authorities')).toBe('check');
     expect(nextStage('check')).toBeNull();
-    expect(nextStep('overview')).toBe('order');
+    expect(nextStep('overview')).toBe('parties');
+    expect(nextStep('parties')).toBe('order');
+    expect(previousStep('order')).toBe('parties');
     expect(nextStep(ENTRY_STEPS[ENTRY_STEPS.length - 1]!.id)).toBeNull();
     expect(previousStep('overview')).toBeNull();
     expect(previousStep('diary')).toBe('facts');

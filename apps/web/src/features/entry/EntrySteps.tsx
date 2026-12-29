@@ -53,7 +53,7 @@ export const labelKeyOf = (id: EntryStep): string =>
   id === 'facts' ? 'polish_entry.step.facts' : ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
 
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
-const NEEDED: readonly EntryStep[] = ['order', 'parties', 'facts'];
+const NEEDED: readonly EntryStep[] = ['parties', 'order', 'facts'];
 /** Steps a draft does without; until done the rail says "Optional". */
 export const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
 

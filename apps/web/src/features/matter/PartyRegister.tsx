@@ -6,10 +6,12 @@
 import { useEffect, useRef, useState, useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
+import { definitionFor } from '@arzi/core/buildDocument';
 import type { PartyRegisterProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { PartySheet, roleLabelKeyFor } from './PartySheet';
+import { roleChoicesFor } from './roleAsk';
 import './parties.css';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -82,6 +84,12 @@ const buttonStyle: CSSProperties = {
 
 const editStyle: CSSProperties = { ...buttonStyle, flex: '0 0 auto', marginInlineStart: 'auto' };
 
+// Names a reading found in the text: one line per name with its role buttons right under it, one tap per role.
+const foundNamesStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'none', minWidth: 0 };
+const foundLegendStyle: CSSProperties = { display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 4, padding: 0 };
+const foundRowStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
+const foundNameStyle: CSSProperties = { display: 'block', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
+
 let sequence = 0;
 
 // Ids for parties the advocate adds here. The workspace keeps whatever id arrives, so it only has to be unique.
@@ -134,11 +142,19 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   );
 };
 
-export const PartyRegister = ({ parties, onChange, onSheetClose, paper, addRoleRequest }: PartyRegisterProps & { paper?: string;
+export const PartyRegister = ({ parties, onChange, onSheetClose, paper, addRoleRequest, suggestedNames, foundText,
+  onAddNameRole }: PartyRegisterProps & { paper?: string;
   /** A role chosen from the download checks: adds a party with that role chosen, or re-roles the named Other person. */
-  addRoleRequest?: { role: PartyRole; name?: string; nonce: number } }) => {
+  addRoleRequest?: { role: PartyRole; name?: string; nonce: number };
+  /** Names a reading found in the text that the register does not hold yet: each with its role buttons, one tap each. */
+  suggestedNames?: readonly string[];
+  /** The text the names were read from, for the role the facts suggest first. */
+  foundText?: string;
+  onAddNameRole?(name: string, role: PartyRole): void }) => {
   const t = useT();
   const ordered = byOrder(parties);
+  const found = suggestedNames ?? [];
+  const definition = paper === undefined ? null : definitionFor(paper);
   const [editingId, setEditingId] = useState<string | null>(null);
   // The party Add just made, while its sheet is open: only that sheet puts the focus in the name.
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -294,6 +310,29 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, addRoleR
       <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>
         {t('parties.register.mask_note')}
       </p>
+      {found.length === 0 ? null : (
+        <fieldset style={foundNamesStyle}>
+          <legend style={foundLegendStyle}>{t('facts.names_found')}</legend>
+          {found.map((name) => {
+            const { choices } = roleChoicesFor(name, foundText ?? '', definition,
+              (role) => roleLabelKeyFor(role, definition ?? paper));
+            return (
+              <div key={name} style={foundRowStyle}>
+                <span style={foundNameStyle}>{name}</span>
+                <div role="group" aria-label={t('parties.ask.name_role', { name })}
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {choices.map((choice) => (
+                    <button key={choice.role} type="button" className="btn-quiet" style={buttonStyle}
+                      onClick={() => onAddNameRole?.(name, choice.role)}>
+                      {t(choice.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </fieldset>
+      )}
       {ordered.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('parties.register.empty')}</p>
       ) : (
@@ -311,7 +350,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, addRoleR
       )}
       <button id="party-register-add" type="button" style={buttonStyle} onClick={add}>
         <Icon name="plus" size={16} />
-        {t('parties.register.add')}
+        {found.length === 0 ? t('parties.register.add') : t('parties.register.add_another')}
       </button>
       <PartySheet
         paper={paper}
