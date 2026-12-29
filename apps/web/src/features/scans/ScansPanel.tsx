@@ -199,6 +199,9 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     if (fileInput.current) fileInput.current.value = '';
     setRefusals([]);
     reads.current += 1;
+    // A PDF that was ready before this choice is taken away by the first file added; the later files must not leave
+    // the screen blank, so the notice is said again when the whole choice is in.
+    const hadPdf = outcomeRef.current?.kind === 'ready';
     try {
       for (const file of files) {
         if (!alive.current) return;
@@ -207,7 +210,10 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     } finally {
       reads.current -= 1;
     }
-    if (alive.current) setReading(null);
+    if (alive.current) {
+      setReading(null);
+      if (hadPdf && outcomeRef.current?.kind !== 'ready') say(t('scans.changed'));
+    }
   };
 
   const editPage = (id: string, change: (edits: PageEdits) => PageEdits) => {
