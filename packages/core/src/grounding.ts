@@ -449,15 +449,22 @@ const QUOTED_DAY_LIST = new RegExp(
   + `\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_PATTERN})\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z])`, 'gi')
 
 // A quote holds every full date it states, every day it names in a range or list, and a day named without its year
-// where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
-// Every full date is read from the whole quote first, so a full stop inside a date ('15.03.2031') or after a short
-// form ('dt.', 'Mar.', 'No.') never tears a date away from another; the sentences only lend a year to a day list.
+// where the quote gives one year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031; when the quote
+// states two different years, only the sentence of the day lends its year). Every full date is read from the whole
+// quote first, so a full stop inside a date ('15.03.2031') or after a short form ('dt.', 'Mar.', 'No.') never tears
+// a date away from another; the sentences only lend a year to a day list.
 const datesInQuote = (quote: string): ParsedDate[] => {
   const found: ParsedDate[] = []
   const add = (date: ParsedDate | null): void => { if (date !== null) found.push(date) }
-  for (const entry of statedDates(quote)) {
-    if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) found.push(entry.date)
+  const statedWhole = statedDates(quote)
+  const wholeYears = new Set<number>()
+  for (const entry of statedWhole) {
+    if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) {
+      found.push(entry.date)
+      wholeYears.add(entry.date.year)
+    }
   }
+  const quoteYear = wholeYears.size === 1 ? [...wholeYears][0] : undefined
   for (const sentence of splitSentences(quote)) {
     const stated = statedDates(sentence)
     const years = new Set<number>()
@@ -465,7 +472,9 @@ const datesInQuote = (quote: string): ParsedDate[] => {
       if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
       if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
     }
+    if (quoteYear !== undefined) years.add(quoteYear)
     for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
+      if (isReferenceNumber(sentence, match.index)) continue
       const name = match[3] ?? ''
       const yearText = match[4]
       if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
