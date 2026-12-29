@@ -301,6 +301,7 @@ export const BODY_CHANGE = {
   entryMode: 'setting', // how the Entry form was shown, not in any request
   templateId: 'answer', // the court template choice: refused as today
   impugnedOrder: 'answer', bareFacts: 'answer', reliefSought: 'answer', stay: 'answer',
+  applicationSides: 'answer', // the side words the parties are called by: compared as before, never a setting
   parties: 'answer', facts: 'answer', chronology: 'answer', annexures: 'answer', interview: 'answer',
   sections: 'drafted', questions: 'drafted',
   earlierProceedingRefs: 'setting', // citation clean-up only; no request carries it
