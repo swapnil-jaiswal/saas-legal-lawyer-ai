@@ -74,3 +74,24 @@ describe('रूपये, रूपया and रूपयों are read like 
     expect(checkFinalWord(text('१. शुल्क रु. १ दिया गया।'), text('१. शुल्क एक रूपया दिया गया।')).findings).toEqual([])
   })
 })
+
+describe('sums in words are read only with a rupee word', () => {
+  it('leaves दो सौ लोग alone when it becomes 200 लोग', () => {
+    expect(checkFinalWord(text('१. दो सौ लोग आए।'), text('१. 200 लोग आए।')).findings).toEqual([])
+  })
+  it('leaves वर्ष दो हजार तीस alone when it becomes 2030', () => {
+    expect(checkFinalWord(text('१. वर्ष दो हजार तीस में।'), text('१. वर्ष 2030 में।')).findings).toEqual([])
+  })
+  it('does not read पचास without a rupee word as a sum', () => {
+    const findings = checkFinalWord(text('१. शुल्क पचास रुपये दिया।'), text('१. शुल्क पचास दिया।')).findings
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['amount', 'gone']])
+  })
+  it('does not read five thousand without a rupee word as a sum', () => {
+    const findings = checkFinalWord(text('1. The fee was Rs. 5,000.'), text('1. The fee was five thousand.')).findings
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['amount', 'gone']])
+  })
+  it('does not read "to 2 witnesses" as an amount', () => {
+    expect(checkFinalWord(text('1. The fee was Rs. 5,000 to 2 witnesses.'),
+      text('1. The fee was Rs. 5,000 to two witnesses.')).findings).toEqual([])
+  })
+})

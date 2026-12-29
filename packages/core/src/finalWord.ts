@@ -627,7 +627,9 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }, mark
 }
 // Figures that follow an amount with a rupee mark in one list ("Rs. 500 and 700", "Rs. 10,000 to 15,000"): every one
 // of them is an amount by value.
-const LIST_FIGURE = /^\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
+const LIST_FIGURE = /^\s*(,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
+// A "to" range closes at its last figure ("Rs. 10,000 to 15,000 in cash"); "to 2 witnesses" is no range.
+const RANGE_TAIL = /^\s*(?:$|[.,;:!?।)\]}]|\s*(?:only|in|per|each|for|as|towards|by|at|of|and|or|rupees?|rs\.?|रुपये|रूपये|रुपए|रूपए|रुपया|रूपया|रु|₹)(?![\p{L}]))/iu
 const MONEY_MARKED = /₹|(?<![\p{L}])(?:[Rr]s\.?|INR)(?![\p{L}])|रु|रूपय|रुपय|(?<![\p{L}])rupees?(?![\p{L}])/u
 const listedAmounts = (work: string, from: number): { start: number; end: number; value: number; written: string }[] => {
   const out: { start: number; end: number; value: number; written: string }[] = []
@@ -635,9 +637,11 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
   for (;;) {
     const hit = LIST_FIGURE.exec(work.slice(cursor))
     if (hit === null) break
-    const figure = hit[1] ?? ''
+    const figure = hit[2] ?? ''
     const at = cursor + hit[0].indexOf(figure)
     const end = cursor + hit[0].length
+    const connector = (hit[1] ?? '').toLowerCase()
+    if ((connector === 'to' || connector === 'से') && !RANGE_TAIL.test(work.slice(end))) break
     const value = Math.round(Number(asAscii(figure).replace(/,/g, '')) * 100)
     if (!Number.isFinite(value) || value <= 0) break
     out.push({ start: at, end, value, written: work.slice(at, end).trim() })
