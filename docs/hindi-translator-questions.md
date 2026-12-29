@@ -39,7 +39,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | | प्रार्थी (old form: आवेदक) |
 | Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | | विपक्षी |
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | | अपीलार्थी |
-| Revisionist | Moving-side party label in the cause title and memo of parties of a revision | पुनरीक्षणकर्ता — translator: check | |  |
+| Revisionist | Moving-side party label in the cause title and memo of parties of a revision | none | | पुनरीक्षणकर्ता |
 | Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | | प्रत्यर्थी (old form: प्रतिवादी; विपक्षी also used) |
 | Sender | Notice: party label of the side that sends the notice | none | | प्रेषक |
 | Addressee | Notice: party label of the side that receives the notice | none | | प्रेषिती |
@@ -89,13 +89,14 @@ uses none of them.
   `packages/core/src/hindiPrint.ts`, `PRINT_DOCUMENT_TITLES` holds the Devanagari title of the five named
   papers, and `catalogueHindi` still rejects a catalogue word with English in brackets;
   `packages/core/src/docAnswers.ts`, `titleVariantTextFor`.
-- Party labels Plaintiff, Defendant, Applicant, Opposite party, Appellant, Respondent, Sender,
-  Addressee and Witness: `definition.parties[].label` in `packages/core/src/doctypes/*.ts`. Matching is
-  in `packages/core/src/hindiPrint.ts`, `hindiPartyLabel`; only the catalogue keys
-  `parties.role.petitioner` (याचिकाकर्ता), `parties.role.respondent` (प्रतिवादी) and
-  `parties.role.proforma_respondent` (प्रपत्र प्रतिवादी) hold those English words exactly. A catalogue
-  search found no existing key whose English is exactly Plaintiff, Defendant, Applicant, Opposite party,
-  Appellant, Sender, Addressee or Witness, so they stay English. The party labels and their plural
+- Party labels Plaintiff, Defendant, Applicant, Opposite party, Appellant, Revisionist, Respondent, Sender,
+  Addressee and Witness: `definition.parties[].label` in `packages/core/src/doctypes/*.ts`. Matching is in
+  `packages/core/src/hindiPrint.ts`, `hindiPartyLabel`. With the switch on, the fixed-line table
+  (hindiFixedLines.ts) holds the proposed Hindi for Plaintiff, Defendant, Applicant, Opposite party,
+  Appellant, Revisionist, Respondent, Sender, Addressee and Witness; with the switch off only the catalogue
+  keys `parties.role.petitioner` (याचिकाकर्ता), `parties.role.respondent` (प्रतिवादी) and
+  `parties.role.proforma_respondent` (प्रपत्र प्रतिवादी) hold those English words exactly, so the others
+  stay English. The party labels and their plural
   brackets are chosen in `packages/core/src/parts.ts`, `englishSide`, `sideLabel` and `partyLabel`;
   `packages/core/src/buildDocument.ts`, `definitionPartyLabels`. `workspace.role.*` holds other Hindi
   screen words for the same roles and is not used for a printed side.

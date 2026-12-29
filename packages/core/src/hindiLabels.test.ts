@@ -430,9 +430,12 @@ describe('Hindi buildDocument', () => {
     // The three questions already asked, and the headings that stay English, are in the table.
     for (const term of ['Counter affidavit', 'Interim relief application', 'Para-wise reply to the writ petition',
       'APPLICATION FOR INTERIM RELIEF', 'Application for temporary injunction', 'Plaintiff', 'Defendant', 'Applicant',
-      'Opposite party', 'Appellant', 'Sender', 'Addressee']) {
+      'Opposite party', 'Appellant', 'Revisionist', 'Sender', 'Addressee']) {
       expect(terms, term).toContain(term)
     }
+    expect(tableLines.slice(start).join('\n')).toContain('| Revisionist |');
+    expect(tableLines.slice(start).filter((line) => line.startsWith('| Revisionist |')).join('\n'))
+      .toContain('पुनरीक्षणकर्ता')
     // No file path or code word in the translator table itself.
     const tableText = tableLines.slice(start).join('\n').split('\n\n')[0] ?? ''
     expect(tableText).not.toMatch(/packages\/|\/src\/|\.ts\b|\.json\b|doctype\.|sections\.title|parts\.|\{\{|`/)

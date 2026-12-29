@@ -57,6 +57,8 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   { en: 'Opposite party', hi: 'विपक्षी', note: 'प्रतिपक्षी also used' },
   { en: 'Appellant', hi: 'अपीलार्थी', note: 'अपीलकर्ता also used' },
   // translator: check
+  { en: 'Revisionist', hi: 'पुनरीक्षणकर्ता', note: 'the moving side of a revision' },
+  // translator: check
   { en: 'Respondent', hi: 'प्रत्यर्थी', note: 'विपक्षी also used; old form: प्रतिवादी' },
   { en: 'Sender', hi: 'प्रेषक' },
   { en: 'Addressee', hi: 'प्रेषिती' },
