@@ -35,7 +35,7 @@ import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
-import { marginsForDocument, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
+import { marginsForDocument, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -2297,12 +2297,53 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // every other matter change, and touches nothing else in it (decision 6). A named paper in the values is written to
   // DraftMeta as well, so the export panel's select shows the paper the file is on.
   const onDraftPageSettings = useCallback((next: DraftPageSettings | null): void => {
-    edit(withDraftPageSettings(matter, next));
+    if (marginOverride === null) {
+      edit(withDraftPageSettings(matter, next));
+    } else if (next === null) {
+      // Back to standard: the draft's own margins in DraftMeta are cleared with the body page settings, so the panel,
+      // the stored draft and the printed file all return to the standard values.
+      writeMargins(null);
+      edit(withDraftPageSettings(matter, null));
+    } else {
+      // A margin edit while this document has DraftMeta margins updates that document's own override, so the panel,
+      // the saved draft and the file all use the typed value. A return to the set's values (no own margin left in the
+      // panel settings) clears the override so the set's or standard margins print again.
+      const values = effectivePageValues(next);
+      const marginKeys = ['topMm', 'bottomMm', 'leftMm', 'rightMm'] as const;
+      const hasOwnMargin = marginKeys.some((key) => Object.prototype.hasOwnProperty.call(next.own, key));
+      if (!hasOwnMargin) {
+        writeMargins(null);
+      } else {
+        const side = (key: typeof marginKeys[number]): number => {
+          const shown = values[key];
+          if (typeof shown === 'number') return mmToInches(shown);
+          const fallback = { topMm: 'topIn', bottomMm: 'bottomIn', leftMm: 'leftIn', rightMm: 'rightIn' } as const;
+          return marginOverride[fallback[key]];
+        };
+        const wanted: MarginOverride = {
+          topIn: side('topMm'), bottomIn: side('bottomMm'), leftIn: side('leftMm'), rightIn: side('rightMm'),
+        };
+        if (wanted.topIn !== marginOverride.topIn || wanted.bottomIn !== marginOverride.bottomIn
+          || wanted.leftIn !== marginOverride.leftIn || wanted.rightIn !== marginOverride.rightIn) {
+          writeMargins(wanted);
+        }
+      }
+      // The body page settings are shared by the draft's documents, so the margin sides this document keeps in
+      // DraftMeta leave the body's own margins as they were: the other document keeps its values.
+      const bodyBefore = readDraftPageSettings(matter);
+      let bodyNext = next;
+      for (const key of marginKeys) {
+        bodyNext = setOwnPageValue(bodyNext, key, bodyBefore?.own[key]);
+      }
+      const hasOwnSettings = bodyNext.setId !== null || Object.keys(bodyNext.fromSet).length > 0
+        || Object.keys(bodyNext.own).length > 0;
+      edit(withDraftPageSettings(matter, hasOwnSettings ? bodyNext : null));
+    }
     const named = next === null ? undefined : effectivePageValues(next).paper;
     if (named === undefined || named.size === 'custom' || named.size === paperSize) return;
     setPaperSize(named.size);
     writePaperSize(named.size);
-  }, [edit, matter, paperSize, writePaperSize]);
+  }, [edit, matter, paperSize, writePaperSize, marginOverride, writeMargins]);
 
   // The stay application's title lines are edited for this draft only and stored with the matter body, the same
   // way page settings are; reset removes the key and the court default prints again.
