@@ -145,8 +145,9 @@ const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
 }
 
 // A reading result that has just arrived is brought into view once, with the focus on its heading, so the advocate
-// lands on the result after Confirm and send. A result already on the draft is never scrolled to again, and nothing
-// moves while an input, a textarea or an editable box has the focus (the advocate is typing somewhere).
+// lands on the result after Confirm and send. A result already on the draft is never scrolled to again, a new result
+// under the same record (a follow-up answer or a Go on result) is a new arrival, and nothing moves while an input, a
+// textarea or an editable box has the focus (the advocate is typing somewhere).
 const NEW_RESULT_WINDOW_MS = 30_000
 const announced = new Set<string>()
 const typingNow = (): boolean => {
@@ -269,7 +270,8 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   // focus where they are.
   useEffect(() => {
     const { id, createdAt, results } = record
-    if (results.length === 0 || announced.has(id)) return
+    const key = `${id}:${createdAt}:${results.length}`
+    if (results.length === 0 || announced.has(key)) return
     const at = Date.parse(createdAt)
     if (!Number.isFinite(at) || Date.now() - at > NEW_RESULT_WINDOW_MS) return
     let stopped = false
@@ -278,17 +280,17 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
       if (stopped) return true
       const heading = headingRef.current
       if (heading === null) {
-        announced.add(id)
+        announced.add(key)
         return true
       }
       if (typingNow()) {
-        announced.add(id)
+        announced.add(key)
         return true
       }
       // A result that arrives while its step pane is hidden is not focusable and cannot be scrolled to; the move
       // waits until the heading is shown, so the result is not lost.
       if (heading.closest('[hidden]') !== null) return false
-      announced.add(id)
+      announced.add(key)
       if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' })
       heading.focus()
       // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
