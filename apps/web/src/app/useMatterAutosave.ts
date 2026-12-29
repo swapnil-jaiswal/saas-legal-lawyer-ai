@@ -52,16 +52,18 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
-import { MAX_REVISIONS } from '@arzi/core/sections';
+import { MAX_REVISIONS, revisionInForce } from '@arzi/core/sections';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
 
 /**
- * True when the stored sections differ from the ones on screen only by text drafted beside them: every section text and
- * question on screen is still held, and each section that changed gained a revision with words in it (another tab drafted
- * a section). A revision missing from screen ONLY because the stored section reached the revision cap counts as held:
- * the stored section is at the cap, what is missing is the oldest run on screen, and nothing from the middle is gone.
+ * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
+ * screen is still held, and each section that changed gained at least one new revision and nothing else: with k
+ * revisions pushed out, the stored list begins with the screen's list from place k on, unchanged and in order,
+ * followed only by new ones, and k is at least 1 only when the stored section is at the cap (MAX_REVISIONS). The
+ * revision in force on screen is one of the words here too, so it must still be stored. A section rewritten in place
+ * (the oldest included, while it is in force) is therefore another version, never "only drafted".
  * Nothing was taken from what an answer asked for here was made from, and the rule that adds a late answer
  * still weighs it against these words.
  */
@@ -69,22 +71,30 @@ const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
   if (!screen.questions.every((held) => stored.questions.some((row) => row.id === held.id && row.text === held.text))) {
     return false;
   }
-  const textsOf = (matter: MatterBodyV1, id: string): string[] =>
-    (matter.sections[id as keyof MatterBodyV1['sections']]?.revisions ?? []).map((revision) => sortedJson(revision));
+  type SectionKey = keyof MatterBodyV1['sections'];
+  const sectionOf = (matter: MatterBodyV1, id: string) => matter.sections[id as SectionKey];
   const changed = [...new Set([...Object.keys(screen.sections), ...Object.keys(stored.sections)])]
-    .filter((id) => sortedJson(screen.sections[id as keyof MatterBodyV1['sections']] ?? null)
-      !== sortedJson(stored.sections[id as keyof MatterBodyV1['sections']] ?? null));
+    .filter((id) => sortedJson(sectionOf(screen, id) ?? null) !== sortedJson(sectionOf(stored, id) ?? null));
   if (changed.length === 0) return screen.questions.length === stored.questions.length;
   return changed.every((id) => {
-    const before = textsOf(screen, id);
-    const after = textsOf(stored, id);
-    if (!after.some((text) => !before.includes(text))) return false;
-    const keptAt = before.map((text) => after.includes(text));
-    if (keptAt.every(Boolean)) return true;
-    // Only the oldest run on screen may be missing, and only because the stored section is at the cap.
-    if (after.length !== MAX_REVISIONS) return false;
-    const firstKept = keptAt.indexOf(true);
-    return firstKept > 0 && keptAt.slice(firstKept).every(Boolean);
+    const onScreen = sectionOf(screen, id);
+    const saved = sectionOf(stored, id);
+    const before = (onScreen?.revisions ?? []).map((revision) => sortedJson(revision));
+    const after = (saved?.revisions ?? []).map((revision) => sortedJson(revision));
+    // The revision in force on screen (the words the advocate is typing in) must still be stored.
+    const inForce = revisionInForce(onScreen);
+    if (inForce !== null && !after.includes(sortedJson(inForce))) return false;
+    // k revisions pushed out: the stored list starts with the screen's list from place k on, unchanged and in
+    // order, and everything after that prefix is new. Lost revisions are allowed only at the cap, k >= 1 only there.
+    for (let k = 0; k <= before.length; k += 1) {
+      if (k > 0 && after.length !== MAX_REVISIONS) continue;
+      const shared = before.slice(k);
+      if (after.length <= shared.length) continue;
+      if (!shared.every((key, index) => after[index] === key)) continue;
+      if (after.slice(shared.length).some((key) => before.includes(key))) continue;
+      return true;
+    }
+    return false;
   });
 };
 
