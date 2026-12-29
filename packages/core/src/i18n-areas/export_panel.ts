@@ -161,6 +161,10 @@ export const exportPanelWords: UiCatalogue = {
     en: '{place}: a placeholder is still in the text here. Write the words out, or remove it.',
     hi: '{place}: यहाँ पाठ में अब भी एक रिक्त-चिह्न है। शब्द पूरे लिखें, या इसे हटा दें।', // translator: check
   },
+  'export_panel.detail.unknown_placeholder': {
+    en: '{place}: this placeholder is not one the page fills, so it prints as a blank line. Write the words out, or use a placeholder the page fills.',
+    hi: '{place}: यह रिक्त-चिह्न उस तरह का नहीं है जिसे पन्ना भरता है, इसलिए यह खाली पंक्ति बनकर छपता है। शब्द पूरे लिखें, या ऐसा रिक्त-चिह्न लगाएँ जिसे पन्ना भरता है।', // translator: check
+  },
   // The place a check line names. The English is the check's own phrase, word for word (printedTexts.ts, annexures.ts
   // and exportGate.ts); the numbers and the section names are parameters.
   'export_panel.place.facts_row': { en: 'Facts, row {n}', hi: 'तथ्य, पंक्ति {n}' }, // translator: check
