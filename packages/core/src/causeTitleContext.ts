@@ -9,6 +9,7 @@ import { printLanguageOf } from './hindiPrint';
 import { hasVisibleText } from './visibleText';
 import { docAnswerOf } from './docAnswers';
 import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
+import { suitCourtHeading } from './civilCourts';
 
 export type CauseTitleContext = Pick<PartContext, 'causeTitleLines' | 'partyLabels'>;
 
@@ -51,7 +52,9 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {
-        court: typedAnswer(causeTitleQuestions.court),
+        // A chosen civil court prints the suit heading in the language of the draft; a typed court line stays as typed.
+        court: suitCourtHeading(typedAnswer(causeTitleQuestions.court), printLanguageOf(m))
+          ?? typedAnswer(causeTitleQuestions.court),
         suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
       },
     }),
