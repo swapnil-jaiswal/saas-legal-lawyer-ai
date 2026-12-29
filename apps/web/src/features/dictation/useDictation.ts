@@ -90,6 +90,11 @@ export interface DictationApi {
    * nothing was heard. Cleared on the next start, on Retry, on discard and on any new text.
    */
   noSpeech: boolean;
+  /**
+   * True when the last recording stopped because the microphone track ended or the device went away, so the bar
+   * says so in plain words. The words already sent stay as they are, and Dictate clears this on the next start.
+   */
+  micLost: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   /** Tries the failed part with this id, or every failed part when no id is given. */
@@ -159,6 +164,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const [failedCount, setFailedCount] = useState(0);
   const [error, setError] = useState<DictationErrorKind | null>(null);
   const [noSpeech, setNoSpeech] = useState(false);
+  const [micLost, setMicLost] = useState(false);
+  const micLostRef = useRef(false);
   const recordingWatchRef = useRef<RecordingWatch | null>(null);
   const nowRef = useRef(deps.now);
   nowRef.current = deps.now;
@@ -639,6 +646,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     recordingWatchRef.current = null;
     // Discarded, halted, restarted or stopped by a refusal meanwhile: not a recording that simply heard nothing.
     if (!aliveRef.current || generationRef.current !== generation || watch.recorderFailed) return;
+    // The microphone was lost: that is said in its own words, never as a recording that heard nothing.
+    if (micLostRef.current) return;
     if (watch.startedAt === null) return;
     const lastedMs = Math.max(endedAt - watch.startedAt, watch.ticks * 1000, watch.audioMs);
     if (!(lastedMs >= DICTATION_MIN_MS)) return;
@@ -706,6 +715,12 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       // The recorder's clock is a local estimate: only the relay's own figure can say that today's time is up.
       if (reason === 'time_up' && relaySecondsRef.current <= 0) forcedPausedRef.current = true;
       if (aliveRef.current) {
+        // The microphone track ended or the device went away: the recording stops and the words already sent are
+        // kept, and the bar says plainly that the microphone was lost.
+        if (reason === 'microphone_lost') {
+          micLostRef.current = true;
+          setMicLost(true);
+        }
         // The recorder hands over every piece before onStop, so no final piece is still on its way.
         void finishRecording(false);
       }
@@ -739,6 +754,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     accountByGenerationRef.current.set(generation, deps.accountKey);
     recordingWatchRef.current = { generation, startedAt: null, ticks: 0, audioMs: 0, recorderFailed: false };
     if (aliveRef.current) setNoSpeech(false);
+    micLostRef.current = false;
+    if (aliveRef.current) setMicLost(false);
     // A stopped recording's last piece may still arrive after this new start: keep its refusal marker until then.
     forcedPausedRef.current = false;
     // Whatever was already received stays: a new recording continues after it.
@@ -858,6 +875,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         setNoSpeech(false);
         setError(null);
       }
+      micLostRef.current = false;
+      if (aliveRef.current) setMicLost(false);
       const generation = generationRef.current;
       setPhaseSafe('finishing');
       for (const segment of failed) {
@@ -926,6 +945,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     pendingTailRef.current = null;
     closingTailRef.current = false;
     generationRef.current += 1;
+    // A lost microphone is told once for the recording it happened to: switching dictation off clears it, so
+    // switching it back on starts quiet.
+    micLostRef.current = false;
+    if (aliveRef.current) setMicLost(false);
     const recorder = recorderRef.current;
     recorderRef.current = null;
     if (recorder !== null) void recorder.stop().catch(() => undefined);
@@ -973,7 +996,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       setFailedCount(0);
       setError(null);
       setNoSpeech(false);
+      setMicLost(false);
     }
+    micLostRef.current = false;
     recordingWatchRef.current = null;
     setPhaseSafe('idle');
   }, [clearTimer, setPhaseSafe, syncDraining]);
@@ -1073,5 +1098,5 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     };
   }, [handOverFailed, syncDraining]);
 
-  return { state: phase, level, text, parts, secondsLeft, failedCount, error, noSpeech, start, stop, retryFailed, dropFailed, halt, discard };
+  return { state: phase, level, text, parts, secondsLeft, failedCount, error, noSpeech, micLost, start, stop, retryFailed, dropFailed, halt, discard };
 };
