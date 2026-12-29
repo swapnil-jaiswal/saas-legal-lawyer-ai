@@ -243,6 +243,14 @@ export const doctypeWords: UiCatalogue = {
     en: 'Choose a court',
     hi: 'न्यायालय चुनें', // translator: check
   },
+  'doctype.court.other': {
+    en: 'Other court, as typed',
+    hi: 'अन्य न्यायालय, जैसा लिखा हो', // translator: check
+  },
+  'doctype.court_place': {
+    en: 'Place or district',
+    hi: 'स्थान या ज़िला', // translator: check
+  },
   'doctype.court_number': {
     en: 'Court number',
     hi: 'कोर्ट नंबर', // translator: check
