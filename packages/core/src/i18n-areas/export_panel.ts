@@ -133,6 +133,12 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Para-wise reply to the counter affidavit: {numbers}',
     hi: 'प्रति शपथपत्र का पैरा-वार उत्तर: {numbers}',
   },
+  // The same warning for any other numbered type: the section's own heading, then the numbers it now prints.
+  'export_panel.detail.section_numbers': {
+    en: '{section}: {numbers}',
+    // translator: check
+    hi: '{section} के अनुच्छेद: {numbers}',
+  },
   // The line under a placeholder check: the place the check names, then what to do there. The English sentences are the
   // check's own, word for word (exportGate.ts PLACEHOLDER_TEXT).
   'export_panel.detail.citation_removed': {

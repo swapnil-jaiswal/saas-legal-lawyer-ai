@@ -4,8 +4,9 @@
 // ranges written with "to", "-" and "and". When it cannot be sure that a number belongs to a paragraph of this
 // document, it says nothing. The rejoinder affidavit uses the same reader: there the counter affidavit is another
 // document, so "paragraph 5 of the counter affidavit" is never checked against the rejoinder's own numbers.
-import type { MatterBodyV1 } from './matter';
+import type { DocumentId, MatterBodyV1 } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
+import { definitionFor } from './buildDocument';
 import { paragraphLabels } from './paragraphLabels';
 import { revisionInForce } from './sections';
 import { asRead, asciiDigits } from './printedTexts';
@@ -160,19 +161,30 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
   }
   if (spans.length === 0) return null;
   const after = rest.slice(cursor, cursor + 120);
-  if (OTHER_THING.test(after) || OTHER_PAPER.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after)) return null;
-  // "I have read the counter affidavit, paragraphs 1 to 40 of this rejoinder": the numbers are this paper's own.
+  // "I have read the counter affidavit, paragraphs 1 to 40 of this rejoinder": the numbers are this paper's own, and
+  // a paper named as the present one is not another Act or another pleading.
   const ownPaper = checked.ownAfter?.test(after) === true || checked.ownBefore?.test(before) === true;
+  if (!ownPaper && (OTHER_THING.test(after) || OTHER_PAPER.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after))) return null;
   if (!ownPaper && (checked.otherAfter?.test(after) === true || checked.otherBefore?.test(before) === true)) return null;
   if (PARAWISE_AFTER.test(after) || PARAWISE_BEFORE.test(before)) part = PARA_WISE;
   else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
   return { spans, part };
 };
 
+/** The words after a mention that call it the present paper, for every type beyond the two named above. */
+const GENERIC_OWN_AFTER = /^\s*(?:of|in)\s+(?:this|the\s+(?:present|instant))\s+(?:petition|affidavit|application|reply|rejoinder|appeal|memorandum|document|paper|statement)(?![a-z])/i;
+const GENERIC: CheckedDocument = {
+  preliminaryKey: '', paraWiseKey: '', preliminaryTitle: '', paraWiseTitle: '',
+  otherAfter: null, otherBefore: null, ownAfter: GENERIC_OWN_AFTER, ownBefore: null,
+};
+// A section whose text is a sworn verification or affidavit closing, read by this check.
+const SWORN_TEXT = /verification|affidavit/i;
+
 /**
- * Warning detail lines when the typed verification of a counter affidavit or a rejoinder affidavit names a paragraph
- * number or range that does not exist in the document as it now prints, or a number of the para-wise reply outside
- * that part's present numbers. Empty for every other document and when unsure.
+ * Warning detail lines when the typed verification or affidavit of a document type names a paragraph number or range
+ * that does not exist in the document as it now prints, or a range that leaves printed paragraphs out. The counter
+ * affidavit and the rejoinder affidavit keep their own part words; every other type names the numbered sections and
+ * their present numbers. Never blocks, never changes the typed text, and empty when unsure.
  */
 export const counterAffidavitVerificationWarnings = (
   m: MatterBodyV1,
@@ -180,35 +192,64 @@ export const counterAffidavitVerificationWarnings = (
   template: CourtTemplateV1 | null,
 ): string[] => {
   const checked = CHECKED.get(document);
-  if (checked === undefined) return [];
-  const verification = revisionInForce(m.sections[VERIFICATION]);
-  if (verification === null) return [];
-  const text = verification.paragraphs.map((paragraph) => paragraph.text).filter(hasVisibleText).join('\n');
+  const definition = checked === undefined ? definitionFor(document as DocumentId) : null;
+  let partKeys: readonly { readonly key: string; readonly title: string }[];
+  let textKeys: readonly string[];
+  if (checked !== undefined) {
+    partKeys = [
+      { key: checked.preliminaryKey, title: checked.preliminaryTitle },
+      { key: checked.paraWiseKey, title: checked.paraWiseTitle },
+    ];
+    textKeys = [VERIFICATION];
+  } else if (definition !== null) {
+    const texts = definition.sections.filter((section) => SWORN_TEXT.test(section.key));
+    if (texts.length === 0) return [];
+    partKeys = definition.sections
+      .filter((section) => !/verification|closing/i.test(section.key) && definition.numbering[section.key] !== undefined)
+      .map((section) => ({ key: section.key, title: section.title }));
+    if (partKeys.length === 0) return [];
+    textKeys = texts.map((section) => section.key);
+  } else return [];
+  const text = textKeys.map((key) => revisionInForce(m.sections[key]))
+    .flatMap((revision) => revision === null ? [] : revision.paragraphs.map((paragraph) => paragraph.text))
+    .filter(hasVisibleText).join('\n');
   if (text === '') return [];
   const labels = paragraphLabels(m, document, template?.numbering);
-  const preliminary = printedNumbers(m, checked.preliminaryKey, labels);
-  const paraWise = printedNumbers(m, checked.paraWiseKey, labels);
+  const numbers = partKeys.map((part) => ({ ...part, numbers: printedNumbers(m, part.key, labels) }));
+  const preliminary = checked === undefined ? [] : numbers[0]?.numbers ?? [];
+  const paraWise = checked === undefined ? [] : numbers[1]?.numbers ?? [];
   const own = printedNumbers(m, VERIFICATION, labels);
-  const all = [...new Set([...preliminary, ...paraWise, ...own])];
+  const all = [...new Set([...numbers.flatMap((part) => part.numbers), ...(checked === undefined ? [] : own)])];
+  const rules = checked ?? GENERIC;
   const working = asciiDigits(asRead(text));
   let stale = false;
   KEYWORD.lastIndex = 0;
   for (let match = KEYWORD.exec(working); match !== null; match = KEYWORD.exec(working)) {
     const before = working.slice(Math.max(0, match.index - 60), match.index);
-    const mention = parseAfter(working.slice(match.index + match[0].length, match.index + match[0].length + 500), before, checked);
+    // A sub-paragraph "(a)" or "(i)" is not a paragraph of the paper.
+    if (/sub[-\s]?$/i.test(before) || /उप[-\s]*$/.test(before)) continue;
+    const mention = parseAfter(working.slice(match.index + match[0].length, match.index + match[0].length + 500), before, rules);
     if (mention === null) continue;
     // Every paragraph the parts print, called "the reply": the whole paper is meant.
     const after = working.slice(match.index + match[0].length, match.index + match[0].length + 500);
     const named = new Set(mention.spans.flatMap((span) => all.filter((value) => value >= span.lo && value <= span.hi)));
+    const part = checked === undefined ? null : mention.part;
     const wholePaper = named.size === all.length && mention.spans.every((span) => covers(all, span))
       && BARE_REPLY.test(after.slice(after.search(/\s+(?:of|in|from)\s/i)));
     if (wholePaper) continue;
-    const allowed = mention.part === PARA_WISE ? paraWise : mention.part === PRELIMINARY ? preliminary : all;
-    if (mention.spans.some((span) => !covers(allowed, span))) { stale = true; break; }
+    const allowed = part === PARA_WISE ? paraWise : part === PRELIMINARY ? preliminary : all;
+    // Every other type: a range written from the first paragraph that stops before the last names a list now short.
+    const short = checked === undefined && part === null && mention.spans.some((span) => span.hi > span.lo)
+      && all.some((value) => !named.has(value));
+    if (short || mention.spans.some((span) => !covers(allowed, span))) { stale = true; break; }
   }
   if (!stale) return [];
-  return [
-    `${checked.preliminaryTitle}: ${rangeText(preliminary)}`,
-    `${checked.paraWiseTitle}: ${rangeText(paraWise)}`,
-  ];
+  if (checked !== undefined) {
+    return [
+      `${checked.preliminaryTitle}: ${rangeText(preliminary)}`,
+      `${checked.paraWiseTitle}: ${rangeText(paraWise)}`,
+    ];
+  }
+  const named = numbers.filter((part) => part.numbers.length > 0);
+  return (named.length > 0 ? named : numbers).map((part) => `${part.title}: ${rangeText(part.numbers)}`);
 };

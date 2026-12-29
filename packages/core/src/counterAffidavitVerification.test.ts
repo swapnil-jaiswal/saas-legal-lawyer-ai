@@ -205,16 +205,15 @@ describe('counter affidavit verification paragraph numbers', () => {
 
   it('leaves another document type alone and never rewrites the verification', () => {
     const m = matter('I verify paragraph 9 and paras 1 to 5.', {
-      docTypeId: 'evidence_affidavit',
+      docTypeId: 'notice_tpa_106',
       sections: {
-        deponent_particulars: sec('deponent_particulars', ['Invented particulars.']),
-        statement_of_facts: sec('statement_of_facts', ['Invented facts.']),
-        affidavit_closing: sec('affidavit_closing', ['I verify paragraph 9 and paras 1 to 5.']),
+        notice_subject: sec('notice_subject', ['Invented subject.']),
+        notice_body: sec('notice_body', ['I verify paragraph 9 and paras 1 to 5.']),
       },
     })
-    const g = gate(m, 'evidence_affidavit')
+    const g = gate(m, 'notice_tpa_106')
     expect(item(g, 'verification_numbers')?.status).toBe('pass')
-    expect(counterAffidavitVerificationWarnings(m, 'evidence_affidavit', tpl())).toEqual([])
+    expect(counterAffidavitVerificationWarnings(m, 'notice_tpa_106', tpl())).toEqual([])
     const counter = matter('I verify paragraph 9.')
     const built = buildCaseDocument({
       matter: counter, document: 'counter_affidavit', template: tpl(), usedFallback: false, unconfirmed: [],
