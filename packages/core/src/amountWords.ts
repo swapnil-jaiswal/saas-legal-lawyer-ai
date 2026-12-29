@@ -134,7 +134,7 @@ export const readAmount = (raw: unknown): AmountRead => {
   let previousMultiplier = parsed.hasMultiplier
   while (index < text.length) {
     let next = index
-    while (next < text.length && /\s/.test(text.charAt(next))) next++
+    while (next < text.length && /[\s,]/.test(text.charAt(next))) next++
     let afterSeparator = next
     const connector = text.charAt(next) === '+' || /^and(?![a-z])/i.test(text.slice(next))
     if (text.charAt(next) === '+') afterSeparator = next + 1
