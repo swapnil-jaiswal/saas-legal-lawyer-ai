@@ -236,6 +236,31 @@ describe('useDrafting: Draft all', () => {
     expect(t.current().sections.grounds).toBeUndefined();
   });
 
+  it('keeps the new-name pause on Go on until the name is registered or hidden', async () => {
+    const core = coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]) as DraftingCore;
+    const t = setup({ matter: baseMatter({ authorities: [markedAuthority] }), core });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The notice went to Ramesh yesterday.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toContain('Ramesh');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toContain('Ramesh');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+  });
+
   it('asks once before Grounds when no judgment has a marked passage, and Go on without carries on', async () => {
     const t = setup({ matter: baseMatter({ authorities: [] }) });
     act(() => { draftAllActions.start(); });
@@ -267,6 +292,7 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().askJudgments).toBe(false);
     expect(getDraftAll().message).toMatch(/judgment/i);
     expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    t.rerender({ matter: t.current() });
     act(() => { draftAllActions.goOn(); });
     expect(getDraftAll().phase).toBe('preview');
     expect(getDraftAll().items.map((item) => item.sectionId)).toContain('grounds');

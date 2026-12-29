@@ -1027,6 +1027,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     sent: Set<ModelSectionId>;
     judgmentsAsked?: boolean;
     askJudgments?: boolean;
+    flaggedNames?: readonly string[];
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
@@ -1114,7 +1115,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (order.length === 0) {
       publishBatch({ phase: 'idle', order: [], items: [], previews: new Map(), done: 0, total: 0, current: null,
         message: t('sections.draft_all.none'), canGoOn: false, sent: batchRef.current?.sent ?? new Set(),
-        judgmentsAsked: batchRef.current?.judgmentsAsked });
+        judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
       return;
     }
     const items: DraftAllItem[] = [];
@@ -1133,7 +1134,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
     publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
-      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked });
+      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked,
+      flaggedNames: batchRef.current?.flaggedNames });
   }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t]);
 
   const startDraftAll = useCallback((): void => {
@@ -1202,10 +1204,15 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         const runDefinition = definitionFor(typeOfRun ?? 'petition');
         const had = new Set(possibleNamesOf(latest.current, runDefinition, null, listed.request)
           .map((one) => one.toLowerCase()));
+        const flagged = new Set((b.flaggedNames ?? []).map((one) => one.toLowerCase()));
         const fresh = possibleNamesOf(latest.current, runDefinition, null, built.preview.request)
-          .filter((one) => !had.has(one.toLowerCase()));
+          .filter((one) => !had.has(one.toLowerCase()) || flagged.has(one.toLowerCase()));
         if (fresh.length > 0) {
-          stopWith(t('sections.draft_all.possible_name', { names: fresh.join(', ') }), true, 'paused');
+          running.current = false;
+          setBusy(null);
+          publishBatch({ ...b, phase: 'paused', current: null, done,
+            message: t('sections.draft_all.possible_name', { names: fresh.join(', ') }), canGoOn: true,
+            askJudgments: false, flaggedNames: Array.from(new Set([...flagged, ...fresh.map((one) => one.toLowerCase())])) });
           showPreviewRef.current(sectionId, null);
           return;
         }
