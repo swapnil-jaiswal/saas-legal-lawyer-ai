@@ -195,8 +195,6 @@ const REFERENCE_BEFORE =
   /(?:\b(?:sub-?clauses?|clauses?|paras?|paragraphs?|rules?|sections?|secs?|orders?|items?|articles?|schedules?|annexures?|versions?|nos?|no|u\/s)\.?\s*|(?:धाराओं|धाराएँ|धाराएं|धारा|अनुच्छेद|नियम)\.?\s*)$/i
 const isReferenceNumber = (text: string, at: number): boolean =>
   REFERENCE_BEFORE.test(text.slice(Math.max(0, at - 40), at))
-// A slash list after one of these words is no date even with a four-digit year in it ('Orders 15/03/2031').
-const SLASH_LIST_BEFORE = /(?:\b(?:sections?|secs?|u\/s|articles?|rules?|orders?)\.?\s*|(?:धाराओं|धाराएँ|धाराएं|धारा|अनुच्छेद|नियम)\.?\s*)$/i
 // A run of numbers joined by slashes longer than a date's three ('65/66/67/72/79') is a list, not a date.
 const isSlashList = (text: string, from: number, to: number): boolean => {
   let start = from
@@ -297,12 +295,10 @@ const DATE_SOURCES: readonly DateSource[] = [
   { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{3}|\d{2})(?!\d)/g,
     read: (m, text) => {
       const rawYear = m[3] ?? ''
-      const slash = m[0].includes('/')
       if (isSlashList(text, m.index, m.index + m[0].length)) return undefined
-      const before = text.slice(Math.max(0, m.index - 40), m.index)
-      const reference = isReferenceNumber(text, m.index)
-      if (slash ? (rawYear.length === 4 ? SLASH_LIST_BEFORE.test(before) : reference)
-        : reference && rawYear.length !== 4) return undefined
+      // A valid day/month/four-digit year is always a date, whatever word stands before it ('vide Order 15/03/2031').
+      // A short triple is still a reference number after a word that names provisions ('Sections 65/66/67').
+      if (rawYear.length !== 4 && isReferenceNumber(text, m.index)) return undefined
       if (rawYear.length === 3) {
         if (!malformedYearDigits(rawYear, '', text.slice(m.index + m[0].length))) return undefined
         const half = CALENDAR(Number(m[1]), Number(m[2]), null) ?? CALENDAR(Number(m[2]), Number(m[1]), null)
@@ -445,14 +441,47 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
     return true
   })
 
+// The days a quote names with one month, as a range or a list writes them: '3rd to 7th March 2031',
+// '3rd and 7th March 2031', '3, 5 and 7 March 2031'. Each named day is held, and no day between them.
+const QUOTED_DAY_LIST = new RegExp(
+  `\\b(\\d{1,2})(?:st|nd|rd|th)?((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?)*)`
+  + `\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_PATTERN})\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z])`, 'gi')
+
+// A quote holds every full date it states, every day it names in a range or list, and a day named without its year
+// where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
+const datesInQuote = (quote: string): ParsedDate[] => {
+  const found: ParsedDate[] = []
+  const add = (date: ParsedDate | null): void => { if (date !== null) found.push(date) }
+  for (const sentence of quote.split(/[.;!?\n]+/)) {
+    const stated = statedDates(sentence)
+    const years = new Set<number>()
+    for (const entry of stated) {
+      if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
+      if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
+      if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) found.push(entry.date)
+    }
+    for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
+      const name = match[3] ?? ''
+      const yearText = match[4]
+      if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
+      const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
+      if (month === 0) continue
+      for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
+        if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
+        else for (const year of years) add(CALENDAR(Number(dayText), month, year))
+      }
+    }
+  }
+  return found
+}
+
 // An extracted date row whose quote holds a full English date, while its dateText reads as none of those dates.
 // A quote without a date or with only a part date says too little to contradict the row, and a Hindi date keeps the
 // reading it had.
 const DEVANAGARI = /\p{Script=Devanagari}/u
 const dateOpposesQuote = (dateText: string, quote: string): boolean => {
   if (DEVANAGARI.test(dateText) || DEVANAGARI.test(quote)) return false
-  const quoted = statedDates(quote).flatMap((stated) =>
-    stated.date !== null && stated.date.day !== null && stated.date.year !== null ? [stated.date] : [])
+  const quoted = datesInQuote(quote).filter((date) => date.day !== null && date.year !== null)
   if (quoted.length === 0) return false
   const written = statedDates(dateText).flatMap((stated) => (stated.date === null ? [] : [stated.date]))
   if (written.length === 0) return false
