@@ -88,9 +88,9 @@ const PROVISION_BLANK = new RegExp([
   '_{2,}',
   '(^|[^\\p{L}\\p{N}_])_(?=$|[^\\p{L}\\p{N}_])',
   '(?<![\\p{N}])\\.{4,}',
-  '(?<![\\p{L}\\p{N}])(?:Rule|Section|Order|Article|नियम|धारा|आदेश)(?![\\p{L}\\p{N}])\\s*(?:\\.{3}|…)',
+  '(?<![\\p{L}\\p{N}])(?:Rules|Rule|Sections|Section|Orders|Order|Articles|Article|Regulation|Clause|नियम|धारा|आदेश|अनुच्छेद|विनियम|खंड)(?![\\p{L}\\p{N}])\\s*(?:\\.{3}|…)',
   '\\[\\s*(?:_+\\s*)*\\]',
-].join('|'), 'u')
+].join('|'), 'iu')
 export const provisionWithoutBlank = (value: string): string => (PROVISION_BLANK.test(value) ? '' : value)
 
 /**
