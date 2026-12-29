@@ -2,7 +2,7 @@
 // draft, a re-render of it, and a result that arrives while the advocate is typing somewhere else leave the view and
 // the focus alone. Invented text only.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { ReadingRecord, ReadingResult } from '@arzi/core/reading/contract'
 import type { ReadingResultViewProps } from '../../contractReading'
 import { ReadingResultView } from './ReadingResultView'
@@ -21,7 +21,8 @@ const record = (o: Partial<ReadingRecord> = {}): ReadingRecord => ({
 const props = (r: ReadingRecord, o: Partial<ReadingResultViewProps> = {}): ReadingResultViewProps => ({
   t, record: r, warnAt: 3, busy: false, onAsk: vi.fn(), onCopy: vi.fn(), onDownload: vi.fn(), ...o,
 })
-const heading = (): HTMLElement => screen.getByRole('heading', { level: 2, name: 'reading_result.heading' })
+const heading = (): HTMLElement =>
+  screen.getByRole('heading', { level: 2, name: 'reading_result.heading', hidden: true })
 
 const scrolled: Element[] = []
 beforeAll(() => {
@@ -86,6 +87,16 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     render(<ReadingResultView {...props({ ...r })} />)
     expect(scrolled).toHaveLength(1)
     expect(document.activeElement).not.toBe(heading())
+  })
+
+  it('moves to a result that arrives while its step pane is hidden once the pane is shown', async () => {
+    const r = record()
+    const { rerender } = render(<div hidden><ReadingResultView {...props(r)} /></div>)
+    expect(scrolled).toEqual([])
+    expect(document.activeElement).not.toBe(heading())
+    rerender(<div><ReadingResultView {...props(r)} /></div>)
+    await waitFor(() => expect(scrolled).toContain(heading()))
+    expect(document.activeElement).toBe(heading())
   })
 
   it('does not move when a follow-up answer arrives while the reader types a follow-up', async () => {

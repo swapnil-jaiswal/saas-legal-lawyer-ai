@@ -272,21 +272,48 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     if (results.length === 0 || announced.has(id)) return
     const at = Date.parse(createdAt)
     if (!Number.isFinite(at) || Date.now() - at > NEW_RESULT_WINDOW_MS) return
-    announced.add(id)
-    if (typingNow()) return
-    const heading = headingRef.current
-    if (heading === null) return
-    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' })
-    heading.focus()
-    // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
-    // of a pixel past the top edge, and its first line is cut by that fraction. It goes back down to the pixel above.
-    const top = typeof heading.getBoundingClientRect === 'function' ? heading.getBoundingClientRect().top : 0
-    if (top < 0 && top > -1) {
-      try {
-        window.scrollTo(0, Math.floor(window.scrollY + top))
-      } catch {
-        // A browser that will not scroll keeps the heading where scrollIntoView put it.
+    let stopped = false
+    let observer: MutationObserver | null = null
+    const move = (): boolean => {
+      if (stopped) return true
+      const heading = headingRef.current
+      if (heading === null) {
+        announced.add(id)
+        return true
       }
+      if (typingNow()) {
+        announced.add(id)
+        return true
+      }
+      // A result that arrives while its step pane is hidden is not focusable and cannot be scrolled to; the move
+      // waits until the heading is shown, so the result is not lost.
+      if (heading.closest('[hidden]') !== null) return false
+      announced.add(id)
+      if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' })
+      heading.focus()
+      // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
+      // of a pixel past the top edge, and its first line is cut by that fraction. It goes back down to the pixel above.
+      const top = typeof heading.getBoundingClientRect === 'function' ? heading.getBoundingClientRect().top : 0
+      if (top < 0 && top > -1) {
+        try {
+          window.scrollTo(0, Math.floor(window.scrollY + top))
+        } catch {
+          // A browser that will not scroll keeps the heading where scrollIntoView put it.
+        }
+      }
+      return true
+    }
+    if (move()) return
+    observer = new MutationObserver(() => {
+      if (!move()) return
+      observer?.disconnect()
+      observer = null
+    })
+    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class'] })
+    return () => {
+      stopped = true
+      observer?.disconnect()
+      observer = null
     }
   }, [record])
   // The one question that waits for the advocate's choice, and the text of the last one as it went out. Both belong
