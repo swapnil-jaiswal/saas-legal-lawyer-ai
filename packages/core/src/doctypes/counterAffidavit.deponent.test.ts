@@ -64,6 +64,17 @@ describe('the counter affidavit opening', () => {
     expect(texts.indexOf(opening)).toBeLessThan(texts.indexOf('Preliminary submissions'))
   })
 
+  it('names the one respondent as deponent with that row’s particulars when no deponent is typed', () => {
+    const m = counterAffidavit()
+    m.parties = m.parties.filter((party) => party.role !== 'deponent').map((party) => party.role === 'respondent'
+      ? { ...party, age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' } : party)
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    const texts = textsOf(build(m))
+    const opening = 'I, Mirel Tandakar, aged about 44 years, son of Invented Father, resident of 9 Invented Lane, '
+      + 'the deponent, do hereby solemnly affirm and state as under:'
+    expect(texts).toContain(opening)
+  })
+
   it('stands above the para-wise reply when the preliminary submissions have no text', () => {
     const m = counterAffidavit()
     delete m.sections.preliminary_submissions
