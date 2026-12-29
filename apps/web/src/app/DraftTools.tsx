@@ -138,6 +138,21 @@ export interface DraftToolPanelProps {
   onClose(): void;
 }
 
+// Objects the paper prints from (the matter, the court template) are told apart by reference, so the key changes only
+// when the object itself is new and the draft is never serialised on each redraw.
+const seenObjects = new WeakMap<object, number>();
+let nextObjectId = 1;
+const objectKey = (value: object | null | undefined): string => {
+  if (value === null || value === undefined) return 'none';
+  let id = seenObjects.get(value);
+  if (id === undefined) {
+    id = nextObjectId;
+    nextObjectId += 1;
+    seenObjects.set(value, id);
+  }
+  return `#${id}`;
+};
+
 export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
   const place = useRef<HTMLDivElement | null>(null);
   // The panel stands under the header, away from the menu that opened it, so the reader is taken to it.
@@ -151,14 +166,25 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
         return <HearingSheetPanel t={p.t} matter={p.matter} title={p.title} nextDate={p.nextDate} orderNote={p.orderNote}
           courtName={p.court} labelOf={p.annexureLabelOf} {...(p.document === undefined ? {} : { document: p.document })}
           {...(p.renderText === undefined ? {} : { renderText: p.renderText })} onClose={p.onClose} />;
-      case 'final_word':
-        return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} onClose={p.onClose}
+      case 'final_word': {
+        const input = p.draftInput();
+        // Only what the paper prints decides when the draft is read again: the matter, the open document, the title,
+        // the template and the format. Redraws that change none of them keep the report without reading the draft.
+        const draftKey = [
+          objectKey(p.matter),
+          p.document ?? '',
+          p.title,
+          objectKey(input?.build.template),
+          input?.build.paperSize ?? '',
+        ].join('\u0000');
+        return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} draftKey={draftKey} onClose={p.onClose}
           readDraft={async () => {
-            const input = p.draftInput();
-            if (input === null) return { refusal: 'no_template' as const };
-            const text = await readDraftAsFile(input, p.steps);
+            const now = p.draftInput();
+            if (now === null) return { refusal: 'no_template' as const };
+            const text = await readDraftAsFile(now, p.steps);
             return text === null ? { refusal: 'not_read' as const } : { text };
           }} />;
+      }
       case 'client_questions':
         return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
       case 'scans':

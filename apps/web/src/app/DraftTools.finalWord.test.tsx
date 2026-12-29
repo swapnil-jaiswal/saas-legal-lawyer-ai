@@ -46,6 +46,17 @@ const editedFile = async (): Promise<File> => {
   return new File([bytes as Uint8Array<ArrayBuffer>], 'edited.docx');
 };
 const steps = () => createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined });
+/** The export steps with each preparation of the draft Word file counted. */
+const countedSteps = (reads: { count: number }) => {
+  const base = steps();
+  return {
+    ...base,
+    parts: (...args: Parameters<typeof base.parts>) => {
+      reads.count += 1;
+      return base.parts(...args);
+    },
+  };
+};
 const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('en', key, params);
 
 const panel = (m: MatterBodyV1) => (
@@ -79,5 +90,60 @@ describe('the final Word check in the tools panel', () => {
       expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
       expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
     }, { timeout: 10_000 });
+  });
+
+  it('prepares the draft Word file 0 times over ten redraws that change nothing and once on one real change', async () => {
+    const file = await editedFile();
+    const reads = { count: 0 };
+    const view = (m: MatterBodyV1) => (
+      <UiLangProvider value="en">
+        <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
+          orderNote="" annexureLabelOf={(k) => `Annexure ${k}`} draftInput={() => inputFor(m)} steps={countedSteps(reads)}
+          savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
+      </UiLangProvider>
+    );
+    const unchanged = matter('Rs. 5,000/-');
+    const { rerender } = render(view(unchanged));
+    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+    const host = screen.getByTestId('draft-tool');
+    await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+
+    const afterCheck = reads.count;
+    for (let i = 0; i < 10; i += 1) {
+      rerender(view(unchanged));
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+    expect(reads.count - afterCheck).toBe(0);
+    expect(screen.getByTestId('draft-tool')).toHaveTextContent('Amount not in the draft: Rs. 7,000');
+    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('The draft changed');
+
+    rerender(view(matter('Rs. 6,000/-')));
+    await waitFor(() => {
+      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+      expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
+    }, { timeout: 10_000 });
+    expect(reads.count - afterCheck).toBe(1);
+  });
+
+  it('sets the report beside the draft as it stands when the draft changes while the file is being read', async () => {
+    const file = await editedFile();
+    const original = file.arrayBuffer.bind(file);
+    let release: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => { await waiting; return original(); } });
+    const reads = { count: 0 };
+    const view = (m: MatterBodyV1) => (
+      <UiLangProvider value="en">
+        <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
+          orderNote="" annexureLabelOf={(k) => `Annexure ${k}`} draftInput={() => inputFor(m)} steps={countedSteps(reads)}
+          savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
+      </UiLangProvider>
+    );
+    const { rerender } = render(view(matter('Rs. 5,000/-')));
+    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+    rerender(view(matter('Rs. 7,000/-')));
+    release();
+    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No changed citation/), { timeout: 10_000 });
+    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
   });
 });
