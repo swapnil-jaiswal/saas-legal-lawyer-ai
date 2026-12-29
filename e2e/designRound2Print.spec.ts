@@ -8,8 +8,9 @@
 // Only the world outside the browser is faked (e2e/fixtures/flow.ts and e2e/fixtures/oneSignIn.ts); every name, date
 // and citation is invented. The registry-defect list ships empty, so the one invented defect check is served in place
 // of registry-defects.v1.json for this spec alone, to draw the defects section that exists in the real app.
-// One wanted change since 1.16.0: the paper's drafting controls (the row on top and the basis picker) no longer print,
-// so they are not displayed and the paper is shorter.
+// Two wanted changes since 1.16.0: the paper's drafting controls (the row on top and the basis picker) no longer print,
+// so they are not displayed and the paper is shorter; and the reading view prints the paper alone, without the draft
+// header above it (the header's own print is still checked on the Overview).
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta,
@@ -233,7 +234,6 @@ const GROUPS: Record<string, Group> = {
       ['datesTd', '.paper-sheet__dates td'],
       ['cite', '.paper-sheet__cite'],
       ['basis', '.paper-sheet__basis'],
-      ...HEADER,
     ],
   },
   export: {
@@ -401,11 +401,6 @@ const EXPECTED: Record<string, Record<string, readonly string[] | null>> = {
     datesTd: ["table-cell", "16px", "0px", "0px", "0px", "0px", "6px", "6px", "8px", "8px", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "0px", "37px", "auto", "visible", "static", "none"],
     cite: ["inline-block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "44px", "44px", "2px", "visible", "static", "none"],
     basis: ["none", "14px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "0px", "auto", "auto", "visible", "static", "none"],
-    header: ["block", "17px", "0px", "12px", "0px", "0px", "12px", "12px", "16px", "16px", "0px", "none", "rgb(27, 31, 42)", "1px", "solid", "rgb(226, 220, 208)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgb(255, 255, 255)", "64px", "125.188px", "auto", "visible", "static", "none"],
-    headerTitle: ["block", "24px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "0px", "31.1875px", "auto", "visible", "static", "none"],
-    headerBack: ["none", "13px", "-10px", "-6px", "-8px", "0px", "0px", "0px", "8px", "8px", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "44px", "auto", "auto", "visible", "static", "none"],
-    headerSaved: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "auto", "26.5px", "auto", "visible", "static", "none"],
-    headerMore: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "auto", "44px", "auto", "visible", "relative", "none"],
   },
   'paper-800': {
     paper: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgb(255, 255, 255)", "0px", "331.188px", "auto", "visible", "static", "none"],
@@ -417,11 +412,6 @@ const EXPECTED: Record<string, Record<string, readonly string[] | null>> = {
     datesTd: ["table-cell", "16px", "0px", "0px", "0px", "0px", "6px", "6px", "8px", "8px", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "0px", "37px", "auto", "visible", "static", "none"],
     cite: ["inline-block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "44px", "44px", "2px", "visible", "static", "none"],
     basis: ["none", "14px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "0px", "auto", "auto", "visible", "static", "none"],
-    header: ["block", "17px", "0px", "12px", "0px", "0px", "12px", "12px", "16px", "16px", "0px", "none", "rgb(27, 31, 42)", "1px", "solid", "rgb(226, 220, 208)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgb(255, 255, 255)", "64px", "125.188px", "auto", "visible", "static", "none"],
-    headerTitle: ["block", "24px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "0px", "31.1875px", "auto", "visible", "static", "none"],
-    headerBack: ["none", "13px", "-10px", "-6px", "-8px", "0px", "0px", "0px", "8px", "8px", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "44px", "auto", "auto", "visible", "static", "none"],
-    headerSaved: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "auto", "26.5px", "auto", "visible", "static", "none"],
-    headerMore: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "auto", "44px", "auto", "visible", "relative", "none"],
   },
   'paper-600': {
     paper: ["block", "17px", "0px", "0px", "-16px", "-16px", "24px", "24px", "16px", "16px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgb(255, 255, 255)", "0px", "392.688px", "auto", "visible", "static", "none"],
@@ -433,11 +423,6 @@ const EXPECTED: Record<string, Record<string, readonly string[] | null>> = {
     datesTd: ["table-cell", "16px", "0px", "0px", "0px", "0px", "6px", "6px", "8px", "8px", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "1px", "solid", "rgb(226, 220, 208)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "0px", "37px", "auto", "visible", "static", "none"],
     cite: ["inline-block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "44px", "44px", "2px", "visible", "static", "none"],
     basis: ["none", "14px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "0px", "auto", "auto", "visible", "static", "none"],
-    header: ["grid", "17px", "0px", "12px", "0px", "0px", "8px", "8px", "12px", "12px", "0px", "none", "rgb(27, 31, 42)", "1px", "solid", "rgb(226, 220, 208)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgb(255, 255, 255)", "64px", "152px", "auto", "visible", "static", "none"],
-    headerTitle: ["block", "18px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi serif, arzi sans, georgia, nirmala ui, serif", "rgba(0, 0, 0, 0)", "auto", "23.3906px", "auto", "visible", "static", "none"],
-    headerBack: ["none", "20px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "0px", "none", "rgb(31, 58, 95)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "48px", "auto", "auto", "visible", "static", "none"],
-    headerSaved: ["grid", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "auto", "22px", "auto", "visible", "static", "none"],
-    headerMore: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "auto", "44px", "auto", "visible", "relative", "none"],
   },
   'export-1440': {
     formPane: ["block", "17px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "0px", "none", "rgb(27, 31, 42)", "none", "arzi sans, system-ui, -apple-system, segoe ui, nirmala ui, roboto, helvetica neue, arial, sans-serif", "rgba(0, 0, 0, 0)", "0px", "2772px", "auto", "visible", "static", "none"],
@@ -677,6 +662,7 @@ test('print stays as 1.16.0 for the Overview, Brief fold, paper, draft header an
   for (const width of WIDTHS) {
     await printAt(page, width);
     await checkPrint(page, `paper-${width}`, 'paper');
+    await expect(page.locator('.draft-header')).toBeHidden();
   }
   await screenAt(page, 1440);
 

@@ -308,7 +308,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   }, [onItsWay, pendingAsk, results, question])
 
   return (
-    <div style={pageStyle}>
+    <div className="reading-result" style={pageStyle}>
       <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${questionId}-heading`}>
         <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`}>
           <Icon name="file-text" size={18} />
