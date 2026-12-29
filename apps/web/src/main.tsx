@@ -1,5 +1,6 @@
 // Entry point: reads the build settings, creates the real pieces and hands them to
 // App. Nothing here touches Google, Drive or the relay until the advocate acts.
+import './app/trySwitch';
 import { createRoot } from 'react-dom/client';
 import type { IsoDateTime, DeviceId } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
