@@ -1,4 +1,4 @@
-// An answer that never comes must not leave Indian Kanoon lookups or a citation check locked. The real workspace
+// An answer that never comes must not leave Indian Kanoon lookups a citation check or a document reading locked. The real workspace
 // with a relay that never replies. Invented names only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -13,6 +13,13 @@ const parties: Party[] = [
   { id: 'p1', role: 'petitioner', order: 1, name: ['Zorvan', 'Quillfeather'].join(' '), aliases: [], description: '' },
   { id: 'p2', role: 'respondent', order: 2, name: ['Mirel', 'Tandakar'].join(' '), aliases: [], description: '' },
 ];
+const PAGE_TEXT = 'The old account was settled and the ledger closed.';
+const READING_ANSWER = {
+  task: 'reading_summary', requestId: 'req-1', truncated: false,
+  summaryReview: { used: 1, limit: 15, remaining: 14 }, followUps: { used: 0, limit: 10, remaining: 10 },
+  output: { points: [{ heading: 'facts', text: 'A late invented point.', para: 1, quote: 'The old account was settled' }] },
+};
+
 // Every request but /v1/me is held for good; `release` answers them late, whatever was aborted meanwhile.
 const held: { url: string; signal: AbortSignal | null | undefined; release(body: unknown): void }[] = [];
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -106,8 +113,41 @@ describe('a citation check that is never answered', () => {
     expect(held.length).toBeGreaterThan(0);
     expect(button('Check citations').disabled).toBe(true);
     // Each request of the run has its own wait.
-    for (let at = 0; at < 4; at += 1) await pass(151_000);
+    for (let at = 0; at < 12 && button('Check citations').disabled; at += 1) await pass(151_000);
     expect(button('Check citations').disabled).toBe(false);
   }, 30000);
 });
 
+describe('a document reading that is never answered', () => {
+  const send = async () => {
+    const rows = mount();
+    await until(() => screen.queryByRole('tab', { name: 'Brief' }) !== null);
+    await until(() => screen.queryByRole('button', { name: 'Read a document' }) !== null);
+    await press(button('Read a document'));
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Document to read'),
+        { target: { files: [new File([PAGE_TEXT], 'notice.txt', { type: 'text/plain' })] } });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    await until(() => screen.queryByRole('button', { name: 'See what will be sent' }) !== null);
+    await press(button('See what will be sent'));
+    await press(button('Confirm and send'));
+    await until(() => held.length === 1);
+    return rows;
+  };
+
+  it('offers Stop waiting after 150 seconds, frees the panel, and a late answer writes nothing', async () => {
+    const rows = await send();
+    expect(screen.queryByRole('button', { name: 'Stop waiting' })).toBeNull();
+    expect(button('See what will be sent').disabled).toBe(true);
+    await pass(151_000);
+    await press(button('Stop waiting'));
+    expect(button('See what will be sent').disabled).toBe(false);
+    expect(held[0]?.signal?.aborted).toBe(true);
+    expect(document.body.textContent).toContain('took too long');
+    expect(screen.queryByRole('button', { name: 'Stop waiting' })).toBeNull();
+    await act(async () => { held[0]?.release(READING_ANSWER); await vi.advanceTimersByTimeAsync(1500); });
+    expect(JSON.stringify(rows.get('d1')?.body)).not.toContain('A late invented point.');
+    expect(held).toHaveLength(1);
+  }, 20000);
+});

@@ -1007,6 +1007,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const guardedFetch = useMemo<typeof fetch>(() => (input, init) =>
     fetchImpl(input, { ...init, signal }), [fetchImpl, signal]);
 
+  // A reading request may carry an abort of its own ("Stop waiting") besides the workspace's: either one stops it.
+  const readingFetch = useMemo<typeof fetch>(() => (input, init) => {
+    const own = init?.signal;
+    if (!own) return fetchImpl(input, { ...init, signal });
+    const either = new AbortController();
+    const stop = (): void => { either.abort(); };
+    own.addEventListener('abort', stop);
+    signal.addEventListener('abort', stop);
+    if (own.aborted || signal.aborted) stop();
+    return fetchImpl(input, { ...init, signal: either.signal });
+  }, [fetchImpl, signal]);
+
   useEffect(() => () => {
     abortRef.current?.abort();
     bindingRef.current?.close();
@@ -1826,7 +1838,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const reading = useReading({
     relayBaseUrl,
     getIdToken: () => binding.token(),
-    fetchImpl: guardedFetch,
+    fetchImpl: readingFetch,
     maskMap,
     ...(guardOn ? { guardTexts: guardReadingTexts } : {}),
     caseBlockedMessage,
@@ -3168,6 +3180,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             busy={reading.busy}
             hideToggle
           />
+          {reading.stopWaiting === null ? null : (
+            <button type="button" style={{ minHeight: 44 }} onClick={reading.stopWaiting}>{t('sections.stop_waiting')}</button>
+          )}
           {reading.costNotice === null ? null : <CostNotice {...reading.costNotice} />}
           {reading.noticeKey === null ? null : (
             <div role="alert" style={noticeStyle}>
