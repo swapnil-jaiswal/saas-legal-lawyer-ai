@@ -120,12 +120,17 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
     });
   }
 
+  // A sender's address is printed in the opening sentence and, when no advocate is named, in the sender's closing
+  // block. It is warned on whenever it is missing, whether the opening sentence is written here or already in the body.
+  for (const sender of senders) {
+    if (noticeText(sender.address) === '') warnings.push('sender_address');
+  }
+
   const after: string[] = [];
   if (!hasSalutation) after.push(hindi ? 'महोदय/महोदया,' : 'Sir/Madam,');
   if (!hasOpening) {
     const who = senders.map((sender) => {
       const address = noticeText(sender.address);
-      if (address === '') warnings.push('sender_address');
       return [sender.name.trim(), noticeText(sender.parentage), address === '' ? NOTICE_FILL : address]
         .filter((part) => part !== '').join(', ');
     }).join('; ');
