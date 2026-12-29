@@ -468,27 +468,6 @@ export const NewDraftForm = ({
         </div>
       ) : null}
 
-      {showCourt ? (
-        <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
-          <legend style={{ ...labelStyle, padding: 0 }}>{t('stagesix_home.court.label')}</legend>
-          {COURT_CHOICES.map((choice) => (
-            <div key={choice.id} style={optionRowStyle}>
-              <input
-                id={`${fieldId}-court-${choice.id}`}
-                type="radio"
-                name={`${fieldId}-court`}
-                value={choice.id}
-                checked={courtTemplate === choice.id}
-                onChange={() => setCourtTemplate(choice.id)}
-              />
-              <label style={optionLabelStyle} htmlFor={`${fieldId}-court-${choice.id}`}>
-                {t(choice.labelKey)}
-              </label>
-            </div>
-          ))}
-        </fieldset>
-      ) : null}
-
       {carry !== undefined && carryChoice !== null ? (
         <>
           <h3 style={{ margin: '0 0 8px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.carry_heading')}</h3>
@@ -515,6 +494,27 @@ export const NewDraftForm = ({
             {t('new_paper.allowance_note')}
           </p>
         </>
+      ) : null}
+
+      {showCourt ? (
+        <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+          <legend style={{ ...labelStyle, padding: 0 }}>{t('stagesix_home.court.label')}</legend>
+          {COURT_CHOICES.map((choice) => (
+            <div key={choice.id} style={optionRowStyle}>
+              <input
+                id={`${fieldId}-court-${choice.id}`}
+                type="radio"
+                name={`${fieldId}-court`}
+                value={choice.id}
+                checked={courtTemplate === choice.id}
+                onChange={() => setCourtTemplate(choice.id)}
+              />
+              <label style={optionLabelStyle} htmlFor={`${fieldId}-court-${choice.id}`}>
+                {t(choice.labelKey)}
+              </label>
+            </div>
+          ))}
+        </fieldset>
       ) : null}
 
       {/* Item 12: closed to begin with, so Create stands on the screen above the keyboard once a title is typed; the
