@@ -1,7 +1,6 @@
-// The note on a section marked out of date, and the two marks the download gate already holds the file for.
+// The note on a section marked out of date, and the mark the download gate already holds the file for.
 import { describe, expect, it } from 'vitest'
 import { CASE_STALE_REASON } from './caseTypes'
-import { PARTY_NAME_REASON } from './exportGate'
 import type { MatterBodyV1 } from './matter'
 import { emptyMatter } from './matterOps'
 import { notesBeforeDownload } from './notesBeforeDownload'
@@ -21,7 +20,6 @@ describe('section_stale', () => {
     }
   })
   it('is not given where the gate already stops, nor for a section redrafted, approved or empty', () => {
-    expect(stale(matter('stale', PARTY_NAME_REASON))).toEqual([])
     expect(stale(matter('stale', CASE_STALE_REASON), ['facts'])).toEqual([])
     expect(stale(matter('drafted', null))).toEqual([])
     expect(stale(matter('approved', 'a fact changed'))).toEqual([])

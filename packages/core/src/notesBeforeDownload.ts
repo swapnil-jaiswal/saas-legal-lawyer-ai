@@ -33,7 +33,6 @@ import { hindiSideLabel } from './hindiPrint'
 import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
-import { PARTY_NAME_REASON } from './exportGate'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -719,12 +718,12 @@ const blankNotes = (document: DocumentId, printed: readonly PrintedText[]): Draf
   })
 }
 
-// A section marked out of date still prints its old words, and the gate holds the file only for a changed party name
-// or the case register: those two are not said twice. Redrafting or approving the section ends the mark and the note.
+// A section marked out of date still prints its old words, and the gate holds the file only for the case register:
+// that is not said twice. Redrafting or approving the section ends the mark and the note.
 const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readonly string[]): Draft[] =>
   (definitionFor(document)?.sections ?? []).flatMap((section) => {
     const draft = m.sections[section.key]
-    if (draft?.status !== 'stale' || draft.staleBecause === PARTY_NAME_REASON
+    if (draft?.status !== 'stale'
       || registerStops.includes(section.key) || !sectionHasText(m, section.key)) return []
     const reason = draft.staleBecause ?? ''
     const text = revisionInForce(draft)?.paragraphs.map((paragraph) => paragraph.text).join('\n') ?? ''
