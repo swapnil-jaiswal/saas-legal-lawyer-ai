@@ -313,7 +313,11 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
   const paperDefinition = paper === undefined ? undefined : definitionFor(paper);
   const signaturePaper = paperDefinition !== undefined && paperDefinition !== null
     && printsDeponentSignature(paperDefinition);
-  const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
+  // A counter affidavit's cause title prints only its petitioner and respondent: the respondent who swears it is
+  // recorded as Respondent and named as the deponent in the case details.
+  const shownRoles = applicantPaper ? APPLICANT_ROLES
+    : paper === 'counter_affidavit' ? PARTY_ROLES.filter((role) => role.value === 'petitioner' || role.value === 'respondent')
+      : PARTY_ROLES;
   // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
   // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
   // as it is until the advocate picks one. A stored deponent on an application is offered and stays chosen.
