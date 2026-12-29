@@ -10,7 +10,7 @@
 // after a check that could not run, it is kept for the next try, and a refused
 // token is not retried by itself. Held revoke handles are called only on forget
 // or stop, never by a fresh connect, which may reopen the same shared source.
-import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
+import { DriveAccountError, DrivePermissionError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
@@ -28,6 +28,8 @@ export interface SyncSnapshotPending extends SyncSnapshot {
   pending?: boolean;
   /** After a failed run: how many drafts on Drive could not be read. */
   unfetched?: number;
+  /** Not connected because Google says the Drive permission is missing: connecting again must ask for it. */
+  needsPermission?: boolean;
 }
 
 /** The sync session the app talks to: a SyncSession that also takes the mark of every successful local write. */
@@ -233,7 +235,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
     const run = (async () => {
       let failed = false;
       let unfetched = 0;
-      let accountFailure: { message: string; mismatch: boolean; refused: boolean } | null = null;
+      let accountFailure: { message: string; mismatch: boolean; refused: boolean; needsPermission: boolean } | null = null;
       try {
         await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, {
           signal: runController.signal,
@@ -248,6 +250,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
             message: error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED,
             mismatch: error.reason === 'mismatch',
             refused: tokenRefused(error),
+            needsPermission: error instanceof DrivePermissionError,
           };
           // A token of another account, or one Google refused (401), is no longer usable: forget it.
           // A check that could not run keeps it: the token may still be good.
@@ -284,7 +287,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
           clearPendingTimer();
           clearRetryTimer();
           clearCheckRetryTimer();
-          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure.message, pending });
+          const { message, needsPermission } = accountFailure;
+          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message, pending, needsPermission });
         } else {
           if (hadChanges || pending) {
             pending = true;
@@ -357,7 +361,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
     listen();
   };
 
-  const handleCheckFailure = (message: string | null, forget: boolean): void => {
+  const handleCheckFailure = (message: string | null, forget: boolean, needsPermission = false): void => {
     verified = false;
     if (forget) forgetToken();
     else dropClient();
@@ -379,6 +383,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
       lastSyncedAt: snapshot.lastSyncedAt,
       message: message ?? DRIVE_UNREACHABLE,
       pending,
+      needsPermission,
     });
     // A token that was refused (a 401 with no renewal) cannot come back, so the check is not retried
     // by itself: the advocate connects again with the message already shown.
@@ -423,7 +428,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
           if (stopped) return;
           // Drive is dropped either way, so the screen must offer Connect again: 'error' is
           // kept for a sync that failed while Drive was still live and Sync now can retry.
-          handleCheckFailure(accountMessage(error), tokenRefused(error));
+          handleCheckFailure(accountMessage(error), tokenRefused(error), error instanceof DrivePermissionError);
           return;
         }
 
