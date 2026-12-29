@@ -65,4 +65,11 @@ describe('withMyDetails', () => {
     const matter = withMyDetails(base, { court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather' });
     expect(matter.caseDetails).toEqual({ advocateName: 'Zorvan Quillfeather' });
   });
+
+  it('adds no bench from My details to a body that already holds another court', () => {
+    const base = { ...emptyMatter(), caseDetails: { court: 'Delhi High Court' } };
+    const matter = withMyDetails(base, { court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather' });
+    expect(matter.caseDetails).toEqual({ court: 'Delhi High Court', advocateName: 'Zorvan Quillfeather' });
+    expect(matter.myDetailsFields).toEqual(['advocateName']);
+  });
 });

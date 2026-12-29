@@ -27,8 +27,10 @@ export const withMyDetails = (matter: MatterBodyV1, fill: MyDetailsFill): Matter
   };
   // The court chosen for the draft (its template) always wins: the usual court and bench are filled from My details
   // only when the usual court is that template's own court; otherwise they come from the template (draftCourt.ts).
+  // A draft that already holds another court keeps no bench from My details either.
   const picked = draftCourtOf(matter.templateId);
-  const sameCourt = picked !== null && text(fill.court) === picked.court;
+  const sameCourt = picked !== null && text(fill.court) === picked.court
+    && (d.court === undefined || d.court === picked.court);
   put('court', sameCourt ? fill.court : undefined);
   put('bench', sameCourt ? fill.bench : undefined);
   put('advocateName', fill.name);
