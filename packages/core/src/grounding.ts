@@ -3,6 +3,7 @@
 import { HINDI_ERA, HINDI_ERA_WORD } from './hindiEra'
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
 import { shortYearOf } from './shortYear'
+import { splitSentences } from './sentences'
 import type {
   ChronologyEntry, ExtractOutput, Fact, GroundingResult, Paragraph, Question, SectionOutput, SupportOutput,
 } from './matter'
@@ -289,10 +290,10 @@ const DATE_SOURCES: readonly DateSource[] = [
       if (!monthWord(name, true, true)) return undefined
       return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(m[3] ?? ''))
     } },
-  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. A triple with a
-  // four-digit year is a calendar date whatever word stands before it ('order 15.03.2031'); the exception for a
-  // clause number stays only for a triple without one ('clause 3.2.11').
-  { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{3}|\d{2})(?!\d)/g,
+  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. A dot may carry spaces
+  // after it ('15. 03. 2031'). A triple with a four-digit year is a calendar date whatever word stands before it
+  // ('order 15.03.2031'); the exception for a clause number stays only for a triple without one ('clause 3.2.11').
+  { pattern: /\b(\d{1,2})(?:\.\s*|[./-])(\d{1,2})(?:\.\s*|[./-])(\d{4}|\d{3}|\d{2})(?!\d)/g,
     read: (m, text) => {
       const rawYear = m[3] ?? ''
       if (isSlashList(text, m.index, m.index + m[0].length)) return undefined
@@ -449,16 +450,20 @@ const QUOTED_DAY_LIST = new RegExp(
 
 // A quote holds every full date it states, every day it names in a range or list, and a day named without its year
 // where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
+// Every full date is read from the whole quote first, so a full stop inside a date ('15.03.2031') or after a short
+// form ('dt.', 'Mar.', 'No.') never tears a date away from another; the sentences only lend a year to a day list.
 const datesInQuote = (quote: string): ParsedDate[] => {
   const found: ParsedDate[] = []
   const add = (date: ParsedDate | null): void => { if (date !== null) found.push(date) }
-  for (const sentence of quote.split(/[.;!?\n]+/)) {
+  for (const entry of statedDates(quote)) {
+    if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) found.push(entry.date)
+  }
+  for (const sentence of splitSentences(quote)) {
     const stated = statedDates(sentence)
     const years = new Set<number>()
     for (const entry of stated) {
       if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
       if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
-      if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) found.push(entry.date)
     }
     for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
       const name = match[3] ?? ''
