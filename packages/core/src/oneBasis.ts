@@ -3,6 +3,8 @@
 // never touches a paragraph, so every stored basis stays exactly as the advocate chose it.
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import { BASIS_STALE_REASON, withReason } from './staleReasons'
+import { sectionAsksBasis } from './buildDocument'
+import { ALL_DEFINITIONS } from './doctypes'
 
 /** The section id the existing onSetBasis callback carries the draft-wide choice through, with no paragraph id. */
 export const ONE_BASIS_SECTION = '__one_basis__' as SectionId
@@ -14,18 +16,22 @@ export const basisOf = (m: Pick<MatterBodyV1, 'oneBasis'>, p: Pick<Paragraph, 'b
 // A section approved while it leaned on the draft-wide choice waits for approval again when that choice changes: its
 // paragraphs without a stored basis read a different basis now.
 const lapseInherited = (sections: Partial<Record<SectionId, SectionDraft>>,
-  changed: (section: SectionDraft) => boolean): Partial<Record<SectionId, SectionDraft>> => {
+  changed: (id: SectionId, section: SectionDraft) => boolean): Partial<Record<SectionId, SectionDraft>> => {
   const out: Partial<Record<SectionId, SectionDraft>> = {}
   for (const [key, section] of Object.entries(sections)) {
     if (section === undefined) continue
-    if (section.status === 'approved' && changed(section)) {
+    if (section.status === 'approved' && changed(key as SectionId, section)) {
       out[key as SectionId] = withReason(section, BASIS_STALE_REASON)
     } else out[key as SectionId] = section
   }
   return out
 }
 
-const inheritsDraftBasis = (section: SectionDraft): boolean => {
+// Only a section some definition asks a basis for inherits the draft-wide choice; the grounds and the prayer never do.
+const inheritsDraftBasis = (id: SectionId, section: SectionDraft): boolean => {
+  const asks = ALL_DEFINITIONS.some((definition) =>
+    definition.sections.some((one) => one.key === id) && sectionAsksBasis(definition.id, id))
+  if (!asks) return false
   let revision: SectionDraft['revisions'][number] | undefined
   for (let index = section.revisions.length - 1; index >= 0; index -= 1) {
     const one = section.revisions[index]

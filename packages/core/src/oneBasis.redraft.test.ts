@@ -84,4 +84,12 @@ describe('a change of basis on an approved section', () => {
     const m = draft(setOneBasis(base(), 'records'), 'facts', [para('f1', null, ['fact-1'])], 'approved')
     expect(setOneBasis(m, 'records').sections.facts?.status).toBe('approved')
   })
+
+  it('leaves approved grounds and prayer approved when the draft-wide choice is set', () => {
+    const p: Paragraph = { id: 'p1', text: 'Invented words.', factIds: [], basis: null }
+    const drafted = draft(draft(base(), 'grounds', [p], 'approved'), 'prayer', [p], 'approved')
+    const out = setOneBasis(drafted, 'records')
+    expect(out.sections.grounds?.status).toBe('approved')
+    expect(out.sections.prayer?.status).toBe('approved')
+  })
 })
