@@ -18,7 +18,7 @@
 // and a damaged record is dropped: it never blocks opening a draft and never blocks a download.
 import { sha256Hex } from './hash'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
+import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
@@ -34,6 +34,9 @@ import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
+import { annexureLabelMaker, highestNumber, labelIdentity } from './annexures'
+import { formatNumber } from './numbering'
+import { DEFAULT_TEMPLATE } from './template'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -48,6 +51,8 @@ export type NoteKind =
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
+  | 'section_date_changed'  // an approved section still saying a date a row of the list of dates no longer says
+  | 'section_annexure_removed' // an approved section still naming an annexure taken out of the list
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -736,6 +741,171 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
     return [noteOf(document, 'section_stale', section.title, section.key, null, reason, `${reason}\n${text}`)]
   })
 
+// A section approved earlier that still says a date a row of the list of dates no longer says, or still names an
+// annexure taken out of the list. Only a note: the section is not marked out of date, the download goes on, and the
+// note goes when the words stop saying the old thing or the change is undone. Everything is read from the body as it
+// stands, so it is the same after the draft is closed and opened again, and no new record is stored.
+const heldDates = (m: MatterBodyV1): Set<string> => {
+  const held = new Set<string>()
+  const add = (text: unknown): void => {
+    if (typeof text !== 'string' || text.trim() === '') return
+    for (const date of datesOf(text)) held.add(date)
+  }
+  for (const row of Array.isArray(m.chronology) ? m.chronology : []) {
+    add(row.date)
+    add(row.dateText)
+    add(row.event)
+    const date = rowDate(row)
+    if (date !== null) held.add(date)
+  }
+  for (const fact of Array.isArray(m.facts) ? m.facts : []) {
+    add(fact.text)
+    add(fact.quote)
+  }
+  add(m.bareFacts)
+  add(m.reliefSought)
+  add(m.stay?.interimRelief)
+  const order = m.impugnedOrder
+  if (order !== null && order !== undefined) {
+    add(order.text)
+    add(order.reference)
+    add(order.date)
+  }
+  for (const answer of Array.isArray(m.interview) ? m.interview : []) add(answer.answer)
+  for (const question of Array.isArray(m.questions) ? m.questions : []) {
+    add(question.text)
+    add(question.answer)
+  }
+  for (const value of Object.values(m.docAnswers ?? {})) if (typeof value === 'string') add(value)
+  for (const value of Object.values(m.dateValues ?? {})) {
+    if (typeof value !== 'string') continue
+    add(value)
+    if (isIsoDate(value)) held.add(value)
+  }
+  const typedFiling = m.caseDetails?.date
+  if (typeof typedFiling === 'string') {
+    add(typedFiling)
+    const read = readWrittenDate(typedFiling)
+    if (read !== null) held.add(read)
+  }
+  return held
+}
+
+// The labels of the annexures that are no longer in the list but whose number the matter remembers as used, and any
+// number missing between the numbers the list still carries. Read from the list as stored, never changed.
+const removedAnnexureLabels = (m: MatterBodyV1, template: CourtTemplateV1 | null): { label: string; number: number }[] => {
+  const annexures = Array.isArray(m.annexures) ? m.annexures.filter((one) => one !== null && typeof one === 'object') : []
+  const source = template?.annexures === undefined
+    ? DEFAULT_TEMPLATE.annexure
+    : { pattern: template.annexures.labelPattern, style: template.annexures.style }
+  const labelOf = annexureLabelMaker(source.pattern, formatNumber, source.style)
+  const used = typeof m.annexureNumberUsed === 'number' && Number.isSafeInteger(m.annexureNumberUsed) && m.annexureNumberUsed > 0
+    ? m.annexureNumberUsed : 0
+  const highest = Math.max(used, highestNumber(annexures, labelOf))
+  const present = annexures.map((one) => labelIdentity(typeof one.label === 'string' ? one.label : ''))
+  const presentNumbers = new Set<number>()
+  for (const one of annexures) {
+    const label = typeof one.label === 'string' ? one.label : ''
+    const match = /(\d{1,4})\s*$/u.exec(asciiDigits(label))
+    if (match !== null) presentNumbers.add(Number(match[1]))
+  }
+  const prefixes: { prefix: string; width: number }[] = []
+  for (const one of annexures) {
+    const label = typeof one.label === 'string' ? one.label : ''
+    const match = /(\d{1,4})(?=\s*$)/u.exec(asciiDigits(label))
+    if (match === null) continue
+    const digits = match[1] ?? ''
+    prefixes.push({ prefix: label.slice(0, match.index), width: digits.length })
+  }
+  const out: { label: string; number: number }[] = []
+  for (let n = 1; n <= highest; n += 1) {
+    const candidates = new Set<string>()
+    const made = labelOf(n)
+    if (made !== '') candidates.add(made)
+    for (const { prefix, width } of prefixes) candidates.add(`${prefix}${String(n).padStart(width, '0')}`)
+    const labels = [...candidates]
+    if (presentNumbers.has(n) || labels.some((label) => present.includes(labelIdentity(label)))) continue
+    out.push({ label: labels[0] ?? String(n), number: n })
+    for (const label of labels.slice(1)) if (labelIdentity(label) !== labelIdentity(out[out.length - 1]!.label)) {
+      out.push({ label, number: n })
+    }
+  }
+  return out
+}
+
+const namesRemovedAnnexure = (text: string, removed: readonly { label: string; number: number }[]): boolean => {
+  if (removed.length === 0) return false
+  const plain = asciiDigits(text)
+  const identities = new Set(removed.map((one) => labelIdentity(one.label)))
+  const numbers = new Set(removed.map((one) => one.number))
+  // A mark written as the label, the words around it or a number after the word "Annexure" in English or Hindi.
+  const marks = /(?:annexures?|annex\.?|अनुलग्नक|अनुबंध|परिशिष्ट|एनेक्सचर|appendix|exhibit)[^\n]{0,30}/giu
+  for (const match of plain.matchAll(marks)) {
+    const piece = match[0]
+    if (identities.has(labelIdentity(piece))) return true
+    const number = /(\d{1,4})/u.exec(piece)
+    if (number !== null && numbers.has(Number(number[1]))) return true
+  }
+  return false
+}
+
+const changedNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+  const definition = definitionFor(document)
+  const specs: { key: SectionId; title: string }[] = definition === null
+    ? Object.keys(m.sections ?? {}).map((key) => ({ key: key as SectionId, title: key }))
+    : definition.sections.filter((section) => section.source === 'model').map((section) => ({ key: section.key, title: section.title }))
+  const held = heldDates(m)
+  const rows = Array.isArray(m.chronology) ? m.chronology : []
+  const removed = removedAnnexureLabels(m, template)
+  const out: Draft[] = []
+  for (const spec of specs) {
+    const draft = m.sections?.[spec.key]
+    if (draft === undefined || draft.status !== 'approved') continue
+    const revision = revisionInForce(draft)
+    const text = revision === null ? '' : revision.paragraphs.map((paragraph) => paragraph.text).filter((one) => one.trim() !== '').join('\n')
+    if (text.trim() === '') continue
+    const textDates = datesOf(text)
+    const oldDates = textDates.filter((date) => !held.has(date))
+    if (oldDates.length > 0) {
+      const sentences = sentencesOf(text)
+      const wordsOf = (value: string): Set<string> => {
+        const words = new Set<string>()
+        for (const match of fold(value).toLowerCase().matchAll(/[\p{L}\p{M}]{3,}/gu)) {
+          const word = match[0]
+          if (word.length >= 4 || /[\u0900-\u097F]/u.test(word)) words.add(word)
+        }
+        return words
+      }
+      // The old date must be spoken of by a sentence that also speaks of a row of the list of dates whose date is now
+      // another: a date the paper merely mentions elsewhere is no old date of the list.
+      const explained = oldDates.some((old) => {
+        const sentence = sentences.find((one) => datesOf(one).includes(old))
+        if (sentence === undefined) return false
+        const words = wordsOf(sentence)
+        const matched = rows.some((row) => {
+          const current = rowDate(row)
+          if (current === null || textDates.includes(current)) return false
+          const event = typeof row.event === 'string' ? row.event : ''
+          if (event.trim() === '') return false
+          for (const word of wordsOf(event)) if (words.has(word)) return true
+          return false
+        })
+        if (matched) return true
+        // One row of dates and one date in the text: the words are in another language and cannot be compared.
+        const oneRow = rows.length === 1 && rowDate(rows[0]!) !== null && !textDates.includes(rowDate(rows[0]!) ?? '')
+        return oneRow && textDates.length === 1
+      })
+      if (explained) {
+        out.push(noteOf(document, 'section_date_changed', spec.title, spec.key, null, 'date_changed', text))
+      }
+    }
+    if (namesRemovedAnnexure(text, removed)) {
+      out.push(noteOf(document, 'section_annexure_removed', spec.title, spec.key, null, 'annexure_removed', text))
+    }
+  }
+  return out
+}
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -746,6 +916,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const printed = printedTexts(m, input.document, input.template)
   return [
     ...staleNotes(m, input.document, input.registerStops ?? []),
+    ...changedNotes(m, input.document, input.template),
     ...blankNotes(input.document, printed),
     ...partNotes(m, input.document, input.template),
     ...referenceNotes(m, input.document, printed),

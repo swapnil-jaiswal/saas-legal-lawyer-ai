@@ -120,6 +120,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
       return why === null ? t('notes_before_download.kind.section_stale')
         : t('notes_before_download.kind.section_stale.why', { reason: why })
     }
+    case 'section_date_changed':
+      return t('notes_before_download.kind.section_date_changed')
+    case 'section_annexure_removed':
+      return t('notes_before_download.kind.section_annexure_removed')
     case 'blank_left':
       return t('notes_before_download.kind.blank_left')
     case 'deponent_particulars':
@@ -137,7 +141,8 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
  */
 export const notePlace = (t: T, note: DownloadNote): string => {
   // A part named on its own is a title of the screen, so it is said in the reader's language as well.
-  if (note.kind === 'part_missing' || note.kind === 'section_stale') return partName(t, note.place)
+  if (note.kind === 'part_missing' || note.kind === 'section_stale'
+    || note.kind === 'section_date_changed' || note.kind === 'section_annexure_removed') return partName(t, note.place)
   if (note.sectionId === 'party_register') {
     const row = note.place.replace(/[^0-9]/g, '')
     return row === '' ? t('design_m.party_register') : t('notes_before_download.party_row', { row })

@@ -29,6 +29,14 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'This section is out of date: {reason}.',
     hi: 'यह खंड पुराना है: {reason}।',
   },
+  'notes_before_download.kind.section_date_changed': {
+    en: 'This section is approved, and it still says a date the list of dates no longer says.',
+    hi: 'यह खंड स्वीकृत है, और यह अब भी एक ऐसी तारीख कहता है जो तारीखों की सूची में अब नहीं है।',
+  },
+  'notes_before_download.kind.section_annexure_removed': {
+    en: 'This section is approved, and it still names an annexure that was taken out.',
+    hi: 'यह खंड स्वीकृत है, और यह अब भी उस अनुलग्नक का नाम लेता है जिसे हटा दिया गया है।',
+  },
   'notes_before_download.kind.part_missing': {
     en: 'This part is empty: {part}.',
     hi: 'यह भाग खाली है: {part}।',
