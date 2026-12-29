@@ -9,6 +9,15 @@ left in it. Nothing here changes the stored templates or an English draft.
 
 | English term | Where it prints | Hindi the app already has for it on screen (if any) | Confirmed Hindi word |
 | --- | --- | --- | --- |
+| LEGAL NOTICE | Notice title heading | none | |
+| Subject: | Notice subject line | none | |
+| MEMO OF APPEAL | Appeal title heading | none | |
+| COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | none | |
+| Miscellaneous application | Miscellaneous application document title | विविध आवेदन (Miscellaneous application) | |
+| Condonation of delay | Condonation of delay document title | विलंब की क्षमा (Condonation of delay) | |
+| Early hearing application | Early hearing application document title | शीघ्र सुनावाई आवेदन (Early hearing application) | |
+| Amendment application | Amendment application document title | संशोधन आवेदन (Amendment application) | |
+| Substitution application | Substitution application document title | प्रतिस्थापन आवेदन (Substitution application) | |
 | INDEX | Index page heading | none | |
 | Sl. No. | Index table, first column heading | none | |
 | Particulars | Index table, description column heading | none | |

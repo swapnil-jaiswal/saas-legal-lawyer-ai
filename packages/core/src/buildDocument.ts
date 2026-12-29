@@ -24,6 +24,7 @@ import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
+import { realParties } from './hiddenWords';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -325,6 +326,23 @@ export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: Matter
     : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
 };
 
+// The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title
+// numbers the named respondents (from 1 within the side). The number is left as the app's blank when the register
+// does not settle which respondent it is: nobody named, more than one named and none matching the deponent.
+export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
+  const make = (num: string): string => `COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`;
+  const respondents = realParties(Array.isArray(m.parties) ? m.parties : [])
+    .filter((p) => p.role === 'respondent' && typeof p.name === 'string' && p.name.trim() !== '')
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (respondents.length === 1) return make('1');
+  const deponent = typeof m.caseDetails?.deponent === 'string' ? m.caseDetails.deponent.trim().toLowerCase() : '';
+  if (deponent !== '') {
+    const at = respondents.findIndex((p) => p.name.trim().toLowerCase() === deponent);
+    if (at >= 0) return make(String(at + 1));
+  }
+  return make(BLANK_DETAIL);
+};
+
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -536,6 +554,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text never arrives with no heading above it. A section that is meant to have no heading says so in data: an empty
   // title in the template.
   const headingTitle = (sectionId: SectionId): string | null => {
+    // A notice prints "LEGAL NOTICE" at the top, its subject as one line "Subject: ...", and no heading above its body.
+    if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
     // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
@@ -562,6 +582,18 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
+    // The subject of a notice is one line, unnumbered and without a heading: "Subject: <the advocate's words>".
+    if (definition.family === 'notice' && sectionId === 'notice_subject') {
+      const texts = revision.paragraphs.map((p) => referenced(p.text, p.id)).filter(hasVisibleText);
+      if (texts.length > 0) {
+        blocks.push({
+          kind: 'paragraph', id: i.newId(), label: null,
+          runs: [runFor(`Subject: ${texts.join(' ')}`, null, sectionId)],
+          align: t.body.alignment, keepWithNext: false, bookmark: claimBookmark(`${sectionId}_line`),
+        });
+      }
+      return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
+    }
     const drafted = draftedParagraphs(sectionId, revision);
     // The template's own lines are set around the advocate's text, and only where there is text: a section with no
     // paragraph prints nothing, so an opening line under an empty heading never appears.
@@ -905,6 +937,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
+    }
+  }
+  // A counter affidavit names the respondent it is filed for above the oath, the opening line that names the deponent.
+  if (definition.id === 'counter_affidavit') {
+    const oathAt = body.findIndex((section) => section.part === 'affidavit_opening');
+    if (oathAt >= 0) {
+      const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
+        blocks: [heading(counterAffidavitHeadingFor(m), null, 'counter_affidavit_title')] };
+      body.splice(oathAt, 0, titleSection);
     }
   }
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
