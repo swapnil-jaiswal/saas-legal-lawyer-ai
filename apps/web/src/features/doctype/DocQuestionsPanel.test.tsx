@@ -86,7 +86,7 @@ describe('questions of a document type', () => {
     expect(englishLeft(container, [hi('doctype.questions_heading'), hi('doctype.question.filed_under'),
       hi('doctype.question.sender_label'), hi('doctype.question.notice_mode'), hi('doctype.question.notice_address'),
       hi('doctype.guidance.notice_tpa_106.sender_label'), hi('doctype.guidance.notice_tpa_106.notice_mode'),
-      'Sender'])).toEqual([]);
+      'Sender', 'Section 106 of the Transfer of Property Act, 1882'])).toEqual([]);
     unmount();
   });
 

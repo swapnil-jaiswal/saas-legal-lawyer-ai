@@ -25,6 +25,10 @@ import type { AnnexureReport, ExportGateItemId, PartValues } from './export'
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const LABEL = 'Filed under (section, order or rule, and the Act)'
+const NOTICE_DEFAULT = {
+  notice_tpa_106: 'Section 106 of the Transfer of Property Act, 1882',
+  notice_ni_138: 'Section 138 of the Negotiable Instruments Act, 1881',
+} as const
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null,
   caseNumber: null, deponent: null }
@@ -69,12 +73,15 @@ describe('the filed_under question and its UNDER line', () => {
   it('is asked with the same key and label on every application, appeal and notice', () => {
     for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
       const question = d.questions.find((q) => q.key === 'filed_under')
-      // Only the injunction application pre-fills its provision and carries the confirmed Section 151 hint;
-      // every other type asks a blank box.
+      // The injunction application pre-fills its provision and carries the confirmed Section 151 hint;
+      // each notice pre-fills the section it is issued under; every other type asks a blank box.
       expect(question, d.id).toEqual(d.id === 'injunction_application'
         ? { key: 'filed_under', label: LABEL, interviewKey: null, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
           guidance: 'Section 151 is optional; it asks the court to use its inherent power.' }
-        : { key: 'filed_under', label: LABEL, interviewKey: null })
+        : d.family === 'notice'
+          ? { key: 'filed_under', label: LABEL, interviewKey: null,
+            defaultAnswer: NOTICE_DEFAULT[d.id as keyof typeof NOTICE_DEFAULT] }
+          : { key: 'filed_under', label: LABEL, interviewKey: null })
     }
   })
 
@@ -115,12 +122,16 @@ describe('the filed_under question and its UNDER line', () => {
   })
 
   it('prints the missing-answer blank and warns instead of inventing a provision', () => {
-    for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106']) {
+    for (const id of ['condonation_application', 'first_appeal']) {
       const doc = build(filled(def(id)), id)
       const texts = parasOf(doc).map(textOf)
       expect(texts, id).toContain(`UNDER ${BLANK_DETAIL}`)
       expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), id).toBe(true)
     }
+    // A notice is pre-filled, so its blank shows only after the advocate clears the prefilled provision.
+    const cleared = build(filled(def('notice_tpa_106'), { docAnswers: { filed_under: '' } }), 'notice_tpa_106')
+    expect(parasOf(cleared).map(textOf)).toContain(`UNDER ${BLANK_DETAIL}`)
+    expect(cleared.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(true)
   })
 
   it('leaves the writ petition file without any UNDER line', () => {
@@ -199,7 +210,7 @@ describe('the filed_under question and its UNDER line', () => {
 describe('the export gate blocks a document whose filed_under is missing', () => {
   it('blocks an application, an appeal and a notice when filed_under is empty and passes once answered', () => {
     for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106', 'misc_application', 'notice_ni_138']) {
-      const missing = gateOf(filled(def(id)), id)
+      const missing = gateOf(filled(def(id), id.startsWith('notice_') ? { docAnswers: { filed_under: '' } } : {}), id)
       expect(gateItem(missing, 'filed_under_missing')?.status, id).toBe('block')
       expect(missing.canExport, id).toBe(false)
       expect(missing.blockedBy, id).toContain('filed_under_missing')
@@ -265,7 +276,7 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
   })
 
   it('names the missing field in the gate detail and never echoes matter text', () => {
-    const g = gateOf(filled(def('notice_ni_138')), 'notice_ni_138')
+    const g = gateOf(filled(def('notice_ni_138'), { docAnswers: { filed_under: '' } }), 'notice_ni_138')
     expect(gateItem(g, 'filed_under_missing')).toEqual({
       id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
     })
