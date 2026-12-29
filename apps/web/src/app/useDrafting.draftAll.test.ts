@@ -299,9 +299,21 @@ describe('useDrafting: Draft all', () => {
   });
 
   it('does not ask about judgments for a paper without Grounds', async () => {
-    const _t = setup({ matter: baseMatter({ authorities: [], docTypeId: 'stay' as never }), docType: 'stay' });
+    const t = setup({ matter: baseMatter({ authorities: [], docTypeId: 'stay' as never }), docType: 'stay' });
     act(() => { draftAllActions.start(); });
     expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId)).toEqual(['stay_application', 'stay_affidavit']);
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(1));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[0]?.[0].sectionId).toBe('stay_application');
+    expect(getDraftAll().askJudgments).toBe(false);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('stay_application', 'The application.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    expect(calls[1]?.[0].sectionId).toBe('stay_affidavit');
+    expect(getDraftAll().askJudgments).toBe(false);
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('stay_affidavit', 'The affidavit.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('done'));
     expect(getDraftAll().askJudgments).toBe(false);
   });
 
