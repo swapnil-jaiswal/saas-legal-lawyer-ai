@@ -111,4 +111,22 @@ describe('side words on the screens', () => {
       view.unmount()
     }
   })
+
+  it('names the impleadment’s third side Person to be added on the screens in English and Hindi', () => {
+    expect(en(roleLabelKeyFor('other_person', 'other_party_application'))).toBe('Person to be added')
+    expect(hi(roleLabelKeyFor('other_person', 'other_party_application'))).toBe('जोड़ा जाने वाला व्यक्ति')
+    const withAdded: Party[] = [
+      ...PARTIES,
+      { id: 'n1', role: 'other_person', order: 3, name: 'Kestrel Ambrewood', aliases: [], description: '' },
+    ]
+    expect(tokenLabels(withAdded, en, 'other_party_application').get('[[PARTY_3]]')).toBe('Person to be added 1')
+    const view = render(
+      <UiLangProvider value="hi">
+        <PartyRegister parties={withAdded} onChange={() => undefined} paper="other_party_application" />
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('जोड़ा जाने वाला व्यक्ति 1')).toBeInTheDocument()
+    expect(screen.queryByText('अन्य व्यक्ति 1')).not.toBeInTheDocument()
+    view.unmount()
+  })
 })

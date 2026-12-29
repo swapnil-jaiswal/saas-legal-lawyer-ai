@@ -79,6 +79,11 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
     const key = word === undefined ? undefined : sideKeyFor(word);
     if (key !== undefined) return key;
   }
+  // A paper that names a third side in its cause title (the impleadment application's Person to be added) shows the
+  // same words on its screens; every other paper keeps the plain Other person of the register.
+  if (role === 'other_person' && definition?.parties.some((side) => side.role === 'other_person') === true) {
+    return 'doctype.side.other_person';
+  }
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };
 

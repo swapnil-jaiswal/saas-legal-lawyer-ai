@@ -270,7 +270,7 @@ for (const walk of WALKS) {
     // Parties: petitioner, respondent, and the person to be added.
     await addPartyIn(page, walk, walk.nameA, 'parties.role.petitioner');
     await addPartyIn(page, walk, walk.nameB, 'parties.role.respondent');
-    await addPartyIn(page, walk, walk.nameC, 'parties.role.other_person');
+    await addPartyIn(page, walk, walk.nameC, 'doctype.side.other_person');
     await expectNoSideScroll(page, walk.width, 'Parties');
 
     // The questions screen with the blank rule number left as it is.
