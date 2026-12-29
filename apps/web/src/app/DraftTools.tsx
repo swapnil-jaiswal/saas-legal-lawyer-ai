@@ -4,9 +4,11 @@
 // which keeps its own typed particulars in the draft.
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
-import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
+import type { DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { revisionInForce } from '@arzi/core/sections';
+import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
 import { buildPart } from '@arzi/core/parts';
 import type { IsoDate } from '@arzi/core/types';
 import { buildVakalatnama } from '@arzi/core/vakalatnama/build';
@@ -138,19 +140,90 @@ export interface DraftToolPanelProps {
   onClose(): void;
 }
 
-// Objects the paper prints from (the matter, the court template) are told apart by reference, so the key changes only
-// when the object itself is new and the draft is never serialised on each redraw.
-const seenObjects = new WeakMap<object, number>();
-let nextObjectId = 1;
-const objectKey = (value: object | null | undefined): string => {
-  if (value === null || value === undefined) return 'none';
-  let id = seenObjects.get(value);
-  if (id === undefined) {
-    id = nextObjectId;
-    nextObjectId += 1;
-    seenObjects.set(value, id);
+// A short, stable fingerprint of the inputs the paper prints. It reads the printed sections' text, the parties and
+// case details, the page values and the template settings through plain strings, so an edit the paper does not print
+// (bare facts, questions, ticks, answers) leaves the key as it was and the draft is not prepared again.
+const hashParts = (parts: readonly string[]): string => {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (const part of parts) {
+    for (let i = 0; i < part.length; i += 1) {
+      const code = part.charCodeAt(i);
+      a = Math.imul(a ^ code, 0x01000193);
+      b = Math.imul(b ^ code, 0x85ebca6b);
+    }
+    a = Math.imul(a ^ 0x1f, 0x01000193);
+    b = Math.imul(b ^ 0x1f, 0x85ebca6b);
   }
-  return `#${id}`;
+  return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+};
+
+const seenTemplates = new WeakMap<object, string>();
+const templateKey = (template: object | null | undefined): string => {
+  if (template === null || template === undefined) return 'none';
+  let key = seenTemplates.get(template);
+  if (key === undefined) {
+    try {
+      key = hashParts([JSON.stringify(template)]);
+    } catch {
+      key = 'unreadable';
+    }
+    seenTemplates.set(template, key);
+  }
+  return key;
+};
+
+const CASE_DETAIL_KEYS = ['court', 'bench', 'caseNumber', 'advocateName', 'advocateEnrolment', 'counselFor',
+  'deponent', 'place', 'date', 'applicationNumber', 'earlierPetition'] as const;
+
+// A zero-width mark of the draft key. The check compares the words it shows, so a printed change that leaves the
+// words the same (paper, margins, title) still retires the old report when the mark changes; the comparison drops
+// format characters, so no mark ever reads as text.
+const MARK_CHARS = ['\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\u2060', '\uFEFF'] as const;
+const MARK_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz-';
+const draftMark = (key: string): string => {
+  let mark = '';
+  for (let i = 0; i < key.length; i += 1) {
+    const at = Math.max(0, MARK_ALPHABET.indexOf(key[i]!));
+    mark += MARK_CHARS[Math.floor(at / 7)]! + MARK_CHARS[at % 7]!;
+  }
+  return mark;
+};
+
+const printedDraftKey = (p: DraftToolPanelProps, input: Parameters<RunExport>[0] | null): string => {
+  const m = p.matter;
+  const definition = definitionFor(p.document ?? 'petition');
+  const printed = definition === null ? null : new Set(definition.sections.map((section) => section.key));
+  const sectionKeys = Object.keys(m.sections).sort()
+    .filter((key) => printed === null || printed.has(key as never));
+  const sections = sectionKeys.map((key) => {
+    const revision = revisionInForce(m.sections[key as SectionId]);
+    const paragraphs = revision === null ? ''
+      : revision.paragraphs.map((one) => `${one.text}\u0002${one.basis ?? ''}`).join('\u0003');
+    return `${key}\u0004${paragraphs}`;
+  });
+  const parties = m.parties.map((party) => [party.id, party.role, String(party.order), party.name,
+    party.aliases.join('\u0002'), party.description, party.age ?? '', party.parentage ?? '', party.address ?? '',
+    party.roleChosen === false ? '0' : '1'].join('\u0001'));
+  const details = m.caseDetails as Record<string, unknown> | undefined;
+  const caseDetails = CASE_DETAIL_KEYS.map((key) => `${key}=${String(details?.[key] ?? '')}`);
+  const pageValues = effectivePageValues(readDraftPageSettings(m)) as Record<string, unknown>;
+  const pages = Object.keys(pageValues).sort().map((key) => `${key}=${JSON.stringify(pageValues[key] ?? null)}`);
+  const template = input?.build.template ?? null;
+  return hashParts([
+    p.document ?? '',
+    p.title,
+    input?.build.paperSize ?? '',
+    m.templateId ?? '',
+    template === null ? '' : `${template.id}/${template.name}/${template.revision}`,
+    templateKey(template),
+    m.draftLanguage ?? '',
+    m.draftNumerals ?? '',
+    sections.join('\u0005'),
+    parties.join('\u0003'),
+    caseDetails.join('\u0001'),
+    pages.join('\u0001'),
+  ]);
 };
 
 export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
@@ -168,21 +241,15 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
           {...(p.renderText === undefined ? {} : { renderText: p.renderText })} onClose={p.onClose} />;
       case 'final_word': {
         const input = p.draftInput();
-        // Only what the paper prints decides when the draft is read again: the matter, the open document, the title,
-        // the template and the format. Redraws that change none of them keep the report without reading the draft.
-        const draftKey = [
-          objectKey(p.matter),
-          p.document ?? '',
-          p.title,
-          objectKey(input?.build.template),
-          input?.build.paperSize ?? '',
-        ].join('\u0000');
+        // Only what the paper prints decides when the draft is read again: the printed sections and their text, the
+        // parties and case details, the page values, the title, the paper size, the template and the language.
+        const draftKey = printedDraftKey(p, input);
         return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} draftKey={draftKey} onClose={p.onClose}
           readDraft={async () => {
             const now = p.draftInput();
             if (now === null) return { refusal: 'no_template' as const };
             const text = await readDraftAsFile(now, p.steps);
-            return text === null ? { refusal: 'not_read' as const } : { text };
+            return text === null ? { refusal: 'not_read' as const } : { text: `${text}${draftMark(draftKey)}` };
           }} />;
       }
       case 'client_questions':
