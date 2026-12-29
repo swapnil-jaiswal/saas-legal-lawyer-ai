@@ -120,10 +120,14 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
     });
   }
 
-  // A sender's address is printed in the opening sentence and, when no advocate is named, in the sender's closing
-  // block. It is warned on whenever it is missing, whether the opening sentence is written here or already in the body.
-  for (const sender of senders) {
-    if (noticeText(sender.address) === '') warnings.push('sender_address');
+  // A sender's address is printed in the opening sentence when this builds it, and in the sender's closing block
+  // when no advocate is named: with an advocate named and the opening sentence already in the body the paper prints
+  // no sender address, so a missing one is warned on only when the paper prints it.
+  const hasAdvocate = noticeText(matter.caseDetails?.advocateName) !== '';
+  if (!hasAdvocate || !hasOpening) {
+    for (const sender of senders) {
+      if (noticeText(sender.address) === '') warnings.push('sender_address');
+    }
   }
 
   const after: string[] = [];
@@ -135,7 +139,6 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
         .filter((part) => part !== '').join(', ');
     }).join('; ');
     const whoText = who === '' ? NOTICE_FILL : who;
-    const hasAdvocate = noticeText(matter.caseDetails?.advocateName) !== '';
     const many = senders.length > 1;
     const opening = hasAdvocate
       ? (hindi

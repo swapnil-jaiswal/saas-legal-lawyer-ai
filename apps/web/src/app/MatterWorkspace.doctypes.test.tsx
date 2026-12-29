@@ -171,11 +171,16 @@ const flushEdits = async () => {
 };
 
 /** One party in the register, with its role chosen: a party left without a role holds the export gate. */
-const addParty = (name: string, role: 'petitioner' | 'respondent' = 'petitioner') => {
+const addParty = (name: string, role: 'petitioner' | 'respondent' = 'petitioner', address = '') => {
   fireEvent.click(screen.getByRole('button', { name: 'Add party' }));
   // Add party opens the party's sheet with its Name box focused; choose the role and close the sheet after typing.
   fireEvent.change(screen.getByLabelText('Name', { exact: true }), { target: { value: name } });
   fireEvent.change(screen.getByLabelText('Choose the role'), { target: { value: role } });
+  if (address !== '') {
+    const sheet = screen.getByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Address and other details' }));
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /^Address/ }), { target: { value: address } });
+  }
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
 };
 
@@ -199,8 +204,10 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
 
     // The Entry tab shows the dates this type asks for, and nothing works out a period from them.
     await goTab('Brief');
-    addParty(NAME_A, 'petitioner');
-    addParty(ADDRESSEE_NAME, 'respondent');
+    // A complete notice prints each side's address: the sender's in the opening sentence and closing block,
+    // the addressee's under the addressee's name.
+    addParty(NAME_A, 'petitioner', '14 Mall Road, Invented Town');
+    addParty(ADDRESSEE_NAME, 'respondent', '22 Station Road, Invented Town');
     expect(screen.getByText('Dates this document type asks for')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Date of the notice'), { target: { value: '2026-03-03' } });
     fireEvent.change(screen.getByLabelText('Date the tenancy began'), { target: { value: '2024-01-01' } });
