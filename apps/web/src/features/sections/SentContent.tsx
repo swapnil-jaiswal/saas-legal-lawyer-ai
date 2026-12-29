@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useT, useUiLang } from '../../i18n/language';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { docAnswerScreenLine } from '@arzi/core/docAnswers';
+import { resolveContextText } from '@arzi/core/contextRefs';
 import type { ScreenLanguage } from '@arzi/core/docAnswers';
 import type { DocumentId } from '@arzi/core/matter';
 import { Fold } from '../../ui/Fold';
@@ -176,14 +177,28 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
       : '')));
   }
 
-  const paragraphLines = (section: Rec, path: string): string[] => listIn(section.paragraphs).map((item, index) => (isRec(item)
-    ? take(item.text, `${path}/paragraphs/${index}/text`) : ''));
+  const paragraphLines = (section: Rec, path: string, resolve?: (text: string) => string): string[] => listIn(section.paragraphs).map((item, index) => {
+    if (!isRec(item)) return '';
+    const text = take(item.text, `${path}/paragraphs/${index}/text`);
+    return resolve === undefined ? text : resolve(text);
+  });
   if (isRec(parsed.current)) addGroup(label('current'), paragraphLines(parsed.current, '/current'));
+  // A paragraph mark left in a context text is shown as the number that prints, or an earlier paragraph, through the
+  // same function the request builder uses; a body already resolved by the builder passes through unchanged.
+  const contextLabels = new Map<string, string>();
+  for (const section of listIn(parsed.context)) {
+    if (!isRec(section)) continue;
+    listIn(section.paragraphs).forEach((item, at) => {
+      if (isRec(item) && typeof item.id === 'string' && item.id !== '') contextLabels.set(item.id, String(at + 1));
+    });
+  }
+  const contextLanguage = parsed.language === 'hi' ? 'hi' : 'en';
+  const resolveContext = (text: string): string => resolveContextText(text, contextLabels, contextLanguage);
   for (const [index, section] of listIn(parsed.context).entries()) {
     if (!isRec(section)) continue;
     const name = textIn(section.sectionId);
     addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name)}`,
-      paragraphLines(section, `/context/${index}`));
+      paragraphLines(section, `/context/${index}`, resolveContext));
   }
 
   const instruction = take(parsed.instruction, '/instruction');

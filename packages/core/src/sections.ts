@@ -14,6 +14,10 @@ import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 import { paragraphPrints } from './paragraphPrints'
+import { contextLang, resolveContextText } from './contextRefs'
+import { draftNumerals } from './draftLanguage'
+import { numberGroups } from './numbering'
+import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from './template'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -103,12 +107,31 @@ export const promptMatterFreeTexts = (view: PromptMatter): string[] => [
   ...view.answers.map((entry) => entry.answer),
 ].filter((text) => text.trim() !== '')
 
-// Only the sections the catalogue allows as context, each taken from its current revision.
+// Only the sections the catalogue allows as context, each taken from its current revision. A paragraph reference
+// inside that text is shown as the number the paper prints (or "an earlier paragraph"), never as the stored mark.
+const v1ContextLabels = (m: MatterBodyV1): ReadonlyMap<string, string> => {
+  const template: CourtTemplate = COURT_TEMPLATES.find((t) => t.id === (m.templateId ?? DEFAULT_TEMPLATE.id))
+    ?? DEFAULT_TEMPLATE
+  const labels = new Map<string, string>()
+  for (const doc of ['petition', 'stay'] as const) {
+    for (const entry of numberGroups(numberingInput(m, doc, template))) labels.set(entry.id, entry.label)
+  }
+  return labels
+}
+
 const contextFor = (m: MatterBodyV1, spec: SectionSpec): PromptSection[] => {
   const out: PromptSection[] = []
+  const labels = v1ContextLabels(m)
+  const lang = contextLang(m)
+  const numerals = draftNumerals(m)
   for (const id of spec.contextFrom) {
     const rev = currentRevision(m, id)
-    if (rev) out.push(toPromptSection(id, rev))
+    if (rev) {
+      const section = toPromptSection(id, rev)
+      out.push({ ...section, paragraphs: section.paragraphs.map((p) => ({
+        ...p, text: resolveContextText(p.text, labels, lang, numerals),
+      })) })
+    }
   }
   return out
 }

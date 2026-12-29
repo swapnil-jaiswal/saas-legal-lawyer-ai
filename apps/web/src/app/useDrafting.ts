@@ -37,6 +37,9 @@ import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
+import { docLabels } from '@arzi/core/contextLabels';
+import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
+import { draftNumerals } from '@arzi/core/draftLanguage';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -469,8 +472,15 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   const prompt = toPromptMatter(withDateFacts(i.matter, definition));
   // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
   const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
+  // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
+  const labels = docLabels(i.matter, i.docType);
+  const lang = contextLang(i.matter);
+  const numerals = draftNumerals(i.matter);
+  const resolvedContext = context.map((c) => ({ ...c, paragraphs: c.paragraphs.map((p) => ({
+    ...p, text: resolveContextText(p.text, labels, lang, numerals),
+  })) }));
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, context, matter: { ...prompt, answers },
+    docType: i.docType, sectionId: i.sectionId, context: resolvedContext, matter: { ...prompt, answers },
     authorities: authoritiesFor(i.matter, i.passageText) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.matter.draftLanguage === 'hi') base.language = 'hi';
