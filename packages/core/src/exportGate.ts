@@ -18,7 +18,7 @@ import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, 
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
-import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+import { printedRolesFor, asRead, holdsAnyWrittenDate, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
@@ -34,10 +34,12 @@ import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
+import { dateFieldsView } from './dateFields';
+import type { IsoDate } from './types';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
@@ -464,6 +466,28 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
     .map((question) => question.label);
 }
 
+// A required date field of this document type that holds nothing (or no date). The detail names the type's own labels
+// for those fields, never a date and never matter text. A paper whose definition has no date fields is not checked at
+// all. The file prints no date field by its own hand: a date reaches the page only where the drafted text states it.
+// So an empty box stops the download only where the printed text carries a blank standing for the date (a run of
+// underscores or a bracketed stand-in). Where the body states a date for it in figures, words or Hindi digits the
+// check is silent; where the body prints no blank either, the empty box is one warning line and stops nothing.
+const ANY_DAY: IsoDate = '1970-01-01';
+const DATE_BLANK = /_{2,}|\[\s*(?:date|dt\.?|तारीख|दिनांक)[^\]]*\]/iu;
+export interface RequiredDateGap { readonly label: string; readonly blank: boolean }
+export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition | null,
+  printed: readonly PrintedText[]): RequiredDateGap[] {
+  if (definition === null || definition.dateFields.length === 0) return [];
+  const view = dateFieldsView(definition.dateFields, m.dateValues ?? {}, ANY_DAY, false);
+  const missing = view.rows.filter((row) => view.missingRequired.includes(row.key));
+  if (missing.length === 0) return [];
+  const texts = printed.map((one) => asRead(one.text));
+  // The body already states a date for the thing: nothing is left to warn about, so the empty box says nothing.
+  if (texts.some((text) => holdsAnyWrittenDate(text))) return [];
+  const blank = texts.some((text) => DATE_BLANK.test(text));
+  return missing.map((row) => ({ label: row.label, blank }));
+}
+
 // The reasons for seeking an ex parte order without notice (the proviso to Order XXXIX Rule 3): while the answer says
 // an ex parte ad interim order is sought, the print-only-with-text section holding those reasons must have text. The
 // detail names the section's heading, never its key.
@@ -567,8 +591,12 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const detail: string[] = [];
   const definition = definitionFor(document);
   const titled = definition === null || printsCauseTitle(definition);
+  const registerDeponent = deponentOnRegister(m);
+  const deponentPrints = registerDeponent !== null && hasVisibleText(registerDeponent.name);
   for (const { field, label } of neededCaseDetailsFor(document)) {
     const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
+    // The register's deponent prints the name when the detail is blank, so the deponent is not missing then.
+    if (field === 'deponent' && deponentPrints) continue;
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) {
       // The affidavit's opening line prints the deponent named in the party register when no deponent was typed, so
@@ -667,6 +695,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const placeholders = placeholderPlaces(printed());
   const leftOut = unconfirmedDates(input.matter, document, input.template);
   const unprintedDates = datesNotPrinted(input.matter, document, input.template, printed());
+  const requiredDates = requiredDateGaps(input.matter, definition, printed());
   // A citation taken out while drafting leaves an open question on the Questions tab; nothing left in the text
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>
@@ -695,6 +724,12 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // A required answer of this document type is empty: the file would carry a blank where the advocate must state
     // it. The detail names the questions by their own labels, never matter text.
     required_answer_missing: { status: requiredAnswers.length > 0 ? 'block' : 'pass', detail: requiredAnswers },
+    // A required date of this document type is empty or not a date: it stops the download only when the printed text
+    // carries a blank for that date, and otherwise is one warning line. The detail names the fields by their labels.
+    required_date_missing: { status: requiredDates.some((gap) => gap.blank) ? 'block'
+        : requiredDates.length > 0 ? 'warn' : 'pass',
+      detail: (requiredDates.some((gap) => gap.blank) ? requiredDates.filter((gap) => gap.blank) : requiredDates)
+        .map((gap) => gap.label) },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },

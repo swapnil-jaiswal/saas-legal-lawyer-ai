@@ -7,10 +7,10 @@ import { messageFor } from './messages'
 import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
 import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat'
-import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import type { Basis, ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -1111,9 +1111,9 @@ describe('exportGate: the dates the document type asks for', () => {
     exportGate(input({ matter: m, documentId }))
 
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
-    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
+    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-14', notice_date: '2026-12-01' } }))
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque', 'Date of the notice'] })
+      detail: ['Date on the cheque', 'Date of the return memo', 'Date of the notice'] })
     expect(g.blockedBy).toEqual([])
     expect(g.canExport).toBe(true)
   })
@@ -1180,5 +1180,93 @@ describe('exportGate: a reference in the index', () => {
     const g = exportGate(input({ matter: m, annexures: completeReport }))
     expect(item(g, 'refs_missing')).toEqual({ id: 'refs_missing', status: 'block', detail: ['Annexure list: 1 reference'] })
     expect(g.blockedBy).toEqual(['refs_missing'])
+  })
+})
+
+// ---- a required date left blank: a blank the paper prints stops the download, an unprinted box only warns ------
+describe('exportGate: a required date left blank', () => {
+  const definitionOf = (documentId: DocumentId) => ALL_DEFINITIONS.find((d) => d.id === documentId)!
+  // Every section of the document type drafted in force, each paragraph in the given words.
+  const drafted = (documentId: DocumentId, text: string, over: Partial<MatterBodyV1> = {}): MatterBodyV1 => {
+    const d = definitionOf(documentId)
+    const sections = Object.fromEntries(d.sections.map((s) => [s.key,
+      section(s.key, [{ id: `${s.key}-p1`, text, factIds: [], basis: s.sworn ? 'personal_knowledge' : null }])]))
+    return { ...matter(sections), docTypeId: documentId, ...over }
+  }
+  const dated = (documentId: DocumentId, text: string, dateValues?: Record<string, string>): MatterBodyV1 =>
+    drafted(documentId, text, { dateValues })
+  const gate = (documentId: DocumentId, m: MatterBodyV1) => exportGate(input({ documentId, matter: m }))
+
+  it('blocks a condonation application whose empty order date the paper prints as a blank', () => {
+    const blanks: (Record<string, string> | undefined)[] = [undefined, {}, { order_date: '' }, { order_date: 'not a date' },
+      { order_date: '2030-02-31' }]
+    for (const dateValues of blanks) {
+      const g = gate('condonation_application', dated('condonation_application', 'The order is dated __________.', dateValues))
+      expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'block',
+        detail: ['Date of the order'] })
+      expect(g.blockedBy).toContain('required_date_missing')
+      expect(g.canExport).toBe(false)
+    }
+  })
+  it('is silent when the body states the date in figures, words or Hindi digits', () => {
+    for (const text of ['The order dated 5 January 2030 is challenged.', 'The order is dated 05.01.2030.',
+      'आदेश दिनांकित ५ जनवरी २०३० है।']) {
+      const g = gate('condonation_application', dated('condonation_application', text, {}))
+      expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'pass', detail: [] })
+    }
+  })
+  it('warns and stops nothing when the box is empty and the paper prints neither a blank nor a date', () => {
+    const g = gate('substitution_application',
+      dated('substitution_application', 'The applicant sets out the grounds.', { knowledge_date: '2030-01-05' }))
+    expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'warn',
+      detail: ['Date of death'] })
+    expect(g.blockedBy).not.toContain('required_date_missing')
+  })
+  it('passes when the required date is filled in and leaves a paper with no date fields alone', () => {
+    expect(item(gate('condonation_application',
+      dated('condonation_application', 'The order dated 5 January 2030.', { order_date: '2030-01-05' })),
+    'required_date_missing')?.status).toBe('pass')
+    expect(item(exportGate(input({ matter: { ...matter(requiredSections()), dateValues: { order_date: '' } } })),
+      'required_date_missing')?.status).toBe('pass')
+  })
+  it('reads every document type with a required date, English and Hindi, the same way', () => {
+    const withDate = ALL_DEFINITIONS.filter((d) => d.dateFields.some((f) => f.required))
+    expect(withDate.length).toBeGreaterThan(0)
+    for (const d of withDate) {
+      const required = d.dateFields.filter((f) => f.required)
+      const labels = required.map((f) => f.label)
+      const filled = Object.fromEntries(required.map((f) => [f.key, '2030-01-05']))
+      for (const draftLanguage of ['en', 'hi'] as const) {
+        const blank = draftLanguage === 'en' ? 'The order is dated __________.' : 'आदेश दिनांकित __________ है।'
+        const stated = draftLanguage === 'en' ? 'The order dated 5 January 2030 is challenged.' : 'आदेश दिनांकित ५ जनवरी २०३० है।'
+        const where = `${d.id} (${draftLanguage})`
+        // Box empty and a blank printed: stopped.
+        const blankGate = gate(d.id, drafted(d.id, blank, { draftLanguage }))
+        expect(item(blankGate, 'required_date_missing'), where).toEqual({ id: 'required_date_missing', status: 'block',
+          detail: labels })
+        expect(blankGate.canExport, where).toBe(false)
+        // Box empty, no blank, date in the body: silent.
+        expect(item(gate(d.id, drafted(d.id, stated, { draftLanguage })), 'required_date_missing'), where)
+          .toEqual({ id: 'required_date_missing', status: 'pass', detail: [] })
+        // Sound: silent.
+        expect(item(gate(d.id, drafted(d.id, stated, { draftLanguage, dateValues: filled })), 'required_date_missing'), where)
+          .toEqual({ id: 'required_date_missing', status: 'pass', detail: [] })
+      }
+    }
+  })
+})
+// ---- the deponent the register prints --------------------------------------------------------------------------
+describe('exportGate: the deponent of the register', () => {
+  const deponent = { id: 'p-9', role: 'deponent', order: 3, name: 'Zorvan Quillfeather', aliases: [], description: '',
+    age: '40', parentage: 'Invented Parent', address: 'Invented Town' } as unknown as MatterBodyV1['parties'][number]
+  it('is not named among missing details when the register holds a deponent', () => {
+    const base = matter(requiredSections())
+    const m = { ...base, parties: [...base.parties, deponent], caseDetails: { ...base.caseDetails, deponent: '' } }
+    expect(item(exportGate(input({ matter: m })), 'details_missing')?.detail).not.toContain('deponent')
+  })
+  it('is still named when the register holds no deponent and the detail is blank', () => {
+    const base = matter(requiredSections())
+    const m = { ...base, caseDetails: { ...base.caseDetails, deponent: '  ' } }
+    expect(item(exportGate(input({ matter: m })), 'details_missing')?.detail).toContain('deponent')
   })
 })

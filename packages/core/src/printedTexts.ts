@@ -196,6 +196,27 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
   return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text));
 };
 
+/**
+ * True when the text states any full date in the forms an advocate writes: a day and a month beside a four-digit year,
+ * in figures, English or Hindi month words, or Devanagari digits. The same forms holdsWrittenDate looks for, for a
+ * reader that has no date to look for: the body of a paper whose date box was left empty.
+ */
+export const holdsAnyWrittenDate = (text: string): boolean => {
+  const monthWords = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []]).flat().join('|');
+  const monthWord = `(?:${monthWords})\\.?`;
+  const monthNumber = '(?:0?[1-9]|1[0-2])';
+  const dayNumber = '(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?)';
+  const forms = [
+    `${dayNumber}\\s+(?:of\\s+)?${monthWord}[\\s,]+${HINDI_ERA}\\d{4}`,            // 5 January 2030, 5th of Jan. 2030
+    `${dayNumber}-${monthWord}-\\d{4}`,                                           // 5-Jan-2030
+    `${dayNumber}\\s+day\\s+of\\s+${monthWord}[\\s,]+${HINDI_ERA}\\d{4}`,         // 5th day of January, 2030
+    `${monthWord}\\s+${dayNumber}[\\s,]+${HINDI_ERA}\\d{4}`,                      // January 5, 2030
+    `${dayNumber}[./-]${monthNumber}[./-]\\d{4}`,                                 // 5.1.2030, 05/01/2030
+    `\\d{4}-${monthNumber}-${dayNumber}`,                                         // 2030-01-05
+  ];
+  return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text));
+};
+
 
 // The fields of the matter a table prints, in the order its columns print them, once each. A template that names no
 // columns at all prints every field the table can hold, which is what a document written before columns existed does.

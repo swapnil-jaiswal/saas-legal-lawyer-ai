@@ -1566,7 +1566,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       setStage(next);
       setRepairFrom(next !== 'check');
       if (target !== 'entry') return;
-      if (fold === 'case') setStep('court');
+      if (fold === 'case') {
+        setStep('court');
+        // A required date names its own box, so the keyboard lands on the date the check named.
+        if (fieldId !== undefined) {
+          requestReveal('target', fieldId);
+          return;
+        }
+      }
       else if (fold === 'import') setStep('order');
       else if (fold === 'parties') setStep('parties');
       else if (fold === 'facts') setStep('facts');
