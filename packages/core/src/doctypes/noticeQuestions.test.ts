@@ -50,14 +50,21 @@ describe('the section 138 notice questions', () => {
     expect(plain).not.toContain('Invented by registered post')
   })
 
-  it('fills the demand with the cheque amount until a demand is typed, and never overwrites a typed demand', () => {
+  it('sends a typed demand, omits one only derived from the cheque amount, and omits a cleared demand', () => {
     const definition = definitionFor('notice_ni_138')!
     const filled = docAnswerLines(definition, { cheque_amount: '1,25,000' })
-    expect(filled).toContainEqual({ question: 'The amount demanded in the notice', answer: '1,25,000' })
+    expect(filled.some((line) => line.question === 'The amount demanded in the notice')).toBe(false)
     expect(docAnswerLines(definition, { cheque_amount: '1,25,000', demand_amount: '1,30,000' }))
       .toContainEqual({ question: 'The amount demanded in the notice', answer: '1,30,000' })
     expect(docAnswerLines(definition, { cheque_amount: '1,25,000', demand_amount: '' })
       .some((line) => line.question === 'The amount demanded in the notice')).toBe(false)
+  })
+
+  it('keeps an old draft request lines to what the advocate saved', () => {
+    const definition = definitionFor('notice_ni_138')!
+    const lines = docAnswerLines(definition, { cheque_amount: '1,25,000' })
+    expect(lines.some((line) => line.question === 'Filed under (section, order or rule, and the Act)')).toBe(false)
+    expect(lines.some((line) => line.question === 'The amount demanded in the notice')).toBe(false)
   })
 
   it('asks an optional return reason with Funds insufficient as an example, not a chosen answer', () => {
