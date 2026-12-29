@@ -41,9 +41,9 @@ const OWN_BEFORE = /इस\s+(?:प्रत्युत्तर(?:\s*\(?\s*श
 // other to it, so words naming this paper or its deponent ("counter affidavit" and "respondent" in a counter
 // affidavit, "petitioner" in a rejoinder) are still checked against this paper's own verification.
 const VERIFIER_END = String.raw`(?![a-z\u0900-\u097F])`;
-const OTHER_PAPERS = String.raw`writ\s+petitions?|plaints?|complaints?|suits?|written\s+statements?|(?:रिट\s+)?याचिका`;
-const COUNTER_OTHER_VERIFIER = String.raw`petition(?:er|ers)?|opposite\s+part(?:y|ies)|${OTHER_PAPERS}|याचिकाकर्ता`;
-const REJOINDER_OTHER_VERIFIER = String.raw`counter(?:[\s-]+affidavits?)?|affidavits?|respondents?|opposite\s+part(?:y|ies)|${OTHER_PAPERS}|प्रतिवादी|(?:प्रति|जवाबी|काउंटर)\s*शपथ\s*पत्र`;
+const OTHER_PAPERS = String.raw`writ\s+petitions?|plaints?|complaints?|suits?|written\s+statements?|(?:रिट\s+)?याचिका(?:ओं)?`;
+const COUNTER_OTHER_VERIFIER = String.raw`petition(?:er|ers)?|opposite\s+part(?:y|ies)|${OTHER_PAPERS}|याचिकाकर्ता(?:ओं)?`;
+const REJOINDER_OTHER_VERIFIER = String.raw`counter(?:[\s-]+affidavits?)?|respondents?|opposite\s+part(?:y|ies)|${OTHER_PAPERS}|प्रतिवाद(?:ी|ियों)|(?:प्रति|जवाबी|काउंटर)\s*शपथ\s*पत्र`;
 const buildOtherVerification = (verifier: string): RegExp => new RegExp(
   String.raw`(?:^\s+(?:(?:of|for|by|in|from)\s+|(?:filed|signed|sworn|made|given|submitted|verified)\s+(?:with|by|in|of|before)\s+)(?:the\s+)?(?:(?:said|aforesaid)\s+)?(?:${verifier})${VERIFIER_END}`
   + String.raw`|(?<!this\s+)(?<!present\s+)(?:the\s+)?(?:${verifier})${VERIFIER_END}(?:['’]s)?\s*(?:के|का|की|में|से)?\s*[:,:-]?\s*$)`,

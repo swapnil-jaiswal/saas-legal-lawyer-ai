@@ -87,6 +87,22 @@ describe('this paper\'s own verification is still checked', () => {
     expect(rejoinder('I deny the petitioner\'s verification paragraph 2.')).toEqual(REJOINDER_STALE)
     expect(rejoinder('याचिकाकर्ता के सत्यापन का पैरा 2 असत्य है।')).toEqual(REJOINDER_STALE)
   })
+
+  it('warns about the rejoinder\'s own verification named by the rejoinder affidavit itself', () => {
+    expect(rejoinder('I deny the rejoinder affidavit\'s verification paragraph 2.')).toEqual(REJOINDER_STALE)
+    expect(rejoinder('In the rejoinder affidavit verification paragraph 2 is false.')).toEqual(REJOINDER_STALE)
+  })
+})
+
+describe('another paper\'s or person\'s verification named with a Hindi plural', () => {
+  it('says nothing when the rejoinder names the respondents\' or the petitions\' verification', () => {
+    expect(rejoinder('प्रतिवादियों के सत्यापन का पैरा 2 असत्य है।')).toEqual([])
+    expect(rejoinder('याचिकाओं के सत्यापन का पैरा 2 असत्य है।')).toEqual([])
+  })
+
+  it('says nothing when the counter affidavit names the petitioners\' verification', () => {
+    expect(counter('याचिकाकर्ताओं के सत्यापन का पैरा 2 सही नहीं है।')).toEqual([])
+  })
 })
 
 describe('another paper\'s or person\'s verification named after the paragraph word', () => {
