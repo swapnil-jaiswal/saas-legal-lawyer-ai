@@ -34,9 +34,8 @@ const WHITESPACE_RUN = /\s+/gu
 // would match a dashed rule or a decorative line on a scanned page and say the quote was found there.
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
 
-export const normaliseForMatch: NormaliseForMatchFn = (text) => {
-  if (typeof text !== 'string') return ''
-  return text
+const normaliseText = (text: string, foldCase: boolean): string => {
+  const folded = text
     .normalize('NFC')
     .replace(SOFT_HYPHEN, '')
     .replace(LINE_END_HYPHEN, '$1$2')
@@ -45,8 +44,20 @@ export const normaliseForMatch: NormaliseForMatchFn = (text) => {
     .replace(ANY_DASH, '-')
     .replace(WHITESPACE_RUN, ' ')
     .trim()
-    .toLowerCase()
     .normalize('NFC')
+  return foldCase ? folded.toLowerCase().normalize('NFC') : folded
+}
+
+export const normaliseForMatch: NormaliseForMatchFn = (text) =>
+  typeof text === 'string' ? normaliseText(text, true) : ''
+
+// The same normalisation without case folding, so a check that asks whether a letter after a stop is a capital
+// can see the page's case. Same length as the folded text; when folding changes a length the folded text stands
+// in and no letter counts as a capital.
+const normalisePair = (text: string): { folded: string; cased: string } => {
+  const folded = normaliseText(text, true)
+  const cased = normaliseText(text, false)
+  return { folded, cased: cased.length === folded.length ? cased : folded }
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
@@ -76,14 +87,15 @@ const pageAtRef = (pages: readonly unknown[], kind: string, n: number): FoundPag
 
 // A long page is normalised once per page object, so a result of many points costs one pass over the text. The cache
 // is dropped with the document, and a page whose text changed is normalised again.
-const normalisedPages = new WeakMap<object, { text: string; normalised: string }>()
+const normalisedPages = new WeakMap<object, { text: string; folded: string; cased: string }>()
 
-const normalisedPageText = (page: object, text: string): string => {
+const preparedPageText = (page: object, text: string): { folded: string; cased: string } => {
   const cached = normalisedPages.get(page)
-  if (cached !== undefined && cached.text === text) return cached.normalised
-  const normalised = normaliseForMatch(text)
-  normalisedPages.set(page, { text, normalised })
-  return normalised
+  if (cached !== undefined && cached.text === text) return cached
+  const prepared = normalisePair(text)
+  const entry = { text, folded: prepared.folded, cased: prepared.cased }
+  normalisedPages.set(page, entry)
+  return entry
 }
 
 // A passage begins and ends where a word or a number does: 'lawful possession' is not found in 'unlawful possession',
@@ -98,6 +110,8 @@ const MONEY_AT_END = /(?<![\p{L}])(?:rs|inr|₹|रु|रुपये)[.\s]*\p{
 // A note number glued after a sentence's stop or a closing quote or bracket is not part of the next word:
 // 'house.3He has not left'.
 const NOTE_AFTER_STOP = /[.!?।"')\]}»]\p{Nd}{1,3}$/u
+// A sentence stop after a number with a glued note mark: one to three digits, a space and a capital letter.
+const SENTENCE_NOTE_AT = /^\p{Nd}{1,3} [\p{Lu}\p{Lt}]/u
 const GROUP_AHEAD = /^,\p{Nd}{2,3}(?!\p{Nd})/u
 const GROUP_AT_START = /^\p{Nd}{2,3},\p{Nd}{2,3}(?!\p{Nd})/u
 const DATE_CUT = /(?<!\p{Nd})\p{Nd}{1,2}(?:\.\p{Nd}{1,2})?$/u
@@ -107,7 +121,7 @@ const DECIMAL_AHEAD = /^\.\p{Nd}{1,2}\s?(?:%|per\s?cent|acres?|hectares?|lakhs?|
 // A bracket that is part of a number token holds digits or one letter: '(1)', '(a)' in '125(1)(a)'.
 const BRACKET_TOKEN = /^\((?:\p{Nd}+|\p{L})\)/u
 
-const cutsBefore = (text: string, at: number): boolean => {
+const cutsBefore = (text: string, cased: string, at: number): boolean => {
   const before = text.charAt(at - 1)
   const first = text.charAt(at)
   if (WORD_CHAR.test(before) && WORD_CHAR.test(first)) return true
@@ -125,20 +139,25 @@ const cutsBefore = (text: string, at: number): boolean => {
   if (!DIGIT.test(text.charAt(at - 2))) return false
   const ahead = text.slice(at, at + 12)
   if (before === '.') {
-    // A footnote number can stand behind a year: 'May 2020.3 He'. Any other dot inside a number is a decimal.
-    return DATE_AT_START.test(ahead) || !YEAR_AT_END.test(text.slice(Math.max(0, at - 25), at - 1))
+    // A footnote number can stand behind a year: 'May 2020.3 He'. Any other dot inside a number is a decimal,
+    // and a money amount is not a year: 'Rs. 2020.50'.
+    const beforeDot = text.slice(Math.max(0, at - 25), at - 1)
+    if (DATE_AT_START.test(ahead) || !YEAR_AT_END.test(beforeDot) || MONEY_AT_END.test(beforeDot)) return true
+    // The year exemption holds only when the digits after the dot begin a note mark before a new sentence.
+    return !SENTENCE_NOTE_AT.test(cased.slice(at, at + 6))
   }
   return before === ',' && GROUP_AT_START.test(ahead)
 }
 
-const cutsAfter = (text: string, end: number): boolean => {
+const cutsAfter = (text: string, cased: string, end: number): boolean => {
   const last = text.charAt(end - 1)
   const next = text.charAt(end)
   if (WORD_CHAR.test(last) && WORD_CHAR.test(next)) return true
-  // A quote ending on a dot inside a decimal is a cut: 'He paid Rs. 5.' in 'Rs. 5.50'. A sentence stop before a
-  // glued note digit ('house.3 He') or after a year ('May 2020.3 He') is not.
-  if (last === '.' && DIGIT.test(next) && DIGIT.test(text.charAt(end - 2))
-    && !YEAR_AT_END.test(text.slice(Math.max(0, end - 25), end - 1))) return true
+  // A quote ending on a dot inside a decimal or a money amount is a cut: 'He paid Rs. 5.' in 'Rs. 5.50'. A
+  // sentence stop after a number with a glued note mark ('1000.2 The', 'May 2020.3 He') is not.
+  if (last === '.' && DIGIT.test(next) && DIGIT.test(text.charAt(end - 2))) {
+    return !SENTENCE_NOTE_AT.test(cased.slice(end, end + 6))
+  }
   // A closing bracket followed by an opening bracket stays inside one bracketed number token: '125(1)(a)'.
   if (last === ')' && next === '(' && BRACKET_TOKEN.test(text.slice(end))) return true
   // A letter right behind a digit is part of the same number token: '302A'.
@@ -150,22 +169,27 @@ const cutsAfter = (text: string, end: number): boolean => {
   if (next === '(' && BRACKET_TOKEN.test(text.slice(end))) return true
   const here = text.slice(Math.max(0, end - 24), end)
   // A footnote number can stand right behind a year.
-  if (DIGIT.test(next)) return !(YEAR_AT_END.test(here) && !/^\p{Nd}{3}/u.test(text.slice(end, end + 3)))
+  if (DIGIT.test(next)) {
+    return !(YEAR_AT_END.test(here) && !MONEY_AT_END.test(here) && !/^\p{Nd}{3}/u.test(text.slice(end, end + 3)))
+  }
   const ahead = text.slice(end, end + 14)
   // A dot and a digit after it are part of a decimal number, except a footnote after a year or a two digit note.
   const dotDigit = next === '.' && DIGIT.test(text.charAt(end + 1))
   const footnoteDot = !MONEY_AT_END.test(here)
-    && (YEAR_AT_END.test(here) || /^\p{Nd}{2}(?![\p{Nd}\p{L}])/u.test(text.slice(end + 1, end + 4)))
+    && (YEAR_AT_END.test(here)
+      ? SENTENCE_NOTE_AT.test(cased.slice(end + 1, end + 7))
+      : /^\p{Nd}{2}(?![\p{Nd}\p{L}])/u.test(text.slice(end + 1, end + 4)))
   return (next === ',' && AMOUNT_AT_END.test(here) && GROUP_AHEAD.test(ahead))
     || (next === '.' && (DECIMAL_AHEAD.test(ahead) || (DATE_CUT.test(here) && DATE_AHEAD.test(ahead))
       || (dotDigit && !footnoteDot)))
 }
 
 /** The first place at or after `from` where `wanted` stands in `text` without cutting a word or a number; else -1. */
-const wholeAt = (text: string, wanted: string, from = 0): number => {
+const wholeAt = (text: string, cased: string, wanted: string, from = 0): number => {
   for (let at = text.indexOf(wanted, from); at !== -1; at = text.indexOf(wanted, at + 1)) {
     // A long quote cut at the limit where it had no space to end at is not held to this at its end.
-    if (!cutsBefore(text, at) && (wanted.length === MAX_QUOTE_CHARS || !cutsAfter(text, at + wanted.length))) return at
+    if (!cutsBefore(text, cased, at)
+      && (wanted.length === MAX_QUOTE_CHARS || !cutsAfter(text, cased, at + wanted.length))) return at
   }
   return -1
 }
@@ -184,20 +208,28 @@ const LOWER_LETTER_START = /^[ \t]*[\p{Ll}]/u
 // The body of this page and the body of the next as one text, and the index where the next page's body begins in it,
 // measured on that same joined text, for each way the seam can be read. Everything is normalised body by body, so the
 // seam index is exact.
-const seamReadings = (left: string, right: string): { joined: string; edge: number }[] => {
-  const here = normaliseForMatch(left)
-  const next = normaliseForMatch(right)
-  if (HYPHEN_AT_END.test(left) && LETTER_AFTER_BREAK.test(right) && here.endsWith('-')) {
+const seamReadings = (left: string, right: string): { joined: string; edge: number; cased: string }[] => {
+  const here = normalisePair(left)
+  const next = normalisePair(right)
+  if (HYPHEN_AT_END.test(left) && LETTER_AFTER_BREAK.test(right) && here.folded.endsWith('-')) {
     return [
-      { joined: `${here.slice(0, -1)}${next}`, edge: here.length - 1 },
-      { joined: `${here}${next}`, edge: here.length },
+      { joined: `${here.folded.slice(0, -1)}${next.folded}`, edge: here.folded.length - 1,
+        cased: `${here.cased.slice(0, -1)}${next.cased}` },
+      { joined: `${here.folded}${next.folded}`, edge: here.folded.length,
+        cased: `${here.cased}${next.cased}` },
     ]
   }
   const tail = LAST_WORD.exec(left)
   const lastWord = tail === null ? '' : tail[0]
-  const apart = { joined: `${here} ${next}`, edge: here.length + 1 }
+  const apart = {
+    joined: `${here.folded} ${next.folded}`, edge: here.folded.length + 1,
+    cased: `${here.cased} ${next.cased}`,
+  }
   if (CAPITAL_START.test(lastWord) && LOWER_LETTER_START.test(right)) {
-    return [apart, { joined: `${here}${next}`, edge: here.length }]
+    return [apart, {
+      joined: `${here.folded}${next.folded}`, edge: here.folded.length,
+      cased: `${here.cased}${next.cased}`,
+    }]
   }
   return [apart]
 }
@@ -212,11 +244,11 @@ const runsOverTheEnd = (pages: readonly unknown[], n: number, wanted: string): b
   const next = pageAtRef(pages, 'page', n + 1)
   const here = pageAtRef(pages, 'page', n)
   if (next === null || here === null) return false
-  return seamReadings(seamText(here.text, '').slice(0, -1), seamText('', next.text).slice(1)).some(({ joined, edge }) => {
-    let at = wholeAt(joined, wanted)
+  return seamReadings(seamText(here.text, '').slice(0, -1), seamText('', next.text).slice(1)).some(({ joined, edge, cased }) => {
+    let at = wholeAt(joined, cased, wanted)
     while (at !== -1) {
       if (at < edge && at + wanted.length > edge) return true
-      at = wholeAt(joined, wanted, at + 1)
+      at = wholeAt(joined, cased, wanted, at + 1)
     }
     return false
   })
@@ -255,9 +287,13 @@ export const passageIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
   const wanted = normaliseForMatch(quote)
   if (wanted.length < MIN_QUOTE_CHARS) return false
   if (!HAS_LETTER_OR_DIGIT.test(wanted)) return false
-  if (wholeAt(normalisedPageText(found.page, found.text), wanted) !== -1) return true
+  const pageText = preparedPageText(found.page, found.text)
+  if (wholeAt(pageText.folded, pageText.cased, wanted) !== -1) return true
   const kept = found.text.replace(HINDI_HYPHEN_AT_LINE_END, '$1')
-  if (kept !== found.text && wholeAt(normaliseForMatch(kept), wanted) !== -1) return true
+  if (kept !== found.text) {
+    const keptText = normalisePair(kept)
+    if (wholeAt(keptText.folded, keptText.cased, wanted) !== -1) return true
+  }
   // A name cut by the end of a page is hidden as its whole token on both pages, so a right quotation of it comes
   // back with the full name, which is not on either page alone. Such a passage runs over the end: it is found in the
   // body of this page and the body of the next one together, and it is never shown as a wrong quotation.

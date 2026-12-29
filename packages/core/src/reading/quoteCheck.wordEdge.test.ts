@@ -22,6 +22,13 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['The buyer paid ₹ 5.50. The receipt was given to him.', 'The buyer paid ₹ 5'],
     ['He paid Rs 5.50. The receipt was given to him.', 'He paid Rs 5'],
     ['He paid रु. 5.50. The receipt was given to him.', 'He paid रु. 5'],
+    ['He paid Rs. 2020.50 to him.', 'He paid Rs. 2020.'],
+    ['He paid Rs 2020.50 to him.', 'He paid Rs 2020.'],
+    ['He paid ₹2020.50 to him.', 'He paid ₹2020.'],
+    ['The buyer paid INR 1999.50 for it.', 'The buyer paid INR 1999.'],
+    ['He paid रु. 2021.50 to him.', 'He paid रु. 2021.'],
+    ['The amount was 2020.50 and he paid.', 'The amount was 2020.'],
+    ['The rate was 2019.75 percent per annum.', 'The rate was 2019.'],
   ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
 
   it.each([
@@ -72,5 +79,9 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['Charges under Sections 302,307 and 34 were framed.', 'Charges under Sections 302'],
     ['An order under Order 39 Rule 1,2 was sought by him.', 'under Order 39 Rule 1'],
     ['He came in 2019,3 plots were sold in that year.', '3 plots were sold in that year'],
+    ['The suit was decreed for 1000.2 The defendant appealed.', 'The suit was decreed for 1000.'],
+    ['The amount was 500.3 He paid it.', 'The amount was 500.'],
+    ['The fine was 250.13 He paid.', 'The fine was 250.'],
+    ['He paid Rs. 500.3 He signed.', 'He paid Rs. 500.'],
   ])('%s holds "%s"', (text, quote) => expect(on(text, quote)).toBe(true))
 })
