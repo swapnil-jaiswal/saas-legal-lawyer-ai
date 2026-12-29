@@ -326,7 +326,7 @@ InterviewProps & {
       </div>
 
       {mode === 'interview' ? (
-        oneAtATime ? (
+        topics.length === 0 ? null : oneAtATime ? (
           <div style={{ marginTop: 12 }}>
             <nav aria-label={t('stagesix_questions.topics_label')} style={topicRowStyle}>
               {topics.map((entry, at) => (
