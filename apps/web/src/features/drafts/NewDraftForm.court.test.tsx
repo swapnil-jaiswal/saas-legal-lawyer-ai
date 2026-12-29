@@ -126,10 +126,10 @@ describe('NewDraftForm and the court template', () => {
     expect(screen.queryByRole('group', { name: 'न्यायालय' })).not.toBeInTheDocument();
   });
 
-  it('shows the court choice exactly for papers whose printed text changes with the court', () => {
+  it('shows the court choice exactly for every definition, trial papers included, whose printed text changes with the court', () => {
     const lucknow = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
     const delhi = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1;
-    const offered = ALL_DEFINITIONS.filter((definition) => definition.trial !== true);
+    const offered = ALL_DEFINITIONS;
     const unchanged: string[] = [];
     for (const definition of offered) {
       const differs = JSON.stringify(buildPaperLines(definition.id, lucknow))
