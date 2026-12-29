@@ -11,7 +11,7 @@ import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import { definitionFor } from '@arzi/core/buildDocument';
-import { causeSideLabelsFor } from '@arzi/core/causeLabels';
+import { causeSideLabelsFor, hasApplicantSideLabels, applicationSidesShownNow } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import './parties.css';
@@ -58,13 +58,19 @@ const printedSideWord = (definition: DocTypeDefinition, role: 'petitioner' | 're
   return undefined;
 };
 
-export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinition): string => {
+export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinition,
+  newNames?: boolean | { applicationSides?: 'applicant' }): string => {
   const found = paper === undefined ? undefined
     : typeof paper === 'string' ? definitionFor(paper) : paper;
   const definition = found === null ? undefined : found;
   if (definition !== undefined && APPLICANT_APPLICATIONS.has(definition.id)) {
-    if (role === 'petitioner') return 'parties.side.applicant';
-    if (role === 'respondent') return 'parties.side.opposite_party';
+    // A draft saved before this version keeps Petitioner and Respondent in the sheet; only a marked draft (or one
+    // whose side role was chosen there) shows Applicant and Opposite party.
+    const shown = typeof newNames === 'boolean' ? newNames
+      : newNames !== undefined ? hasApplicantSideLabels(newNames)
+        : applicationSidesShownNow();
+    if (role === 'petitioner') return shown ? 'parties.side.applicant' : 'parties.role.petitioner';
+    if (role === 'respondent') return shown ? 'parties.side.opposite_party' : 'parties.role.respondent';
   }
   if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
   if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';

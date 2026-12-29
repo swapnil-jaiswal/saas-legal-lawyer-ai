@@ -29,7 +29,7 @@ const sec = (sectionId: string, text: string): SectionDraft => ({
     paragraphs: [{ id: `${sectionId}-p1`, text, factIds: [], basis: 'records' }] }],
 });
 const matter = (docTypeId: MatterBodyV1['docTypeId'], lang: 'en' | 'hi', over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  ...emptyMatter(), docTypeId, draftLanguage: lang,
+  ...emptyMatter(), docTypeId, draftLanguage: lang, applicationSides: 'applicant',
   parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Mirel Tandakar')],
   ...over,
 });

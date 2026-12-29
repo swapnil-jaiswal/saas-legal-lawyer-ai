@@ -33,7 +33,8 @@ const openingOf = (doc: ReturnType<typeof build>): string => lines(doc).find((li
 
 describe('one role word throughout the vakalatnama', () => {
   it('names an English general application with Applicant and Opposite party in cause title and sentence', () => {
-    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application', parties: [P1, P2, R1, R2] }
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application', applicationSides: 'applicant',
+      parties: [P1, P2, R1, R2] }
     const doc = build(m, { clients: ['r1', 'r2'] }, 'misc_application')
     expect(causeOf(doc)).toContain('Opposite party')
     expect(openingOf(doc)).toContain('the opposite parties in the above case')

@@ -10,6 +10,7 @@ import type { PartyRegisterProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { PartySheet, roleLabelKeyFor } from './PartySheet';
+import { applicationSidesChosen, isGeneralApplicationDocType, markApplicationSidesChosen } from '@arzi/core/causeLabels';
 import './parties.css';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -93,7 +94,11 @@ const newPartyId = (): string => {
 // Display order is the register order, so a move changes `order` alone and never role, id or name.
 const byOrder = (parties: readonly Party[]): Party[] => [...parties].sort((a, b) => a.order - b.order);
 
-const renumbered = (parties: readonly Party[]): Party[] => parties.map((party, index) => ({ ...party, order: index + 1 }));
+const renumbered = (parties: readonly Party[]): Party[] => parties.map((party, index) => {
+  const next = { ...party, order: index + 1 };
+  if (applicationSidesChosen(party)) markApplicationSidesChosen(next);
+  return next;
+});
 
 // The token the masker gives this party: n counts all parties by order, aliases share it (masking.ts).
 const maskLabel = (position: number): string => `[[PARTY_${position + 1}]]`;
@@ -168,6 +173,12 @@ export const PartyRegister = ({ parties, onChange, paper }: PartyRegisterProps &
       if (party.id !== id) return party;
       const next: Party = { ...party, ...change };
       if (change.role !== undefined && next.roleChosen === false) delete next.roleChosen;
+      // Choosing a side role on a general application is the advocate's own word on its sides: the mark is set
+      // by the edit that stores this party.
+      if (change.role !== undefined && isGeneralApplicationDocType(paper)
+        && (change.role === 'petitioner' || change.role === 'respondent')) {
+        markApplicationSidesChosen(next);
+      }
       return next;
     }));
   };

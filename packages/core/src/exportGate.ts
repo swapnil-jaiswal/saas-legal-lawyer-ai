@@ -598,7 +598,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
   // names it, or the check speaks of another paper's party.
   const sideWord = (role: 'petitioner' | 'respondent'): string => {
-    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!);
+    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!, m);
     if (sides === undefined) return role;
     const raw = role === 'petitioner' ? sides.petitioner : sides.respondent;
     return raw.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
