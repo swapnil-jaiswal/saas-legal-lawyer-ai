@@ -21,6 +21,11 @@ describe('a Hindi PDF with a broken character map', () => {
       + 'heard at length on the question of maintainability of the appeal and the record was called for.'
     expect(pageStatus(`${broken}\n${english}`)).toBe('unreadable')
   })
+  it('leaves a readable English page with a short broken Hindi header read', () => {
+    const english = 'The petition came up for hearing before the court and the learned counsel for both sides were '
+      + 'heard at length on the question of maintainability of the appeal and the record was called for. '
+    expect(pageStatus(`${broken}\n${english.repeat(6).trim()}`)).toBe('read')
+  })
   it('leaves a sound Hindi and English page read', () => {
     const english = 'The petition came up for hearing before the court and the learned counsel for both sides were '
       + 'heard at length on the question of maintainability of the appeal and the record was called for.'

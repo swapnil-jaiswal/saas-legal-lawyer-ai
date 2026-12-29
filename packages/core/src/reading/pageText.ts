@@ -271,8 +271,10 @@ const CONTROLS = /(?<=[\u0900-\u097F])[\u0001-\u0008\u000e-\u001f]|[\u0001-\u000
 function looksLikeBrokenHindi(text: string): boolean {
   const controls = countOf(text, CONTROLS)
   // Judge the Hindi part by itself: a page half English and half broken Hindi is still not read, however many
-  // Latin letters the English half carries. Sound Hindi beside English has no control beside a Devanagari letter.
+  // Latin letters the English half carries. A short broken Hindi header or stamp on a page of English prose does
+  // not make the English unreadable, so the Hindi part must also be a real share of the page's letters.
   return controls >= 5 && controls * 100 >= countOf(text, DEVANAGARI)
+    && countOf(text, DEVANAGARI) * 5 >= countOf(text, LATIN)
 }
 
 export const pageStatus: PageStatusFn = (text) => {
