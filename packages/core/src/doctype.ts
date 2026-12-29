@@ -71,6 +71,9 @@ export interface DocQuestion {
   guidance?: string
   /** A text question that must be answered before export: an empty answer blocks the download. */
   required?: boolean
+  /** An answer naming a provision or a postal address, never a person: no screen scans it for party names or masks
+   *  it as one, and the send preview offers no word of it for the register. */
+  notAName?: boolean
 }
 
 /** The two answers that print as the cause title's court line and suit number line in place of the template's. */

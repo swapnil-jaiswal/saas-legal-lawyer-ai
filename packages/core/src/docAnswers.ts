@@ -116,7 +116,7 @@ export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAn
   interview: readonly { key: string; answer: string }[] = []): string[] => {
   const out = interview.map((entry) => entry.answer).filter((answer) => answer.trim() !== '');
   for (const question of definition.questions ?? []) {
-    if (question.kind === 'yes_no') continue;
+    if (question.kind === 'yes_no' || question.notAName === true) continue;
     const value = docAnswerOf(answers, question.key);
     if (typeof value === 'string' && value.trim() !== '') out.push(value);
   }

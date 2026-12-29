@@ -18,7 +18,7 @@ import { useDrafting } from '../app/useDrafting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
-import { withOutgoingHidden } from './docAnswerNames';
+import { outgoingNamesNotInRegister, withOutgoingHidden } from './docAnswerNames';
 import { docAnswerFreeTexts } from '@arzi/core/docAnswers';
 
 const REGISTERED = 'Zorvan Quillfeather';
@@ -56,6 +56,21 @@ describe('the court answer of an injunction application', () => {
       ex_parte_ad_interim: true };
     expect(docAnswerFreeTexts(definition, answers))
       .toEqual(['In the Court of Shri Ram Kumar, District Judge', 'Plot 5']);
+  });
+});
+
+describe('the notice address and provision answers', () => {
+  it('are not scanned for party names, not offered for the register and not masked', () => {
+    const definition = definitionFor('notice_tpa_106');
+    if (definition === null) throw new Error('missing notice definition');
+    const address = '12 Invented Lane, Example Town';
+    const provision = 'Section 106 of the Invented Property Act, 1882';
+    const answers = { filed_under: provision, notice_address: address };
+    expect(docAnswerFreeTexts(definition, answers)).toEqual([]);
+    expect(outgoingNamesNotInRegister(definition, matterOf(answers), [])).toEqual([]);
+    const map = mapOf(definition, answers, []);
+    expect((maskDeep({ text: provision }, map) as { text: string }).text).toBe(provision);
+    expect((maskDeep({ text: address }, map) as { text: string }).text).toBe(address);
   });
 });
 

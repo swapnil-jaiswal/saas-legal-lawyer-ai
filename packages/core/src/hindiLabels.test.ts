@@ -390,9 +390,10 @@ describe('Hindi buildDocument', () => {
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
-      // Same words as before; its UNDER line now keeps with the subject line below it.
-      notice_tpa_106: '27499f49ab1d8cbc57857e12a27487e18147697d8a4ba447d7db9ec053844fdd',
-      notice_ni_138: '4c9548bc47ce177d5a2efad7eda5ab0f07e485523289266f1d29a454dff3d97a',
+      // Decision (notice): the notice prints its sender label, addressee, address and entered dates under the title.
+      notice_tpa_106: 'cec2e4d3110229c97d647b38120f62e39d438c29d0dee8f6bf7ebe61da6e598d',
+      // Same decision (notice) as the section 106 notice: the sender label now prints beside the sender.
+      notice_ni_138: '247b624a7f1d9482583367ba882ba97fcd064214c9e642f3485db30f84805e4b',
       replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',

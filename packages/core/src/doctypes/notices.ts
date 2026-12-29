@@ -7,10 +7,11 @@ import type { DocAnswers } from '../docAnswers'
 import { hasVisibleText } from '../visibleText'
 
 // The provision each notice is issued under, asked on every notice and printed under the opening heading.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null,
+  notAName: true }
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
 const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null,
-  guidance: 'Check which tenancy law applies to this property before you send the notice.' }
+  guidance: 'Check which tenancy law applies to this property before you send the notice.', notAName: true }
 
 // What the notice calls the side that sends it. The advocate may edit or clear it; an empty answer still means
 // Sender, and the field is optional so it never holds the download. It is a free-text answer like the other
@@ -58,7 +59,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       FILED_UNDER,
       senderLabelQuestion('Landlord or Lessor'),
       TPA_NOTICE_MODE,
-      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null },
+      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null, notAName: true },
     ],
     dateFields: [
       { key: 'tenancy_start_date', label: 'Date the tenancy began', required: false },
