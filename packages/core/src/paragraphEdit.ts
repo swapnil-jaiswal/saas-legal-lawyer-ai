@@ -16,7 +16,7 @@ import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
 import { BASIS_STALE_REASON, namesParty, PARTY_NAME_REASON, withReason } from './staleReasons';
-import { ONE_BASIS_SECTION, setOneBasis } from './oneBasis';
+import { basisOf, ONE_BASIS_SECTION, setOneBasis } from './oneBasis';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
@@ -142,17 +142,23 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
   let changed = false;
+  let effectiveChanged = false;
   const revisions = draft.revisions.map((revision, index) => index !== target ? revision : {
     ...revision,
     paragraphs: revision.paragraphs.map((paragraph) => {
       const targetParagraph = paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
       if (!targetParagraph || paragraph.basis === basis) return paragraph;
       changed = true;
-      return { ...paragraph, basis };
+      const next = { ...paragraph, basis };
+      // Only a change in the basis the paragraph is actually sworn on lapses an approval: a stored basis that reads
+      // the same draft-wide choice as the one it replaces leaves the words sworn on the same basis as before.
+      if (basisOf(m, paragraph) !== basisOf(m, next)) effectiveChanged = true;
+      return next;
     }),
   });
   if (!changed) return m;
-  const nextDraft = draft.status === 'approved' ? withReason({ ...draft, revisions }, BASIS_STALE_REASON)
+  const nextDraft = draft.status === 'approved' && effectiveChanged
+    ? withReason({ ...draft, revisions }, BASIS_STALE_REASON)
     : { ...draft, revisions };
   return { ...m, sections: { ...m.sections, [sectionId]: nextDraft } };
 };
