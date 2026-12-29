@@ -653,7 +653,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (sameBody(snapshot, base.body)) continue;
 
         const bumped = bumpVersion(base.meta, deviceId, now());
-        const next = markDiarySave(base, { ...base, meta: onSaveMeta === undefined ? bumped : onSaveMeta(bumped, snapshot), body: snapshot }, deviceId);
+        const next = markDiarySave(base, { ...base, meta: onSaveMeta === undefined ? bumped : onSaveMeta(bumped, snapshot as unknown as MatterBodyV1), body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
         // second tab sharing this device id. replaceIf compares the counts alone, so a write on these counts would
         // put this editor's words over that one in silence. It is met as another editor's change instead, below.

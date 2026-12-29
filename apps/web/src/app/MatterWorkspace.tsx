@@ -889,6 +889,11 @@ const mostlyFrom = (part: string, whole: string): boolean => {
   return whole.includes(part) || words.filter((word) => held.has(word)).length * 2 >= words.length;
 };
 
+// What a saved draft keeps for the "what to do next" line on the first screen. One fixed function outside the
+// component: a new one on every draw renews the save handler, and the effects that hold it then never stop running.
+const withNextSummary: NonNullable<Parameters<typeof useMatterAutosave>[0]['onSaveMeta']> = (meta, body) =>
+  ({ ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body) });
+
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose,
@@ -1242,8 +1247,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
   }, [patchMeta]);
-  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved,
-    onSaveMeta: (meta, body) => ({ ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body) }) });
+  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved, onSaveMeta: withNextSummary });
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
@@ -2538,7 +2542,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const nextState = buildNextState({
     docType, matter, definition,
     blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
-    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
+    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, uiLang),
   });
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
   // A step handed by the Continue card opens its place and takes the focus, once per nonce (gf77 point 1).

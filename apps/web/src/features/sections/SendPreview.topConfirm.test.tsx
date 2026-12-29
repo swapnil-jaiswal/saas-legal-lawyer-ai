@@ -16,7 +16,7 @@ const setup = (topConfirm: boolean) => {
 describe('SendPreview: Confirm and send at the top from the second section on', () => {
   it('offers one Confirm and send at the bottom on the first time in a draft, in the tab order', () => {
     setup(false);
-    const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
+    const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Confirm and send' });
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).not.toHaveAttribute('tabindex');
     const flow = Array.from(document.querySelectorAll('button')).map((b) => b.textContent ?? '');
@@ -26,7 +26,7 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
   it('offers it at the top too from the second section on, both with one handler, only the top in the tab order', () => {
     cleanup();
     const { onConfirm } = setup(true);
-    const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
+    const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Confirm and send' });
     expect(buttons).toHaveLength(2);
     // The top one comes before the body text; the bottom one stays after it.
     const all = Array.from(document.querySelectorAll('button'));
