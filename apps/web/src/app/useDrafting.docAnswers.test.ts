@@ -96,4 +96,37 @@ describe('document-type answers in the drafting request', () => {
       answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908',
     });
   });
+
+  it('omits the impleadment provision held in the interview or an answered question, from the request body', () => {
+    const blank = 'Order I Rule __ of the Code of Civil Procedure, 1908';
+    const label = 'Filed under (section, order or rule, and the Act)';
+    const impleadment = (over: Partial<MatterBodyV1> = {}) => buildDocRequest({
+      matter: matter({ docTypeId: 'other_party_application', ...over }), matterId: 'd1',
+      docType: 'other_party_application', sectionId: 'application', instruction: null, requestId: 'r-1',
+      passageText: () => null,
+    });
+    const question = (over: Partial<MatterBodyV1['questions'][number]> = {}) => ({
+      id: 'q1', origin: 'extraction' as const, sectionId: null, text: label, factKey: 'filed_under',
+      status: 'answered' as const, answer: blank, createdAt: AT, answeredAt: AT, ...over,
+    });
+    const interview = impleadment({ interview: [
+      { key: 'filed_under', answer: blank, notApplicable: false, answeredAt: AT },
+    ] });
+    expect(JSON.stringify(interview)).not.toContain('Rule __');
+    expect(interview.matter.interview).toEqual([]);
+    const answered = impleadment({ questions: [question()] });
+    expect(JSON.stringify(answered)).not.toContain('Rule __');
+    expect(answered.matter.answers).toEqual([]);
+    const byLabel = impleadment({ questions: [question({ factKey: null })] });
+    expect(JSON.stringify(byLabel)).not.toContain('Rule __');
+    expect(byLabel.matter.answers).toEqual([]);
+    // A typed provision in either place still travels.
+    const real = 'Order I Rule 10 of the Code of Civil Procedure, 1908';
+    const kept = impleadment({
+      interview: [{ key: 'filed_under', answer: real, notApplicable: false, answeredAt: AT }],
+      questions: [question({ answer: real })],
+    });
+    expect(kept.matter.interview).toEqual([{ key: 'filed_under', answer: real }]);
+    expect(kept.matter.answers).toContainEqual({ question: label, answer: real });
+  });
 });
