@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Question } from '@arzi/core/matter';
-import type { QuestionsPanelProps } from '../../contract';
+import type { ComponentProps } from 'react';
+import type { MatterBodyV1, Question } from '@arzi/core/matter';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { QuestionsPanel, resetPendingAnswers, resetQuestionFolds } from './QuestionsPanel';
 
 const at = '2026-03-01T08:00:00.000Z';
@@ -12,10 +13,10 @@ const q = (id: string, text: string, over: Partial<Question> = {}): Question =>
 const leftOut = q('g1', 'A drafted paragraph was left out: "The notice was served." It gave no fact to stand on.',
   { origin: 'grounding', leftOutReason: 'no_fact' });
 
-const setup = (questions: Question[]) => {
+const setup = (questions: Question[], matter?: MatterBodyV1) => {
   const onAnswer = vi.fn();
   const onDismiss = vi.fn();
-  const props: QuestionsPanelProps = { questions, contradictions: [], limit: null, onAnswer, onDismiss };
+  const props: ComponentProps<typeof QuestionsPanel> = { questions, contradictions: [], limit: null, onAnswer, onDismiss, matter };
   const view = render(<QuestionsPanel {...props} />);
   return { props, onAnswer, onDismiss, unmount: view.unmount };
 };
@@ -65,6 +66,19 @@ describe('QuestionsPanel: the first questions, then the rest folded', () => {
     expect(screen.getByRole('list', { name: 'More questions' })).toBeInTheDocument();
     expect(screen.getByText('When did the notice come?')).toBeInTheDocument();
     expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('folds a question that seems answered, names the place, and does not count it as open', async () => {
+    const matter = {
+      ...emptyMatter(),
+      parties: [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Ram Kumar', aliases: [], description: '' }],
+    };
+    setup([q('q1', 'Who is Ram Kumar?')], matter);
+    expect(within(screen.getByRole('list', { name: 'Open questions' })).queryAllByRole('listitem')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'More questions (1)' }));
+    const more = within(screen.getByRole('list', { name: 'More questions' }));
+    expect(more.getByText('Who is Ram Kumar?')).toBeInTheDocument();
+    expect(more.getByText('Seems answered in: Parties')).toBeInTheDocument();
   });
 
   it('still says no open questions when there are none at all', () => {

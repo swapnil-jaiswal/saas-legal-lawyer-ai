@@ -50,6 +50,51 @@ describe('questionGroups', () => {
     expect(questionKey('the of')).not.toBe(questionKey('of the'));
   });
 
+  // Thirty pairs that ask different things, in English and Hindi: the little words that turn the meaning (not, no,
+  // before, after, first, second, नहीं, पहले, बाद, and, or, modals, a list's a and b, a number word) are kept.
+  const DIFFERENT: readonly (readonly [string, string])[] = [
+    ['When was the notice served on Ram?', 'When was the notice served on Shyam?'],
+    ['Was the order served?', 'Was the order not served?'],
+    ['Was the order stayed?', 'Was the order not stayed?'],
+    ['Did the tenant pay no rent?', 'Did the tenant pay rent?'],
+    ['Is there any notice?', 'Is there no notice?'],
+    ['Was the first notice served?', 'Was the second notice served?'],
+    ['Is this the first notice?', 'Is this the second notice?'],
+    ['Was the sale before the notice?', 'Was the sale after the notice?'],
+    ['Was the sale before the decree?', 'Was the sale after the decree?'],
+    ['Was the notice served on 3 March?', 'Was the notice served on 4 March?'],
+    ['Was the document marked annexure a?', 'Was the document marked annexure b?'],
+    ['Was the exhibit marked a?', 'Was the exhibit marked b?'],
+    ['Was the amount paid to the landlord?', 'Was the amount paid by the landlord?'],
+    ['Was the notice sent from the bank?', 'Was the notice sent to the bank?'],
+    ['Was the loan issued for the house?', 'Was the loan issued with the house?'],
+    ['Did she sign this agreement?', 'Did she sign that agreement?'],
+    ['Was the notice served on one post?', 'Was the notice served on two posts?'],
+    ['Was the amount paid and received?', 'Was the amount paid or received?'],
+    ['May the tenant sublet the shop?', 'Can the tenant sublet the shop?'],
+    ['Will the notice be served?', 'Would the notice be served?'],
+    ['Shall the amount be paid?', 'Should the amount be paid?'],
+    ['Was the notice served without a witness?', 'Was the notice served with a witness?'],
+    ['Is the amount due until March?', 'Is the amount due since March?'],
+    ['क्या नोटिस राम को मिला?', 'क्या नोटिस श्याम को मिला?'],
+    ['क्या आदेश दिया गया?', 'क्या आदेश नहीं दिया गया?'],
+    ['क्या पहले नोटिस मिला?', 'क्या बाद में नोटिस मिला?'],
+    ['क्या पहला नोटिस मिला?', 'क्या दूसरा नोटिस मिला?'],
+    ['क्या बिक्री नोटिस से पहले हुई?', 'क्या बिक्री नोटिस से बाद हुई?'],
+    ['क्या एक नोटिस मिला?', 'क्या दो नोटिस मिले?'],
+    ['क्या नोटिस और आदेश भेजे गए?', 'क्या नोटिस या आदेश भेजे गए?'],
+  ];
+
+  it('keeps thirty English and Hindi pairs of questions that ask different things apart', () => {
+    expect(DIFFERENT).toHaveLength(30);
+    for (const [left, right] of DIFFERENT) expect(questionKey(left), left).not.toBe(questionKey(right));
+  });
+
+  it('keeps the number one and the word also in Hindi', () => {
+    expect(questionKey('क्या एक नोटिस मिला?')).not.toBe(questionKey('क्या नोटिस मिला?'));
+    expect(questionKey('क्या नोटिस भी मिला?')).not.toBe(questionKey('क्या नोटिस मिला?'));
+  });
+
   it('answers only the question asked when the two differ by a preposition', () => {
     const base = { ...emptyMatter(), questions: [
       q('q1', 'Was the amount paid to the landlord?', 'facts'),
@@ -144,7 +189,37 @@ describe('questionGroups', () => {
     expect(alreadyAnswered(base.questions[0]!, base)).toBe(true);
     expect(alreadyAnswered(base.questions[1]!, base)).toBe(true);
     expect(alreadyAnswered(base.questions[2]!, base)).toBe(false);
-    expect(visibleOpenGroups(base.questions, base).map((g) => g.question.id)).toEqual(['q3']);
+    const groups = visibleOpenGroups(base.questions, base);
+    expect(groups.map((g) => g.question.id)).toEqual(['q1', 'q2', 'q3']);
+    expect(groups.map((g) => g.seemsAnsweredIn)).toEqual([['caseDetails'], ['facts'], []]);
+  });
+
+  it('leaves out only a question whose exact key was answered', () => {
+    const base = { ...emptyMatter(), caseDetails: { court: 'District Court, Meerut', caseNumber: 'OS 41 of 2031' },
+      questions: [
+        q('q1', 'What is the case number?', 'facts'),
+        q('q2', 'What is the case number', 'grounds', 'answered'),
+        q('q3', 'Who signed the receipt?', 'facts'),
+        q('q4', 'Who signed receipt?', 'grounds'),
+        q('q5', 'Was the court Meerut?', 'facts'),
+      ] };
+    const groups = visibleOpenGroups(base.questions, base);
+    expect(groups.map((g) => g.question.id)).toEqual(['q3', 'q5']);
+    expect(groups.map((g) => g.seemsAnsweredIn)).toEqual([[], ['caseDetails']]);
+  });
+
+  it('never hides what seems answered: it folds under More questions and does not count', () => {
+    const base = { ...emptyMatter(), parties: [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Ram Kumar',
+        aliases: [], description: '' }],
+      questions: [
+        q('q1', 'Who is Ram Kumar?', 'facts'),
+        q('q2', 'Who signed the receipt?', 'facts'),
+      ] };
+    const groups = visibleOpenGroups(base.questions, base);
+    expect(groups.map((g) => g.question.id)).toEqual(['q1', 'q2']);
+    expect(groups[0]?.seemsAnsweredIn).toEqual(['parties']);
+    expect(firstGroups(groups)).toEqual([]);
+    expect(restGroups(groups).map((g) => g.question.id)).toEqual(['q1', 'q2']);
   });
 
   it('dismisses every open question of the group', () => {

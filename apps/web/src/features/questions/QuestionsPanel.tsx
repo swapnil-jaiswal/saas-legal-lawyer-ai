@@ -6,7 +6,7 @@ import type { QuestionsPanelProps } from '../../contract';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
-import { firstGroups, restGroups, sectionName, visibleOpenGroups } from './questionGroups';
+import { answeredPlaceName, firstGroups, restGroups, sectionName, visibleOpenGroups } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
@@ -244,6 +244,13 @@ const OpenQuestion = ({
   return (
     <li style={cardStyle}>
       <p id={`${fieldId}-question`} style={textStyle}>{questionWords(t, group.question.text)}</p>
+      {group.seemsAnsweredIn.length === 0 ? null : (
+        <p className="muted" style={smallTextStyle}>
+          {t('interview.seems_answered_in', {
+            places: group.seemsAnsweredIn.map((place) => answeredPlaceName(t, place)).join(', '),
+          })}
+        </p>
+      )}
       {sections === '' ? null : (
         <p className="muted" style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>
       )}

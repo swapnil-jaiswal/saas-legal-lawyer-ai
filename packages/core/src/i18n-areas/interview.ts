@@ -51,6 +51,16 @@ export const interviewWords: UiCatalogue = {
   // The folded questions that do not stop the paper being complete, and the one button that leaves them.
   'interview.more_questions': { en: 'More questions ({count})', hi: 'और प्रश्न ({count})' }, // translator: check
   'interview.more_questions_label': { en: 'More questions', hi: 'और प्रश्न' }, // translator: check
+  // A folded question whose words are already held elsewhere: where they are held, named, so it is never hidden.
+  'interview.seems_answered_in': { en: 'Seems answered in: {places}', hi: 'इस में उत्तरित लगता है: {places}' }, // translator: check
+  'interview.seems_answered_place_parties': { en: 'Parties', hi: 'पक्षकार' }, // translator: check
+  'interview.seems_answered_place_dates': { en: 'Dates', hi: 'तारीखें' }, // translator: check
+  'interview.seems_answered_place_case_details': { en: 'Case details', hi: 'मुकदमे का विवरण' }, // translator: check
+  'interview.seems_answered_place_impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' }, // translator: check
+  'interview.seems_answered_place_facts': { en: 'Facts', hi: 'तथ्य' }, // translator: check
+  'interview.seems_answered_place_interview': { en: 'Your interview answers', hi: 'साक्षात्कार में आपके उत्तर' }, // translator: check
+  'interview.seems_answered_place_doc_answers': { en: 'Answers to questions', hi: 'प्रश्नों के उत्तर' }, // translator: check
+  'interview.seems_answered_place_answered_questions': { en: 'Answered questions', hi: 'उत्तर दिए गए प्रश्न' }, // translator: check
   'interview.leave_the_rest': { en: 'Leave the rest', hi: 'बाकी छोड़ दें' }, // translator: check
   'interview.left_the_rest': { en: 'The rest are left out. Nothing is lost.', hi: 'बाकी प्रश्न छोड़ दिए गए। कुछ भी नहीं खोया।' }, // translator: check
   'interview.undo_leave_rest': { en: 'Undo', hi: 'वापस लें' }, // translator: check

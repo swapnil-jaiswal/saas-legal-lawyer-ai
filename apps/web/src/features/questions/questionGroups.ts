@@ -11,14 +11,13 @@ import { UI_CATALOGUE } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 
 // Words that carry no detail: the same question asked with or without them asks the same thing. Words that change
-// what is asked (not, no, this, that, to, by, from, with, for and the like), every number, date and name stay.
+// what is asked (not, no, before, after, first, second, this, that, to, by, from, with, for, and, or, the modal
+// verbs, a list's a and b, and the like), every number including एक, date and name stay.
 const STOP_WORDS = new Set<string>([
   'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'am', 'do', 'does', 'did', 'has', 'have', 'had',
-  'will', 'would', 'shall', 'should', 'can', 'could', 'may', 'might', 'and', 'or', 'but', 'if', 'then', 'than',
   'of', 'what', 'when', 'where', 'who', 'whom', 'whose', 'which', 'how', 'why',
-  // Hindi: क्या, है, हैं, था, थी, थे, हुआ, हुई, हुए, कि, और, या, तो, भी, एक, कब, कहाँ, कौन, कैसे
-  'क्या', 'है', 'हैं', 'था', 'थी', 'थे', 'हुआ', 'हुई', 'हुए', 'कि', 'और', 'या', 'तो', 'भी', 'एक', 'कब', 'कहाँ',
-  'कौन', 'कैसे',
+  // Hindi: क्या, है, हैं, था, थी, थे, हुआ, हुई, हुए, कि, कब, कहाँ, कौन, कैसे
+  'क्या', 'है', 'हैं', 'था', 'थी', 'थे', 'हुआ', 'हुई', 'हुए', 'कि', 'कब', 'कहाँ', 'कौन', 'कैसे',
 ]);
 
 /** The words of a question that decide whether it is the same question: without case, stop words and punctuation,
@@ -30,11 +29,35 @@ export const questionKey = (text: string): string => {
   return words.length === 0 ? plain : words.join(' ');
 };
 
+/** Where the words of an open question are already held: the place named in "Seems answered in: ...". */
+export type AnsweredPlace = 'parties' | 'dates' | 'caseDetails' | 'impugnedOrder' | 'facts' | 'interview'
+  | 'docAnswers' | 'answeredQuestions';
+
+const PLACE_ORDER: readonly AnsweredPlace[] = [
+  'parties', 'dates', 'caseDetails', 'impugnedOrder', 'facts', 'interview', 'docAnswers', 'answeredQuestions',
+];
+
+const PLACE_LABEL_KEYS: Record<AnsweredPlace, string> = {
+  parties: 'interview.seems_answered_place_parties',
+  dates: 'interview.seems_answered_place_dates',
+  caseDetails: 'interview.seems_answered_place_case_details',
+  impugnedOrder: 'interview.seems_answered_place_impugned_order',
+  facts: 'interview.seems_answered_place_facts',
+  interview: 'interview.seems_answered_place_interview',
+  docAnswers: 'interview.seems_answered_place_doc_answers',
+  answeredQuestions: 'interview.seems_answered_place_answered_questions',
+};
+
+/** The screen name of a place the words were found in, in the screen's language. */
+export const answeredPlaceName = (t: T, place: AnsweredPlace): string => t(PLACE_LABEL_KEYS[place]);
+
 export interface QuestionGroup {
   key: string;
   question: Question;
   questions: Question[];
   sectionIds: SectionId[];
+  /** Places that already hold every word of the question: shown as "Seems answered in: ...", folded, not counted. */
+  seemsAnsweredIn: AnsweredPlace[];
 }
 
 // A blank printed in the text meant for a pen: a run of underscores, a stand-in token, an unsettled marker or a
@@ -60,6 +83,7 @@ export const groupQuestions = (questions: readonly Question[]): QuestionGroup[] 
         question,
         questions: [question],
         sectionIds: question.sectionId === null ? [] : [question.sectionId],
+        seemsAnsweredIn: [],
       });
       continue;
     }
@@ -71,71 +95,121 @@ export const groupQuestions = (questions: readonly Question[]): QuestionGroup[] 
   return [...groups.values()];
 };
 
-/** The groups that come first: those that stop the paper being complete. */
+/** The groups that come first: those that stop the paper being complete and are not merely seeming answered. */
 export const firstGroups = (groups: readonly QuestionGroup[]): QuestionGroup[] =>
-  groups.filter((group) => group.questions.some(stopsThePaper));
+  groups.filter((group) => group.seemsAnsweredIn.length === 0 && group.questions.some(stopsThePaper));
 
-/** The groups that stand folded under "More questions (n)". */
+/** The groups that stand folded under "More questions (n)", and so do not count. */
 export const restGroups = (groups: readonly QuestionGroup[]): QuestionGroup[] =>
-  groups.filter((group) => !group.questions.some(stopsThePaper));
+  groups.filter((group) => group.seemsAnsweredIn.length > 0 || !group.questions.some(stopsThePaper));
 
 // Every word the matter already holds from the party sheet, the list of dates, the case details, the impugned order,
-// the facts, the interview answers and the questions already answered; read the same way a question is.
-const heldWords = (matter: MatterBodyV1): Set<string> => {
-  const texts: string[] = [];
-  const add = (value: unknown): void => { if (typeof value === 'string' && value.trim() !== '') texts.push(value); };
+// the facts, the interview answers, the document answers and the questions already answered; read the same way a
+// question is. Kept per place so a question that seems answered can name where.
+const heldByPlace = (matter: MatterBodyV1): Map<AnsweredPlace, Set<string>> => {
+  const texts = new Map<AnsweredPlace, string[]>();
+  const add = (place: AnsweredPlace, value: unknown): void => {
+    if (typeof value !== 'string' || value.trim() === '') return;
+    const list = texts.get(place);
+    if (list === undefined) texts.set(place, [value]);
+    else list.push(value);
+  };
   if (Array.isArray(matter.parties)) {
     for (const party of matter.parties) {
-      add(party.name); add(party.description); add(party.age); add(party.parentage); add(party.address);
-      for (const alias of party.aliases ?? []) add(alias);
+      add('parties', party.name); add('parties', party.description); add('parties', party.age);
+      add('parties', party.parentage); add('parties', party.address);
+      for (const alias of party.aliases ?? []) add('parties', alias);
     }
   }
   if (Array.isArray(matter.chronology)) {
-    for (const entry of matter.chronology) { add(entry.dateText); add(entry.event); add(entry.date); }
+    for (const entry of matter.chronology) { add('dates', entry.dateText); add('dates', entry.event); add('dates', entry.date); }
   }
   if (matter.caseDetails !== undefined && matter.caseDetails !== null) {
     for (const [key, value] of Object.entries(matter.caseDetails)) {
-      add(value);
+      add('caseDetails', value);
       // The name of the detail itself: a question about the case number is answered when the number is filled in.
-      texts.push(key.replace(/([a-z])([A-Z])/g, '$1 $2'));
+      add('caseDetails', key.replace(/([a-z])([A-Z])/g, '$1 $2'));
     }
   }
   if (matter.impugnedOrder !== null && matter.impugnedOrder !== undefined) {
-    add(matter.impugnedOrder.text); add(matter.impugnedOrder.authority);
-    add(matter.impugnedOrder.reference); add(matter.impugnedOrder.date);
+    add('impugnedOrder', matter.impugnedOrder.text); add('impugnedOrder', matter.impugnedOrder.authority);
+    add('impugnedOrder', matter.impugnedOrder.reference); add('impugnedOrder', matter.impugnedOrder.date);
   }
-  if (Array.isArray(matter.facts)) for (const fact of matter.facts) add(fact.text);
-  if (Array.isArray(matter.interview)) for (const answer of matter.interview) add(answer.answer);
+  if (Array.isArray(matter.facts)) for (const fact of matter.facts) add('facts', fact.text);
+  if (Array.isArray(matter.interview)) for (const answer of matter.interview) add('interview', answer.answer);
   if (matter.docAnswers !== undefined && matter.docAnswers !== null) {
-    for (const value of Object.values(matter.docAnswers)) add(value);
+    for (const value of Object.values(matter.docAnswers)) add('docAnswers', value);
   }
   if (Array.isArray(matter.questions)) {
     for (const question of matter.questions) {
       if (question.status !== 'answered') continue;
-      add(question.text); add(question.answer); add(questionKey(question.text));
+      add('answeredQuestions', question.text); add('answeredQuestions', question.answer);
+      add('answeredQuestions', questionKey(question.text));
     }
   }
-  const words = new Set<string>();
-  for (const text of texts) {
-    for (const word of questionKey(text).split(' ')) if (word !== '') words.add(word);
+  const out = new Map<AnsweredPlace, Set<string>>();
+  for (const place of PLACE_ORDER) {
+    const list = texts.get(place);
+    if (list === undefined) continue;
+    const words = new Set<string>();
+    for (const text of list) {
+      for (const word of questionKey(text).split(' ')) if (word !== '') words.add(word);
+    }
+    out.set(place, words);
   }
+  return out;
+};
+
+// Every word held anywhere in the matter, the union of the places.
+const heldWords = (matter: MatterBodyV1): Set<string> => {
+  const words = new Set<string>();
+  for (const placeWords of heldByPlace(matter).values()) for (const word of placeWords) words.add(word);
   return words;
 };
 
-/** True when every word the question asks for is already held elsewhere in the matter, so it is not asked again. */
+const wordsOf = (text: string): string[] => questionKey(text).split(' ').filter((word) => word !== '');
+
+/** True when every word the question asks for is already held elsewhere in the matter: it only seems answered. */
 export const alreadyAnswered = (question: Question, matter: MatterBodyV1, held?: ReadonlySet<string>): boolean => {
-  const words = questionKey(question.text).split(' ').filter((word) => word !== '');
+  const words = wordsOf(question.text);
   if (words.length === 0) return false;
   const known = held ?? heldWords(matter);
   return words.every((word) => known.has(word));
 };
 
-/** The open groups the panel shows: not already answered elsewhere, in first-seen order. */
+/** The places that hold the words of a question that seems answered, in the order they are read. */
+export const seemsAnsweredPlaces = (question: Question, matter: MatterBodyV1,
+  byPlace?: ReadonlyMap<AnsweredPlace, ReadonlySet<string>>): AnsweredPlace[] => {
+  const words = wordsOf(question.text);
+  if (words.length === 0) return [];
+  const places = byPlace ?? heldByPlace(matter);
+  return PLACE_ORDER.filter((place) => {
+    const known = places.get(place);
+    return known !== undefined && words.some((word) => known.has(word));
+  });
+};
+
+/**
+ * The open groups the panel shows, in first-seen order. Nothing is hidden: only a question whose exact key was
+ * answered is left out, and a question whose words are merely held elsewhere stays, marked with the place, to be
+ * folded under "More questions" and not counted.
+ */
 export const visibleOpenGroups = (questions: readonly Question[], matter?: MatterBodyV1): QuestionGroup[] => {
   const open = questions.filter((question) => question.status === 'open');
   if (matter === undefined) return groupQuestions(open);
-  const held = heldWords(matter);
-  return groupQuestions(open.filter((question) => !alreadyAnswered(question, matter, held)));
+  const answeredKeys = new Set(matter.questions.filter((question) => question.status === 'answered')
+    .map((question) => questionKey(question.text)));
+  const groups = groupQuestions(open.filter((question) => !answeredKeys.has(questionKey(question.text))));
+  const byPlace = heldByPlace(matter);
+  const held = new Set<string>();
+  for (const placed of byPlace.values()) for (const word of placed) held.add(word);
+  for (const group of groups) {
+    const words = wordsOf(group.question.text);
+    if (words.length > 0 && words.every((word) => held.has(word))) {
+      group.seemsAnsweredIn = seemsAnsweredPlaces(group.question, matter, byPlace);
+    }
+  }
+  return groups;
 };
 
 /** Every open question that asks the same question as the one named, the named one included. */
