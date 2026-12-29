@@ -47,25 +47,20 @@ export const isGeneralApplicationDocType = (id: string | undefined): boolean =>
 export const hasApplicantSideLabels = (matter: { applicationSides?: 'applicant' } | undefined): boolean =>
   matter?.applicationSides === 'applicant';
 
-// Party objects whose role the advocate chose in the party sheet of an older general application. The mark lives on
-// the draft; this only carries the choice from the sheet to the one edit that stores it.
-const chosenSideParties = new WeakSet<object>();
-export const markApplicationSidesChosen = (party: object): void => { chosenSideParties.add(party); };
-export const applicationSidesChosen = (party: object): boolean => chosenSideParties.has(party);
-
-// The side words of the one open draft, told by the autosave hook so the party sheet reads the same labels as the
-// paper without the workspace passing the mark down. Null when no draft is open: a component on its own shows the
-// current words.
-let openDraftApplicationSides: boolean | null = null;
-export const rememberOpenDraftApplicationSides = (newSides: boolean | null): void => {
-  openDraftApplicationSides = newSides;
+// The side-word setting of the open draft, carried on the party objects it hands to the party sheet. Each draft's
+// parties belong to that draft alone, so opening or closing another draft never changes what this one shows.
+const partyApplicationSides = new WeakMap<object, boolean>();
+export const rememberPartiesApplicationSides = (parties: readonly object[], newSides: boolean): void => {
+  for (const party of parties) partyApplicationSides.set(party, newSides);
 };
-export const applicationSidesShownNow = (): boolean => openDraftApplicationSides ?? true;
+export const applicationSidesOfParty = (party: object | null | undefined): boolean | undefined =>
+  party === null || party === undefined ? undefined : partyApplicationSides.get(party);
 
 /**
  * The labels this document type prints instead of the template's, or undefined when the template's own labels
- * stay. The five general applications print Applicant and Opposite party only when the draft carries the mark (a
- * draft begun with this version, or one whose side role was chosen); before the mark their labels stay the template's.
+ * stay. The five general applications print Applicant and Opposite party only when the draft carries the stored
+ * side-words answer (a draft begun with this version, or one carrying that answer); before it their labels stay the
+ * template's. Adding, editing or removing a party never changes the answer.
  */
 export const causeSideLabelsFor = (
   definition: DocTypeDefinition,

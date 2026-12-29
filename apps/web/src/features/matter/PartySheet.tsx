@@ -11,7 +11,7 @@ import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import { definitionFor, printsDeponentSignature } from '@arzi/core/buildDocument';
-import { causeSideLabelsFor, hasApplicantSideLabels, applicationSidesShownNow } from '@arzi/core/causeLabels';
+import { causeSideLabelsFor, hasApplicantSideLabels } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import './parties.css';
@@ -64,11 +64,11 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
     : typeof paper === 'string' ? definitionFor(paper) : paper;
   const definition = found === null ? undefined : found;
   if (definition !== undefined && APPLICANT_APPLICATIONS.has(definition.id)) {
-    // A draft saved before this version keeps Petitioner and Respondent in the sheet; only a marked draft (or one
-    // whose side role was chosen there) shows Applicant and Opposite party.
+    // A draft saved before this version keeps Petitioner and Respondent in the sheet; a marked draft shows
+    // Applicant and Opposite party. A sheet opened on its own shows the current words.
     const shown = typeof newNames === 'boolean' ? newNames
       : newNames !== undefined ? hasApplicantSideLabels(newNames)
-        : applicationSidesShownNow();
+        : true;
     if (role === 'petitioner') return shown ? 'parties.side.applicant' : 'parties.role.petitioner';
     if (role === 'respondent') return shown ? 'parties.side.opposite_party' : 'parties.role.respondent';
   }
@@ -225,6 +225,8 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
 export interface PartySheetProps {
   /** The paper's type, for the words of its two sides. */
   paper?: string;
+  /** True when the open draft carries the side-words answer; false for an old draft; absent: the current words. */
+  newNames?: boolean;
   open: boolean;
   party: Party | null;
   // False while the party's role is not chosen yet (Party.roleChosen false): the select starts unselected and asks for
@@ -249,7 +251,7 @@ const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
-export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
+export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
   canMoveDown = false, onMove, onRemove, adding = false }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
@@ -353,7 +355,7 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
             ) : null}
             {shownRoles.map((role) => (
               <option key={role.value} value={role.value}>
-                {t(roleLabelKeyFor(role.value, paper))}
+                {t(roleLabelKeyFor(role.value, paper, newNames))}
               </option>
             ))}
           </select>

@@ -64,7 +64,7 @@ import { LEFT_NOTES_KEY } from '@arzi/core/notesBeforeDownload';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { bodyHasTypedWords } from '@arzi/core/draftRepair';
-import { applicationSidesChosen, hasApplicantSideLabels, rememberOpenDraftApplicationSides } from '@arzi/core/causeLabels';
+import { hasApplicantSideLabels, rememberPartiesApplicationSides } from '@arzi/core/causeLabels';
 import { planRefusedSave } from './autosavePlan';
 import { STOP_WAITING_AFTER_MS } from './useDrafting';
 
@@ -136,15 +136,19 @@ const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']):
     ? { ...matter, groundsNumbering: 'roman' } : matter;
 
 // A new general application keeps its Applicant/Opposite party side words in the draft; a draft saved before that
-// rule keeps Petitioner/Respondent until the advocate chooses a side role in the party sheet.
+// rule keeps Petitioner/Respondent until its stored side-words answer is present. Adding, editing or removing a
+// party never sets the answer.
 const withStoredApplicationSidesRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 => {
-  const chosen = hasApplicantSideLabels(matter) || meta.applicationSides === 'applicant'
-    || matter.parties.some((party) => applicationSidesChosen(party));
-  return chosen && !hasApplicantSideLabels(matter) ? { ...matter, applicationSides: 'applicant' } : matter;
+  const answered = hasApplicantSideLabels(matter) || meta.applicationSides === 'applicant';
+  return answered && !hasApplicantSideLabels(matter) ? { ...matter, applicationSides: 'applicant' } : matter;
 };
 
-const withStoredRules = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
-  withStoredApplicationSidesRule(withStoredGroundsRule(matter, meta), meta);
+const withStoredRules = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 => {
+  const ruled = withStoredApplicationSidesRule(withStoredGroundsRule(matter, meta), meta);
+  // Every party of this draft carries its side-word setting to the party sheet.
+  rememberPartiesApplicationSides(ruled.parties, hasApplicantSideLabels(ruled));
+  return ruled;
+};
 
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
@@ -409,10 +413,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const [opened] = useState(() => readMatter(initial.body));
   const [matter, setMatterState] = useState<MatterBodyV1>(() =>
     (opened.ok ? withStoredRules(opened.matter, initial.meta) : emptyMatter()));
-  // The party sheet reads the same side words as the paper; this is set before the child renders and cleared when
-  // the draft closes.
-  rememberOpenDraftApplicationSides(matter.applicationSides === 'applicant');
-  useEffect(() => () => { rememberOpenDraftApplicationSides(null); }, []);
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
