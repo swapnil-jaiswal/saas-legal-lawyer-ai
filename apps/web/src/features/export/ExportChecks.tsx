@@ -348,6 +348,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   annexures: 'export',
   impugned_order_missing: 'entry',
   required_answer_missing: 'entry',
+  cheque_demand_amount: 'entry',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
   appeal_particulars: 'entry',
@@ -366,6 +367,7 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   party_role_missing: 'parties',
   impugned_order_missing: 'annexures',
   appeal_particulars: 'case',
+  cheque_demand_amount: 'questions',
 };
 
 /** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */

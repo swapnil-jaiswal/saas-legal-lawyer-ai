@@ -73,6 +73,19 @@ describe('the section 138 notice amount', () => {
     expect(result.blockedBy).toContain('cheque_demand_amount')
   })
 
+  it('passes when the equal figure has spaces after the commas', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1, 25, 000' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
+    expect(result.blockedBy).toEqual([])
+  })
+
+  it('warns when the demand is written only in words beside a cheque figure', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000',
+      demand_amount: 'Rupees one lakh thirty thousand only' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
   it('states the 15-day period in both languages', () => {
     expect(translate('en', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 days')
     expect(translate('hi', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 दिन')

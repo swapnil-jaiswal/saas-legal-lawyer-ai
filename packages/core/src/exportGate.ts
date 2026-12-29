@@ -49,18 +49,23 @@ const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && showsT
 const amountNumber = (raw: unknown): number | null => {
   if (typeof raw !== 'string') return null
   const cleaned = raw.trim().replace(/^(?:rs\.?|inr)\s*/i, '').replace(/^₹\s*/, '')
-  const match = /^([0-9][0-9,]*(?:\.[0-9]+)?)\s*\/?(?![0-9])/.exec(cleaned)
+  const match = /^([0-9][0-9,\s]*(?:\.[0-9]+)?)\s*\/?(?![0-9])/.exec(cleaned)
   if (match === null) return null
   const digits = match[1]
   if (digits === undefined) return null
-  const number = Number(digits.replace(/,/g, ''))
+  const number = Number(digits.replace(/[,\s]/g, ''))
   return Number.isFinite(number) ? number : null
 };
-const chequeDemandMismatch = (m: MatterBodyV1, document: DocumentId): boolean => {
-  if (document !== 'notice_ni_138') return false
-  const chequeAmount = amountNumber(docAnswerOf(m.docAnswers, 'cheque_amount'))
-  const demandAmount = amountNumber(docAnswerOf(m.docAnswers, 'demand_amount'))
-  return chequeAmount !== null && demandAmount !== null && chequeAmount !== demandAmount
+const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 'block' => {
+  if (document !== 'notice_ni_138') return 'pass'
+  const chequeRaw = docAnswerOf(m.docAnswers, 'cheque_amount')
+  const demandRaw = docAnswerOf(m.docAnswers, 'demand_amount')
+  const chequeAmount = amountNumber(chequeRaw)
+  const demandAmount = amountNumber(demandRaw)
+  if (chequeAmount !== null && demandAmount !== null) return chequeAmount !== demandAmount ? 'block' : 'pass'
+  const typed = (raw: unknown): boolean => typeof raw === 'string' && raw.trim() !== ''
+  // One figure read and the other typed in words: the two cannot be compared, so warn rather than pass silently.
+  return (chequeAmount !== null && typed(demandRaw)) || (demandAmount !== null && typed(chequeRaw)) ? 'warn' : 'pass'
 };
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
@@ -723,7 +728,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice demands exactly the cheque amount, with interest or costs stated apart; a different figure blocks.
-    cheque_demand_amount: { status: chequeDemandMismatch(input.matter, document) ? 'block' : 'pass', detail: [] },
+    cheque_demand_amount: { status: chequeDemand(input.matter, document), detail: [] },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the

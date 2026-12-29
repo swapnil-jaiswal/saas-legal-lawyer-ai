@@ -163,10 +163,11 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // over a notice date that can't be used: that one has to be corrected first.
   const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
   const receiptKey = good('notice_return_date') ? 'notice_return_date' : 'notice_received_date';
-  const receiptInTime = ['notice_received_date', 'notice_return_date'].some((key) => {
-    const day = (values[key] ?? '').trim();
-    return good(key) && day !== '' && noticeLast !== null && day <= noticeLast;
-  });
+  // Shown in time: the received date decides, else the refusal date; the return date only when neither is known.
+  const receiptDay = ['notice_received_date', 'notice_refusal_date', 'notice_return_date']
+    .map((key) => (good(key) ? (values[key] ?? '').trim() : ''))
+    .find((day) => day !== '') ?? '';
+  const receiptInTime = receiptDay !== '' && noticeLast !== null && receiptDay <= noticeLast;
   const noticeSent = receiptInTime && !firstProblem.has('notice_date');
   // The pay and complaint days rest only on the receipt date and on the notice having a date (or showing it was
   // sent in time); the cheque and presentation dates are not needed for them, and under the default the bank's

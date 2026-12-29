@@ -146,11 +146,13 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const returned = dates.notice_return_date
   const refusedDay = dates.notice_refusal_date
   const receiptDay = returned ?? received
+  // Shown in time: the received date decides, else the refusal date; the return date only when neither is known.
+  const receivedBy = received ?? refusedDay ?? returned
   const receiptKey: ChequeDateKey = returned !== undefined ? 'notice_return_date' : 'notice_received_date'
   steps.push(row('notice', noticeDay, noticeNeeds,
     from === undefined ? null
       : counted(from.key, from.date, counts ? null : from.date, counts ? from.date : addDays(from.date, 1), false, from.memo),
-    settings.noticeMustBe === 'received' ? (receiptDay ?? null)
+    settings.noticeMustBe === 'received' ? (receivedBy ?? null)
       // A notice dated later than today can't have been sent yet, so its date shows nothing done.
       : dates.notice_date !== undefined && dates.notice_date <= today ? dates.notice_date : null))
 
@@ -200,9 +202,9 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const presentDisputed = presentRow?.doneOn === null && presentRow.status !== 'ahead' && presentedByThen && !shownBy(presentRow.day)
   // A receipt date that was typed but cannot be used is unknown, not absent: it never makes the notice look unsent.
   const receiptUnusable = problems.some((problem) => problem.key === 'notice_received_date'
-    || problem.key === 'notice_return_date')
+    || problem.key === 'notice_return_date' || problem.key === 'notice_refusal_date')
   const noticeShownInTime = noticeLast !== null
-    && (receiptUnusable || [received, returned].some((date) => date !== undefined && date <= noticeLast))
+    && (receiptUnusable || (receivedBy !== undefined && receivedBy <= noticeLast))
   const certainlyLate = presentRow?.status === 'done_late'
     || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
   const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed' || presentDisputed
