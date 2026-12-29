@@ -413,6 +413,10 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
 
         {particularsOutside ? <div style={fieldStyle}>{particularsFields}</div> : null}
 
+        <span className="muted" style={{ ...labelStyle, display: 'block', marginBottom: 8 }} id={`${roleId}-particulars-hint`}>
+          {t(particularsHintKey)}
+        </span>
+
         <Fold title={t('stagesix_parties.address_details')} level={3}
           defaultOpen={paper === 'counter_affidavit' && party.role === 'respondent'}>
           <div style={fieldStyle}>
