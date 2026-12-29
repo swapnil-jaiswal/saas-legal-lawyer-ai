@@ -2,26 +2,28 @@
 // each page so the advocate can compare them before choosing. A change of edits or colour asks for a new picture; an
 // answer that came for older edits is dropped, and nothing is set once the panel is gone.
 import { useEffect, useRef, useState } from 'react';
-import type { PageEdits, ScanColour, ScanPage } from '@arzi/core/scans/contract';
-import type { PagePicture } from '../../scans/contractScans';
+import type { PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
 
 export type PictureView = { status: 'wait' } | { status: 'ready'; address: string } | { status: 'failed' };
 export type ColourPictures = Record<ScanColour, PictureView>;
 
+/** The picture maker as the panel uses it: the paper the PDF will use is part of the picture. */
+export type PaperPicture = (page: ScanPage, edits: PageEdits, colour: ScanColour, paper: ScanPaper) => Promise<string>;
+
 export interface PictureJob { page: ScanPage; edits: PageEdits }
 
-interface Want { key: string; id: string; page: ScanPage; edits: PageEdits; colour: ScanColour }
+interface Want { key: string; id: string; page: ScanPage; edits: PageEdits; colour: ScanColour; paper: ScanPaper }
 
 const WAIT: PictureView = { status: 'wait' };
 
-/** What a picture is drawn from: the edits and the colour. A moved page keeps its key, so it is not drawn again. */
-export const pictureKey = (edits: PageEdits, colour: ScanColour): string => `${colour}|${JSON.stringify(edits)}`;
+/** What a picture is drawn from: the edits, the colour and the paper. A moved page keeps its key, so it is not drawn again. */
+export const pictureKey = (edits: PageEdits, colour: ScanColour, paper: ScanPaper): string => `${colour}|${paper}|${JSON.stringify(edits)}`;
 
 const slotOf = (id: string, colour: ScanColour): string => `${id}\u0000${colour}`;
 
 /** The pictures of each page, by page id, for each colour wanted, with the edits each was drawn from now. */
 export const usePagePictures = (
-  jobs: readonly PictureJob[], colours: readonly ScanColour[], picture: PagePicture,
+  jobs: readonly PictureJob[], colours: readonly ScanColour[], picture: PaperPicture, paper: ScanPaper,
 ): Record<string, ColourPictures> => {
   const [shown, setShown] = useState<Record<string, { key: string; view: PictureView }>>({});
   const live = useRef(false);
@@ -43,8 +45,8 @@ export const usePagePictures = (
       ids.add(id);
       for (const colour of colours) {
         const slot = slotOf(id, colour);
-        const key = pictureKey(job.edits, colour);
-        if (wanted.current.get(slot)?.key !== key) wanted.current.set(slot, { key, id, page: job.page, edits: job.edits, colour });
+        const key = pictureKey(job.edits, colour, paper);
+        if (wanted.current.get(slot)?.key !== key) wanted.current.set(slot, { key, id, page: job.page, edits: job.edits, colour, paper });
       }
     }
     for (const [slot, want] of [...wanted.current]) {
@@ -76,7 +78,7 @@ export const usePagePictures = (
           const [slot, want] = next;
           let view: PictureView;
           try {
-            const address = await Promise.resolve().then(() => pictureRef.current(want.page, want.edits, want.colour));
+            const address = await Promise.resolve().then(() => pictureRef.current(want.page, want.edits, want.colour, want.paper));
             view = { status: 'ready', address };
           } catch {
             view = { status: 'failed' };
@@ -92,7 +94,7 @@ export const usePagePictures = (
       }
     };
     void drain();
-  }, [jobs, colours, picture]);
+  }, [jobs, colours, picture, paper]);
 
   const views: Record<string, ColourPictures> = {};
   for (const job of jobs) {
@@ -101,7 +103,7 @@ export const usePagePictures = (
     for (const colour of colours) {
       const slot = slotOf(id, colour);
       const now = shown[slot];
-      both[colour] = now && now.key === pictureKey(job.edits, colour) ? now.view : WAIT;
+      both[colour] = now && now.key === pictureKey(job.edits, colour, paper) ? now.view : WAIT;
     }
     views[id] = both;
   }

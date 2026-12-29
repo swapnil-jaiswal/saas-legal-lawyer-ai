@@ -177,8 +177,14 @@
   display: block;
   max-width: 92vw;
   max-height: 82vh;
+  width: auto;
+  height: auto;
   object-fit: contain;
   background: #fff;
+}
+
+.scans__large-img--wait {
+  display: none;
 }
 
 @media (max-width: 600px) {

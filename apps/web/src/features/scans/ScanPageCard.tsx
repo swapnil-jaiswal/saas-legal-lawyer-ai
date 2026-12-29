@@ -2,7 +2,9 @@
 // picture opens it large; Esc closes it and the focus comes back to the picture that was pressed.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
-import type { PageEdits, ScanColour, ScanPage } from '@arzi/core/scans/contract';
+import type { PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
+import { fullPagePlane, releasePlane } from '../../scans/pagePlane';
+import { drawPlane } from '../../scans/planeCanvas';
 import type { T } from '../../contractNext';
 import type { ColourPictures, PictureView } from './usePagePictures';
 
@@ -20,6 +22,8 @@ export interface ScanPageCardProps {
   colour: ScanColour;
   /** True only once both pictures are drawn: until then the colour choices are off and say why. */
   colourReady: boolean;
+  /** The paper the PDF will use: the large view is the same picture on the same paper. */
+  paper: ScanPaper;
   trimOpen: boolean;
   disabled: boolean;
   onColour(colour: ScanColour): void;
@@ -63,12 +67,14 @@ const Slider: FC<SliderProps> = ({ label, min, max, step, value, disabled, onCha
 };
 
 export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
-  const { t, page, edits, n, first, last, pictures, colour, colourReady, trimOpen, disabled } = props;
+  const { t, page, edits, n, first, last, pictures, colour, colourReady, paper, trimOpen, disabled } = props;
   const trimId = useId();
   const colourId = useId();
   const waitId = useId();
   const [large, setLarge] = useState<ScanColour | null>(null);
+  const [largeState, setLargeState] = useState<'drawing' | 'ready' | 'failed'>('drawing');
   const largeClose = useRef<HTMLButtonElement>(null);
+  const largeCanvas = useRef<HTMLCanvasElement>(null);
   const triggers = useRef<Partial<Record<ScanColour, HTMLButtonElement | null>>>({});
   const word = (action: string): string => t(`scans.${action}`);
 
@@ -87,6 +93,36 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
     return () => { document.removeEventListener('keydown', onKey); };
   }, [large]);
 
+  // The large view is the full-size picture the PDF is made from, made by the same maker, one page at a time. The
+  // canvas is let go when the view closes, and a picture that arrives after that is let go at once.
+  useEffect(() => {
+    if (large === null) return;
+    const canvas = largeCanvas.current;
+    let cancelled = false;
+    setLargeState('drawing');
+    void (async () => {
+      try {
+        const plane = await fullPagePlane(page, edits, paper, large);
+        if (cancelled || canvas === null) {
+          releasePlane(plane);
+          return;
+        }
+        drawPlane(canvas, plane);
+        releasePlane(plane);
+        setLargeState('ready');
+      } catch {
+        if (!cancelled) setLargeState('failed');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (canvas !== null) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, [large, page, edits, paper]);
+
   const closeLarge = () => {
     const back = large;
     setLarge(null);
@@ -100,7 +136,7 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
         className="scans__zoom"
         ref={(node) => { triggers.current[one] = node; }}
         aria-label={t('scans.enlarge', { n, colour: t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') })}
-        onClick={() => { setLarge(one); }}
+        onClick={() => { setLargeState('drawing'); setLarge(one); }}
       >
         <img className="scans__img" src={view.address} alt={alt} />
       </button>
@@ -200,14 +236,17 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
           </button>
         </div>
       )}
-      {large !== null && pictures[large].status === 'ready' && (
+      {large !== null && (
         <div className="scans__overlay" role="dialog" aria-modal="true" aria-label={t('scans.enlarge', { n, colour: t(large === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') })}>
           <div className="scans__large">
-            <img
-              className="scans__large-img"
-              src={(pictures[large] as { status: 'ready'; address: string }).address}
-              alt={t(large === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n })}
+            <canvas
+              ref={largeCanvas}
+              className={largeState === 'ready' ? 'scans__large-img' : 'scans__large-img scans__large-img--wait'}
+              role={largeState === 'ready' ? 'img' : undefined}
+              aria-label={largeState === 'ready' ? t(large === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n }) : undefined}
             />
+            {largeState === 'drawing' && <p className="scans__wait">{t('scans.picture_wait')}</p>}
+            {largeState === 'failed' && <p className="scans__wait">{t('scans.picture_failed')}</p>}
             <button type="button" ref={largeClose} className="scans__btn" onClick={closeLarge}>{t('scans.close')}</button>
           </div>
         </div>

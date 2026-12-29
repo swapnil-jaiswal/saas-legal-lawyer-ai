@@ -49,9 +49,9 @@ describe('the picture of a page', () => {
     try {
       const target = page()
       const edits: PageEdits = { ...NO_EDITS, turn: 90 }
-      const address = await pagePicture(target, edits, 'black_white')
-      // The same full-size picture the PDF is made from, not a 480 px copy.
-      expect(target.render).toHaveBeenCalledExactlyOnceWith(drawLongSide(1, edits, 'legal'))
+      const address = await pagePicture(target, edits, 'black_white', 'a4')
+      // The same full-size picture the PDF is made from, on the chosen paper, not a 480 px copy.
+      expect(target.render).toHaveBeenCalledExactlyOnceWith(drawLongSide(1, edits, 'a4'))
       expect(target.render).not.toHaveBeenCalledWith(480)
       expect(vi.mocked(turnPlane).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(toBlackWhite).mock.invocationCallOrder[0]!)
       // Edited: 110, 200, 255, 255. Then cut at 128: 0, 255, 255, 255.
@@ -63,15 +63,16 @@ describe('the picture of a page', () => {
       spy.mockRestore()
     }
   })
-  it('keeps the grey of a grey page small, with the edits applied and no cut', async () => {
+  it('keeps the grey of a grey page small, from the full-size result the PDF uses on the chosen paper', async () => {
     const { canvas, drawn } = standIn()
     const spy = vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLCanvasElement)
     try {
       const target = page()
-      await pagePicture(target, NO_EDITS, 'grey')
-      expect(target.render).toHaveBeenCalledExactlyOnceWith(480)
+      await pagePicture(target, NO_EDITS, 'grey', 'legal')
+      expect(target.render).toHaveBeenCalledExactlyOnceWith(drawLongSide(1, NO_EDITS, 'legal'))
+      expect(target.render).not.toHaveBeenCalledWith(480)
       expect(toBlackWhite).not.toHaveBeenCalled()
-      expect(drawn[0]!.bytes.filter((_, i) => i % 4 === 0)).toEqual([110, 200, 255, 255])
+      expect(drawn[0]!.bytes.filter((_, i) => i % 4 === 0)).toEqual([10, 100, 200, 250])
     } finally {
       spy.mockRestore()
     }

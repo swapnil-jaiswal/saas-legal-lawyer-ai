@@ -1,8 +1,4 @@
-import { DEFAULT_OPTIONS } from '@arzi/core/scans/contract'
-import type { GreyPlane } from '@arzi/core/scans/contract'
-import { applyEdits } from '@arzi/core/scans/pixels'
-import type { PagePicture } from './contractScans'
-import { oneAtATime } from './decodeOne'
+import type { GreyPlane, PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract'
 import { fullPagePlane, releasePlane } from './pagePlane'
 import { planeCanvas } from './planeCanvas'
 
@@ -35,18 +31,16 @@ const shrinkPlane = (plane: GreyPlane, longSide: number): GreyPlane => {
 }
 
 /**
- * A small picture of the page, so the advocate sees the edits before the PDF is made. A black-and-white preview is the
- * full-size result the PDF uses, made smaller, so what shows here is what goes into the PDF.
+ * A small picture of the page, so the advocate sees the edits before the PDF is made. It is the full-size result the
+ * PDF uses, made with the chosen paper and made smaller, in grey or in black and white, so what shows here is what goes
+ * into the PDF.
  */
-export const pagePicture: PagePicture = async (page, edits, colour) => {
-  let plane: GreyPlane
-  if (colour === 'black_white') {
-    const full = await fullPagePlane(page, edits, DEFAULT_OPTIONS.paper, 'black_white')
-    plane = shrinkPlane(full, PREVIEW_LONG_SIDE)
-    if (plane !== full) releasePlane(full)
-  } else {
-    plane = applyEdits(await oneAtATime(() => page.render(PREVIEW_LONG_SIDE)), edits)
-  }
+export const pagePicture = async (
+  page: ScanPage, edits: PageEdits, colour: ScanColour, paper: ScanPaper,
+): Promise<string> => {
+  const full = await fullPagePlane(page, edits, paper, colour)
+  const plane = shrinkPlane(full, PREVIEW_LONG_SIDE)
+  if (plane !== full) releasePlane(full)
   const canvas = planeCanvas(plane)
   try {
     return canvas.toDataURL('image/png')

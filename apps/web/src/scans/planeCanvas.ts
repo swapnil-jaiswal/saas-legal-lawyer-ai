@@ -1,8 +1,7 @@
 import type { GreyPlane } from '@arzi/core/scans/contract'
 
-/** A canvas showing the grey plane, one pixel a byte, so that a JPEG or a PNG can be made of it. The caller frees it. */
-export const planeCanvas = (plane: GreyPlane): HTMLCanvasElement => {
-  const canvas = document.createElement('canvas')
+/** Draws the grey plane onto the canvas, one pixel a byte, at the plane's own full size. The caller frees it. */
+export const drawPlane = (canvas: HTMLCanvasElement, plane: GreyPlane): void => {
   canvas.width = plane.width
   canvas.height = plane.height
   const context = canvas.getContext('2d')
@@ -17,5 +16,11 @@ export const planeCanvas = (plane: GreyPlane): HTMLCanvasElement => {
     image.data[i * 4 + 3] = 255
   }
   context.putImageData(image, 0, 0)
+}
+
+/** A canvas showing the grey plane, one pixel a byte, so that a JPEG or a PNG can be made of it. The caller frees it. */
+export const planeCanvas = (plane: GreyPlane): HTMLCanvasElement => {
+  const canvas = document.createElement('canvas')
+  drawPlane(canvas, plane)
   return canvas
 }

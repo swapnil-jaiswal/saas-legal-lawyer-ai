@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '@arzi/core/i18n';
 import { DEFAULT_OPTIONS, NO_EDITS } from '@arzi/core/scans/contract';
-import type { BuiltScan, OpenedScan, ScanPage } from '@arzi/core/scans/contract';
+import type { BuiltScan, OpenedScan, PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
 import type { BuildScanPdf, OpenScanFile, PagePicture, ScansPanelProps } from '../../scans/contractScans';
 import { ScansPanel } from './ScansPanel';
 import { readScansSetting } from './scansSetting';
@@ -89,6 +89,19 @@ describe('choosing files', () => {
     await withPages({ picture: async (page) => { if (first === '') { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } });
     expect(await screen.findByRole('img', { name: en('scans.picture_grey_alt', { n: 2 }) })).toHaveAttribute('src', 'data:image/png;base64,ok');
     expect(screen.getByText(en('scans.picture_failed'))).toBeInTheDocument();
+  });
+  it('draws the pictures on the chosen paper, and draws them again when the paper changes', async () => {
+    const seen: string[] = [];
+    const picture = (async (_page: ScanPage, _edits: PageEdits, colour: ScanColour, paper: ScanPaper) => {
+      seen.push(`${colour}:${paper}`);
+      return `data:image/png;base64,${paper}-${colour}`;
+    }) as unknown as PagePicture;
+    await withPages({ picture });
+    expect(await screen.findByAltText(en('scans.picture_grey_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('legal'));
+    await waitFor(() => { expect(seen).toContain('grey:legal'); expect(seen).toContain('black_white:legal'); });
+    fireEvent.click(screen.getByLabelText(en('scans.paper_a4')));
+    expect(await screen.findByAltText(en('scans.picture_grey_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('a4'));
+    expect(seen).toContain('black_white:a4');
   });
 });
 

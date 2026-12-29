@@ -1,6 +1,6 @@
 // The panel of "Prepare scans for filing". Photos and PDFs are read here, in this browser, one file after another. Nothing
 // is sent, stored or logged, and the chosen files are never changed. The pages are lost when the panel goes away.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from '@arzi/core/pdfJoinFormat';
 import { DEFAULT_OPTIONS, MAX_SCAN_PAGES, NO_EDITS } from '@arzi/core/scans/contract';
@@ -14,7 +14,7 @@ import { pagePicture } from '../../scans/pagePicture';
 import { ScanPageCard } from './ScanPageCard';
 import { ScanSettings, readLimit } from './ScanSettings';
 import { usePagePictures } from './usePagePictures';
-import type { ColourPictures } from './usePagePictures';
+import type { ColourPictures, PaperPicture } from './usePagePictures';
 import { FileButton } from '../../ui/FileButton';
 import './scans.css';
 
@@ -32,7 +32,7 @@ type Outcome =
   | { kind: 'ready'; bytes: Uint8Array; lines: ReportLine[]; pages: number; size: string; downloaded: boolean }
   | { kind: 'failed'; text: string };
 
-export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture = pagePicture, safeTotalMb }) => {
+export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture, safeTotalMb }) => {
   const headingId = useId();
   const inputId = useId();
   const askId = useId();
@@ -66,7 +66,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   // The colours each page had before "All pages black and white" was pressed, the pages the advocate touched since,
   // so that Undo changes only the pages whose colour All changed and nobody chose again.
   const [colourUndo, setColourUndo] = useState<{ before: Record<string, ScanColour>; touched: Record<string, true> } | null>(null);
-  const views = usePagePictures(store.entries, BOTH, picture);
+  // The picture is made with the paper the PDF will use; a test's stand-in takes the same four.
+  const drawPicture = useCallback<PaperPicture>((page, edits, colour, chosen) => (
+    picture === undefined ? pagePicture(page, edits, colour, chosen) : (picture as PaperPicture)(page, edits, colour, chosen)
+  ), [picture]);
+  const views = usePagePictures(store.entries, BOTH, drawPicture, paper);
 
   useEffect(() => {
     alive.current = true;
@@ -442,6 +446,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
                   pictures={views[id] ?? WAITING}
                   colour={entry.colour}
                   colourReady={drawn(id)}
+                  paper={paper}
                   trimOpen={trimOpen === id}
                   disabled={busy}
                   onColour={(next) => { changeColour(id, next); }}
