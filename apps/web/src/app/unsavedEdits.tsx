@@ -137,12 +137,13 @@ const ANSWER_DUE = 'drafting';
  * For the workspace: `guard(action)` runs the action, or first shows `choice` while any edit is unsaved. When
  * `handleRef` is given, the workspace exposes the guard through it while mounted.
  *
- * `answerDue` is true while a section is being drafted. Leaving the draft drops that paid answer, so `leave(action)`
+ * `answerDue` is true while a section is being drafted or the facts are being read (`factsDue` says which). Leaving the draft drops that paid answer, so `leave(action)`
  * (Close) and the app's handle, told that its action leaves the draft, ask first, after the unfinished edits, and
  * closing the tab asks too. `guard` itself, for a change of stage inside the draft, does not ask. Neither does Sign
  * out: on a shared computer it must not wait.
  */
-export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>, answerDue = false):
+export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>, answerDue = false,
+  factsDue = false):
   { edits: UnsavedEdits; guard(action: () => void, onKeep?: OnKeep, only?: (id: string) => boolean): boolean;
     leave(action: () => void): void; isAsking(): boolean; choice: ReactNode } {
   const t = useT();
@@ -387,7 +388,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     <p role="alert" className="muted" style={refusedLineStyle} data-save-blocked-note="">{saveNote.text}</p>
   );
   const leaveChoice = leaving === null ? null : (
-    <LeaveDraftingChoice onStay={() => answerLeave(false)}
+    <LeaveDraftingChoice facts={factsDue} onStay={() => answerLeave(false)}
       onLeave={() => answerLeave(true)} />
   );
   const choice = leaveChoice !== null ? leaveChoice : asking === null ? notice : (

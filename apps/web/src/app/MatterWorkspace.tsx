@@ -885,7 +885,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const wide = useWide();
   // Set from drafting.busy further down, where the drafting hook is made.
   const [answerDue, setAnswerDue] = useState(false);
-  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue);
+  const [factsDue, setFactsDue] = useState(false);
+  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue, factsDue);
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -1781,8 +1782,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     nameGate: nameQuestions.gate,
     openExtractPreview: () => { setPreviewOpen(true); },
   });
-  const sectionDue = drafting.busy !== null;
-  useEffect(() => { setAnswerDue(sectionDue); }, [sectionDue]);
+  // The reading of facts is a paid call like a section, and leaving loses its answer the same way.
+  const paidDue = drafting.busy !== null || drafting.extracting;
+  useEffect(() => { setAnswerDue(paidDue); }, [paidDue]);
+  useEffect(() => { setFactsDue(drafting.extracting); }, [drafting.extracting]);
 
   const authorities = useAuthorities({
     matterId: draftId,

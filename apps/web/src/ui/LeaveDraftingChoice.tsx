@@ -1,15 +1,15 @@
-// Asked before a draft is left while one of its sections is being drafted, in the shape of UnsavedChoice: a named
+// Asked before a draft is left while one of its sections is being drafted or the facts are being read, in the shape of UnsavedChoice: a named
 // group, read aloud once, with the keyboard on Stay here, the answer that loses nothing.
 import { useEffect, useId, useRef } from 'react';
 import { useT } from '../i18n/language';
 import { announce } from './announce';
 import './unsavedChoice.css';
 
-export function LeaveDraftingChoice({ onStay, onLeave }: { onStay(): void; onLeave(): void }) {
+export function LeaveDraftingChoice({ facts = false, onStay, onLeave }: { facts?: boolean; onStay(): void; onLeave(): void }) {
   const t = useT();
   const id = useId();
   const stayRef = useRef<HTMLButtonElement | null>(null);
-  const sentence = t('stagesix_unsaved.drafting');
+  const sentence = t(facts ? 'stagesix_unsaved.reading' : 'stagesix_unsaved.drafting');
   useEffect(() => {
     announce(sentence);
     stayRef.current?.focus();
