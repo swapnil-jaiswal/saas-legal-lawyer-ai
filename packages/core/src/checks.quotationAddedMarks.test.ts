@@ -12,6 +12,7 @@ type Expect = 'exact' | 'doubt' | 'blocked' | 'none';
 type Passages = Record<string, string | null>;
 
 const P1 = 'Notice is required before dismissal. A dismissal without notice is void. Costs follow the event.';
+const P2 = 'Costs follow the event.';
 const H1 = 'यह आदेश बिना सुनवाई के पारित किया गया है';
 const HPA = `प्रथम अंश यह है। ${H1}।`;
 const M1 = '{{cite:a1#p1}}';
@@ -68,6 +69,10 @@ const real: Row[] = [
   { id: 'BT-4', name: 'doubled backticks English right', text: `The Court held \`\`Notice is required before dismissal'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
   { id: 'BT-5', name: 'doubled backticks English wrong', text: `The Court held \`\`Notice is never required'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'BT-6', name: 'doubled backticks Hindi right', text: `न्यायालय ने \`\`${H1}'' ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
+  { id: 'OM-1', name: 'old marks padded after a marker stay exact with ellipsis', text: `The rule was "A dismissal without notice is void." {{cite:a1#p1}} "... Notice is required before dismissal" was the rule, and the rent was later paid {{cite:a1#p2}}.`, passages: { 'a1#p1': P1, 'a1#p2': P2 }, expect: 'exact' },
+  { id: 'OM-2', name: 'old marks padded after a marker with a bracket stay exact', text: `The rule was "A dismissal without notice is void." {{cite:a1#p1}} "[...] Notice is required before dismissal" was the rule, and the rent was later paid {{cite:a1#p2}}.`, passages: { 'a1#p1': P1, 'a1#p2': P2 }, expect: 'exact' },
+  { id: 'OM-3', name: 'old marks padded after a marker stay a doubt, not blocked', text: `The rule was "A dismissal without notice is void." {{cite:a1#p1}} "... Notice is required…" {{cite:a1#p2}}.`, passages: { 'a1#p1': P1, 'a1#p2': P2 }, expect: 'doubt' },
+  { id: 'OM-4', name: 'a stray backtick inside an old single quotation does not close on its apostrophe', text: `'Notice is \`required before dismissal' {{cite:a1#p1}}`, passages: { 'a1#p1': `Notice is \`required before dismissal. ${P2}` }, expect: 'exact' },
 ];
 
 const silent: Row[] = [
@@ -80,6 +85,8 @@ const silent: Row[] = [
   { id: 'SI-7', name: 'a lone backtick', text: `A lone \` mark stood in the line ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'SI-8', name: 'apostrophe typed as a backtick inside a word', text: `The tenant\`s rent was due ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'SI-9', name: 'possessive typed as a backtick', text: `The landlords\` rights were argued ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SI-12', name: 'angle blank with the blank word inside', text: `The notice is addressed to <full address of tenant> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SI-13', name: 'angle blank with the blank word at the end', text: `The notice is addressed to <petitioner name> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'SI-10', name: 'a lone HTML-escaped quote', text: `The text held &quot; alone ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'SI-11', name: 'ordinary apostrophes and initials with a right quotation', text: `Zed Pvt. Ltd.'s appeal in the '90s, per S. K. Rao, was argued when the Court held "Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
   { id: 'SN-1', name: 'backtick before a decade and after a possessive s', text: `In the \`90s the Court upheld the landlords\` rights ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },

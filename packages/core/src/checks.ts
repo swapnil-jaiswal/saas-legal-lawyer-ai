@@ -472,6 +472,9 @@ const OLD_DOUBLE_QUOTE = /["\u201C\u201D\u201E\u00AB\u00BB]/
 const CLOSER_FOLLOWS = /[\p{L}\p{M}\p{N}.,;:!?…)\]}'"»”’।॥]/u
 const ANGLE_TAG_WORD = /^(?:input|br|span|div|p|b|i)(?![\p{L}\p{N}])/iu
 const ANGLE_BLANK_WORD = /^(?:name|date|place|address|amount|number|insert)(?![\p{L}\p{N}])/iu
+// A blank left to fill in (<full address of tenant>, <petitioner name>) is not a quotation, wherever the blank word
+// stands among the words of the pair.
+const BLANK_WORD = /(?:^|[^\p{L}\p{N}])(?:name|address|date|place|amount|number|age|insert|details)(?=$|[^\p{L}\p{N}])/iu
 
 // "landlords` rights": a backtick after a plural s before a lower-case word is an apostrophe, never a closer.
 const pluralBacktickApostrophe = (text: string, at: number): boolean => {
@@ -481,6 +484,25 @@ const pluralBacktickApostrophe = (text: string, at: number): boolean => {
   if (k >= text.length || !/\s/u.test(text.charAt(k))) return false
   while (k < text.length && /\s/u.test(text.charAt(k))) k += 1
   return k < text.length && /\p{Ll}/u.test(text.charAt(k))
+}
+
+// True when `at` stands inside an old single quotation opened before it: a backtick opened there never closes on
+// that quotation's own straight apostrophe, which would otherwise be taken away from it.
+const insideOldSingleQuotation = (text: string, at: number, barrier: Uint8Array): boolean => {
+  for (let k = at - 1; k >= 0; k -= 1) {
+    if (barrier[k] !== 1) continue
+    const char = text.charAt(k)
+    if (!isSingleQuoteMark(char)) return false
+    if (char === '\u2018' || char === '\u201A') return true
+    if (char === '\u2019') return false
+    if (isWordish(text.charAt(k - 1))) return false
+    const d1 = text.charAt(k + 1)
+    const d2 = text.charAt(k + 2)
+    const d3 = text.charAt(k + 3)
+    if (isDigitChar(d1) && isDigitChar(d2) && !isDigitChar(d3)) return false
+    return true
+  }
+  return false
 }
 
 const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, QuoteKind>; pairs: Map<number, { close: number; closeLen: number }> } => {
@@ -545,7 +567,7 @@ const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, Q
     if (/^\s|\s$/.test(inner)) continue
     if (close + 1 < n && isWordish(text.charAt(close + 1))) continue
     if (/^\p{N}/u.test(inner) || /^(?:https?|www)/iu.test(inner)) continue
-    if (ANGLE_TAG_WORD.test(inner) || ANGLE_BLANK_WORD.test(inner)) continue
+    if (ANGLE_TAG_WORD.test(inner) || ANGLE_BLANK_WORD.test(inner) || BLANK_WORD.test(inner)) continue
     if (inner.includes('@') || inner.includes('/')) continue
     if (!hasLetterOrDigit(inner) || quoteWordCount(inner) < 2) continue
     pair(i, 1, close, 1, 'angle')
@@ -563,7 +585,7 @@ const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, Q
     } else if (pending >= 0) {
       if (at <= (nextBarrier[pending + HTML_QUOTE.length] as number)) {
         const inner = text.slice(pending + HTML_QUOTE.length, at)
-        if (hasLetterOrDigit(inner) && quoteWordCount(inner) >= 2) pair(pending, HTML_QUOTE.length, at, HTML_QUOTE.length, 'html-quote')
+        if (hasLetterOrDigit(inner) && quoteWordCount(inner) >= 2 && !BLANK_WORD.test(inner)) pair(pending, HTML_QUOTE.length, at, HTML_QUOTE.length, 'html-quote')
       }
       pending = -1
     }
@@ -610,12 +632,14 @@ const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, Q
       const candidate = nextDoubleClose[i + 2] as number
       if (candidate < n && candidate <= limit) close = candidate
     } else {
-      const candidate = Math.min(nextTickClose[i + 1] as number, nextAposClose[i + 1] as number)
+      const tick = nextTickClose[i + 1] as number
+      const apos = nextAposClose[i + 1] as number
+      const candidate = apos < tick && insideOldSingleQuotation(text, i, barrier) ? tick : Math.min(tick, apos)
       if (candidate < n && candidate <= limit) close = candidate
     }
     if (close < 0) { i += run; continue }
     const inner = text.slice(i + run, close)
-    if (!hasLetterOrDigit(inner) || quoteWordCount(inner) < 2) { i += run; continue }
+    if (!hasLetterOrDigit(inner) || quoteWordCount(inner) < 2 || BLANK_WORD.test(inner)) { i += run; continue }
     const closeLen = run === 2 ? 2 : 1
     pair(i, run, close, closeLen, run === 2 ? 'backtick-double' : 'backtick-single')
     i = close + closeLen
@@ -863,14 +887,16 @@ const QUOTE_CONTINUATION_WORD = /^(?:\u0914\u0930|\u0924\u0925\u093e|\u090f\u093
 // A quotation that opens behind another has its own sentence when the one before carries its own citation and the new
 // one starts as a sentence: a capital letter in a script that has case, or in a caseless script (Hindi) a word that is
 // not a joining word. Without that, it stays a quotation of the same sentence.
-const quoteOpensSentenceAfterMarker = (text: string, at: number): boolean => {
-  if (/^[^\p{L}\p{N}]{1,8}\p{Lu}/u.test(text.slice(at, at + 12))) return true
+const quoteOpensSentenceAfterMarker = (text: string, at: number, addedMark = false): boolean => {
+  if (addedMark ? /^[^\p{L}\p{N}]{1,8}\p{Lu}/u.test(text.slice(at, at + 12))
+    : /^[^\p{L}\p{N}]{1,3}\p{Lu}/u.test(text.slice(at, at + 6))) return true
   const words = text.slice(at + 1, at + 200).replace(/^[^\p{L}\p{N}\p{M}]+/u, '')
   if (/^\p{Lo}/u.test(words)) return !QUOTE_CONTINUATION_WORD.test(words)
   return false
 }
 
-const quoteContinuesAfter = (text: string, from: number, roles: Uint8Array, afterMarker = false): boolean => {
+const quoteContinuesAfter = (text: string, from: number, roles: Uint8Array, afterMarker = false,
+  markKinds?: ReadonlyMap<number, QuoteKind>): boolean => {
   let at = from
   let seenMarker = afterMarker
   const counting = quotationIndexVisits.enabled
@@ -881,7 +907,9 @@ const quoteContinuesAfter = (text: string, from: number, roles: Uint8Array, afte
       at += 1
     }
     if (at >= text.length) return true
-    if (roles[at] === ROLE_OPENER) return !(seenMarker && quoteOpensSentenceAfterMarker(text, at))
+    if (roles[at] === ROLE_OPENER) {
+      return !(seenMarker && quoteOpensSentenceAfterMarker(text, at, markKinds?.has(at) === true))
+    }
     const rest = text.slice(at, at + 400).replace(/[\u200c\u200d]/g, '')
     const marker = CITE_MARKER_AT.exec(rest)
     if (marker !== null) {
@@ -920,14 +948,15 @@ const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monoto
 }
 
 const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotation[],
-  monotonic: boolean, roles: Uint8Array, widest: DraftQuotation | null = null): boolean => {
+  monotonic: boolean, roles: Uint8Array, widest: DraftQuotation | null = null,
+  markKinds?: ReadonlyMap<number, QuoteKind>): boolean => {
   if (!sentenceEndsAt(text, i)) return false
   const containing = stopInsideQuotation(spans, i, monotonic, widest)
   if (containing === null) return true
   // A stop inside a quotation never ends the sentence around it when the quotation goes on or the sentence does.
   const contentEnd = containing.unclosed === true ? containing.end : containing.end - 1
   if (/[^\s]/u.test(text.slice(i + 1, contentEnd))) return false
-  return !quoteContinuesAfter(text, containing.end, roles)
+  return !quoteContinuesAfter(text, containing.end, roles, false, markKinds)
 }
 
 const lastStopBefore = (stops: readonly number[], value: number): number => {
@@ -1002,7 +1031,7 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
         spanCursor += 1
       }
     }
-    if (quoteEndsSentence(text, i, spans, monotonic, scan.roles, widest)) stops.push(i)
+    if (quoteEndsSentence(text, i, spans, monotonic, scan.roles, widest, scan.markKinds)) stops.push(i)
   }
   const stopSet = new Set(stops)
   const markerEndToStart = scan.markerEndToStart
