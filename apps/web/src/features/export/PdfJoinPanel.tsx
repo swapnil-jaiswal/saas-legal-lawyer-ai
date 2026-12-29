@@ -512,17 +512,17 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                 ? 'pdf_join.no_principal_paper' : 'pdf_join.no_principal_paper_main_paper', { list: orphanList })
                 : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
-  // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
-  // plan, so the checks name the block but not the part. Its own words are printed here with the reason, so the
-  // advocate knows which file to change.
-  const unreadable: readonly { key: string; name: string; why: 'encrypted' | 'damaged' }[] = plan.rows.flatMap((row) => {
+  // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) or that holds no
+  // page at all has no page in the plan, so the checks name the block but not the part. Its own words are printed here
+  // with the reason, so the advocate knows which file to change.
+  const unreadable: readonly { key: string; name: string; why: 'encrypted' | 'damaged' | 'no_pages' }[] = plan.rows.flatMap((row) => {
     const fact = facts[row.key];
     // Only a part with no page at all: one whose pages were read is named page by page by the checks themselves, and
     // "could not be opened" would not be true of it.
-    // A zero-page part is shown like a damaged one: a locked file keeps its own reason, and a valid PDF that
-    // simply holds no page (or a torn one, or a picture that could not be read) says it could not be opened.
+    // A locked file, a torn or not-a-PDF file and a sound PDF that simply holds no page each get their own reason.
     if (fact === undefined || (Number.isFinite(fact.pages) && fact.pages > 0)) return [];
-    const why = fact.encrypted === true ? 'encrypted' as const : 'damaged' as const;
+    const why = fact.encrypted === true ? 'encrypted' as const
+      : fact.damaged === true ? 'damaged' as const : 'no_pages' as const;
     const label = (row.label ?? '').trim();
     const own = (row.title ?? '').trim();
     const name = row.key === MAIN_PART_KEY ? draftTitle : (label !== '' && own !== '' ? `${label} ${own}` : label || own);
@@ -1355,7 +1355,9 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
             <div style={sectionStyle}>
               {unreadable.map((part) => (
                 <p style={lineStyle} role="alert" key={part.key}>
-                  {t('pdf_join.cannot_open', { file: part.name, why: t(`pdf_join.cannot_open.${part.why}`) })}
+                  {part.why === 'no_pages'
+                    ? t('pdf_join.cannot_open.no_pages')
+                    : t('pdf_join.cannot_open', { file: part.name, why: t(`pdf_join.cannot_open.${part.why}`) })}
                 </p>
               ))}
               <p style={lineStyle}>{t('pdf_join.read_before')}</p>
