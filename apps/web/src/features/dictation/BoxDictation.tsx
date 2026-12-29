@@ -554,14 +554,45 @@ const wantsSpaceAfter = (insert: string, after: string): boolean =>
   ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/iu.test(after)
 // A dictated sentence or clause ending in a sign of punctuation is followed by one space before the next word.
 const ENDS_SIGN = /[.,:;?!।॥]$/u
-// A dictated piece joins typed text without a space only while a number is clearly unfinished: digits after a
-// typed digit and comma ("1," with "50" is "1,50"), or inside a number that was typed ("3.5" with "2" is "3.25").
-// After a full stop at the end of a number a new spoken number always starts a new number ("500." with "25" is
-// "500. 25"). Every other piece gets normal spacing.
-const NUMBER_PIECE = /^(?:[.,]|[.,]?\p{N}+(?:[.,]\p{N}*)?)$/u
-const OPEN_NUMBER = /\p{N}[.,]?$/u
-const TAKES_DIGIT = /^[.,]?\p{N}/u
-const COMMA_BETWEEN = /\p{N},$/u
+// A spoken number joins typed digits without a space only here: the caret stands inside a typed number or a
+// replaced selection was a part of one; the typed part is an unfinished date and the piece finishes it; the
+// typed part is an unfinished sum after Rs, Rs., ₹, रु or रुपये ending in a comma; or the piece stands directly
+// after ₹, an opening bracket, a slash, a plus, or a dash that touches a digit. Every other case gets one space.
+const SPOKEN_NUMBER = /^(?:[.,]|[.,]?\p{N}[\p{N}.,/]*)$/u
+const TYPED_NUMBER = /\p{N}+(?:[.,/\u2010-\u2015\u2212-]\p{N}+)*/gu
+const DASH = /^[\u2010-\u2015\u2212-]$/u
+const UNFINISHED_DATE = /(?:^|[^\p{L}\p{M}\p{N}])(\p{N}{1,2})([./\u2010-\u2015\u2212-])(\p{N}{1,2})\2$/u
+const DAY_STOP = /(?:^|[^\p{L}\p{M}\p{N}])(\p{N}{1,2})\.$/u
+const MONTH_YEAR = /^(\p{N}{1,2})\.(\p{N}{4})$/u
+const TWO_OR_FOUR_DIGITS = /^(?:\p{N}{2}|\p{N}{4})$/u
+const SUM_TAIL = /(?:^|[^\p{L}\p{M}])(?:Rs\.?|₹|रुपये|रु)\s*[\p{N}.,]*,$/iu
+const toAsciiDigits = (s: string): string =>
+  s.replace(/[०-९]/g, (d) => String((d.codePointAt(0) ?? 0) - 0x0966))
+const smallNumber = (s: string): number => {
+  const ascii = toAsciiDigits(s)
+  return /^\d+$/.test(ascii) ? Number(ascii) : Number.NaN
+}
+const between = (s: string, lo: number, hi: number): boolean => {
+  const n = smallNumber(s)
+  return Number.isFinite(n) && n >= lo && n <= hi
+}
+const joinsUnfinishedDate = (before: string, spoken: string): boolean => {
+  const full = UNFINISHED_DATE.exec(before)
+  if (full !== null && between(full[1] ?? '', 1, 31) && between(full[3] ?? '', 1, 12)
+    && TWO_OR_FOUR_DIGITS.test(spoken)) {
+    return true
+  }
+  const day = DAY_STOP.exec(before)
+  if (day === null || !between(day[1] ?? '', 1, 31)) return false
+  const monthYear = MONTH_YEAR.exec(spoken)
+  return monthYear !== null && between(monthYear[1] ?? '', 1, 12)
+}
+const joinsAfterSign = (before: string, after: string): boolean => {
+  const prev = before.slice(-1)
+  if (prev === '₹' || prev === '(' || prev === '[' || prev === '{' || prev === '/' || prev === '+') return true
+  if (!DASH.test(prev)) return false
+  return /\p{N}$/u.test(before.slice(0, -1)) || /^\p{N}/u.test(after)
+}
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
@@ -587,18 +618,25 @@ export const insertDictatedText = (
   // An even number of double marks before the words means that the last one closes.
   const prevCloses = /[^\s([{/“‘:=–—"'-]["']$/.test(before) && (prevChar !== '"' || (before.split('"').length - 1) % 2 === 0)
   const nextOpens = nextChar === '"' && isWordChar(after[1])
-  const numberPiece = NUMBER_PIECE.test(insert)
-  const insideTypedNumber = OPEN_NUMBER.test(before) && TAKES_DIGIT.test(after)
-  const againstPrev = numberPiece
-    && (insideTypedNumber || (COMMA_BETWEEN.test(before) && /^\p{N}/u.test(insert)))
+  const numberPiece = SPOKEN_NUMBER.test(insert)
+  const spans: Array<[number, number]> = []
+  for (const match of value.matchAll(TYPED_NUMBER)) {
+    const at = match.index ?? 0
+    spans.push([at, at + match[0].length])
+  }
+  const partOfNumber = numberPiece && (s === e
+    ? spans.some(([a, b]) => a < s && s < b)
+    : spans.some(([a, b]) => a <= s && e <= b && (a < s || e < b)))
+  const againstPrev = partOfNumber || (numberPiece
+    && (joinsUnfinishedDate(before, insert) || SUM_TAIL.test(before) || joinsAfterSign(before, after)))
   if (prevChar !== undefined && !isSpace(prevChar) && !againstPrev
     && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
     insert = ` ${insert}`
   }
   // "No. |/2024", "Rs |/-" and "@ |%": the figure dictated into the blank stays against its stroke or percent sign.
-  // A number join on the far side is decided by the same rule as on the near side.
+  // A piece put inside a typed number joins the digits on the far side too; nothing else joins on that side.
   const againstNext = (nextChar === '/' && /^\/\S/u.test(after)) || (nextChar === '%' && /\p{N}$/u.test(insert))
-    || (numberPiece && (insideTypedNumber || (COMMA_BETWEEN.test(`${before}${insert}`) && /^\p{N}/u.test(after))))
+    || partOfNumber
   if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || ENDS_SIGN.test(insert) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }
