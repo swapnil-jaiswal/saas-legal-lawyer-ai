@@ -69,7 +69,7 @@ import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber,
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
-import { settlePartyMarks } from '@arzi/core/partyMarks';
+import { hiddenPartyMarks } from '@arzi/core/partyMarks';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withoutGuardMarks, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -2622,12 +2622,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [placeToOpen, stage]);
 
   // The advocate reads the case a paragraph cites, never the marker the app stores for it. A party's stand-in mark
-  // left in a stored paragraph (from an older draft) is shown as the party's name, or as the blank to fill.
-  const shownPartyMap = useMemo(() => buildMaskMapFromParties(matter.parties), [matter.parties]);
+  // still in double brackets in a stored paragraph is never put back from the register as it stands now — the
+  // numbering moves when parties change — it is shown as the app's words for a hidden name, never raw code.
+  const hiddenName = useCallback((number: string): string => t('workspace.hidden_name', { n: number }), [t]);
   const renderText = useCallback((text: string): string =>
-    settlePartyMarks(citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities,
-      t('workspace.citation_unknown')), shownPartyMap),
-    [labels, matter.authorities, shownPartyMap, t]);
+    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities,
+      t('workspace.citation_unknown')), hiddenName),
+    [labels, matter.authorities, hiddenName, t]);
   // The reading view numbers as the file does: a Hindi draft that chose Devanagari numerals shows them on the paper
   // and in its references to paragraphs (buildCaseDocument applies the same rule to the same labels).
   const paperLabels = useMemo(() => {
@@ -2636,13 +2637,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       : new Map([...labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
   }, [labels, matter]);
   const paperText = useCallback((text: string): string =>
-    settlePartyMarks(citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities,
-      t('workspace.citation_unknown')), shownPartyMap),
-    [paperLabels, matter.authorities, shownPartyMap, t]);
-  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
+    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities,
+      t('workspace.citation_unknown')), hiddenName),
+    [paperLabels, matter.authorities, hiddenName, t]);
+  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest,
+  // and a party mark still in double brackets is shown as a hidden name there too.
   const sheetRenderText = useCallback((text: string): string =>
-    resolveExportRefs(text, paperLabels, matter.authorities).text,
-    [paperLabels, matter.authorities]);
+    hiddenPartyMarks(resolveExportRefs(text, paperLabels, matter.authorities).text, hiddenName),
+    [paperLabels, matter.authorities, hiddenName]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
