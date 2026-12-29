@@ -41,6 +41,7 @@ import { draftAllOrder } from './draftAllOrder';
 import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
 import type { DraftAllItem, DraftAllPhase, DraftAllView } from './draftAllStore';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
+import { basisOf } from '@arzi/core/oneBasis';
 import { useT } from '../i18n/language';
 import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -451,7 +452,7 @@ const promptSectionOf = (m: MatterBodyV1, key: SectionKey): DocSection | null =>
   const revision = revisionInForce(m.sections[key]);
   if (revision === null) return null;
   return { sectionId: key, paragraphs: revision.paragraphs.map((p) =>
-    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })) };
+    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: basisOf(m, p) })) };
 };
 
 /** Fetched passage text is the only authority text that travels, exactly as the version 1 builder decides it. */
@@ -483,11 +484,11 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   });
   const current = promptSectionOf(i.matter, i.sectionId);
   const adopted = section.key === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
+    ? context.flatMap((c) => c.paragraphs.filter((p) => basisOf(i.matter, p) === null && paragraphPrints(p))
       .map((p) => `${c.sectionId}/${p.id}`))
     : [];
   const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
+    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(i.matter, p) === null && paragraphPrints(p))
       .map((p) => `${i.sectionId}/${p.id}`)
     : [];
   if (adopted.length + own.length > 0) {
