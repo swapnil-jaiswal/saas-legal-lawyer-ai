@@ -93,9 +93,15 @@ export const dismissQuestionGroup = (matter: MatterBodyV1, id: string): MatterBo
 // section card reads it, and the definition's own title otherwise.
 const titlesOf = (definition: (typeof ALL_DEFINITIONS)[number]): Map<string, string> =>
   new Map(definition.sections.map((section) => [section.key, section.title] as const));
-const SECTION_TITLES = new Map<string, string>(
-  ALL_DEFINITIONS.flatMap((definition) => definition.sections.map((section) => [section.key, section.title] as const)),
-);
+// Where two definitions share a section key with different titles (the replication and the rejoinder both call
+// their reply section 'reply'), the section key alone names the first definition's title; a caller that knows the
+// document type passes it so the paper's own words are used.
+const SECTION_TITLES = new Map<string, string>();
+for (const definition of ALL_DEFINITIONS) {
+  for (const section of definition.sections) {
+    if (!SECTION_TITLES.has(section.key)) SECTION_TITLES.set(section.key, section.title);
+  }
+}
 const SECTION_TITLES_BY_DOC = new Map<string, Map<string, string>>(
   ALL_DEFINITIONS.map((definition) => [definition.id, titlesOf(definition)]),
 );
