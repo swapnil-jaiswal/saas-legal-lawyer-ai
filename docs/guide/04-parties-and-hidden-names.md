@@ -26,17 +26,15 @@ You can see the exact result on the sheet headed "This is what will be sent", op
 
 ## What is not hidden
 
-Three things are not hidden and the app says so at the time.
+A name that is not in the register can travel. It is listed under "Names not masked", with one line of advice.
 
-- A name that is not in the register. It is listed under "Names not masked", with one line of advice.
-- A phone number.
-- A number that looks like an Aadhaar number.
+On the sheet for the order and the facts the app also hides by itself the phone numbers, Aadhaar numbers, account numbers, PAN and email addresses that it finds, as well as some names that are not in the register. Each shows as a token such as [[PARTY_3]] and comes back in your browser. It can miss one, so read the text.
 
-The two numbers are listed under "Check before sending" as "Phone number" and "Aadhaar-like number". The line beside each one is "It is not masked. Remove it from the text before sending.".
+Some other panels do not hide a number. They list it under "Check before sending" as "Phone number" or "Aadhaar-like number". The line beside each one is "It is not masked. Remove it from the text before sending.".
 
-While a part of a registered name or one of these numbers is still visible, "Confirm and send" stays off. Press "Hide" or read it and tick "I have checked this". The tick counts only for the text on the screen: when the text changes, the app asks again. The preview of a section and the panel that reads a document ask in the same way.
+While a part of a registered name or a listed number is still visible, "Confirm and send" stays off. Press "Hide" or read it and tick "I have checked this". The tick counts only for the text on the screen: when the text changes, the app asks again. The preview of a section and the panel that reads a document ask in the same way.
 
-An address, an amount or a case number is also sent as you typed it, unless you hide it. The app does not warn about those, so read the masked text yourself. Take out what should not travel.
+An address, an amount or a case number is sent as you typed it, unless you hide it. The app does not warn about those, so read the masked text yourself. Take out what should not travel.
 
 ## How to add another name
 

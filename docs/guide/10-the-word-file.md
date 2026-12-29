@@ -98,6 +98,6 @@ Once the file is written, a line reads "The file was written. It still needs thi
 
 Those lines are the warnings from the same list you read before the download. Nothing is lost by downloading with a warning and nothing is hidden by it either.
 
-"Last export:" shows the time of the last download, so you can tell which file is in your hand.
+"Last export:" shows the date of the last download, so you can tell which file is in your hand.
 
 Next: [the drafts list and the dates](11-drafts-list-and-dates.md).
