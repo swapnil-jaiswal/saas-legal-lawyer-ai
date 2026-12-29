@@ -24,6 +24,9 @@ export const polishQ2Words: UiCatalogue = {
     en: 'It can be downloaded, but no party is entered and these parts are empty: {parts}.',
     hi: 'डाउनलोड हो सकता है, पर कोई पक्षकार दर्ज नहीं है और ये भाग खाली हैं: {parts}।',
   },
+  // Said after the sentence on empty parts or no party.
+  'polish_q2.verdict.also_one': { en: '1 thing to look at first.', hi: 'पहले 1 बात देख लें।' },
+  'polish_q2.verdict.also_many': { en: '{count} things to look at first.', hi: 'पहले {count} बातें देख लें।' },
   'polish_q2.button_paper': { en: 'This button downloads: {paper}.', hi: 'इस बटन से डाउनलोड होगा: {paper}।' },
   'polish_q2.notes.heading_one': {
     en: '1 item to review · You can still download',

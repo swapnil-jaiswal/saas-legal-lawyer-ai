@@ -245,7 +245,10 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
       {notes.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
           {notes.map((note) => (
-            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen} onLeave={onLeave} onMoveUp={onMoveUp} />
+            // A section out of date is settled by approving or redrafting it. Left aside, the note would stay away
+            // the next time a fact changed, because the words it is remembered by are the same.
+            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen}
+              onLeave={note.kind === 'section_stale' ? undefined : onLeave} onMoveUp={onMoveUp} />
           ))}
         </ul>
       )}

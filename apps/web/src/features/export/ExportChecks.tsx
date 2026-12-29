@@ -612,7 +612,9 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
     ? parts === '' ? t('polish_q2.verdict.no_party') : t('polish_q2.verdict.no_party_empty', { parts })
     : parts === '' ? null : t('polish_q2.verdict.empty_parts', { parts });
   const verdict = ready
-    ? lacking !== null ? lacking : notesCount === 1
+    ? lacking !== null ? [lacking, ...(notesCount === 1 ? [t('polish_q2.verdict.also_one')]
+      : notesCount > 1 ? [t('polish_q2.verdict.also_many', { count: String(notesCount) })] : [])].join(' ')
+    : notesCount === 1
       ? t('polish_q2.verdict.things_one')
       : notesCount > 1
         ? t('polish_q2.verdict.things_many', { count: String(notesCount) })

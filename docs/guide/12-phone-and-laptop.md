@@ -38,7 +38,7 @@ If a draft changed elsewhere while you had it open, the app says "This draft cha
 
 Before you move to the other device, wait for "Saved to Drive". On the other device press "Sync now" and let it finish before you open the draft. Closing the draft is not enough, because a page left open still holds the older words.
 
-A draft you delete on one device goes from the other at its next sync and no message says so. A change made there that the first device had not seen wins over the deletion.
+A draft you delete on one device goes from the other at its next sync. A message says so only if the draft is open there. A change made there that the first device had not seen wins over the deletion.
 
 ## Two Google accounts
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportGate } from '@arzi/core/exportGate'
 import { requiredSectionsFor } from '@arzi/core/buildDocument'
 import { UiLangProvider } from '../../i18n/language'
+import { ExportVerdict } from './ExportChecks'
 import { ExportPanel } from './ExportPanel'
 
 afterEach(cleanup)
@@ -55,6 +56,14 @@ describe('the verdict of a paper that may be downloaded', () => {
   it('still says Ready for a complete paper', () => {
     show(unblocked(all, true))
     expect(verdict()).toBe('Ready to download.')
+  })
+})
+
+describe('the notes beside empty parts', () => {
+  it.each([[1, '1 thing to look at first.'], [3, '3 things to look at first.']])('are still counted (%i)', (count, words) => {
+    render(<ExportVerdict gate={unblocked([], true)} notesCount={count} />)
+    expect(verdict()).toMatch(/^It can be downloaded, but these parts are empty: /)
+    expect(verdict().endsWith(words)).toBe(true)
   })
 })
 

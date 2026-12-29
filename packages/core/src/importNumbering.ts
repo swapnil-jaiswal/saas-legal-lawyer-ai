@@ -317,6 +317,8 @@ const typedByHand = (label: string, text: string): boolean => {
   if (!text.startsWith(core, at)) return false;
   at += core.length;
   const next = text[at] ?? '';
+  // "10:30 a.m." is a time and no number 10.
+  if (next === ':' && LETTER_OR_DIGIT.test(text[at + 1] ?? '')) return false;
   if (next === '\t' || (next !== '' && CLOSING.includes(next))) return true;
   // "3 - 4 months later" and "A. Sharma" are words of the paragraph. A stop counts only right behind the number and
   // before a space, and a letter with a bare stop only when the list itself writes its letters without brackets.

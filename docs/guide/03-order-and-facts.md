@@ -30,7 +30,7 @@ The file prints the words in "Date as written" when that box is filled. When it 
 
 A row deleted by mistake comes back with "Undo delete".
 
-If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021. With other words in the box, or a full stop at the end, the app does not compare the two.
+If both boxes are filled and the words name another day, the row shows "The date as written and the date chosen are different days." Check which one is right before you download. This warning needs a box that holds only a date, such as 12 April 2021 or dated 12 April 2021. With other words in the box, the app does not compare the two.
 
 A full date that no calendar holds, such as 31 February 2021, shows "This date is not in the calendar." beside its row. If a row is earlier than the row above it, the "Check and download" stage notes it and offers "Move it up to its place".
 
