@@ -100,9 +100,9 @@ describe('withDateFacts: the answered questions of a paper that asks for them as
       grounds_for_bail: 'आवेदक निर्दोष है।' } })
     const out = withDateFacts(m, bail())
     expect(out.facts.find((f) => f.id === 'answer:custody_period')?.text)
-      .toBe('हिरासत में बिताई गई कुल अवधि (Custody undergone), आवेदक के कथनानुसार: 14 months')
+      .toBe('हिरासत में बिताई गई कुल अवधि (Custody undergone), अधिवक्ता के कथनानुसार: 14 months')
     expect(out.facts.find((f) => f.id === 'answer:grounds_for_bail')?.text)
-      .toBe('ज़मानत के आधार (Grounds for bail), आवेदक के कथनानुसार: आवेदक निर्दोष है।')
+      .toBe('ज़मानत के आधार (Grounds for bail), अधिवक्ता के कथनानुसार: आवेदक निर्दोष है।')
   })
 
   it('has a Hindi short name for every bail question', () => {

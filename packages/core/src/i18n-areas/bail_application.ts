@@ -143,7 +143,7 @@ export const bailApplicationWords: UiCatalogue = {
   // translator: check
   'doctype.answer_fact.stated': {
     en: '{name}, as the advocate states: {answer}',
-    hi: '{name}, आवेदक के कथनानुसार: {answer}',
+    hi: '{name}, अधिवक्ता के कथनानुसार: {answer}',
   },
   // translator: check
   'doctype.question_short.criminal_application.filed_under': {
