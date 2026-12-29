@@ -72,6 +72,17 @@ const injunction = (draftLanguage: 'en' | 'hi'): MatterBodyV1 => ({
 } as MatterBodyV1)
 
 describe('suit papers', () => {
+  it('names a suit paper\'s proforma side Proforma defendant in English and Hindi, as the screen does', () => {
+    const withProforma = (lang: 'en' | 'hi'): MatterBodyV1 => ({
+      ...replication(lang), parties: [...PARTIES, party('pr1', 'proforma_respondent', 2, 'Invented Proforma')],
+    } as MatterBodyV1);
+    const en = causeTexts(build(withProforma('en'), 'replication'));
+    expect(en).toContain('…Proforma defendant(s)');
+    expect(en).not.toContain('…Proforma Respondent(s)');
+    const hi = causeTexts(build(withProforma('hi'), 'replication'));
+    expect(hi).toContain('…प्रपत्र प्रतिवादी(गण)');
+  })
+
   it('prints Plaintiff and Defendant in an English replication cause title', () => {
     const cause = causeTexts(build(replication('en'), 'replication'))
     expect(cause).toContain('Plaintiff')
