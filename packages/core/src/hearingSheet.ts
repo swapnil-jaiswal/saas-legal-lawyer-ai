@@ -16,6 +16,7 @@ import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingDate, HearingGap, HearingSheet, HearingSheetInput } from './hearingSheetTypes'
 import type { IsoDate } from './types'
 import { hasVisibleText } from './visibleText'
+import { caseNumberFor } from './caseNumber'
 
 /** The plain note beside a judgment in the sheet: '' when found or confirmed, else what the check says. */
 export type HearingSheetCitationNote = '' | 'not_checked' | 'not_found' | 'details_differ'
@@ -319,9 +320,10 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const answerOf = (key: string | undefined): string =>
     (key === undefined || !isRecord(matter.docAnswers) ? '' : textOf(docAnswerOf(matter.docAnswers, key)))
   const asked = openDefinition?.causeTitleQuestions
-  const mainCase = openDefinition?.questions.some((one) => one.key === 'main_case') === true ? answerOf('main_case') : ''
   const court = restoreNames(answerOf(asked?.court) || textOf(details.court) || textOf(input.courtName))
-  const caseNumber = restoreNames(answerOf(asked?.suitNumber) || textOf(details.caseNumber) || mainCase)
+  // The same rule the Word file and the checks read (caseNumber.ts): the typed number wins, else the pending case
+  // named in the main_case answer of an application filed in one.
+  const caseNumber = restoreNames(caseNumberFor(matter, openDocument))
   // The next date the draft holds, already settled by the app (the diary's rule and a date cleared by hand are the
   // app's). The sheet never reads a diary entry's next date in its place: a date cleared by hand stays cleared.
   const draftNext = isoDate(input.nextDate)

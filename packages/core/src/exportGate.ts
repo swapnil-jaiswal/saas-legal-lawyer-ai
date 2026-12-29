@@ -22,6 +22,7 @@ import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTex
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
+import { caseNumberFor } from './caseNumber';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
@@ -562,7 +563,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const definition = definitionFor(document);
   const titled = definition === null || printsCauseTitle(definition);
   for (const { field, label } of neededCaseDetailsFor(document)) {
-    const value = typed[field];
+    const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) detail.push(label);
   }

@@ -12,6 +12,7 @@ import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
+import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
@@ -136,7 +137,7 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     court: or(d.court, null),
     bench: or(d.bench, null),
     counsel_for: or(d.counselFor, null),
-    case_number: or(d.caseNumber, v.caseNumber),
+    case_number: or(caseNumberFor(c.matter, c.document) || undefined, v.caseNumber),
     application_number: applicationNumber(),
     advocate_name: or(d.advocateName, v.advocateName),
     advocate_enrolment: or(d.advocateEnrolment, v.advocateEnrolment),
