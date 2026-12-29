@@ -67,6 +67,10 @@ const draftScope = (): string => {
 // from a chosen file.
 const askedByDraft = new Map<string, string | null>();
 
+// Results the advocate discarded: their words ("The text was imported", the pages to type) are no longer true and are not
+// shown again, even when the panel is closed and opened.
+const discarded = new WeakSet<object>();
+
 /** Forgets the pasted words kept for a draft, e.g. when the draft is deleted. */
 export const forgetPastedImport = (draftId: string): void => {
   pastedByDraft.delete(draftId);
@@ -137,8 +141,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     const asked = askedByDraft.get(scope);
     if (asked === undefined || asked === pasted) setPasted('');
     askedByDraft.delete(scope);
+    if (!keep && lastResult !== null) discarded.add(lastResult);
     onResolvePending(keep);
   };
+
+  const shown = lastResult !== null && !discarded.has(lastResult) ? lastResult : null;
 
   const importPasted = (): void => {
     // An empty or blank paste is nothing to import, so the panel does nothing.
@@ -219,23 +226,23 @@ export const ImportPanel: FC<ImportPanelProps> = ({
         </p>
       ) : null}
 
-      {lastResult !== null ? (
+      {shown !== null ? (
         <p role="status" className="callout callout--info" style={{ marginTop: 16 }}>
-          {resultText(lastResult.messageKey)}
+          {resultText(shown.messageKey)}
         </p>
       ) : null}
 
       {/* A PDF the reader found no text in: the plain sentence says so, beside the paste box above. */}
-      {lastResult !== null && lastResult.annexure?.scanned === true ? (
+      {shown !== null && shown.annexure?.scanned === true ? (
         <p className="muted" style={{ marginTop: 8 }}>{t('annexures.import.pdf_scanned')}</p>
       ) : null}
 
       {/* A partly read PDF: the pages with no readable text are named before Keep, beside the paste box above. */}
-      {lastResult !== null && (lastResult.noTextPages?.length ?? 0) > 0 ? (
+      {shown !== null && (shown.noTextPages?.length ?? 0) > 0 ? (
         <p className="muted import-panel__no-text" style={{ marginTop: 8 }}>
           {t(
-            lastResult.noTextPages!.length === 1 ? 'annexures.import.no_text.one' : 'annexures.import.no_text.many',
-            { pages: pageList(lastResult.noTextPages!, t('annexures.import.no_text.and')) },
+            shown.noTextPages!.length === 1 ? 'annexures.import.no_text.one' : 'annexures.import.no_text.many',
+            { pages: pageList(shown.noTextPages!, t('annexures.import.no_text.and')) },
           )}
         </p>
       ) : null}
