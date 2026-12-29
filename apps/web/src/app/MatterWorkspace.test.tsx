@@ -1205,6 +1205,59 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
   });
 
+  it('a margin edited in the page settings panel updates the DraftMeta override and the exported file', async () => {
+    const { rows } = await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    fireEvent.change(top, { target: { value: '50.8' } });
+    fireEvent.blur(top);
+    await settle();
+    expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('50.8');
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition?.topIn).toBe(2);
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    const xml = await documentXml(saved[0]!.blob);
+    const pgMar = /<w:pgMar[^/]*\/>/.exec(xml)?.[0] ?? '';
+    expect(pgMar).toContain(`w:top="${twips(50.8)}"`);
+  });
+
+  it('Back to the standard values clears the DraftMeta override and the page settings', async () => {
+    const { rows } = await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the standard values' }));
+    await settle();
+    expect(screen.getByText('This draft prints with the standard values.')).toBeInTheDocument();
+    expect(screen.queryByText('This draft prints with the standard values and the changes made here.')).toBeNull();
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition).toBeUndefined();
+    expect((rows.get('d1')?.body as Record<string, unknown>).pageSettings).toBeUndefined();
+  });
+
+  it('editing the petition margin in the panel keeps the stay application on its own values', async () => {
+    const { rows } = await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    fireEvent.change(top, { target: { value: '50.8' } });
+    fireEvent.blur(top);
+    await settle();
+    const docSelect = screen.getAllByLabelText('Document')
+      .find((el) => el.tagName === 'SELECT' && [...(el as HTMLSelectElement).options].some((o) => o.value === 'stay'));
+    if (docSelect === undefined) throw new Error('no document select');
+    fireEvent.change(docSelect, { target: { value: 'stay' } });
+    await settle();
+    expect(screen.getByText('This draft prints with the standard values.')).toBeInTheDocument();
+    expect(screen.queryByText('This draft prints with the standard values and the changes made here.')).toBeNull();
+    const stayTop = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    expect(stayTop.value).toBe('');
+    expect(stayTop.placeholder).toBe('38.1');
+    expect(rows.get('d1')?.meta.marginsByDoc?.stay).toBeUndefined();
+  });
+
   // Review n21 (M3): a stored margin outside 0.25 to 3 in is named on the petition/stay export screen too, as it is
   // on the document type screens, never silently dropped.
   it('names a stored margin outside 0.25 to 3 in on the petition export screen', async () => {
