@@ -783,7 +783,73 @@ interface OtherReferencePool {
   seen: Set<string>
 }
 
+// A reply may call the other paper's paragraph अनुच्छेद. The word also names an article of the Constitution, so these are
+// only compared between the two texts and never looked for among this paper's own paragraphs.
+const ARTICLE = /(?<![\p{L}\p{M}])अनुच्छेद\s*(?:(?:संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/gu
+const numbersIn = (words: string): number[] => (words.match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
+const paragraphHits = (safe: string): RegExpExecArray[] => [...safe.matchAll(REFERENCE), ...safe.matchAll(ARTICLE)]
+
+/** What a reply's two texts say about the paragraphs it answers, counted over the whole text. */
+interface ReplyNumbers {
+  draft: Map<number, number>
+  edited: Map<number, number>
+  answered: Set<number>
+  own: Set<number>
+  lines: Set<string>
+}
+
+const countNumbers = (lines: ReadLine[]): Map<number, number> => {
+  const counts = new Map<number, number>()
+  for (const line of lines) {
+    for (const hit of paragraphHits(line.safe)) for (const n of numbersIn(hit[0])) counts.set(n, (counts.get(n) ?? 0) + 1)
+  }
+  return counts
+}
+
+const replyNumbers = (draft: ReadLine[], edited: ReadLine[], draftKind: string): ReplyNumbers => {
+  const answered = new Set<number>()
+  const own = new Set<number>()
+  for (const line of draft) {
+    const hits = paragraphHits(line.safe)
+    if (hits.length === 0) continue
+    const scan = scanLine(line.safe)
+    for (const hit of hits) {
+      const end = hit.index + hit[0].length
+      const to = isAnswered(line.safe, hit.index, end, draftKind) ? answered
+        : hit[0].startsWith('अनुच्छेद') || standingOf(scan, hit.index, end, draftKind) === 'other' ? null : own
+      if (to) for (const n of numbersIn(hit[0])) to.add(n)
+    }
+  }
+  return { draft: countNumbers(draft), edited: countNumbers(edited), answered, own, lines: new Set(draft.map((line) => line.norm)) }
+}
+
+// An answered number that the draft does not hold anywhere is a changed one. So is a number that now stands more often
+// than before while an answered number stands less often, however the line was reworded.
+const answerChanges = (safe: string, display: string, reply: ReplyNumbers, draftKind: string | null, renumber: Map<number, number>): { changed: FinalWordFinding[]; kept: Set<number> } => {
+  const changed: FinalWordFinding[] = []
+  const kept = new Set<number>()
+  const count = (map: Map<number, number>, n: number): number => map.get(n) ?? 0
+  const more = (n: number): boolean => count(reply.edited, n) > count(reply.draft, n)
+  const lost = [...reply.answered].some((n) => count(reply.edited, n) < count(reply.draft, n))
+  const renumbered = (n: number): boolean => [...reply.own].some((old) => renumber.get(old) === n)
+  const unchanged = reply.lines.has(norm(safe))
+  for (const hit of paragraphHits(safe)) {
+    const end = hit.index + hit[0].length
+    const answered = isAnswered(safe, hit.index, end, draftKind)
+    const numbers = numbersIn(hit[0])
+    if (!unchanged && numbers.some((n) => (answered ? !reply.draft.has(n) || (lost && more(n)) : lost && more(n) && !renumbered(n)))) {
+      changed.push({ kind: 'reference', words: hit[0], line: display })
+    } else if (!POINTS_HERE.test(safe.slice(end, end + 30)) && !POINTS_HERE.test(safe.slice(Math.max(0, hit.index - 20), hit.index))
+      && numbers.every((n) => reply.answered.has(n) && !reply.own.has(n) && !more(n))) {
+      kept.add(hit.index)
+    }
+  }
+  return { changed, kept }
+}
+
 interface ReferenceContext {
+  reply?: ReplyNumbers
+
   draftLines: Map<string, number[][]>
   /** The paragraph references of the draft's lines that answer the other side, by the line without its numbers. */
   answered: Map<string, Set<string>>
@@ -795,7 +861,8 @@ const numbersOf = (hits: readonly RegExpMatchArray[]): string =>
 const refSkeleton = (norm: string): string => norm.replace(REFERENCE, '#')
 
 const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, context?: ReferenceContext): FinalWordFinding[] => {
-  const found: FinalWordFinding[] = []
+  const answers = context?.reply ? answerChanges(safe, display, context.reply, draftKind, context.renumber) : undefined
+  const found: FinalWordFinding[] = [...(answers?.changed ?? [])]
   const hits = [...safe.matchAll(REFERENCE)]
   if (hits.length === 0) return found
   const scan = scanLine(safe)
@@ -803,6 +870,8 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
   for (const hit of hits) {
     const at = hit.index ?? 0
     const end = at + hit[0].length
+    // Already reported as a changed answer, or an answered paragraph that the reworded line still names.
+    if (answers && (answers.kept.has(at) || answers.changed.some((one) => one.words === hit[0]))) continue
     const standing = standingOf(scan, at, end, draftKind)
     if (standing === 'other') {
       // The number of an answered paragraph changed while the rest of its line stayed: the reply now answers another one.
@@ -1094,7 +1163,8 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
     for (const [oldNumber, newNumber] of pairNumbers(draftLines, editedLines)) {
       if (newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
     }
-    const context: ReferenceContext = { draftLines: draftLinesByKey, answered, renumber }
+    const reply = draftKind !== null && REPLY_KINDS.has(draftKind) ? replyNumbers(draftLines, editedLines, draftKind) : undefined
+    const context: ReferenceContext = { reply, draftLines: draftLinesByKey, answered, renumber }
     for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
