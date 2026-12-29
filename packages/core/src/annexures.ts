@@ -604,7 +604,7 @@ export const annexuresToRead = (annexures: M.Annexure[], references: readonly An
     }
     keep.push(known)
   }
-  let next = used + 1
+  let next = Math.max(used, highestNumber(annexures, labelOf)) + 1
   return annexures.map((annexure, index) => {
     if (keep[index] === true) return { ...annexure, label: annexure.label }
     while (takenNumbers.has(next)) next += 1
@@ -686,6 +686,8 @@ const HINDI_AFTER = [
   `${SPACE}{1,3}\\((?![^\\s)]{1,2}\\))`,
   '\\s{1,3}(?:(?:के|का|की|में|पर|को|देखें|देखिए|द्वारा|असत्य|सत्य)|से(?!\\s{0,3}(?:\\d|लेकर|अधिक|ज़्यादा|ज्यादा|कम))'
     + '|(?:और|तथा|एवं|व|या)(?!\\s{0,3}\\d))(?![\\p{L}\\p{M}])',
+  `\\s{1,3}नहीं(?=${SPACE}{0,3}(?:(?:है|था|थी|हैं|थे|लगाया|लगाई|लगाए|गया|गई|गए|मिला|मिली|मिले|होना|हुआ|हुई)(?![\\p{L}\\p{M}])|[।;!?]|$))`,
+  `\\s{1,3}मौजूद(?=${SPACE}{0,3}(?:नहीं|है|था|थी|हैं|थे)(?![\\p{L}\\p{M}]))`,
 ].join('|')
 const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!(?:कुल|का|के|की|साथ|में)${SPACE}{1,3})(?:अनुलग्नक|संलग्नक)`
   + `(?:${SPACE}{0,3}(?:संख्या|क्रमांक|सं\\.?|नं\\.?)${SPACE}{0,3}[:\\-\\u2013]?${SPACE}{0,3}|${SPACE}{0,3}[-\\u2010\\u2011\\u2013]${SPACE}{0,3}|${SPACE}{1,3})`
