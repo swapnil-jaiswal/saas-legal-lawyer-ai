@@ -1,6 +1,7 @@
 // The inline question before a redraft replaces the advocate's own words takes the keyboard to its safe answer,
 // leaves on Escape without changing anything, and gives the focus back to the button that asked. Invented data only.
 import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SectionsScreenProps } from '../../contract';
@@ -68,5 +69,30 @@ describe('SectionCard going ahead with a new draft', () => {
     await userEvent.click(ask);
     await userEvent.click(card.getByRole('button', { name: 'Go ahead' }));
     expect(held).toBe(ask);
+  });
+});
+
+// "Set every paragraph that has no basis to" goes once every paragraph has one.
+describe('focus after the basis is set for every paragraph', () => {
+  it('goes to the first paragraph’s own basis box', async () => {
+    const facts: SectionSpec = { ...spec, id: 'facts', title: 'Facts' };
+    const paragraphs = ['f1', 'f2'].map((id) => ({ id, text: `Invented fact ${id}.`, factIds: [], basis: null }));
+    const draft: SectionDraft = { ...grounds, sectionId: 'facts',
+      revisions: [{ ...grounds.revisions[0]!, paragraphs }] };
+    const Held = () => {
+      const [sections, setSections] = useState({ facts: draft });
+      return (
+        <SectionsScreen catalogue={[facts]} document="petition" onDocument={vi.fn()} sections={sections}
+          labels={new Map()} render={(t) => t} baseParagraphs={() => []} busy={null} error={null}
+          onGenerate={vi.fn()} onRevise={vi.fn()} onSelectRevision={vi.fn()} onApprove={vi.fn()}
+          onAnalyzeContradictions={vi.fn()}
+          onSetBasis={(_section, _id, basis) => setSections({ facts: { ...draft,
+            revisions: [{ ...draft.revisions[0]!, paragraphs: paragraphs.map((p) => ({ ...p, basis })) }] } })} />
+      );
+    };
+    render(<Held />);
+    await userEvent.selectOptions(screen.getByLabelText('Set every paragraph that has no basis to'), 'records');
+    expect(screen.queryByLabelText('Set every paragraph that has no basis to')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox', { name: 'Basis of verification' })[0]).toHaveFocus();
   });
 });
