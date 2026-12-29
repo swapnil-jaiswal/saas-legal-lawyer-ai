@@ -32,12 +32,13 @@ const openingOf = (doc: ReturnType<typeof build>): string => lines(doc).find((li
   || line.startsWith('We, ') || line.startsWith('मैं, ') || line.startsWith('हम, ')) ?? ''
 
 describe('one role word throughout the vakalatnama', () => {
-  it('names an English general application with the title’s words Petitioner in cause title and sentence', () => {
-    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application', parties: [P1, P2, R1, R2] }
+  it('names an English general application with Applicant and Opposite party in cause title and sentence', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'misc_application', applicationSides: 'applicant',
+      parties: [P1, P2, R1, R2] }
     const doc = build(m, { clients: ['r1', 'r2'] }, 'misc_application')
-    expect(causeOf(doc)).toContain('Respondent')
-    expect(openingOf(doc)).toContain('the respondents in the above case')
-    expect(openingOf(doc)).not.toContain('the opposite parties')
+    expect(causeOf(doc)).toContain('Opposite party')
+    expect(openingOf(doc)).toContain('the opposite parties in the above case')
+    expect(openingOf(doc)).not.toContain('the respondents')
   })
 
   it('names an English replication Petitioner and Respondent in cause title and sentence', () => {

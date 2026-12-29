@@ -1,7 +1,7 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
 import { HINDI_ERA } from './hindiEra';
-import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
+import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Paragraph, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { TEMPLATE_PLACEHOLDERS } from './courtFormat';
 import type { IsoDate } from './types';
@@ -13,13 +13,14 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { definitionFor, documentTitleHeadingFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { docAnswerOf, variantHeadingFor } from './docAnswers';
+import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
@@ -290,9 +291,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const linesHaveBody = (lines: readonly string[] | undefined): boolean => (lines ?? []).some(linePrints);
   const specHasBody = (spec: BlockSpec | undefined, extra = 0): boolean => extra > 0 || linesHaveBody(spec?.lines);
-  // The typed particulars of an appeal print under the memo of parties, only when that part of the filing order is
-  // produced; the gate reads the value exactly as printed.
-  if (holdsPart('memo_of_parties') && prints(template?.components?.memoOfParties)) {
+  // The typed particulars of an appeal print with the memo of parties, even when the template leaves out that
+  // component; the gate reads the value exactly as printed.
+  if (holdsPart('memo_of_parties')) {
     for (const row of appealParticularsView(document, m.fieldValues).rows) {
       if (row.value === '') continue;
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
@@ -334,6 +335,11 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const hindiDraft = printLanguageOf(m) === 'hi';
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
+    if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
+    if (definition.titleHeading === true && definition.answersTable === undefined
+      && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
+      return null;
+    }
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = template?.sectionTitles?.[sectionId];
@@ -398,6 +404,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
           sectionId: 'document_title', itemId: 'document_title_heading', checked: false, refsResolved: false });
       }
     }
+    if (definition.id === 'counter_affidavit' && (draftedText('preliminary_submissions') || draftedText('para_wise_reply'))) {
+      out.push({ place: 'Document title, heading', section: 'Headings', text: counterAffidavitHeadingFor(m),
+        sectionId: 'document_title', itemId: 'counter_affidavit_title', checked: false, refsResolved: false });
+    }
   }
 
   // The typed court line and suit number of a type that asks for its own (the injunction application) print in the
@@ -407,7 +417,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     for (const [key, label] of [[causeTitleQuestions.court, 'court line'], [causeTitleQuestions.suitNumber, 'suit number']] as const) {
       const value = docAnswerOf(m.docAnswers, key);
       if (typeof value === 'string' && hasVisibleText(value)) {
-        out.push({ place: `Cause title, ${label}`, section: 'Cause title', text: value,
+        const text = key === causeTitleQuestions.court
+          ? (suitCourtHeading(value, printLanguageOf(m)) ?? value) : value;
+        out.push({ place: `Cause title, ${label}`, section: 'Cause title', text,
           sectionId: 'cause_title', itemId: key, checked: false });
       }
     }
@@ -456,12 +468,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // A template's own lines may name a detail anywhere (a case number in the advocate's block), so each block this
   // document prints is asked as well.
   const parts = template?.parts;
-  const labelsForVerification = definition === null ? new Map<string, string>()
+  const paragraphLabelsHere = definition === null ? new Map<string, string>()
     : paragraphLabels(m, document, template?.numbering);
   const verificationPrintsHere = (): boolean => definition !== null && slots.some((slot) => slot.kind === 'part'
     && slot.part === 'verification_block'
     && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes },
-      (paragraph) => labelsForVerification.get(paragraph.id) ?? null));
+      (paragraph) => paragraphLabelsHere.get(paragraph.id) ?? null));
   const affidavitOpeningPrints = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && draftedText(id));
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
@@ -600,12 +612,65 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The paragraphs in force of this document's own sections.
+  // The label map names one label per paragraph id, so two printed paragraphs that share an id collide in it, and the
+  // id's label is the one the paper prints on both copies. Where this document prints a duplicate id, ask for labels
+  // again under a temporary id per paragraph, keeping the printed order and text, so each place carries its own
+  // paragraph's number in the run rather than both taking the one collided label.
+  const printedIds = new Set<string>();
+  let sharedIdPrinted = false;
   for (const sectionId of sectionsOf(document)) {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
-    revision.paragraphs.forEach((paragraph, at) => {
+    for (const paragraph of revision.paragraphs) {
+      if (!paragraphPrints(paragraph)) continue;
+      if (printedIds.has(paragraph.id)) sharedIdPrinted = true;
+      printedIds.add(paragraph.id);
+    }
+  }
+  let labelsByParagraph: Map<Paragraph, string> | null = null;
+  if (sharedIdPrinted) {
+    const temporaryId = new Map<Paragraph, string>();
+    let next = 0;
+    const sections = Object.fromEntries(Object.entries(m.sections).map(([key, draft]) => draft === undefined ? [key, draft]
+      : [key, { ...draft, revisions: draft.revisions.map((revision) => ({
+        ...revision, paragraphs: revision.paragraphs.map((paragraph) => {
+          const id = `printed_paragraph_${String(++next)}`;
+          temporaryId.set(paragraph, id);
+          return { ...paragraph, id };
+        }),
+      })) }]));
+    const temporaryLabels = paragraphLabels({ ...m, sections } as MatterBodyV1, document, template?.numbering);
+    labelsByParagraph = new Map([...temporaryId].flatMap(([paragraph, id]) => {
+      const label = temporaryLabels.get(id);
+      return label === undefined ? [] : [[paragraph, label] as const];
+    }));
+  }
+  for (const sectionId of sectionsOf(document)) {
+    const revision = revisionInForce(m.sections[sectionId]);
+    if (revision === null) continue;
+    // The subject of a notice prints as one unnumbered line, its paragraphs joined by a space. Each paragraph is read
+    // under its own id, so a citation or reference in a later paragraph is keyed to the paragraph it stands in.
+    if (definition?.family === 'notice' && sectionId === 'notice_subject') {
+      revision.paragraphs.forEach((paragraph, at) => {
+        if (!hasVisibleText(paragraph.text)) return;
+        out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${noticeSubjectTextFor(paragraph.text)}`,
+          sectionId, itemId: paragraph.id, checked: true });
+      });
+      continue;
+    }
+    let printedAt = 0;
+    revision.paragraphs.forEach((paragraph) => {
       if (!paragraphPrints(paragraph)) return;
-      out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
+      printedAt += 1;
+      // The place names the number the paragraph prints as, which skips a paragraph the builder leaves out.
+      const label = labelsByParagraph === null ? paragraphLabelsHere.get(paragraph.id) : labelsByParagraph.get(paragraph);
+      // Where no label is printed (no template, or a template with no numbering rule for this section), the
+      // paragraph's visible position still names its place.
+      const placed = label ?? String(printedAt);
+      const title = titleOf(document, sectionId);
+      const place = `${title}, paragraph ${placed}`;
+      out.push({ place, section: title, text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
   }
@@ -642,7 +707,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       if (row.kind !== 'answer') continue;
       const value = docAnswerOf(m.docAnswers, row.question);
       if (typeof value === 'string' && hasVisibleText(value)) {
-        out.push({ place: 'Table of particulars', section: 'Table of particulars', text: value,
+        out.push({ place: 'Table of particulars', section: 'Table of particulars', text: suitCourtAnswerText(value),
           sectionId: 'answers_table', itemId: row.question, checked: false });
       }
     }

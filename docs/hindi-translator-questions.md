@@ -9,6 +9,15 @@ left in it. Nothing here changes the stored templates or an English draft.
 
 | English term | Where it prints | Hindi the app already has for it on screen (if any) | Confirmed Hindi word |
 | --- | --- | --- | --- |
+| LEGAL NOTICE | Notice title heading | विधिक नोटिस — printed on a Hindi paper, translator: check | |
+| Subject: | Notice subject line | विषय: — printed on a Hindi paper, translator: check | |
+| MEMO OF APPEAL | Appeal title heading | अपील का ज्ञापन — printed on a Hindi paper, translator: check | |
+| COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |
+| Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |
+| Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |
+| Early hearing application | Early hearing application document title | शीघ्र सुनवाई आवेदन — printed on a Hindi paper, translator: check | |
+| Amendment application | Amendment application document title | संशोधन आवेदन — printed on a Hindi paper, translator: check | |
+| Substitution application | Substitution application document title | प्रतिस्थापन आवेदन — printed on a Hindi paper, translator: check | |
 | INDEX | Index page heading | none | |
 | Sl. No. | Index table, first column heading | none | |
 | Particulars | Index table, description column heading | none | |
@@ -23,18 +32,19 @@ left in it. Nothing here changes the stored templates or an English draft.
 | In re: | Stay title, line above the case number | none | |
 | APPLICATION FOR INTERIM RELIEF | Stay application section heading | none for this heading; the screen card of the section says Application for stay — स्थगन के लिए आवेदन, which means stay and is not used here | |
 | Application for temporary injunction | Injunction application document title heading | अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction) — screen text with English in brackets, so it stays English on paper | |
-| Application for substitution and for setting aside abatement | Substitution application title heading when the setting-aside-abatement answer is yes | प्रतिस्थापन और अभिहिति (abatement) को अपास्त करने का आवेदन (Application for substitution and for setting aside abatement) — screen text with English in brackets, so it stays English on paper | |
+| Application for substitution and for setting aside abatement | Substitution application title heading when the setting-aside-abatement answer is yes | प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन — printed on a Hindi paper, translator: check | |
 | Plaintiff | Suit-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | |
 | Defendant | Opposite-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | |
 | Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | |
 | Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | |
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | |
+| Revisionist | Moving-side party label in the cause title and memo of parties of a revision | पुनरीक्षणकर्ता — translator: check | |
 | Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | |
 | Sender | Notice: party label of the side that sends the notice | none | |
 | Addressee | Notice: party label of the side that receives the notice | none | |
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | |
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |
-| Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन (Interim relief application) — choose अंतरिम राहत आवेदन or अंतरिम राहत हेतु आवेदन | |
+| Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन — printed on a Hindi paper, translator: check | |
 | Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |
 | Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |
 | Bail application | Bail application document title heading | ज़मानत आवेदन (Bail application), screen text with English in brackets | |

@@ -107,15 +107,28 @@ describe('a document type other than version 1 comes from its definition', () =>
       const asksForIndex = resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index')
       const index = asksForIndex && templateHasIndex() ? ['index'] : []
       // Nothing sworn is held yet, so no verification prints, and the file says so.
-      const laid = [...index, ...resolveSlots(definition)
-        .flatMap((slot) => (slot.kind === 'part' && slot.component !== 'index' && slot.part !== 'verification_block' ? [slot.part] : []))]
+      const slotParts: (string | null)[] = resolveSlots(definition)
+        .flatMap((slot) => (slot.kind === 'part' && slot.component !== 'index' && slot.part !== 'verification_block' ? [slot.part] : []))
+      // A type that prints its own title in the body (titleHeading) prints it as a heading section of its own, with no
+      // part: after the cause title, or first where the type has none.
+      if (definition.titleHeading === true) {
+        const causeAt = slotParts.indexOf('cause_title')
+        slotParts.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, null)
+      }
+      const laid = [...index, ...slotParts]
       // The three opening parts take the places this draft asks for: the paper's own default until a draft says
       // otherwise (582ebb0). Only the places those parts already hold are written over, as the build does.
       const parts = [...laid]
       const at = laid.map((part, i) => (PAPER_ORDER_KEYS.includes(part as PaperOrderKey) ? i : -1)).filter((i) => i >= 0)
       const ranked = at.map((i) => laid[i] as PaperOrderKey)
         .sort((a, b) => DEFAULT_PAPER_ORDER.indexOf(a) - DEFAULT_PAPER_ORDER.indexOf(b))
-      at.forEach((slot, i) => { parts[slot] = ranked[i] as string })
+      at.forEach((slot, i) => { parts[slot] = ranked[i] ?? null })
+      // The title heading stands directly after the cause title and moves with it wherever the cause title lands.
+      const titleAt = parts.indexOf(null)
+      if (titleAt >= 0) {
+        parts.splice(titleAt, 1)
+        parts.splice(parts.indexOf('cause_title') + 1, 0, null)
+      }
       expect(doc.sections.map((s) => s.part)).toEqual(parts)
       // Each required section is named once, in layout order, and nothing else is missing.
       const missing = doc.warnings.filter((w) => w.code === 'section_missing').map((w) => w.detail)

@@ -54,7 +54,7 @@ describe('a receipt by the notice’s last day stands for its date', () => {
     expect(stepRow(en('cheque.step.pay'))).not.toHaveTextContent(en('cheque.status.held_missing'));
     expect(stepRow(en('cheque.step.pay'))).toHaveTextContent(words('2026-12-25'));
     expect(stepRow(en('cheque.step.complaint_from'))).toHaveTextContent(words('2026-12-26'));
-    expect(stepRow(en('cheque.step.complaint_by'))).toHaveTextContent(words('2027-01-26'));
+    expect(stepRow(en('cheque.step.complaint_by'))).toHaveTextContent(words('2027-01-25'));
   });
 });
 
@@ -74,6 +74,43 @@ describe('advice that can no longer be followed, or is not certain', () => {
     const row = stepRow(en('cheque.step.complaint_from'));
     expect(row).not.toHaveTextContent(en('cheque.status.from'));
     expect(row).toHaveTextContent(en('cheque.status.from_disputed'));
+  });
+});
+
+describe('dates that contradict each other', () => {
+  it('says the received date is before the notice date, and does not call the complaint lost', () => {
+    renderBox({ values: { bank_information_date: '2026-10-01', notice_date: '2026-10-20',
+      notice_received_date: '2026-10-15' } });
+    const message = en('cheque.problem.before_earlier_step', {
+      field: en('cheque.field.notice_received_date'), than: en('cheque.field.notice_date'),
+    });
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/lost/i);
+  });
+
+  it('says the return date is before the notice date, and does not call the complaint lost', () => {
+    renderBox({ values: { bank_information_date: '2026-10-01', notice_date: '2026-10-20',
+      notice_return_date: '2026-10-15' } });
+    const message = en('cheque.problem.before_earlier_step', {
+      field: en('cheque.field.notice_return_date'), than: en('cheque.field.notice_date'),
+    });
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/lost/i);
+  });
+
+  it('says the notice date is before the bank information date, and does not call the complaint lost', () => {
+    renderBox({ values: { bank_information_date: '2026-10-01', notice_date: '2026-09-30' } });
+    const message = en('cheque.problem.before_earlier_step', {
+      field: en('cheque.field.notice_date'), than: en('cheque.field.bank_information_date'),
+    });
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/lost/i);
+  });
+
+  it('says the notice was sent after its last day when more than 30 days follow the information, and does not call the complaint lost', () => {
+    renderBox({ values: { bank_information_date: '2026-10-01', notice_date: '2026-11-05' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('after its last day');
+    expect(document.body.textContent).not.toMatch(/lost/i);
   });
 });
 

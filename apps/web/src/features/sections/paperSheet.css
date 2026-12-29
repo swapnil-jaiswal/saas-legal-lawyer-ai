@@ -529,6 +529,7 @@
 
   .paper-sheet__outline,
   .paper-sheet__bar,
+  .paper-sheet__label,
   .paper-sheet-layout .fold,
   .paper-sheet__edit,
   .paper-sheet__para-row--editing button,
@@ -582,9 +583,10 @@
 
   /* The reading view on paper is the paper alone: whatever stands beside it (the header with its stage tabs, notices,
      Compare, Questions, Continue) is left out, while the first-draft note still prints with the sheet (theme.css) and
-     an alert still prints, even inside a plain wrapper div. The paper stays in the page while another stage is open,
-     so a paper inside a hidden panel does not count: that stage prints its own words. */
-  :is(main, main *):has(.paper-sheet:not([hidden] *)) > :not(:has(.paper-sheet), .paper-sheet, [role='alert'], :has([role='alert']), .first-draft-note) {
+     an alert still prints, even inside a plain wrapper div. A reading result beside the paper also stays (the
+     reading-result rule below decides which of the two prints). The paper stays in the page while another stage is
+     open, so a paper inside a hidden panel does not count: that stage prints its own words. */
+  :is(main, main *):has(.paper-sheet:not([hidden] *)) > :not(:has(.paper-sheet), .paper-sheet, [role='alert'], :has([role='alert']), .first-draft-note, :has(.reading-result:not([hidden] *)), .reading-result:not([hidden] *)) {
     display: none !important;
   }
 
@@ -597,5 +599,46 @@
   /* The reading of an uploaded paper: its result prints without the stage tabs, More and the result's buttons. */
   main:has(.reading-result:not([hidden] *)) :is(.draft-header .stage-stepper, .draft-header__more, .reading-result button) {
     display: none !important;
+  }
+
+  /* A reading result open in the Brief step prints alone inside its own step or fold: whatever stands beside it there
+     (the step's boxes, headings, the Back and Continue row) is left out, and so is the follow-up question box inside
+     it. A fold prints only where it holds the reading result; a tablet's other open Brief fold is restored below.
+     An alert still prints, even inside a plain wrapper div. */
+  :is(main, main *):has(.reading-result:not([hidden] *)) > :not(:has(.reading-result:not([hidden] *)), .reading-result, .fold:has(.reading-result:not([hidden] *)), [role='alert'], :has([role='alert'])) {
+    display: none !important;
+  }
+
+  /* Nothing that can be pressed or typed in prints inside a fold kept beside a reading result: its body controls
+     stay off paper and its fold-head toggle keeps no face on paper while its child words (the title) still print. */
+  main:has(.reading-result:not([hidden] *)) :is(.fold, .fold *) :is(button:not(.fold__button), select, input, textarea, a[href]) {
+    display: none !important;
+  }
+
+  /* Its fold-head toggle keeps no box or face on paper, while its child words (the title) still print. */
+  main:has(.reading-result:not([hidden] *)) .fold .fold__button {
+    visibility: hidden !important;
+  }
+
+  main:has(.reading-result:not([hidden] *)) .fold .fold__button > * {
+    visibility: visible !important;
+  }
+
+  /* Of a wrapper kept for the alert inside it, the alert alone prints: no button, note or panel beside it. */
+  :is(main, main *):has(.reading-result:not([hidden] *)) > :has([role='alert']):not(:has(.reading-result:not([hidden] *)), .reading-result, .fold)
+    :not([role='alert'], [role='alert'] *, :has([role='alert'])) {
+    display: none !important;
+  }
+
+  main:has(.reading-result:not([hidden] *)) .reading-result > section[aria-labelledby$='-ask-heading'] {
+    display: none !important;
+  }
+}
+
+/* A tablet stacks every Brief fold open: when a reading result prints there, the other open folds keep their words
+   (their buttons and fields stay off paper). */
+@media print and (min-width: 640px) {
+  :is(main, main *):has(.reading-result:not([hidden] *)) > .fold:has(> .fold__body:not([hidden])) {
+    display: block !important;
   }
 }

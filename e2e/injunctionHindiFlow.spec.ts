@@ -131,7 +131,9 @@ const answerQuestionsHi = async (
 ): Promise<void> => {
   const panel = await openQuestionsHi(page);
   if (values.court !== undefined) {
-    const court = panel.getByLabel(questionHi('court'), { exact: true });
+    // A court that is not in the list is typed in its own line, and prints as typed.
+    await panel.getByLabel(questionHi('court'), { exact: true }).selectOption('__other__');
+    const court = panel.getByLabel(translate('hi', 'doctype.court.other'), { exact: true });
     await court.fill(values.court);
     await expect(court).toHaveValue(values.court);
   }
@@ -153,7 +155,7 @@ const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respon
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await page.getByLabel(hi('stagesix_parties.choose_role')).last()
-    .selectOption({ label: hi(`parties.role.${role}`) });
+    .selectOption(role);
   await page.getByLabel(hi('parties.register.name'), { exact: true }).last().fill(name);
   await dialog.getByRole('button', { name: hi('stagesix_parties.close') }).click();
   await expect(dialog).toBeHidden();

@@ -85,7 +85,8 @@ describe('questions of a document type', () => {
     expect(screen.getByLabelText(hi('doctype.question.sender_label'))).toBeTruthy();
     expect(englishLeft(container, [hi('doctype.questions_heading'), hi('doctype.question.filed_under'),
       hi('doctype.question.sender_label'), hi('doctype.question.notice_mode'), hi('doctype.question.notice_address'),
-      hi('doctype.guidance.notice_tpa_106.sender_label'), 'Sender'])).toEqual([]);
+      hi('doctype.guidance.notice_tpa_106.sender_label'), hi('doctype.guidance.notice_tpa_106.notice_mode'),
+      'Sender'])).toEqual([]);
     unmount();
   });
 

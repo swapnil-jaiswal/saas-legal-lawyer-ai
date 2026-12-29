@@ -46,7 +46,7 @@ describe('createDraft with a starting body', () => {
 
   it('adds the language, the numerals, the template and the page values of the form', async () => {
     const { written } = await make({ startBody: START, docType: 'petition', draftLanguage: 'hi', draftNumerals: 'devanagari', templateId: 'delhi-hc' });
-    expect(written.body).toEqual({ ...START, docTypeId: 'petition', templateId: 'delhi-hc', draftLanguage: 'hi', draftNumerals: 'devanagari' });
+    expect(written.body).toEqual({ ...START, docTypeId: 'petition', templateId: 'delhi-hc', draftLanguage: 'hi', draftNumerals: 'devanagari', groundsNumbering: 'roman' });
   });
 
   it('keeps no type, template, language or numerals that only the starting body holds', async () => {

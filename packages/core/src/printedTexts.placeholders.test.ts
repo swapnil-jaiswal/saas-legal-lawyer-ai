@@ -120,4 +120,20 @@ describe('placeholder forms in the builder and the checks', () => {
     expect(item(gate(m), 'placeholder_left')?.status).toBe('block')
     expect(Date.now() - started).toBeLessThan(2000)
   })
+
+  it('does not count a paragraph or a printOnlyWithText section that holds only leftover marks', () => {
+    const twoParagraphs: SectionDraft = {
+      sectionId: 'stay_affidavit', status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [
+          { id: 'a1', text: 'The deponent states the facts.', factIds: [], basis: 'records' },
+          { id: 'a2', text: '}}', factIds: [], basis: 'records' },
+        ] }],
+    }
+    const m = matter({ sections: { stay_affidavit: twoParagraphs, brief_facts: sec('brief_facts', '[[]]') } })
+    const stay = printedTexts(m, 'stay', tpl())
+    expect(stay.some((one) => one.itemId === 'a1')).toBe(true)
+    expect(stay.some((one) => one.itemId === 'a2')).toBe(false)
+    expect(printedTexts(m, 'injunction_application', tpl()).some((one) => one.sectionId === 'brief_facts')).toBe(false)
+  })
 })

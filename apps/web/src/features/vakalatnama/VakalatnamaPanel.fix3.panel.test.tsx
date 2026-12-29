@@ -156,6 +156,8 @@ it('says a party in the document’s own word, in the screen language', () => {
   render(<UiLangProvider value="hi"><VakalatnamaPanel t={(key, params) => translate('hi', key, params)} matter={appeal} core={core}
     onFields={onFields} save={save} onClose={onClose} /></UiLangProvider>);
   expect(screen.getByText(`(${hindiPartyLabel('Appellant')})`)).toBeTruthy();
+  expect(screen.getByText('(प्रतिवादी)')).toBeTruthy();
+  expect(screen.queryByText('(प्रत्यर्थी)')).toBeNull();
 });
 
 // Decision: Applicant and Opposite party have Hindi words in the catalogue, from the vakalatnama's own pair.

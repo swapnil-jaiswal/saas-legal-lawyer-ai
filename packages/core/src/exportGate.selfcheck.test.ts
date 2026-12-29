@@ -7,7 +7,8 @@ import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import { selfCheckPlace } from './selfCheck'
 
 const AT = '2099-01-01T00:00:00Z'
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+  numbering: { grounds: { group: 'grounds', style: 'arabic' } } } as unknown as CourtTemplateV1
 // Assembled from parts, so no citation-shaped text is committed to this public repository.
 const CITE = ['(2031)', '4', 'ZQX', '912'].join(' ')
 const OTHER = ['(2032)', '9', 'ZQX', '13'].join(' ')

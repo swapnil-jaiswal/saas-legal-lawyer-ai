@@ -10,7 +10,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, S
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
-import { affidavitVerificationClauseOf, revisionInForce } from './sections';
+import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -22,10 +22,13 @@ import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
-import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
+import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints } from './paragraphPrints';
+import { showsText } from './printedText';
+import { realParties } from './hiddenWords';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -266,6 +269,38 @@ export const printsDeponentName = (definition: DocTypeDefinition): boolean => re
   (slot) => slot.kind === 'model'
     && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
 
+// The template line that closes a drafted model section when it prints: the line SECTION_LINES names, shared by the
+// builder and printsDeponentSignature so the gate and the file read one rule.
+const modelClosingLine = (sectionId: SectionId): StandardPartId | undefined => SECTION_LINES[sectionId]?.close;
+
+// The template line that closes a part carrying a section: none when the part carries no section, and none for an
+// unsworn verification, which is the party's own and nobody signs it as a deponent. Shared with printsDeponentSignature.
+const partClosingLine = (definition: DocTypeDefinition, sectionId: SectionId | null): StandardPartId | undefined => {
+  if (sectionId === null) return undefined;
+  if (sectionId === 'verification' && definition.sections.find((s) => s.key === sectionId)?.sworn !== true) {
+    return undefined;
+  }
+  return SECTION_LINES[sectionId]?.close;
+};
+
+// The line a verification block prints under the clause of the sworn affidavit it closes (`closes`, no section of its
+// own): the deponent's signature. Shared with printsDeponentSignature.
+const verificationBlockClosingLine = (closes: SectionKey | undefined): StandardPartId | undefined =>
+  closes === undefined ? undefined : 'deponent_signature';
+
+// True when the layout of a document type prints a deponent's signature line, read from the same closing lines the
+// builder prints: a model section or a part carrying a section that closes with the deponent's signature (an
+// affidavit, or a sworn verification), or a verification block closing a sworn affidavit of its own. A paper with no
+// such place, an appeal or a notice, never reads the capacity a deponent signs in.
+export const printsDeponentSignature = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some((slot) => {
+  if (slot.kind === 'model') return modelClosingLine(slot.section) === 'deponent_signature';
+  if (slot.kind !== 'part') return false;
+  if (slot.part === 'verification_block' && slot.sectionId === null) {
+    return verificationBlockClosingLine(slot.closes) === 'deponent_signature';
+  }
+  return partClosingLine(definition, slot.sectionId) === 'deponent_signature';
+});
+
 export const printsCauseTitle = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
   (slot) => slot.kind === 'part'
     && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
@@ -326,6 +361,40 @@ export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: Matter
     : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
 };
 
+// The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title
+// numbers the named respondents (from 1 within the side). The number is left as the app's blank when the register
+// does not settle which respondent it is: nobody named, more than one named and none matching the deponent.
+export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
+  const make = (num: string): string => printLanguageOf(m) === 'hi'
+    // translator: check
+    ? `प्रतिवादी संख्या ${num} की ओर से प्रति शपथपत्र`
+    : `COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`;
+  // The same register rules as the cause title: a party whose role is not chosen yet is no party, and the named
+  // respondents are numbered first, then the named proforma respondents continuing their numbers.
+  const register = realParties(Array.isArray(m.parties) ? m.parties : []).filter((p) => p.roleChosen !== false);
+  const named = (role: 'respondent' | 'proforma_respondent') => register
+    .filter((p) => p.role === role && typeof p.name === 'string' && p.name.trim() !== '')
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const otherSide = [...named('respondent'), ...named('proforma_respondent')];
+  if (otherSide.length === 0) return make(BLANK_DETAIL);
+  const deponent = typeof m.caseDetails?.deponent === 'string' ? m.caseDetails.deponent.trim().toLowerCase() : '';
+  if (deponent !== '') {
+    const at = otherSide.findIndex((p) => p.name.trim().toLowerCase() === deponent);
+    if (at >= 0) return make(String(at + 1));
+  }
+  if (otherSide.length === 1) return make('1');
+  return make(BLANK_DETAIL);
+};
+
+/** The word before a notice's subject line: Hindi on a Hindi draft, English otherwise. */
+export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
+  // translator: check
+  printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
+
+/** The subject words with a typed leading Subject: or विषय: dropped, so the printed label is the only one. */
+const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
+export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
+
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -349,13 +418,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // is ever invented here. The gate reads the same answer and blocks until it is filled in.
   const filedUnderAsked = asksFiledUnder(definition);
   const filedUnderMust = filedUnderRequired(definition);
+  const filedUnderBlank = asksFiledUnder(definition) && filedUnderHasBlank(m, definition);
   const filedUnder = filedUnderAnswer(m, definition);
   // A required answer left empty still prints the app's blank and warns (the gate blocks it); a stay application's
-  // optional answer left empty prints no UNDER line at all (lawyer, 21 Dec).
-  if (filedUnderAsked && filedUnder === '' && filedUnderMust) {
+  // optional answer left empty prints no UNDER line at all (lawyer, 21 Dec). A provision holding a blank to fill in
+  // blocks the download and prints the blank line with a warning, never vanishing from the paper.
+  if (filedUnderAsked && filedUnder === '' && (filedUnderMust || filedUnderBlank)) {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
-  const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
+  const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust || filedUnderBlank)
     // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
     // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
     ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, '')}` : undefined;
@@ -494,6 +565,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // marks the template asks for, such as "1." or "(a)".
   const printedLabel = (sectionId: SectionId, label: string | undefined): string | null => {
     if (label === undefined) return null;
+    // A new writ petition's grounds print in parentheses; a draft begun before that rule keeps the template marks.
+    if (petitionGroundsRoman(m, i.document, sectionId)) return `(${label})`;
     const rule = t.numbering[sectionId];
     return rule === undefined ? label : `${rule.prefix}${label}${rule.suffix}`;
   };
@@ -502,7 +575,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
       let text = referenced(p.text, p.id);
-      if (!hasVisibleText(text)) continue;
+      if (!showsText(text)) continue;
       // The opening words of a pleading are a lead-in line above paragraph 1, not part of it. An old draft whose first
       // paragraph begins with them prints right without the stored text being changed: the line is set above the
       // paragraph, unnumbered, and keeps with it.
@@ -537,6 +610,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // text never arrives with no heading above it. A section that is meant to have no heading says so in data: an empty
   // title in the template.
   const headingTitle = (sectionId: SectionId): string | null => {
+    // A notice prints "LEGAL NOTICE" at the top, its subject as one line "Subject: ...", and no heading above its body.
+    if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
+    // A title variant prints as the title heading in the place of the first section's own heading: the generic
+    // section heading is left out so the paper does not name the application twice (a type with an answers table
+    // between the title and the section keeps its section heading).
+    if (definition.titleHeading === true && definition.answersTable === undefined
+      && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
+      return null;
+    }
     // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
@@ -563,6 +645,18 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
+    // The subject of a notice is one line, unnumbered and without a heading: "Subject: <the advocate's words>".
+    if (definition.family === 'notice' && sectionId === 'notice_subject') {
+      const texts = revision.paragraphs.map((p) => noticeSubjectTextFor(referenced(p.text, p.id))).filter(hasVisibleText);
+      if (texts.length > 0) {
+        blocks.push({
+          kind: 'paragraph', id: i.newId(), label: null,
+          runs: [runFor(`${noticeSubjectLabelFor(m)} ${texts.join(' ')}`, null, sectionId)],
+          align: t.body.alignment, keepWithNext: false, bookmark: claimBookmark(`${sectionId}_line`),
+        });
+      }
+      return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
+    }
     const drafted = draftedParagraphs(sectionId, revision);
     // The template's own lines are set around the advocate's text, and only where there is text: a section with no
     // paragraph prints nothing, so an opening line under an empty heading never appears.
@@ -573,8 +667,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       else blocks.push(...partBlocks(lines.lead));
     }
     blocks.push(...drafted);
-    if (drafted.length > 0 && lines?.close !== undefined) {
-      blocks.push(...partBlocks(lines.close));
+    const close = modelClosingLine(sectionId);
+    if (drafted.length > 0 && close !== undefined) {
+      blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, drafted[drafted.length - 1]);
     }
     return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
@@ -607,10 +702,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
-    // Any document type whose verification is sworn closes it with the deponent's signature line; an unsworn
-    // verification is the party's own and nobody signs it as a deponent.
-    const close = sectionId === null || (sectionId === 'verification' && sectionDefs.get(sectionId)?.sworn !== true)
-      ? undefined : SECTION_LINES[sectionId]?.close;
+    const close = partClosingLine(definition, sectionId);
     if (draftedCount > 0 && close !== undefined) {
       blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, lastDrafted);
@@ -753,7 +845,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const answerText = (key: string): string => {
       const value = docAnswerOf(m.docAnswers, key);
       if (typeof value === 'boolean') return yesNoWord(value);
-      return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
+      return hasVisibleText(value) ? suitCourtAnswerText((value as string).trim()) : BLANK_DETAIL;
     };
     const labelText = (row: { label: string; labelHi: string }): string =>
       applyNumeralScript(hindiDraft ? row.labelHi : row.label, numerals);
@@ -793,7 +885,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       blocks.splice(0, 0, ...head, drafted);
     }
     // The signature follows the clause and the template's own lines, as it does in the petition's verification.
-    blocks.push(...partBlocks('deponent_signature'));
+    const close = verificationBlockClosingLine(affidavitKey);
+    if (close !== undefined) blocks.push(...partBlocks(close));
     keepSignatureTogether(blocks, drafted);
     return { id: i.newId(), sectionId: null, part: 'verification_block', startOnNewPage: false, blocks };
   };
@@ -877,11 +970,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const appealParticularsSection = (): DocSection | null => {
     const view = appealParticularsView(definition.id, m.fieldValues)
     if (view.lines.length === 0) return null
-    const blocks: DocBlock[] = view.lines.map((line) => ({
+    const labelOf = (row: { key: string; label: string }): string => {
+      const label = hindiDraft ? (catalogueHindi(`doctype.field.${row.key}`) ?? row.label) : row.label
+      return applyNumeralScript(label, numerals)
+    }
+    const blocks: DocBlock[] = view.rows.filter((row) => row.value !== '').map((row) => ({
       kind: 'paragraph',
       id: i.newId(),
       label: null,
-      runs: [runFor(referencesOf(line.text).text, null, null)],
+      runs: [runFor(referencesOf(`${labelOf(row)}: ${row.value}`).text, null, null)],
       align: t.body.alignment,
       keepWithNext: false,
       bookmark: null,
@@ -903,9 +1000,18 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     const section = slotSection(slot);
     if (section !== null) body.push(section);
-    if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {
+    if (slot.kind === 'part' && slot.part === 'memo_of_parties') {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
+    }
+  }
+  // A counter affidavit names the respondent it is filed for above the oath, the opening line that names the deponent.
+  if (definition.id === 'counter_affidavit') {
+    const oathAt = body.findIndex((section) => section.part === 'affidavit_opening');
+    if (oathAt >= 0) {
+      const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
+        blocks: [heading(counterAffidavitHeadingFor(m), null, 'counter_affidavit_title')] };
+      body.splice(oathAt, 0, titleSection);
     }
   }
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
@@ -926,10 +1032,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (sections.some((section) => section.part === 'cause_title' || section.part === 'stay_title')) return [...sections];
     const first = sections[0];
     if (first === undefined) return [...sections];
+    // The opening block stays together: the UNDER line under the title keeps with the subject line below it.
     const line: DocParagraph = {
       kind: 'paragraph', id: i.newId(), label: null,
       runs: [runFor(underLine, null, null)],
-      align: 'center', keepWithNext: false, bookmark: null,
+      align: 'center', keepWithNext: true, bookmark: null,
     };
     const blocks = [...first.blocks];
     const headingAt = blocks.findIndex((block) => block.kind === 'heading');

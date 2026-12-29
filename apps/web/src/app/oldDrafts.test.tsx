@@ -391,7 +391,7 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(withoutUnder).toEqual(mainText['old-notice']!.lines);
     // It is printed directly below the opening heading, centred.
     const at = lines.indexOf(under[0]!);
-    expect(lines[at - 1]).toBe('notice_subject|heading|Subject of the notice');
+    expect(lines[at - 1]).toBe('|heading|LEGAL NOTICE');
     expect(doc.warnings).toContainEqual({ code: 'placeholder_missing', detail: 'filed_under' });
   });
 

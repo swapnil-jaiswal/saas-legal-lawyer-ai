@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS } from './doctypes'
+import { COURT_TEMPLATE_DATA } from './templateData'
 import type { ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, SectionDraft } from './matter'
@@ -12,6 +13,11 @@ const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Mad
 const draft = (sectionId: string, text: string): SectionDraft => ({ sectionId, status: 'approved', currentRev: 1,
   staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
     paragraphs: [{ id: `${sectionId}-p`, text, factIds: [], basis: 'records' }] }] }) as SectionDraft
+const multiDraft = (sectionId: string, paragraphs: readonly { id: string; text: string }[]): SectionDraft =>
+  ({ sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+      paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [], basis: 'records' })) }] }) as SectionDraft
+const courtTemplate = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const matter = (sections: Record<string, SectionDraft>): MatterBodyV1 => ({ kind: 'matter', version: 1, entryMode: 'full_form',
   impugnedOrder: null, bareFacts: '', reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [],
   chronology: [], annexures: [], interview: [], sections, questions: [], earlierProceedingRefs: [], authorities: [],
@@ -71,6 +77,46 @@ describe('an affidavit with text and an empty verification blocks the download',
       detail: [`${title('evidence_affidavit')}: Verification is empty`] })
     expect(g.canExport).toBe(false)
     expect(g.blockedBy).toContain('verification_missing')
+  })
+})
+
+describe('a paragraph holding only leftover placeholder marks is skipped like an empty one', () => {
+  it.each(['}}', '[[]]'])('stay: a closing verification over a %j-only paragraph passes', (mark) => {
+    const g = gate('stay', {
+      stay_affidavit: multiDraft('stay_affidavit', [
+        { id: 'a1', text: 'The deponent states the facts.' },
+        { id: 'a2', text: mark },
+      ]),
+    }, courtTemplate())
+    expect(item(g)?.status).toBe('pass')
+    expect(g.blockedBy).not.toContain('verification_missing')
+  })
+
+  it.each(['}}', '[[]]'])('injunction_application: a closing verification over a %j-only paragraph passes', (mark) => {
+    const g = gate('injunction_application', {
+      application_affidavit: multiDraft('application_affidavit', [
+        { id: 'a1', text: 'The deponent states the facts.' },
+        { id: 'a2', text: mark },
+      ]),
+    }, courtTemplate())
+    expect(item(g)?.status).toBe('pass')
+    expect(g.blockedBy).not.toContain('verification_missing')
+  })
+
+  it.each(['}}', '[[]]'])('a reference to a %j-only paragraph is a missing reference that blocks', (mark) => {
+    const g = gate('stay', {
+      stay_application: multiDraft('stay_application', [
+        { id: 's1', text: 'See {{para:a2}}.' },
+        { id: 's2', text: 'More.' },
+      ]),
+      stay_affidavit: multiDraft('stay_affidavit', [
+        { id: 'a1', text: 'The deponent states the facts.' },
+        { id: 'a2', text: mark },
+      ]),
+    }, courtTemplate())
+    const refs = g.items.find((one) => one.id === 'refs_missing')
+    expect(refs?.status).toBe('block')
+    expect(g.blockedBy).toContain('refs_missing')
   })
 })
 

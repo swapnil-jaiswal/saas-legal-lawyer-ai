@@ -2,14 +2,15 @@
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
 import type {
-  Basis, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+  Basis, DocumentId, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
 } from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
 import type { CourtTemplate } from './template'
 import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromptMatterFn } from './signatures'
 import { V1_DEFINITIONS } from './doctypes/v1'
-import { docAnswerLines } from './docAnswers'
+import { docAnswerLines, provisionWithoutBlank } from './docAnswers'
+import { FILED_UNDER_KEY } from './filedUnder'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
@@ -52,6 +53,13 @@ const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
 const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSection =>
   ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
 
+// The label the filed-under question carries in every definition, for an older answer stored by its words.
+const FILED_UNDER_PROMPT_LABEL = 'Filed under (section, order or rule, and the Act)'
+
+// A provision holding a standalone underscore run ("Rule __") is no answer: never sent to the model.
+const holdsBlankProvision = (answer: string): boolean =>
+  answer.trim() !== '' && provisionWithoutBlank(answer) === ''
+
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
@@ -72,7 +80,10 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
         annexure: c.annexureId })),
     annexures: m.annexures.map((a) => ({ id: a.id, label: a.label, description: a.description })),
     // An answer marked "Not applicable" keeps its words on screen but is not sent: no paper prints it either.
-    interview: m.interview.map((i) => ({ key: i.key, answer: i.notApplicable ? '' : i.answer })),
+    // A provision still holding a blank token is no answer and is left out, like the same answer on the form.
+    interview: m.interview
+      .filter((i) => !(i.key === FILED_UNDER_KEY && !i.notApplicable && holdsBlankProvision(i.answer)))
+      .map((i) => ({ key: i.key, answer: i.notApplicable ? '' : i.answer })),
     // The stored date is ISO and carries no court date style; an empty string means the date is unknown.
     impugnedOrder: m.impugnedOrder
       ? { dateText: m.impugnedOrder.date ?? '', authority: m.impugnedOrder.authority, text: m.impugnedOrder.text }
@@ -80,6 +91,8 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     reliefSought: m.reliefSought,
     stay: { sought: m.stay.sought, interimRelief: m.stay.interimRelief },
     answers: m.questions.filter((q) => q.status === 'answered' && q.answer !== null)
+      .filter((q) => !((q.factKey === FILED_UNDER_KEY || q.text.trim() === FILED_UNDER_PROMPT_LABEL)
+        && holdsBlankProvision(q.answer ?? '')))
       .map((q) => ({ question: q.text, answer: q.answer ?? '' })),
   }
 }
@@ -276,6 +289,11 @@ const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): numbe
   return -1
 }
 
+// The grounds of a new writ petition are numbered (i), (ii), (iii); a draft begun before that rule keeps its letters
+// so no reference it already holds prints a wrong label. Other documents and sections are not touched.
+export const petitionGroundsRoman = (m: MatterBodyV1, document: DocumentId, sectionId: string): boolean =>
+  document === 'petition' && sectionId === 'grounds' && m.groundsNumbering === 'roman'
+
 // Numbering groups for one document, taken from the template alone. Sections the template does not number, or
 // that have no draft yet, take no part.
 export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate) => {
@@ -283,8 +301,9 @@ export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate
   const byGroup = new Map<string, NumberingGroup>()
   for (const spec of SECTION_CATALOGUE) {
     if (spec.document !== doc) continue
-    const rule = template.numbering[spec.id]
-    if (!rule) continue
+    const found = template.numbering[spec.id]
+    if (!found) continue
+    const rule = petitionGroundsRoman(m, doc, spec.id) ? { ...found, style: 'lower_roman' } : found
     const rev = currentRevision(m, spec.id)
     if (!rev || rev.paragraphs.length === 0) continue
     const all = rev.paragraphs.map((p) => ({ id: p.id, text: p.text }))

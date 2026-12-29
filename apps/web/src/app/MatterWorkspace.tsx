@@ -35,11 +35,11 @@ import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
-import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
+import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
-import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
+import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
@@ -229,15 +229,18 @@ import { applyNumeralScript } from '@arzi/core/devanagari';
 import { draftNumerals, languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
 import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat';
+import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import {
   effectivePageValues, readDraftPageSettings, setOwnPageValue, withDraftPageSettings,
 } from '@arzi/core/pageSets';
+import { standardPageValues } from '@arzi/core/pageSettings';
 import {
   defaultStayTitleLines, readStayTitleOverride, stayTitlePlaceholdersFor, withStayTitleOverride,
 } from '@arzi/core/stayTitle';
 import { DraftPagePanel } from '../features/pages/DraftPagePanel';
+import { MarginRangeContext } from '../features/pages/PageValuesForm';
 import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 
@@ -672,6 +675,16 @@ function StagePanel({ id, shown, children, foot }: { id: Stage; shown: boolean; 
  */
 const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
   gate.items.some((item) => item.id === 'citations' && item.status === 'warn' && item.detail.length > 0);
+
+// Two page values are the same when every field of the one is the field of the other. A paper choice is an object.
+const samePageValue = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => samePageValue(left[key], right[key]));
+};
 
 /**
  * The Export screen of a draft whose type is not a version 1 document. It is the same set of steps as the version 1
@@ -1536,13 +1549,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return null;
     }
   }, [matter.templateId]);
-  const draftPages = readDraftPageSettings(matter);
-  // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
-  // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
-  // Once the advocate folds or unfolds it, that stands until the draft is closed.
-  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
-  const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
-
   const onAddPartyFromPaste = useCallback((): void => {
     guard(() => {
       setStep('parties');
@@ -1683,6 +1689,33 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
   const savedMarginOverride = useMemo(() => marginsForDocument(savedMarginStore, document),
     [savedMarginStore, document]);
+  // The panel reads the page settings of the body; the per-document margins kept in DraftMeta are laid over them just
+  // before the file is built, so when they are set for the document shown the panel gets them as this draft's own
+  // margins too. Without them the panel sees the stored page settings alone.
+  const draftPages = readDraftPageSettings(matter);
+  const panelPages: DraftPageSettings | null = marginOverride === null
+    ? draftPages
+    : (() => {
+        const mm = overrideToMm(marginOverride);
+        const base: DraftPageSettings = draftPages ?? { kind: 'arzi-draft-page', version: 1, setId: null, setName: null,
+          fromSet: {}, own: {} };
+        return { ...base, own: { ...base.own, topMm: mm.topMm, bottomMm: mm.bottomMm, leftMm: mm.leftMm,
+          rightMm: mm.rightMm } };
+      })();
+  // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
+  // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
+  // Once the advocate folds or unfolds it, that stands until the draft is closed.
+  const panelAtStandard = useMemo(() => {
+    if (panelPages === null || pageStandard === null) return false;
+    const standardValues = standardPageValues(pageStandard, paperSize);
+    const shown = effectivePageValues(panelPages);
+    return PAGE_VALUE_KEYS.every((key) => samePageValue(shown[key] ?? standardValues[key], standardValues[key]));
+  }, [panelPages, pageStandard, paperSize]);
+  const panelOpenByDefault = pageLibrary.sets.length > 0 || (panelPages !== null && !panelAtStandard);
+  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(
+    () => (panelOpenByDefault ? true : null),
+  );
+  const pagePanelOpen = pagePanelChoice ?? panelOpenByDefault;
   // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
   // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
   // put the older stored margins back over the optimizer value the advocate just typed.
@@ -2369,12 +2402,59 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // every other matter change, and touches nothing else in it (decision 6). A named paper in the values is written to
   // DraftMeta as well, so the export panel's select shows the paper the file is on.
   const onDraftPageSettings = useCallback((next: DraftPageSettings | null): void => {
-    edit(withDraftPageSettings(matter, next));
+    if (marginOverride === null) {
+      edit(withDraftPageSettings(matter, next));
+    } else if (next === null) {
+      // Back to standard: the draft's own margins in DraftMeta are cleared with the body page settings, so the panel,
+      // the stored draft and the printed file all return to the standard values. The panel stays shown for the choice.
+      setPagePanelChoice(true);
+      writeMargins(null);
+      edit(withDraftPageSettings(matter, null));
+    } else {
+      // A margin edit while this document has DraftMeta margins updates that document's own override, so the panel,
+      // the saved draft and the file all use the typed value. A return to the set's values (no own margin left in the
+      // panel settings) clears the override so the set's or standard margins print again.
+      const values = effectivePageValues(next);
+      const standardMm = pageStandard === null ? null : standardPageValues(pageStandard, paperSize);
+      const marginKeys = ['topMm', 'bottomMm', 'leftMm', 'rightMm'] as const;
+      const hasOwnMargin = marginKeys.some((key) => Object.prototype.hasOwnProperty.call(next.own, key));
+      if (!hasOwnMargin) {
+        writeMargins(null);
+      } else {
+        const side = (key: typeof marginKeys[number]): number => {
+          const shown = values[key];
+          if (typeof shown === 'number') return mmToInches(shown);
+          // An emptied field means the standard value for that side, never the old DraftMeta override.
+          if (standardMm !== null) return mmToInches(standardMm[key]);
+          const fallback = { topMm: 'topIn', bottomMm: 'bottomIn', leftMm: 'leftIn', rightMm: 'rightIn' } as const;
+          return marginOverride[fallback[key]];
+        };
+        const wanted: MarginOverride = {
+          topIn: side('topMm'), bottomIn: side('bottomMm'), leftIn: side('leftMm'), rightIn: side('rightMm'),
+        };
+        const overrideKeys = ['topIn', 'bottomIn', 'leftIn', 'rightIn'] as const;
+        const wantedValid = overrideKeys.every((key) => marginRangeProblem(wanted[key]) === null);
+        if (wantedValid && (wanted.topIn !== marginOverride.topIn || wanted.bottomIn !== marginOverride.bottomIn
+          || wanted.leftIn !== marginOverride.leftIn || wanted.rightIn !== marginOverride.rightIn)) {
+          writeMargins(wanted);
+        }
+      }
+      // The body page settings are shared by the draft's documents, so the margin sides this document keeps in
+      // DraftMeta leave the body's own margins as they were: the other document keeps its values.
+      const bodyBefore = readDraftPageSettings(matter);
+      let bodyNext = next;
+      for (const key of marginKeys) {
+        bodyNext = setOwnPageValue(bodyNext, key, bodyBefore?.own[key]);
+      }
+      const hasOwnSettings = bodyNext.setId !== null || Object.keys(bodyNext.fromSet).length > 0
+        || Object.keys(bodyNext.own).length > 0;
+      edit(withDraftPageSettings(matter, hasOwnSettings ? bodyNext : null));
+    }
     const named = next === null ? undefined : effectivePageValues(next).paper;
     if (named === undefined || named.size === 'custom' || named.size === paperSize) return;
     setPaperSize(named.size);
     writePaperSize(named.size);
-  }, [edit, matter, paperSize, writePaperSize]);
+  }, [edit, matter, paperSize, writePaperSize, marginOverride, writeMargins, pageStandard]);
 
   // The stay application's title lines are edited for this draft only and stored with the matter body, the same
   // way page settings are; reset removes the key and the court default prints again.
@@ -3056,7 +3136,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       const cited = citedAt(paragraphs[index]?.text ?? '', quoteStart);
       const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
       const label = labels.get(paragraphId) ?? '';
-      const number = numberOfLabel(label, template.numbering[sectionId as SectionId]?.style);
+      const style = petitionGroundsRoman(matter, document, sectionId) ? 'lower_roman'
+        : template.numbering[sectionId as SectionId]?.style;
+      const number = numberOfLabel(label, style);
       back = { section: spec === undefined ? sectionId : titleInLang(t, spec.title),
         paragraph: number ?? (label === '' ? index + 1 : label),
         passageId: cited !== null && cited.authorityId === authorityId ? cited.passageId : null };
@@ -3067,7 +3149,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       authorities.open(authorityId);
       setCitationBack(back === null ? null : { authorityId, ...back, cite: `${paragraphId}:${String(quoteStart)}` });
     });
-  }, [matter.sections, labels, t, guard, setStage, authorities, template.numbering]);
+  }, [matter, document, labels, t, guard, setStage, authorities, template.numbering]);
   // Opened from a citation: once the judgment's text is in, its marked passage is brought into view when it has one.
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const viewerReady = authorities.viewer.status === 'ready';
@@ -3623,14 +3705,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('pages_draft.summary')}
           </button>
           {pagePanelOpen ? (
-            <DraftPagePanel
-              t={t}
-              settings={draftPages}
-              library={pageLibrary}
-              standard={pageStandard}
-              paperSize={paperSize}
-              onChange={onDraftPageSettings}
-            />
+            <MarginRangeContext.Provider value={marginOverride !== null}>
+              <DraftPagePanel
+                t={t}
+                settings={panelPages}
+                library={pageLibrary}
+                standard={pageStandard}
+                paperSize={paperSize}
+                onChange={onDraftPageSettings}
+              />
+            </MarginRangeContext.Provider>
           ) : null}
         </div>
       )}
@@ -4169,6 +4253,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         )}
         <MaskPreview
           preview={preview}
+          docType={matter.docTypeId ?? 'petition'}
           suggestedNotInRegister={suggestedNotInRegister}
           suggestedPlaces={suggestedPlaces}
           hiddenWords={hiddenWords}

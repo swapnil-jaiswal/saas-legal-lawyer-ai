@@ -12,6 +12,9 @@ const ROLE_ORDER: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_
 const TICKS: ReadonlySet<string> = new Set(['settle', 'money', 'witness'])
 // A document type a respondent files: its counsel appears for the respondents by default.
 const RESPONDENT_FILED: ReadonlySet<string> = new Set(['counter_affidavit', 'interim_order_application'])
+/** True when the paper is one a respondent files. */
+export const respondentFilesPaper = (docTypeId: string | undefined): boolean =>
+  docTypeId !== undefined && RESPONDENT_FILED.has(docTypeId)
 // The two sides as an advocate may word them in "counsel for". The side named first is the one appeared for.
 const RESPONDENT_COUNSEL = /respondent|opposite\s+part|defendant|non[\s-]*applicant|प्रतिवादी|प्रत्यर्थी|विपक्ष|अनावेदक/i
 const PETITIONER_COUNSEL = /petitioner|appellant|applicant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|आवेदक|वादी/i

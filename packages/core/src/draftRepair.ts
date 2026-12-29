@@ -35,6 +35,19 @@ const isExactCount = (count: unknown): count is number => Number.isSafeInteger(c
 
 const isDamagedMargins = (value: unknown): boolean => validateMarginOverride(value).length > 0
 
+// Fields the app fills in by itself, and the grounds choice beside them: a string under one of these is not the
+// advocate's typed words. Used only to tell whether a body holds real words beside its grounds flag.
+const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids|groundsNumbering|applicationSides)$|(Id|Ids|At)$/
+const APP_TREE = /^(caseLink|caseRegister|links|link|pageSettings)$/
+
+/** True when the body holds any typed words apart from the app's own fields, the grounds flag included. */
+export const bodyHasTypedWords = (value: unknown, field = ''): boolean => {
+  if (APP_TREE.test(field)) return false
+  if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== ''
+  if (typeof value !== 'object' || value === null) return false
+  return Object.entries(value).some(([key, inner]) => bodyHasTypedWords(inner, Array.isArray(value) ? field : key))
+}
+
 /** The stamp as this app's own instant text, when it reads as one; else null. */
 const readableStamp = (value: unknown): string | null => {
   if (isIsoDateTime(value)) return value
@@ -110,6 +123,15 @@ export const repairDraft = (draft: DraftRecord): DraftRecord => {
   if (meta.revision !== total) set('revision', total)
 
   const bodyMissing = input.body === undefined || input.body === null
-  if (!changed && !bodyMissing) return draft
-  return { ...input, meta: fixed, body: bodyMissing ? {} : input.body } as unknown as DraftRecord
+  let body = input.body
+  let bodyChanged = false
+  // A grounds choice set by the app is not words: on a body with no typed words it is dropped, so the flag never
+  // makes an empty body hold content on its own (a fresh petition body with nothing in it stays empty).
+  if (isPlainObject(body) && hasKey(body, 'groundsNumbering') && !bodyHasTypedWords(body)) {
+    const { groundsNumbering: _dropped, ...rest } = body
+    body = rest
+    bodyChanged = true
+  }
+  if (!changed && !bodyMissing && !bodyChanged) return draft
+  return { ...input, meta: fixed, body: bodyMissing ? {} : body } as unknown as DraftRecord
 }

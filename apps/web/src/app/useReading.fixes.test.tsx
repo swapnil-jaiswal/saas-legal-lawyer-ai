@@ -38,7 +38,7 @@ const answer = (task: string, points: unknown[], used = 0) => ({
 
 const GOOD = { heading: 'facts', text: '[[PARTY_1]] filed a suit for rent.', page: 1, quote: 'filed the suit for recovery of rent' }
 
-const fakeRelay = (answers: { status?: number; json: unknown }[], mes: MeResponse[]) => {
+const fakeRelay = (answers: { status?: number; json: unknown }[], mes: (MeResponse | null)[]) => {
   const posts: { url: string; body: string }[] = []
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -46,6 +46,8 @@ const fakeRelay = (answers: { status?: number; json: unknown }[], mes: MeRespons
     if (!url.endsWith('/v1/me')) posts.push({ url, body })
     if (url.endsWith('/v1/me')) {
       const next = mes.length > 1 ? mes.shift() : mes[0]
+      // A null stands for a meter that could not be read: the app keeps no count at all.
+      if (next === null) return new Response('{}', { status: 500 })
       return new Response(JSON.stringify(next ?? meWith(0)), { status: 200 })
     }
     const next = url.endsWith('/v1/reading') ? answers.shift() : undefined
@@ -243,6 +245,41 @@ describe('the month count across inputs of the same kind', () => {
       expect(monthUsedUp({ summaryReview: summary }), `${used}/${limit}`).toBe(expected)
     }
     expect(monthUsedUp({ summaryReview: null })).toBe(false)
+  })
+})
+
+describe('a refused follow-up question', () => {
+  const refusal = { status: 429, json: { error: { code: 'quota_exceeded', message: 'x' } } }
+  const askRefused = async (mes: (MeResponse | null)[]) => {
+    const relay = fakeRelay([{ json: answer('reading_summary', [GOOD]) }, refusal], mes)
+    const h = setup(relay)
+    act(() => h.result.current.reading.onToggle())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    act(() => h.result.current.reading.onRun({ doc: doc(), docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    act(() => h.result.current.reading.onAsk('What did the court order?', h.result.current.readings[0]?.id ?? ''))
+    await waitFor(() => expect(h.result.current.reading.fault).not.toBeNull())
+    return h.result.current.reading.fault
+  }
+
+  it('says the month words when the allowance state shows the month used up', async () => {
+    const fault = await askRefused([meWith(14), meWith(15)])
+    expect(fault?.code).toBe('quota_exceeded')
+    expect(fault?.keys.happened).toBe('relay_fault.reading.allowance.happened')
+    expect(fault?.keys.now).toBe('relay_fault.reading.allowance.now')
+  })
+
+  it('says the reading own follow-up words when the allowance state shows the month has room', async () => {
+    const fault = await askRefused([meWith(2)])
+    expect(fault?.keys.happened).toBe('relay_fault.reading.follow_up.happened')
+    expect(fault?.keys.now).toBe('relay_fault.reading.follow_up.now')
+  })
+
+  it('says what is true for both when the app holds no month count', async () => {
+    const fault = await askRefused([null])
+    expect(fault?.keys.happened).toBe('relay_fault.reading.follow_up_uncertain.happened')
+    expect(fault?.keys.now).toBe('relay_fault.reading.follow_up_uncertain.now')
   })
 })
 

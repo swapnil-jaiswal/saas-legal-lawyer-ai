@@ -170,6 +170,18 @@ export const relayFaultWords: UiCatalogue = {
     // translator: check
     hi: 'और प्रश्न पूछने के लिए दस्तावेज़ को नए सिरे से पढ़ें।',
   },
+  // A refused follow-up with no month count held by the app: the relay's quota_exceeded on a follow-up means either
+  // a spent month or this reading's used-up questions (ledgerDoc.ts), so the words say what is true for both.
+  'relay_fault.reading.follow_up_uncertain.happened': {
+    en: 'This follow-up question could not be asked: either this reading has used all its follow-up questions or the month\'s allowance is used up. The monthly allowance is shown on the first page.',
+    // translator: check
+    hi: 'यह आगे का प्रश्न पूछा नहीं जा सका: या तो इस दस्तावेज़ को पढ़ने के साथ पूछे जा सकने वाले सारे आगे के प्रश्न पूरे हो गए हैं, या इस महीने की सीमा पूरी हो गई है। मासिक सीमा पहले पेज पर दिखती है।',
+  },
+  'relay_fault.reading.follow_up_uncertain.now': {
+    en: 'Read the document again as a new reading to ask more questions of it, or wait for the month to begin again.',
+    // translator: check
+    hi: 'और प्रश्न पूछने के लिए दस्तावेज़ को नए सिरे से पढ़ें, या अगले महीने की शुरुआत का इंतज़ार करें।',
+  },
   'relay_fault.reading.spend.happened': {
     en: 'The app has reached its spending limit for this month, so this document was not read.',
     hi: 'ऐप इस महीने की खर्च सीमा तक पहुँच गया है, इसलिए यह दस्तावेज़ नहीं पढ़ा गया।',

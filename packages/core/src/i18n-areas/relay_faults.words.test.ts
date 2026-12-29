@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { UI_CATALOGUE, translate } from '../i18n'
 import { relayFault } from '../relayFaults'
+import { messageFor, messageIn } from '../messages'
 
 describe('relay fault words', () => {
   it('writes Press Try again after an answer that could not be used, without telling facts reading to shorten a section', () => {
@@ -64,5 +65,12 @@ describe('relay fault words', () => {
     expect(translate('en', section.keys.now)).toBe('Press Try again and send a shorter section.')
     expect(translate('hi', section.keys.happened)).toContain('छोटा भाग माँगें')
     expect(translate('hi', section.keys.now)).toBe('"फिर कोशिश करें" दबाएँ और छोटा भाग भेजें।')
+  })
+
+  it('the ik cap message says the month, the same words as the ik cap fault in both languages', () => {
+    expect(messageFor('ik_cap_reached')).toBe(translate('en', 'relay_fault.ik.cap.happened'))
+    expect(messageIn('hi', 'ik_cap_reached')).toBe(translate('hi', 'relay_fault.ik.cap.happened'))
+    expect(messageFor('ik_cap_reached')).not.toMatch(/today|tomorrow/i)
+    expect(messageIn('hi', 'ik_cap_reached')).not.toMatch(/आज|कल/)
   })
 })

@@ -426,16 +426,16 @@ describe('the court fee gate and the printed particulars', () => {
     }
   })
 
-  it('reads no appeal particulars when the template leaves out the memo of parties', () => {
+  it('prints and reads the appeal particulars when the template leaves out the memo of parties', () => {
     const tpl = template()
     tpl.components.memoOfParties = false
     const amount = 'Rs 5,000 See (2031) 4 ZQX 912 on this.'
     const m = matter({ fieldValues: { court_fee: amount } })
-    expect(builtText(build(m, 'first_appeal', tpl))).not.toContain(amount)
+    expect(builtText(build(m, 'first_appeal', tpl))).toContain(amount)
     const g = gateOf(m, 'first_appeal', report(), tpl)
     expect(gateItem(g, 'appeal_particulars')?.status).toBe('pass')
-    expect(g.blockedBy).not.toContain('citations')
-    // The court fee is still required before export even when the line is not printed.
+    expect(g.blockedBy).toContain('citations')
+    // The court fee is still required before export when it is missing.
     const missing = gateOf(matter({ fieldValues: {} }), 'first_appeal', report(), tpl)
     expect(gateItem(missing, 'appeal_particulars')?.status).toBe('block')
   })

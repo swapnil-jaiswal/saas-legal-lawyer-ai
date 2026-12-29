@@ -40,7 +40,7 @@ Nothing waits for that moment. A draft you need tonight is worth starting tonigh
 
 ## The research searches
 
-Searches on Indian Kanoon have their own allowance for the day. When it is used up the search says "Your research searches for today are used up. Try again tomorrow.".
+Searches on Indian Kanoon have their own allowance for the month. When it is used up the search says "You have used all the research searches your account allows this month.".
 
 The rest of the app still works. An authority you already added stays in the list and its passages stay marked while the tab is open.
 

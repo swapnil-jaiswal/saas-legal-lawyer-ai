@@ -1,10 +1,11 @@
 // The questions one document type asks on the "Questions about the case" step. A yes/no question is two radio
 // options; any other question is a text box. The questions that reuse a version 1 interview topic (interviewKey) are
 // asked by the interview itself and are not repeated here. Answers and their saving belong to the workspace.
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
-import { useT } from '../../i18n/language';
+import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
+import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
 export interface DocQuestionsPanelProps {
@@ -83,13 +84,17 @@ const clearButtonStyle: CSSProperties = {
 };
 
 const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
+const isCourt = (question: DocQuestion): boolean => question.kind === 'court';
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 
 export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
   const t = useT();
+  const lang = useUiLang();
   const prefix = useId();
   // The first choice (Yes) of each question, so clearing an answer puts the focus there.
   const firstChoices = useRef(new Map<string, HTMLInputElement>());
+  // Questions whose court choice is the free typed line before any text is saved for them.
+  const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
   const questions = definition.questions.filter((question) => question.interviewKey === null);
   if (questions.length === 0) return null;
 
@@ -157,6 +162,107 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                 <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
               )}
             </fieldset>
+          );
+        }
+        if (isCourt(question)) {
+          // The listed civil courts and their place or district and court number. A typed court line saved before
+          // this choice stays as it is in its own line, editable, and is stored unchanged.
+          const boxId = `${prefix}-${question.key}`;
+          const raw = typeof held === 'string' ? held : '';
+          const parsed = parseSuitCourtAnswer(raw);
+          const typed = raw.trim() !== '' && parsed === null ? raw : null;
+          const chosen = parsed?.court.en ?? '';
+          const number = parsed?.number ?? '';
+          const place = parsed?.place ?? '';
+          const OTHER = '__other__';
+          const otherOpen = typed !== null || otherCourts.has(question.key);
+          const selectValue = otherOpen ? OTHER : chosen;
+          const setOther = (open: boolean): void =>
+            setOtherCourts((held) => {
+              const next = new Set(held);
+              if (open) next.add(question.key);
+              else next.delete(question.key);
+              return next;
+            });
+          return (
+            <div key={question.key} style={fieldStyle}>
+              <label style={labelStyle} htmlFor={boxId}>
+                {label}
+              </label>
+              <select
+                id={boxId}
+                style={controlStyle}
+                value={selectValue}
+                onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+                  const picked = event.target.value;
+                  if (picked === OTHER) {
+                    setOther(true);
+                    if (chosen !== '') onChange(question.key, '');
+                    return;
+                  }
+                  setOther(false);
+                  if (picked === '') onChange(question.key, '');
+                  else onChange(question.key, formatSuitCourtAnswer(picked, number, place) || picked);
+                }}
+              >
+                <option value="">{t('doctype.court.choose')}</option>
+                {CIVIL_COURTS.map((court) => (
+                  <option key={court.id} value={court.en}>{lang === 'hi' ? court.hi : court.en}</option>
+                ))}
+                <option value={OTHER}>{t('doctype.court.other')}</option>
+              </select>
+              {otherOpen ? (
+                <>
+                  <label style={{ ...labelStyle, marginTop: 8 }} htmlFor={`${boxId}-other`}>
+                    {t('doctype.court.other')}
+                  </label>
+                  <input
+                    id={`${boxId}-other`}
+                    style={controlStyle}
+                    type="text"
+                    value={typed ?? ''}
+                    onChange={(event) => {
+                      setOther(true);
+                      onChange(question.key, event.target.value);
+                    }}
+                  />
+                </>
+              ) : null}
+              <label style={{ ...labelStyle, marginTop: 8 }} htmlFor={`${boxId}-place`}>
+                {t('doctype.court_place')}
+              </label>
+              <input
+                id={`${boxId}-place`}
+                style={controlStyle}
+                type="text"
+                value={place}
+                disabled={chosen === ''}
+                onChange={(event) => {
+                  if (chosen === '') return;
+                  onChange(question.key, formatSuitCourtAnswer(chosen, number, event.target.value));
+                }}
+              />
+              <label style={{ ...labelStyle, marginTop: 8 }} htmlFor={`${boxId}-number`}>
+                {t('doctype.court_number')}
+              </label>
+              <input
+                id={`${boxId}-number`}
+                style={controlStyle}
+                type="text"
+                value={number}
+                disabled={chosen === ''}
+                onChange={(event) => {
+                  if (chosen === '') return;
+                  onChange(question.key, formatSuitCourtAnswer(chosen, event.target.value, place));
+                }}
+              />
+              {chosen !== '' ? null : (
+                <p role="note" style={guidanceStyle}>{t('doctype.court_number_needs_court')}</p>
+              )}
+              {guidanceText(definition.id, question) === null ? null : (
+                <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
+              )}
+            </div>
           );
         }
         const boxId = `${prefix}-${question.key}`;

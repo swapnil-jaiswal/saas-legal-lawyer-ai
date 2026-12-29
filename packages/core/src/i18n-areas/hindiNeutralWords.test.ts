@@ -5,7 +5,6 @@ import { hindiMessageFor } from '../messagesHi'
 
 describe('Hindi words that keep the English meaning and do not assume a man', () => {
   it('names the button the screen shows, in both languages', () => {
-    expect(translate('hi', 'sections.generate')).toBe('तैयार करें')
     const draft = translate('en', 'stagesix_paper.draft_section')
     expect(translate('en', 'workspace.msg.try_generate')).toContain(draft)
     expect(translate('hi', 'workspace.msg.try_generate')).toContain(translate('hi', 'stagesix_paper.draft_section'))

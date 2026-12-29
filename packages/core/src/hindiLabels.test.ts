@@ -97,7 +97,7 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
       advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', counselFor: 'काल्पनिक',
       deponent: 'ज़ोरवन क्विलफ़ेदर', applicationNumber: 'काल्पनिक 1', place: 'काल्पनिक नगर', date: '2030-01-10',
       earlierPetition: 'none_filed' },
-    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', fieldValues, docAnswers,
+    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', applicationSides: 'applicant', fieldValues, docAnswers,
   } as unknown as MatterBodyV1
 }
 const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {
@@ -265,30 +265,30 @@ describe('Hindi buildDocument', () => {
   const EXPECTED_HEADINGS: Readonly<Record<string, readonly string[]>> = {
     petition: ['INDEX', 'तारीखों की सूची', 'संक्षेप', 'MEMO OF PARTIES', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
     stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
-    misc_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    condonation_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    early_hearing_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    amendment_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    substitution_application: ['Application for substitution and for setting aside abatement', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    interim_relief_application: ['आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    misc_application: ['विविध आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    condonation_application: ['विलंब की क्षमा', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    early_hearing_application: ['शीघ्र सुनवाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    amendment_application: ['संशोधन आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    substitution_application: ['प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    interim_relief_application: ['अंतरिम राहत आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     criminal_application: ['Bail application', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
       'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    notice_tpa_106: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
-    notice_ni_138: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
+    notice_tpa_106: ['विधिक नोटिस'],
+    notice_ni_138: ['विधिक नोटिस'],
     replication: ['लिखित कथन का उत्तर', 'सत्यापन'],
     rejoinder: ['प्रत्युत्तर का उत्तर', 'पुनः उत्तर के समर्थन में शपथपत्र', 'सत्यापन'],
     evidence_affidavit: ['शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
       'शपथपत्र का समापन', 'सत्यापन'],
-    first_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    second_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
-    fafo: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    special_appeal: ['INDEX', 'MEMO OF PARTIES', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    first_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    second_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
+    fafo: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    special_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     // Decision: two catalogue entries hold the same Hindi for the para-wise heading, so a Hindi counter affidavit
     // prints that Hindi heading.
-    counter_affidavit: ['प्रारंभिक प्रस्तुतियाँ', 'रिट याचिका का पैरा-वार उत्तर', 'सत्यापन'],
+    counter_affidavit: ['प्रतिवादी संख्या 1 की ओर से प्रति शपथपत्र', 'प्रारंभिक प्रस्तुतियाँ', 'रिट याचिका का पैरा-वार उत्तर', 'सत्यापन'],
     writ_rejoinder_affidavit: ['Rejoinder affidavit', 'प्रारंभिक प्रस्तुतियों का उत्तर',
       'प्रति शपथपत्र का पैरा-वार उत्तर', 'सत्यापन'],
   }
@@ -296,11 +296,11 @@ describe('Hindi buildDocument', () => {
   const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
     petition: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
     stay: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
-    misc_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    condonation_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    early_hearing_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    amendment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    substitution_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    misc_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    condonation_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    early_hearing_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    amendment_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    substitution_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
@@ -349,7 +349,7 @@ describe('Hindi buildDocument', () => {
     const englishSideLabels = new Set([
       'Petitioner', 'Respondent', 'Proforma respondent', '…Petitioner', '…Respondent', '…Proforma Respondent',
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
-      '…Applicant(s)', '…Opposite party', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
+      '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
     const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
@@ -378,28 +378,31 @@ describe('Hindi buildDocument', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: '2d04f65db12073d1c26cbcc7c8abb0e3a1290030000e71f20efd31f8d7068b0b',
-      condonation_application: '8bfaaf2326694d590194fd339c91ccd8bcff5a9725ee70579063d1ff624c7efd',
-      early_hearing_application: '8fab995add71b1191acb9ff10f4afdb78fc3d878569e3978e98d5a660e283924',
-      amendment_application: '461177952a423211cbafa38a27b0389063a84c79b28db85af4d0787adf879dca',
-      substitution_application: 'e3ec2c391de72de5ebccbd90dfc7158550fb32721223aff98c3a286ac85a5c30',
-      interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
+      misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
+      // The six general applications print their own title heading (187a831c) and, except interim relief, name their
+      // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
+      condonation_application: 'bea06c31c2942df4fe7a85442878f4700becb9ffd3b905121346bfc39095d8a1',
+      early_hearing_application: 'ef1de96b6afc5d9846db65f34d218ad87d2f1ab7e2ef93a413f52a5252fde569',
+      amendment_application: '4f1f6aff5cb83dee7c55e1394cf89cdb1b93f2d16a5f3ef3f34e591b8649a389',
+      substitution_application: '37773f3737f3d6856c01278a29707556694869ec5ae48f903bacc9b0ee8767ac',
+      interim_relief_application: 'dbca149457111a030589e0f1da2e56ba2270f80fac340bd885b0e121ff197a46',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
-      notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
-      notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',
+      // Same words as before; its UNDER line now keeps with the subject line below it.
+      notice_tpa_106: '27499f49ab1d8cbc57857e12a27487e18147697d8a4ba447d7db9ec053844fdd',
+      notice_ni_138: '4c9548bc47ce177d5a2efad7eda5ab0f07e485523289266f1d29a454dff3d97a',
       replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: 'cd23a91e7b117f5d40c35be30b9644fe2bd3e3004c50181889d98e922bda9698',
-      second_appeal: 'f4abb426f786c59df40cec6c9c71b4af88aa5901c39a8899fd22a0c474aa35a3',
-      fafo: '5c8982ca310209b5a8d270776471cb3618cfb87843ffa1cff2a216e0a6f93bb1',
-      special_appeal: '7e04f307e194cfbdfa18420dc8ab3f61db5f56c0854ef1718b108f1c2ce6f204',
+      first_appeal: '31d524de43b0acade1a00e9a633bacc3c609f449198b1d406c74380082daa081',
+      second_appeal: '348541e0edb1ca2d0251b56dd6413ee5e9c734a783150fd0a62bb6d3f99fe218',
+      fafo: '98406d2b4bc2069f1926365ae9e3a57a3a7a6cbae1eff377dd309a93b1462a5d',
+      special_appeal: 'ce92eb9299464e0e7ef97d06e7c273efe60911e1005373e4d73fd8797ee9fb0c',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
-      counter_affidavit: 'bea9ab3cb6635be4f2d9fecff7127cc01c49fb0e9b8eb51ebbda9f261dcc4061',
+      counter_affidavit: 'f99fc9a1bf347e27cd6fa65ab3d16d43efa0294ba2199fbd5be22c93dcda03d3',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
       writ_rejoinder_affidavit: '4605e80ff8f65df31c1ce3ac23d3e14f2d9986a7b0e80b347583db560ffb5286',
     }

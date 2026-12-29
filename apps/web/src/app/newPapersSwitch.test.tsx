@@ -21,7 +21,7 @@ import { mergeDrafts } from '@arzi/core/drafts';
 import type { BackupPayload } from '@arzi/core/types';
 import type { DriveApi, RemoteDraftFile } from '../contract';
 import { syncDrafts } from '../sync/sync';
-import { readNewPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
+import { readNewPapersSetting, readReadyPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import { readDraftTools } from './DraftTools';
 import { readMatter } from './matterBody';
 import { restoreBackup } from './restoreBackup';
@@ -428,6 +428,65 @@ describe('the pickers leave the trial papers out while the switch is off', () =>
       expect([...['petition', 'stay'], ...on]).toEqual(ALL_DEFINITIONS.map((one) => one.id));
       const labels = within(picker).getAllByRole('option').map((option) => option.textContent ?? '');
       for (const id of TRIAL) expect(labels.some((one) => one.includes(definitionOf(id).title))).toBe(true);
+    } finally {
+      cleanup();
+      vi.resetModules();
+    }
+  });
+});
+
+const ALL_TRIAL = ALL_DEFINITIONS.filter((one) => one.trial === true).map((one) => one.id);
+const READY_IDS = ['other_party_application', 'interim_order_application', 'writ_rejoinder_affidavit', 'criminal_application'];
+
+describe('the four ready papers can be switched on without the vakalatnama', () => {
+  it('keeps every trial paper and the vakalatnama off when no switch is set', () => {
+    expect(readNewPapersSetting({}).enabled).toBe(false);
+    expect(readReadyPapersSetting({}).enabled.size).toBe(0);
+    expect(readDraftTools({})).not.toContain('vakalatnama');
+    expect([...ALL_TRIAL].sort()).toEqual([...READY_IDS].sort());
+  });
+
+  it('turns on only the listed ready papers and keeps the vakalatnama off', () => {
+    const env = { VITE_READY_PAPERS: READY_IDS.join(', ') };
+    expect([...readReadyPapersSetting(env).enabled].sort()).toEqual([...READY_IDS].sort());
+    expect(readNewPapersSetting(env).enabled).toBe(false);
+    expect(readDraftTools(env)).not.toContain('vakalatnama');
+    expect([...readDraftTools({ VITE_NEW_PAPERS: 'on' })]).toContain('vakalatnama');
+  });
+
+  it('lists exactly the four ready papers in the new-draft picker and no vakalatnama tool', async () => {
+    localStorage.clear();
+    document.documentElement.lang = 'en';
+    window.history.replaceState(null, '', '/');
+    const store = fakeStore([record({ id: 'd1', title: 'Invented trial drafts' }, {})]).store;
+    vi.stubEnv('VITE_NEW_PAPERS', '');
+    vi.stubEnv('VITE_READY_PAPERS', READY_IDS.join(','));
+    vi.resetModules();
+    try {
+      const [{ App: FreshApp }, fakes] = await Promise.all([import('./App'), import('./appFakes')]);
+      render(
+        <FreshApp
+          auth={fakes.fakeAuth(fakes.sessionA).auth}
+          relay={fakes.fakeRelay({ ok: true, data: fakes.meOk })}
+          openStore={async () => store}
+          deviceIdFor={() => fakes.DEVICE}
+          startSync={fakes.fakeStartSync().startSync}
+          clientId="test-client-id"
+          today={() => '2026-12-12'}
+          now={() => fakes.NOW}
+          newId={() => 'new-1'}
+          approval={approvalStore()}
+        />,
+      );
+      const nav = await screen.findByRole('navigation', { name: 'Main' });
+      await userEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+      await userEvent.click(await screen.findByRole('button', { name: '+ New draft' }));
+      await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
+      const picker = await screen.findByLabelText('Document type');
+      const offered = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+      expect(offered.filter((id) => ALL_TRIAL.includes(id)).sort()).toEqual([...READY_IDS].sort());
+      expect([...['petition', 'stay'], ...offered]).toEqual(ALL_DEFINITIONS.map((one) => one.id));
+      expect(readDraftTools({ VITE_READY_PAPERS: READY_IDS.join(',') })).not.toContain('vakalatnama');
     } finally {
       cleanup();
       vi.resetModules();

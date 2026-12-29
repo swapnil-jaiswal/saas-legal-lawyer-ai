@@ -175,6 +175,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: "The deponent's address is blank in the affidavit's opening line.",
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का पता खाली है।',
   },
+  'notes_before_download.kind.capacity_unplaced': {
+    en: 'More than one deponent-role party is recorded as signing in a capacity, so no capacity is placed on the signature.',
+    hi: 'एक से अधिक शपथकर्ता-भूमिका वाले पक्षकार किसी पद में हस्ताक्षर करते हुए दर्ज हैं, इसलिए हस्ताक्षर पर कोई पद नहीं रखा गया।', // translator: check
+  },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
   // The two places the screen names in the words of the stage it opens.

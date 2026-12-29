@@ -51,9 +51,49 @@ const wordFor = (keys: readonly string[]): string | null => {
 export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
 
+// The plain Hindi words for the paper headings added for notices, the general applications and appeals. The screen
+// catalogue holds some of them with the English gloss in brackets (screen text) and none for the others; these words
+// still wait for a translator: check.
+const PRINT_DOCUMENT_TITLES: Readonly<Record<string, string>> = {
+  // translator: check
+  misc_application: 'विविध आवेदन',
+  // translator: check
+  condonation_application: 'विलंब की क्षमा',
+  // translator: check
+  early_hearing_application: 'शीघ्र सुनवाई आवेदन',
+  // translator: check
+  amendment_application: 'संशोधन आवेदन',
+  // translator: check
+  substitution_application: 'प्रतिस्थापन आवेदन',
+  // translator: check
+  interim_relief_application: 'अंतरिम राहत आवेदन',
+  // translator: check
+  notice_tpa_106: 'विधिक नोटिस',
+  // translator: check
+  notice_ni_138: 'विधिक नोटिस',
+  // translator: check
+  first_appeal: 'अपील का ज्ञापन',
+  // translator: check
+  second_appeal: 'अपील का ज्ञापन',
+  // translator: check
+  fafo: 'अपील का ज्ञापन',
+  // translator: check
+  special_appeal: 'अपील का ज्ञापन',
+};
+
+// The plain Hindi words for the printed title variants of those papers.
+const PRINT_TITLE_VARIANTS: Readonly<Record<string, string>> = {
+  // translator: check
+  'doctype.title_variant.substitution_application.setting_aside_abatement.yes':
+    'प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन',
+};
+
 /** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */
 export const hindiDocumentTitle = (documentId: string): string | null =>
-  catalogueHindi(`doctype.title.${documentId}`);
+  PRINT_DOCUMENT_TITLES[documentId] ?? catalogueHindi(`doctype.title.${documentId}`);
+
+/** The Hindi print word for a title variant's catalogue key, or null when none is marked for the paper. */
+export const hindiTitleVariant = (key: string): string | null => PRINT_TITLE_VARIANTS[key] ?? null;
 
 const ROLE_KEY: Readonly<Record<PartyRole, string>> = {
   petitioner: 'parties.role.petitioner',
@@ -109,8 +149,8 @@ export const sameEnglishLabel = (a: string, b: string): boolean => {
 
 /**
  * The Hindi form of one English party label, or null when the catalogue holds no exact word for it. The leading
- * ellipsis and the bracketed plural of the court format are kept, with '(s)' written as '(गण)' so the label of a
- * side still follows the number of parties.
+ * ellipsis and the bracketed plural of the court format are kept, with '(s)' or '(ies)' written as '(गण)' so the
+ * label of a side still follows the number of parties.
  */
 export const hindiPartyLabel = (englishLabel: string): string | null => {
   const label = englishLabel.trim();
@@ -122,7 +162,7 @@ export const hindiPartyLabel = (englishLabel: string): string | null => {
   const wordHindi = hindiWordForEnglish(word);
   if (wordHindi === null) return null;
   const bracket = plural === null ? ''
-    : /^\(\s*(?:s|es)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
+    : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
   return `${lead}${wordHindi}${bracket}`;
 };
 

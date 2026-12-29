@@ -120,13 +120,19 @@ describe('the injunction application definition', () => {
     expect(d.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' })
     expect(d.questions.find((q) => q.key === 'ex_parte_ad_interim')?.kind).toBe('yes_no')
     expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
-    // Only the injunction application's filed_under and the two notices' sender_label carry a defaultAnswer:
-    // the notices' optional sender label (decision notice-sender-label) defaults to Sender.
+    // Only the injunction application's filed_under, the impleadment's filed_under and the two notices'
+    // sender_label carry a defaultAnswer: the notices' optional sender label (decision notice-sender-label)
+    // defaults to Sender, and the lawyer asked for an editable Order I suggestion on the impleadment.
     for (const definition of ALL_DEFINITIONS) {
       for (const q of definition.questions) {
         if (definition.id === ID) continue
         if (definition.family === 'notice' && q.key === 'sender_label') {
           expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Sender')
+          continue
+        }
+        if (definition.id === 'other_party_application' && q.key === 'filed_under') {
+          expect(q.defaultAnswer, `${definition.id}.${q.key}`)
+            .toBe('Order I Rule __ of the Code of Civil Procedure, 1908')
           continue
         }
         expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBeUndefined()
@@ -642,29 +648,37 @@ describe('the forum and High Court leftovers', () => {
     expect(all).toContain('Original Suit No. 17 of 2031')
   })
 
-  it('leaves every other definition as before except the notice sender label questions', () => {
+  it('leaves every other definition as before except the notice and impleadment default answers', () => {
     const expected: Record<string, string> = {
       petition: '5c3f3b7a2d6f7cd26748bb047f208ee8bc020ddac3000df95f5cd8dd9a7907c3',
       stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
-      misc_application: 'c8d3f4619408da3b031c6423f4ba9341786c9248b51beae988400f5d04a6507c',
-      condonation_application: '7ea544efaa5b38f5efb8f44dff3eb1a4eefcd66066bbd061e997d4ccf3bdb338',
-      early_hearing_application: '7eef688f0cb3a9baed7e6eca7be1ac20b04492925812442b2ab5336f3205f2af',
-      amendment_application: '2b1d072e1c2d324eaf4db8ed795e19e63fc404d97c7d08c57bdd45e10ec8fd7a',
-      substitution_application: '392e43346ffb9e614051274ea9199d03730037c54f7a3a7d8eb6e5c814834fea',
-      interim_relief_application: '8b58cceceec57db33dc9cfd9b1fa30f6385cf4212c5789b5e39229bd47cfa230',
-      notice_tpa_106: '87aa9d533de86690eb74598933ac5ae50b2d17f3e236502ac812c32460c28b98',
-      notice_ni_138: '41724efc4a83f67dba264b84c77b509df876ccef048e08c864521bf66fa7ab27',
+      // The six general applications took titleHeading (187a831c "Notice, counter affidavit, application and appeal
+      // headings"), so each prints its own title as a heading in the body: the definition now carries titleHeading.
+      misc_application: '7c9943b24c2e4d2e4af27de9f4586b46e2801644816ef7e83e836c20a6c12533',
+      condonation_application: 'ddef5e603bca00264fbe7908363bc685d622e50ccaf366dafb03d3847330dcb5',
+      early_hearing_application: '5753f387c56bb3148b36b63eefa2aac088a1023ddf5320da22344831bf7ef25f',
+      amendment_application: 'af4aef3b8b23f45bca07932829c8da71ccf38cad60038d735ea9ae2aef359848',
+      substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
+      interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
+      // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
+      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit.
+      notice_tpa_106: 'c75142fefd46797869ec1a55cc1be10fc92cec13e565a6b07c3e279f5ce1b4d5',
+      // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
+      // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
+      notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
       replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
-      first_appeal: '8d04c174981a894f0f87770ddbbbca182c63dea4192c14beb1caf884097b5b58',
-      second_appeal: '88ef24e98c43bfac033f67aa0f8f52f644bbddc30680d7b309b63a78bc267273',
-      fafo: '58c692f998dde763b1e6a01c6e23535b8f82380cd839ae7c8630f5946af177b9',
-      special_appeal: '7ceadd5e5188826a40f48972bf81ae8d73f3aaf81c8af64e1a61bd5ff69360c6',
+      first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
+      second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
+      fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
+      special_appeal: 'e2391b96495bbb87c7ab7e4e1ea974d6b1acaeb37d41d51da1e06f92a003257a',
       counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
-      other_party_application: '7e609b3e059bdb626ddf81436549dcde8f8382135f54766ecde8afba888497bc',
+      // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
+      other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
-      criminal_application: 'b047048cfc868cdba2cf333b36d602b99847a8257d5785ec6cda28b3445cb942',
+      // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
+      criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
       writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label

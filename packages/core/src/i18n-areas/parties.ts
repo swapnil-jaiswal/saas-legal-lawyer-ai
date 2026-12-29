@@ -28,9 +28,29 @@ export const partiesWords: UiCatalogue = {
   'parties.role.other_person': { en: 'Other person', hi: 'अन्य व्यक्ति' },
   // The printed side word of an appeal. It is not a register role, so it has no parties.role key of its own.
   'parties.side.appellant': { en: 'Appellant', hi: 'अपीलार्थी' },
+  // The side words of the five general applications. Not a register role: the stored role stays petitioner or
+  // respondent; only the word shown changes.
+  // translator: check
+  'parties.side.applicant': { en: 'Applicant', hi: 'आवेदक' },
+  // translator: check
+  'parties.side.opposite_party': { en: 'Opposite party', hi: 'प्रत्यर्थी' },
+  // The hint on the party sheet of the five general applications: whichever side they are on in the main case, the
+  // party who files this application is the applicant.
+  // translator: check
+  'parties.application_side_hint': {
+    en: 'The applicant is the one who files this application, whichever side they are on in the main case.',
+    hi: 'आवेदक वही है जो यह आवेदन दाख़िल करता है, मुख्य मामले में वह चाहे किसी भी पक्ष पर हो।',
+  },
   // Shown in the party register of a notice only. Not a side word: a side word would also change what a Hindi paper prints.
   'parties.shown.sender': { en: 'Sender', hi: 'प्रेषक' },
   'parties.shown.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
+  // Screen words of a suit and a revision. Kept under parties.shown so a Hindi paper keeps the side word it prints today.
+  // translator: check
+  'parties.shown.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
+  // translator: check
+  'parties.shown.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
+  // translator: check
+  'parties.shown.revisionist': { en: 'Revisionist', hi: 'पुनरीक्षणकर्ता' },
 
   // The case details form: one label and one line of help for each detail.
   'parties.case.heading': { en: 'Case details', hi: 'मुकदमे का विवरण' },
@@ -89,6 +109,24 @@ export const partiesWords: UiCatalogue = {
   'parties.register.age': { en: 'Age', hi: 'आयु' },
   'parties.register.parentage': { en: 'Parentage (for example son of ...)', hi: 'माता-पिता का नाम (जैसे पुत्र श्री ...)' },
   'parties.register.address': { en: 'Address', hi: 'पता' },
+  // The capacity a deponent signs in for another person, and the words the paper prints for that capacity.
+  'parties.register.signing_as': { en: 'Signs as', hi: 'किस रूप में हस्ताक्षर करता है' }, // translator: check
+  'parties.register.signing_as_none': { en: 'In own person', hi: 'स्वयं' }, // translator: check
+  'parties.register.signing_as_guardian': { en: 'Guardian of a minor', hi: 'नाबालिग का संरक्षक' }, // translator: check
+  'parties.register.signing_as_next_friend': { en: 'Next friend', hi: 'निकट मित्र' }, // translator: check
+  'parties.register.signing_as_attorney': { en: 'Attorney (power of attorney)', hi: 'मुख्तार (अधिकारपत्र)' }, // translator: check
+  'parties.register.signing_for': { en: 'Signs for (name)', hi: 'किसके लिए हस्ताक्षर करता है (नाम)' }, // translator: check
+  'parties.register.signing_hint': {
+    en: 'When the deponent signs for a minor, a person of unsound mind or under a power of attorney, the capacity prints in brackets beside the signature and in the affidavit.',
+    hi: 'जब शपथकर्ता किसी नाबालिग, विकृतचित्त व्यक्ति या अधिकारपत्र के तहत हस्ताक्षर करता है, तो वह पद हस्ताक्षर के पास कोष्ठक में और शपथपत्र में छपता है।', // translator: check
+  },
+  'parties.capacity.guardian': { en: 'guardian of the minor', hi: 'नाबालिग का संरक्षक' }, // translator: check
+  'parties.capacity.next_friend': { en: 'next friend', hi: 'निकट मित्र' }, // translator: check
+  'parties.capacity.attorney': { en: 'attorney', hi: 'मुख्तार' }, // translator: check
+  'parties.capacity.authority': {
+    en: 'I, {deponent}, the deponent, state that I am duly authorised to sign this affidavit as {capacity}.',
+    hi: 'मैं, {deponent}, शपथकर्ता, घोषणा करता/करती हूँ कि मैं {capacity} के रूप में इस शपथपत्र पर हस्ताक्षर करने के लिए विधिवत अधिकृत हूँ।', // translator: check
+  },
   'parties.register.particulars_hint': {
     en: 'Description and address print under the party\'s name in the memo of parties, where the paper has one. Age, parentage and address print in the deponent\'s affidavit line.',
     hi: 'काग़ज़ में पक्षकारों का ज्ञापन हो तो विवरण और पता वहाँ पक्षकार के नाम के नीचे छपते हैं। आयु, माता-पिता का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं।',

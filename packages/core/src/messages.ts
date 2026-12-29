@@ -22,7 +22,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   dictation_paused: "Today's dictation time is used up. It starts again tomorrow.",
   dictation_service_busy: 'The speech service is busy. Try again in a little while.',
   dictation_piece_failed: 'The speech service failed on this piece and no text was made. Try again to send it as a new piece.',
-  ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
+  // The relay's only Indian Kanoon cap is the month's (ledger claimIk): the same words as relay_fault.ik.cap.*.
+  ik_cap_reached: 'You have used all the research searches your account allows this month.',
   service_paused: 'This service is paused for now by the person who runs the app. Try again later.',
   rate_limited: 'Too many changes in a short time. Wait a while, then try again.',
   bonus_cap_reached: 'That is more extra allowance than can be given. Choose a smaller amount.',
@@ -64,6 +65,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
   format_unconfirmed: 'The format has not been confirmed. Confirm it in the template, then export again.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
+  cheque_demand_amount: 'Check that the amount demanded in the notice is the same as the cheque amount, with interest or costs apart, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',

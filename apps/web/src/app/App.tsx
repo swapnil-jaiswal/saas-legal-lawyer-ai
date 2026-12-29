@@ -17,7 +17,7 @@ import type { CourtTemplateId } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
-import { readNewPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
+import { readNewPapersSetting, readReadyPapersSetting, readTryPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
@@ -67,6 +67,7 @@ import { WeekView } from '../features/drafts/WeekView';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import { calendarCasesOf, calendarItemsOf } from '../features/calendar/draftsCalendar';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { TrySwitchNotice } from '../features/settings/TrySwitchNotice';
 import { DefectChecksSettings } from '../features/settings/DefectChecksSettings';
 import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
 import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
@@ -268,9 +269,14 @@ const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overf
 const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
-// A paper on trial is offered only where the switch for the new papers is on; a draft of it opens either way.
+// A paper on trial is offered only where the switch for the new papers is on or its id is named by VITE_READY_PAPERS;
+// a draft of it opens either way.
 const NEW_PAPERS_ON = readNewPapersSetting().enabled;
-const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.filter((one) => one.trial !== true || NEW_PAPERS_ON).map((definition) => ({
+const READY_PAPERS = readReadyPapersSetting().enabled;
+const TRY_PAPERS = readTryPapersSetting().enabled;
+const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.filter(
+  (one) => one.trial !== true || NEW_PAPERS_ON || READY_PAPERS.has(one.id) || TRY_PAPERS.has(one.id),
+).map((definition) => ({
   id: definition.id,
   title: definition.title,
   confirmed: definition.confirmed,
@@ -3619,6 +3625,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pending={drafts.sync.pending === true}
           />
         )}
+        <TrySwitchNotice t={t} />
         <LanguageSettings
           t={t}
           uiLang={uiLang}

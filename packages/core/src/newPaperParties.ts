@@ -20,6 +20,8 @@ const copyOf = (party: Party): Party => {
   if (party.age !== undefined) out.age = party.age
   if (party.parentage !== undefined) out.parentage = party.parentage
   if (party.address !== undefined) out.address = party.address
+  if (party.signingAs !== undefined) out.signingAs = party.signingAs
+  if (party.signingFor !== undefined) out.signingFor = party.signingFor
   if (party.roleChosen === false) out.roleChosen = false
   if (party.hidden === true) out.hidden = true
   return out
@@ -79,8 +81,9 @@ const hiddenIfNamed = (party: Party, texts: readonly string[]): Party | null => 
   // A hidden word is masked whole. The names the register mask reads out of a party's field (a relative, the name
   // before "through", an address) and the spellings the guard read that mask() missed are therefore listed as
   // aliases, or they would become readable. The visible single words found in the text go in as well.
-  const aliases = [...party.aliases]
-  const held = new Set([party.name, ...aliases].map(compareForm))
+  const signingFor = party.signingFor ?? ''
+  const aliases = [...party.aliases, ...(signingFor.trim() === '' ? [] : [signingFor])]
+  const held = new Set([party.name, ...aliases, signingFor].map(compareForm))
   const keep = (raw: string): void => {
     const key = compareForm(raw)
     if (key === '' || held.has(key)) return

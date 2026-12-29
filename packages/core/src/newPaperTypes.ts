@@ -8,7 +8,8 @@
 // 3. When the parties are not ticked, a party whose name or alias stands in a carried text comes along as a hidden
 //    word. A name the old case masked therefore never becomes readable by leaving a tick off.
 // 4. Ids of parties, facts and rows stay as they are: they are the draft's own, and the links between them hold.
-// 5. The builder never writes templateId, docTypeId, draftLanguage, draftNumerals or page settings: createDraft does,
+// 5. The builder never writes templateId, docTypeId, draftLanguage, draftNumerals, groundsNumbering or page settings:
+//    createDraft does,
 //    from the form, so the rule of the new type wins.
 // 6. Confirmed facts and rows of dates are offered, and they arrive unconfirmed (status 'proposed'), marked
 //    carriedFrom 'earlier_paper'. The advocate confirms them again in the new paper; the source is not changed.

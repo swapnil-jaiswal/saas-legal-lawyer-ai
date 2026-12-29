@@ -530,7 +530,7 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   const activeParties = parties.filter((party) => party.roleChosen !== false)
   const active: ActiveParty[] = activeParties.map((party) => ({
     party,
-    matchers: [party.name, ...party.aliases].map(occurrenceMatcher)
+    matchers: [party.name, ...party.aliases, party.signingFor ?? ''].map(occurrenceMatcher)
       .filter((matcher): matcher is RegExp => matcher !== null),
     tokenPlace: places.get(party.id) ?? 0,
   }))
