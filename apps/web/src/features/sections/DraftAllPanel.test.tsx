@@ -1,0 +1,47 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { DraftAllPanel } from './DraftAllPanel';
+import { draftAllActions, resetDraftAllStore, setDraftAll, IDLE_DRAFT_ALL } from '../../app/draftAllStore';
+
+vi.mock('../../app/draftAllStore', async (original) => {
+  const mod = await original<typeof import('../../app/draftAllStore')>();
+  return { ...mod, draftAllActions: { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn() } };
+});
+
+afterEach(() => { cleanup(); resetDraftAllStore(); });
+
+describe('DraftAllPanel', () => {
+  it('renders nothing for the idle state', () => {
+    render(<DraftAllPanel />);
+    expect(screen.queryByRole('region', { name: 'Draft all sections' })).not.toBeInTheDocument();
+  });
+
+  it('lists each request body with its note, the count line and progress', () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 2, done: 0, items: [
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null },
+      { sectionId: 'grounds', title: 'Grounds', json: '{"sectionId":"grounds"}', note: 'Words from Facts will be added before this section is sent.' },
+    ] });
+    render(<DraftAllPanel />);
+    expect(screen.getByText('2 sections will be drafted, one request each.')).toBeInTheDocument();
+    expect(screen.getByText('0 of 2 done')).toBeInTheDocument();
+    expect(screen.getByText('{"sectionId":"facts"}')).toBeInTheDocument();
+    expect(screen.getByText('Words from Facts will be added before this section is sent.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm and send all' })).toBeInTheDocument();
+  });
+
+  it('shows Stop while running and Go on when stopped', async () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'running', total: 2, done: 1, items: [], canStop: true });
+    render(<DraftAllPanel />);
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(draftAllActions.stop).toHaveBeenCalledTimes(1);
+    cleanup();
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'stopped', total: 2, done: 1, canGoOn: true,
+      message: 'The run stopped. Finished sections are kept.' });
+    render(<DraftAllPanel />);
+    await userEvent.click(screen.getByRole('button', { name: 'Go on' }));
+    expect(draftAllActions.goOn).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(draftAllActions.cancel).toHaveBeenCalledTimes(1);
+  });
+});
