@@ -205,6 +205,18 @@ export const doctypeWords: UiCatalogue = {
     en: 'The particulars of the cheque',
     hi: 'चेक का विवरण (The particulars of the cheque)',
   },
+  'doctype.question.cheque_number': {
+    en: 'The cheque number',
+    hi: 'चेक नंबर (The cheque number)',
+  }, // translator: check
+  'doctype.question.cheque_bank': {
+    en: 'The bank the cheque is drawn on',
+    hi: 'जिस बैंक का चेक है (The bank the cheque is drawn on)',
+  }, // translator: check
+  'doctype.question.cheque_branch': {
+    en: 'The branch of the bank',
+    hi: 'बैंक की शाखा (The branch of the bank)',
+  }, // translator: check
   // translator: check
   'doctype.question.cheque_amount': {
     en: 'The amount of the cheque',
