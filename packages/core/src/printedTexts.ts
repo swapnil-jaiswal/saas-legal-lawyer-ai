@@ -24,6 +24,7 @@ import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
+import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
@@ -344,7 +345,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const draftedText = (sectionId: SectionId): boolean => {
     const revision = revisionInForce(m.sections[sectionId]);
-    return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
+    return revision !== null && revision.paragraphs.some(paragraphPrints);
   };
   if (definition !== null) {
     const sectionSlots = slots.filter((slot) => slot.kind === 'model').map((slot) => slot.section);
@@ -360,7 +361,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
         printed = revision !== null && ((section.required === true && section.printOnlyWithText !== true)
-          || revision.paragraphs.some((p) => hasVisibleText(p.text)));
+          || revision.paragraphs.some(paragraphPrints));
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
       }
@@ -603,7 +604,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
     revision.paragraphs.forEach((paragraph, at) => {
-      if (!hasVisibleText(paragraph.text)) return;
+      if (!paragraphPrints(paragraph)) return;
       out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });

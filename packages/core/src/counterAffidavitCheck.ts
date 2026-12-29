@@ -11,6 +11,7 @@ import { revisionInForce } from './sections';
 import { asRead, asciiDigits } from './printedTexts';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { hasVisibleText } from './visibleText';
+import { paragraphPrints } from './paragraphPrints';
 
 const PRELIMINARY = 'preliminary';
 const PARA_WISE = 'para_wise';
@@ -105,7 +106,7 @@ const printedNumbers = (m: MatterBodyV1, key: string, labels: ReadonlyMap<string
   if (revision === null) return [];
   const out: number[] = [];
   for (const paragraph of revision.paragraphs) {
-    if (!hasVisibleText(paragraph.text)) continue;
+    if (!paragraphPrints(paragraph)) continue;
     const label = labels.get(paragraph.id);
     if (label === undefined) continue;
     const value = Number(asciiDigits(label));
@@ -195,7 +196,7 @@ export const counterAffidavitVerificationWarnings = (
   if (checked === undefined) return [];
   const verification = revisionInForce(m.sections[VERIFICATION]);
   if (verification === null) return [];
-  const text = verification.paragraphs.map((paragraph) => paragraph.text).filter(hasVisibleText).join('\n');
+  const text = verification.paragraphs.filter(paragraphPrints).map((paragraph) => paragraph.text).join('\n');
   if (text === '') return [];
   const labels = paragraphLabels(m, document, template?.numbering);
   const preliminary = printedNumbers(m, checked.preliminaryKey, labels);

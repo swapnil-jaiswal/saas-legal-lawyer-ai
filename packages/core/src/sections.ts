@@ -13,6 +13,7 @@ import { docAnswerLines } from './docAnswers'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
+import { paragraphPrints } from './paragraphPrints'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -140,9 +141,9 @@ export const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(swornSectionsOf(V1
 // states the basis. The facts and grounds a sworn section only reads are not sworn text and are left alone.
 const assertSwornBases = (sectionId: SectionId, context: PromptSection[], own: SectionRevision | null): void => {
   const adopted = sectionId === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
-  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
     .map((p) => `${sectionId}/${p.id}`)
   const all = [...adopted, ...unsworn]
   if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
@@ -198,7 +199,7 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   const entries: Entry[] = []
   for (const section of sections) {
     section.paragraphs.forEach((p, position) => {
-      if (!hasVisibleText(p.text)) return
+      if (!paragraphPrints(p)) return
       entries.push({ labelOf: section.labelOf, p, position, basis: p.basis, printedAt: entries.length })
     })
   }
@@ -270,7 +271,7 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
 // with blank text is not the prayer, so it stays where it is and the search goes on above it.
 const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): number => {
   for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
-    if (hasVisibleText(paragraphs[index]?.text)) return index
+    if (paragraphPrints(paragraphs[index]!)) return index
   }
   return -1
 }

@@ -36,6 +36,7 @@ import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -455,10 +456,11 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   });
   const current = promptSectionOf(i.matter, i.sectionId);
   const adopted = section.key === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
+      .map((p) => `${c.sectionId}/${p.id}`))
     : [];
   const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
       .map((p) => `${i.sectionId}/${p.id}`)
     : [];
   if (adopted.length + own.length > 0) {
