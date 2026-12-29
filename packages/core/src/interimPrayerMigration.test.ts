@@ -1,7 +1,7 @@
 // An interim relief draft saved before the prayer key rename stores its prayer under sections.prayer. Opening,
 // displaying, building and exporting it must keep that text, numbered 1, 2, 3, with nothing dropped.
 import { describe, expect, it } from 'vitest'
-import { emptyMatter, parseMatterBody } from './matterOps'
+import { answerQuestion, emptyMatter, parseMatterBody } from './matterOps'
 import { buildCaseDocument } from './buildDocument'
 import { exportGate } from './exportGate'
 import { paragraphLabels } from './paragraphLabels'
@@ -117,6 +117,33 @@ describe('an interim relief draft saved with sections.prayer', () => {
     // The old text is still in the stored body, never dropped.
     expect(parsed.matter.sections.prayer?.revisions[0]?.paragraphs.map((p) => p.text))
       .toEqual(OLD_PRAYER.map((p) => p.text))
+  })
+
+  it('moves a question asked of the old prayer with it, so an answer marks interim_prayer', () => {
+    const asked = { id: 'q1', origin: 'model', sectionId: 'prayer', text: 'Invented question.', factKey: null,
+      status: 'open', answer: null, createdAt: NOW, answeredAt: null }
+    const other = { ...asked, id: 'q2', sectionId: 'application' }
+    const parsed = parseMatterBody(oldInterimBody({ questions: [asked, other] }))
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.matter.questions.map((q) => q.sectionId)).toEqual(['interim_prayer', 'application'])
+    let n = 0
+    const answered = answerQuestion(parsed.matter, 'q1', 'Invented answer.', NOW, () => `id-${++n}`)
+    expect(answered.sections.interim_prayer?.status).toBe('stale')
+    expect(answered.sections.application?.status).toBe('approved')
+  })
+
+  it('leaves a question of another section alone when the prayer under the old key is not moved', () => {
+    const asked = { id: 'q1', origin: 'model', sectionId: 'prayer', text: 'Invented question.', factKey: null,
+      status: 'open', answer: null, createdAt: NOW, answeredAt: null }
+    const body = {
+      ...emptyMatter(), docTypeId: 'interim_relief_application',
+      questions: [asked],
+    } as Record<string, unknown>
+    const parsed = parseMatterBody(body)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.matter.questions[0]?.sectionId).toBe('prayer')
   })
 
   it('leaves the prayer key of other document types alone', () => {

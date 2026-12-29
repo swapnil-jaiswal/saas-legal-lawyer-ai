@@ -593,6 +593,9 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
     if (legacy !== undefined && sections.interim_prayer === undefined) {
       sections.interim_prayer = { ...legacy, sectionId: 'interim_prayer' }
       delete sections.prayer
+      // A question of the old prayer names the section its answer must mark: move it onto the new key as well.
+      matter.questions = matter.questions.map((question) => question.sectionId === 'prayer'
+        ? { ...question, sectionId: 'interim_prayer' } : question)
     }
   }
   const dateValues = parseDateValues(body.dateValues)
