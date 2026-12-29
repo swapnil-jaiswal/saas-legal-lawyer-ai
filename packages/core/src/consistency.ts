@@ -67,7 +67,7 @@ const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length 
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
 // classes instead.
 const HINDI_DAY_MONTH_YEAR = new RegExp(
-  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*${HINDI_ERA}(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})(?:\\s*-\\s*|\\s+)(${HINDI_MONTH_PATTERN})(?:\\s*,)?\\s*(?:-\\s*)?${HINDI_ERA}(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 // A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
 // 'ref', 'memo' and 'crime' name a number only with 'no.' or 'number' after them: bare, they lead a real date.
