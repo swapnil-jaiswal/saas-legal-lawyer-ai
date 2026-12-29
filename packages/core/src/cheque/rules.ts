@@ -186,9 +186,10 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   // The disputed reading can never run past the 30-day limit either.
   const cappedUntil = rawUntil === null ? null : thirty !== null && thirty < rawUntil ? thirty : rawUntil
   const complaintUntil = cappedUntil === null || complaint === null || cappedUntil <= complaint.date ? null : cappedUntil
-  // A refusal notice keeps its own warning (notice_refusal_no_day). For the other receipt dates, a first day after
-  // the last day means the days cannot both be right: show no firm complaint days and ask for the dates to be checked.
-  const complaintOrder = refusedDay === undefined && cause !== null && complaint !== null && cause > complaint.date
+  // Any receipt-side date, a refusal included, can leave the first day after the last day: the days cannot both be
+  // right, so show no firm complaint days and ask for the dates to be checked. A refusal notice keeps its own
+  // warning (notice_refusal_no_day) as well.
+  const complaintOrder = cause !== null && complaint !== null && cause > complaint.date
   steps.push(row('pay', payEnd, receiptNeeds,
     receiptDay === undefined ? null : counted(receiptKey, receiptDay, receiptDay, addDays(receiptDay, 1)), null))
   steps.push(row('complaint_from', complaintOrder ? null : cause, complaintOrder ? null : receiptNeeds,
