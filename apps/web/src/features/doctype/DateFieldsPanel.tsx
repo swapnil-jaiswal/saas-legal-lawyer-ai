@@ -37,14 +37,11 @@ const problemFor = (row: DateFieldRow, missingRequired: readonly string[]): stri
   return null;
 };
 
-// The optional date the section 138 notices panel keeps out of the way; the row carries no group of its own.
-const MORE_DETAILS_KEYS = new Set(['presentation_date']);
-
 export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => {
   // One prefix per panel, so two panels on one page still give every input and message its own id.
   const prefix = useId();
-  const more = view.rows.filter((row) => MORE_DETAILS_KEYS.has(row.key));
-  const main = view.rows.filter((row) => !MORE_DETAILS_KEYS.has(row.key));
+  const more = view.rows.filter((row) => row.group === 'more_details');
+  const main = view.rows.filter((row) => row.group !== 'more_details');
 
   const renderRow = (row: DateFieldsView['rows'][number], index: number) => {
     const inputId = `${prefix}-date-${index}`;

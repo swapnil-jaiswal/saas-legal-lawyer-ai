@@ -15,7 +15,8 @@ const statusOf = (value: string, today: IsoDate): DateFieldStatus => {
 export const dateFieldsView: DateFieldsViewFn = (fields, values, today, limitationCheck) => {
   const rows: DateFieldRow[] = fields.map((field: DateFieldDef) => {
     const value = (values[field.key] ?? '').trim()
-    return { key: field.key, label: field.label, required: field.required, value, status: statusOf(value, today) }
+    return { key: field.key, label: field.label, required: field.required,
+      ...(field.group === undefined ? {} : { group: field.group }), value, status: statusOf(value, today) }
   })
   // A required field is missing when nothing is typed or what is typed is not a date. A date after today is typed
   // and can be corrected by the advocate, so it is never missing.
