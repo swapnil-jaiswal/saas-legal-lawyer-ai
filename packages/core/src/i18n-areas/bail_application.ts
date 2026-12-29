@@ -139,4 +139,90 @@ export const bailApplicationWords: UiCatalogue = {
     en: 'If the applicant is in custody, the affidavit is sworn by an authorised representative.',
     hi: 'यदि आवेदक हिरासत में है, तो शपथपत्र अधिकृत प्रतिनिधि द्वारा दिया जाता है (If the applicant is in custody, the affidavit is sworn by an authorised representative.)',
   },
+  // The frame and the short names an answer to one of these questions takes as a fact in a Hindi draft.
+  // translator: check
+  'doctype.answer_fact.stated': {
+    en: '{name}, as the advocate states: {answer}',
+    hi: '{name}, आवेदक के कथनानुसार: {answer}',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.filed_under': {
+    en: 'Filed under', hi: 'जिसके अधीन दायर (Filed under)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.before_arrest': {
+    en: 'Bail before arrest', hi: 'गिरफ़्तारी से पहले ज़मानत (Bail before arrest)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.which_application': {
+    en: 'This bail application', hi: 'यह ज़मानत आवेदन (This bail application)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.fir_number_date': {
+    en: 'FIR number and date', hi: 'एफ.आई.आर. संख्या और तिथि (FIR number and date)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.police_station': {
+    en: 'Police station, district and State', hi: 'थाना, ज़िला और राज्य (Police station, district and State)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.offence_sections': {
+    en: 'Sections invoked', hi: 'लगाई गई धाराएँ (Sections invoked)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.maximum_punishment': {
+    en: 'Maximum punishment prescribed', hi: 'निर्धारित अधिकतम दंड (Maximum punishment prescribed)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.arrest_date': {
+    en: 'Date of arrest', hi: 'गिरफ़्तारी की तिथि (Date of arrest)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.custody_period': {
+    en: 'Custody undergone', hi: 'हिरासत में बिताई गई कुल अवधि (Custody undergone)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.trial_stage': {
+    en: 'Stage of proceedings', hi: 'कार्यवाही का चरण (Stage of proceedings)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.witnesses_cited': {
+    en: 'Witnesses cited in the chargesheet', hi: 'आरोप-पत्र में उद्धृत गवाह (Witnesses cited in the chargesheet)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.witnesses_examined': {
+    en: 'Prosecution witnesses examined', hi: 'परीक्षित अभियोजन गवाह (Prosecution witnesses examined)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.other_cases': {
+    en: 'Other criminal cases', hi: 'अन्य आपराधिक मामले (Other criminal cases)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.earlier_bail': {
+    en: 'Earlier bail applications', hi: 'पूर्व ज़मानत आवेदन (Earlier bail applications)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.pending_bail': {
+    en: 'Other bail application pending', hi: 'लंबित अन्य ज़मानत आवेदन (Other bail application pending)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.warrant_issued': {
+    en: 'Non-bailable warrant', hi: 'अजमानतीय वारंट (Non-bailable warrant)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.proclaimed': {
+    en: 'Proclaimed offender', hi: 'उद्घोषित अपराधी (Proclaimed offender)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.co_accused_bail': {
+    en: 'Co-accused granted bail', hi: 'सह-अभियुक्त को ज़मानत (Co-accused granted bail)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.grounds_for_bail': {
+    en: 'Grounds for bail', hi: 'ज़मानत के आधार (Grounds for bail)',
+  },
+  // translator: check
+  'doctype.question_short.criminal_application.affidavit_by': {
+    en: 'Who swears the affidavit', hi: 'शपथपत्र कौन देता है (Who swears the affidavit)',
+  },
 }

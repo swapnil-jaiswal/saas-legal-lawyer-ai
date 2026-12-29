@@ -10,6 +10,7 @@ import { maskDeep } from './masking'
 import type { MaskMap } from './masking'
 import { appendRevision } from './sections'
 import { withDateFacts } from './dateFacts'
+import { translate } from './i18n'
 
 const AT = '2026-12-13T10:00:00.000Z'
 
@@ -92,6 +93,24 @@ describe('withDateFacts: the answered questions of a paper that asks for them as
     const masked = maskDeep(out.facts.map((f) => f.text), map)
     expect(masked).toContain('Grounds for bail, as the advocate states: [[PARTY_1]] is the only earner.')
     expect(masked.join(' ')).not.toContain('Zorvan Quillfeather')
+  })
+
+  it('writes an answer fact in Hindi for a Hindi draft, with the Hindi frame and the Hindi short name', () => {
+    const m = matter({ draftLanguage: 'hi', docAnswers: { custody_period: '14 months',
+      grounds_for_bail: 'आवेदक निर्दोष है।' } })
+    const out = withDateFacts(m, bail())
+    expect(out.facts.find((f) => f.id === 'answer:custody_period')?.text)
+      .toBe('हिरासत में बिताई गई कुल अवधि (Custody undergone), आवेदक के कथनानुसार: 14 months')
+    expect(out.facts.find((f) => f.id === 'answer:grounds_for_bail')?.text)
+      .toBe('ज़मानत के आधार (Grounds for bail), आवेदक के कथनानुसार: आवेदक निर्दोष है।')
+  })
+
+  it('has a Hindi short name for every bail question', () => {
+    for (const question of bail().questions) {
+      const key = `doctype.question_short.criminal_application.${question.key}`
+      expect(translate('en', key), key).toBe(question.short ?? question.label)
+      expect(translate('hi', key), key).toMatch(/[\u0900-\u097F]/)
+    }
   })
 
   it('keeps a paragraph that cites the answer fact through a new revision', () => {
