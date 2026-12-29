@@ -225,13 +225,14 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
 }
 
 // A PDF whose Hindi font carries a broken character map gives control characters where matras and conjuncts stood,
-// and the words around them come out wrong. Sound text never holds one.
+// and the words around them come out wrong. Only one that touches a Hindi letter or sign counts: a page or line break of
+// the file is no sign of it.
 // eslint-disable-next-line no-control-regex
-const CONTROLS = /[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g
+const CONTROLS = /(?<=[\u0900-\u097F])[\u0001-\u0008\u000e-\u001f]|[\u0001-\u0008\u000e-\u001f](?=[\u0900-\u097F])/gu
 
 function looksLikeBrokenHindi(text: string): boolean {
   const controls = countOf(text, CONTROLS)
-  return controls >= 5 && controls * 50 >= countOf(text, DEVANAGARI) && countOf(text, DEVANAGARI) >= countOf(text, LATIN)
+  return controls >= 5 && controls * 100 >= countOf(text, DEVANAGARI) && countOf(text, DEVANAGARI) >= countOf(text, LATIN)
 }
 
 export const pageStatus: PageStatusFn = (text) => {

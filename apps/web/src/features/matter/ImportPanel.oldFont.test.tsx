@@ -30,4 +30,11 @@ describe('a PDF that gave no text', () => {
     expect(result.annexure).toEqual({ description: 'PDF attachment', scanned: false })
     expect(shown(result)).not.toMatch(/scan/i)
   })
+
+  it('each reading is a result of its own, so discarding one file never silences the next', async () => {
+    const first = await readImportText(input, oldFontPdf)
+    const second = await readImportText(input, oldFontPdf)
+    expect(second).toEqual(first)
+    expect(second).not.toBe(first)
+  })
 })

@@ -667,7 +667,7 @@ const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{
 // given yet, a signing line, and the day and month written by hand when the paper is signed.
 const BLANKS_FOR_LATER: readonly RegExp[] = [
   // The name of a file, whatever rules stand in it.
-  /[\p{L}\p{M}\p{N}_()-]{1,120}\.(?:pdf|docx?|jpe?g|png|txt|xlsx?|zip)(?![\p{L}\p{N}])/giu,
+  /(?=_{0,20}[\p{L}\p{M}\p{N}()-])[\p{L}\p{M}\p{N}_()-]{1,120}\.(?:pdf|docx?|jpe?g|png|txt|xlsx?|zip)(?![\p{L}\p{N}])/giu,
   /(?:\bnos?\b\.?|\bnumber|संख्या|सं\.|(?<![\p{L}\p{M}])सं[0०]|क्रमांक)\s{0,5}[:：\-–]?\s{0,5}_{2,}/giu,
   /(?<![_/.-])_{2,}\s{0,5}(?:of|\/)\s{0,5}(?:19|20|२०|१९)[0-9०-९]{2}/giu,
   /(?:\bplace|\bdate|\bdated|\bsignature|स्थान|दिनांक|हस्ताक्षर)\s{0,5}[:：]\s{0,5}_{2,}/giu,

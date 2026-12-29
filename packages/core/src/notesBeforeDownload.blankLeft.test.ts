@@ -26,6 +26,7 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'He paid Rs____ and was aged____years.',
     'आदेश दिनांक____को पारित हुआ।',
     'आदेश दिनांक__को पारित हुआ।',
+    'The respondent ____.pdf is annexed.',
     'श्री__पुत्र रामदीन ज़ोरवन',
     'वर्ष 20__में आवेदन दिया गया।',
     'संलग्नक copy.pdf के साथ आदेश दिनांक __ का है।',

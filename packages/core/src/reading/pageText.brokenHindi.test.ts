@@ -12,6 +12,8 @@ describe('a Hindi PDF with a broken character map', () => {
   it('leaves sound Hindi, a stray control character and English alone', () => {
     expect(pageStatus(sound)).toBe('read')
     expect(pageStatus(`${sound}\u0007`)).toBe('read')
+    // Page and line breaks of the file, on lines of their own.
+    expect(pageStatus(`${sound} \u000c \u000c \u000b\n\u000c\n\u000c ${sound}`)).toBe('read')
     expect(pageStatus('The petition is disposed of\u0007\u0007\u0007\u0007\u0007 with no order as to costs.')).toBe('read')
   })
 })
