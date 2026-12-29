@@ -159,6 +159,35 @@ describe('the provision line of the two applications', () => {
     expect(gate('other_party_application', cleared).blockedBy).toContain('filed_under_missing')
   })
 
+  it.each(['en', 'hi'] as const)('a stored provision still holding the blank rule token blocks the download (%s)', (lang) => {
+    const definition = def('other_party_application')
+    const required = filled(definition, { interview: [] }).docAnswers
+    const answered = {
+      id: 'q1', origin: 'model' as const, sectionId: null,
+      text: 'Filed under (section, order or rule, and the Act)', factKey: 'filed_under',
+      status: 'answered' as const, answer: IMPLEADMENT_PROVISION, createdAt: NOW, answeredAt: NOW,
+    }
+    const stored: Partial<MatterBodyV1>[] = [
+      { docAnswers: { ...required, filed_under: IMPLEADMENT_PROVISION } },
+      { interview: [{ key: 'filed_under', answer: IMPLEADMENT_PROVISION, notApplicable: false, answeredAt: NOW }] },
+      { caseDetails: { filedUnder: IMPLEADMENT_PROVISION } as never },
+      { questions: [answered] },
+    ]
+    for (const over of stored) {
+      const m = filled(definition, { interview: [], docAnswers: required, draftLanguage: lang, ...over })
+      const doc = build({ m, document: 'other_party_application' })
+      const where = JSON.stringify(over)
+      expect(underLines(doc), where).toEqual([`UNDER ${BLANK_DETAIL}`])
+      expect(allTexts(doc).some((t) => t.includes('Rule __')), where).toBe(false)
+      const g = gate('other_party_application', m)
+      expect(g.canExport, where).toBe(false)
+      expect(g.blockedBy, where).toContain('filed_under_missing')
+      expect(g.items.find((item) => item.id === 'filed_under_missing'), where).toEqual({
+        id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
+      })
+    }
+  })
+
   it('the stay vacation starts with no provision, prints no line and passes the gate; a typed one prints', () => {
     const definition = def('interim_order_application')
     expect(definition.questions.find((q) => q.key === 'filed_under')?.defaultAnswer).toBeUndefined()
