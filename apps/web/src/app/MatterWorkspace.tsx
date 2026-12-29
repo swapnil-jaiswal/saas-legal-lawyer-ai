@@ -2112,6 +2112,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // makes for the facts, read over the answers that are sent with the body.
   // Both lists show in the send preview alone, so they are read only while it is open, never on every key typed.
   const sendPreviewOpen = drafting.preview !== null;
+  // From the second section of a draft on, the sheet offers "Confirm and send" at the top as well (gf77 point 4);
+  // the first time in a draft it sits at the bottom alone, so the advocate reads it once.
+  const previewSeen = useRef(false);
+  const [topConfirm, setTopConfirm] = useState(false);
+  useEffect(() => {
+    if (drafting.preview === null) {
+      setTopConfirm(false);
+      return;
+    }
+    setTopConfirm(previewSeen.current);
+    previewSeen.current = true;
+  }, [drafting.preview]);
   const suggestedInSend = useMemo(() => (sendPreviewOpen
     ? outgoingNamesNotInRegister(definition, matter, registerNames, drafting.preview?.instruction ?? null) : []),
   [sendPreviewOpen, definition, matter, registerNames, drafting.preview]);
@@ -3986,6 +3998,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           ) : null}
           {drafting.preview !== null ? (
             <SendPreview
+              topConfirm={topConfirm}
               json={drafting.preview.json}
               docType={docType}
               outOfDate={drafting.previewOutOfDate}
