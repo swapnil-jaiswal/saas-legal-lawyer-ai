@@ -202,6 +202,10 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
         if (!isStr(question.defaultAnswer)) out.push(fault(at(p, 'defaultAnswer'), 'not a string'))
         else if (question.defaultAnswer.trim() === '') out.push(fault(at(p, 'defaultAnswer'), 'empty'))
       }
+      if (question.screenDefault !== undefined) {
+        if (!isStr(question.screenDefault)) out.push(fault(at(p, 'screenDefault'), 'not a string'))
+        else if (question.screenDefault.trim() === '') out.push(fault(at(p, 'screenDefault'), 'empty'))
+      }
       if (question.guidance !== undefined) {
         if (!isStr(question.guidance)) out.push(fault(at(p, 'guidance'), 'not a string'))
         else if (question.guidance.trim() === '') out.push(fault(at(p, 'guidance'), 'empty'))

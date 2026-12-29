@@ -17,10 +17,21 @@ export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAn
 };
 
 /**
- * The answer a question shows and sends: its own stored answer (even an emptied one), else the typed answer of the
- * question it follows, else its pre-filled wording, else undefined.
+ * The answer a question box shows: its own stored answer (even an emptied one), else the typed answer of the
+ * question it follows, else its pre-filled wording, else its screen default, else undefined.
  */
 export const docQuestionAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined): DocAnswer | undefined => {
+  const own = docAnswerOf(answers, question.key);
+  if (own !== undefined) return own;
+  if (question.defaultFromAnswer !== undefined) {
+    const from = docAnswerOf(answers, question.defaultFromAnswer);
+    if (typeof from === 'string' && from.trim() !== '') return from;
+  }
+  return question.defaultAnswer ?? question.screenDefault;
+};
+
+/** The answer a drafting request carries: its stored answer, else the answer it follows, else its default. */
+const docSentAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined): DocAnswer | undefined => {
   const own = docAnswerOf(answers, question.key);
   if (own !== undefined) return own;
   if (question.defaultFromAnswer !== undefined) {
@@ -117,7 +128,7 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): { question: string; answer: string }[] => {
   const lines: { question: string; answer: string }[] = [];
   for (const question of definition.questions ?? []) {
-    const value = docQuestionAnswerOf(question, answers);
+    const value = docSentAnswerOf(question, answers);
     if (value === undefined) continue;
     const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
       : (question.kind === 'court' ? suitCourtAnswerText(value) : value).trim();
