@@ -221,7 +221,8 @@ import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import type { HindiShushaTyping } from './useHindiShusha';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
-import { languageSettingsFor } from '@arzi/core/draftLanguage';
+import { applyNumeralScript } from '@arzi/core/devanagari';
+import { draftNumerals, languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
 import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
@@ -2426,6 +2427,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const renderText = useCallback((text: string): string =>
     citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
     [labels, matter.authorities, t]);
+  // The reading view numbers as the file does: a Hindi draft that chose Devanagari numerals shows them on the paper
+  // and in its references to paragraphs (buildCaseDocument applies the same rule to the same labels).
+  const paperLabels = useMemo(() => {
+    const numerals = draftNumerals(matter);
+    return numerals === 'latin' ? labels
+      : new Map([...labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
+  }, [labels, matter]);
+  const paperText = useCallback((text: string): string =>
+    citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities, t('workspace.citation_unknown')),
+    [paperLabels, matter.authorities, t]);
   // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
   const sheetRenderText = useCallback((text: string): string =>
     resolveExportRefs(text, labels, matter.authorities).text,
@@ -3776,8 +3787,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               catalogue={ALL_CATALOGUE}
               document={document}
               sections={matter.sections}
-              labels={labels}
-              render={renderText}
+              labels={paperLabels}
+              render={paperText}
               wide={wide}
               chronology={printedChronology(matter)}
               listOfDates={paperListOfDates(matter, exporter.template, definition)}
