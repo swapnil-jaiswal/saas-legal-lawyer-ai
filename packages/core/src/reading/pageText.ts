@@ -272,9 +272,10 @@ function looksLikeBrokenHindi(text: string): boolean {
   const controls = countOf(text, CONTROLS)
   // Judge the Hindi part by itself: a page half English and half broken Hindi is still not read, however many
   // Latin letters the English half carries. A short broken Hindi header or stamp on a page of English prose does
-  // not make the English unreadable, so the Hindi part must also be a real share of the page's letters.
+  // not make the English unreadable, so the Hindi letters must also be at least a quarter of the page's Latin
+  // letters (the same one-in-four share the legacy check uses above).
   return controls >= 5 && controls * 100 >= countOf(text, DEVANAGARI)
-    && countOf(text, DEVANAGARI) * 5 >= countOf(text, LATIN)
+    && countOf(text, DEVANAGARI) * 4 >= countOf(text, LATIN)
 }
 
 export const pageStatus: PageStatusFn = (text) => {
