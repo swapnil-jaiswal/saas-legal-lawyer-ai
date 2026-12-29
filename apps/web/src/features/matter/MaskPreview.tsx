@@ -10,6 +10,7 @@ import type { HiddenWord, MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
+import { roleLabelKeyFor } from './PartySheet';
 import { Icon } from '../../ui/Icon';
 import { SheetFootContext } from '../../ui/SideSheet';
 import { useWide } from '../../ui/useWide';
@@ -24,16 +25,6 @@ import { CheckedTick, useChecked } from './CheckedTick';
 export type NamedParty = Pick<Party, 'id' | 'name' | 'aliases'> &
   Partial<Pick<Party, 'role' | 'order' | 'roleChosen'>>;
 
-// The role word a party's masking token reads as, with its number: "Petitioner 1". A token that names no registered
-// party (a relative, a hidden word) keeps its code.
-const ROLE_KEY: Readonly<Record<PartyRole, string>> = {
-  petitioner: 'parties.role.petitioner',
-  respondent: 'parties.role.respondent',
-  proforma_respondent: 'parties.role.proforma_respondent',
-  deponent: 'parties.role.deponent',
-  other_person: 'parties.role.other_person',
-};
-
 // The readable chip: brass outline, navy words in the ordinary type, never code.
 const chipStyle = {
   display: 'inline-block', border: '1px solid var(--brass)', borderRadius: 4, padding: '0 6px',
@@ -46,21 +37,20 @@ const NO_PARTIES: readonly NamedParty[] = [];
  * The readable label of every party token: [[PARTY_<n>]] holds the n-th registered party by register order, and
  * reads as the party's role word with its number among the parties of that role ("Petitioner 1", "Respondent 1").
  */
-export const tokenLabels = (parties: readonly NamedParty[], label: (key: string) => string): Map<string, string> => {
+export const tokenLabels = (parties: readonly NamedParty[], label: (key: string) => string,
+  paper?: string): Map<string, string> => {
   const real = parties.slice().sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
   const labels = new Map<string, string>();
   const counts = new Map<PartyRole, number>();
   real.forEach((party, index) => {
     if (party.role === undefined || party.roleChosen === false) return;
-    const roleKey = ROLE_KEY[party.role];
-    if (roleKey === undefined) return;
+    const roleKey = roleLabelKeyFor(party.role, paper);
     const ordinal = (counts.get(party.role) ?? 0) + 1;
     counts.set(party.role, ordinal);
     labels.set(`[[PARTY_${index + 1}]]`, `${label(roleKey)} ${ordinal}`);
   });
   return labels;
 };
-
 /** The masked text with each party token drawn as its readable chip; everything else stays as it is. */
 export const readableNodes = (text: string, labels: ReadonlyMap<string, string>, keyPrefix: string): ReactNode[] => {
   if (labels.size === 0) return [text];

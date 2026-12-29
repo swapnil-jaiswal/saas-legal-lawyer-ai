@@ -5,6 +5,7 @@
 // holds one document type and no reliable record of the case it is filed in (the main-case answer is free text).
 // Choosing the main case explicitly is a later piece.
 import type { DocTypeDefinition } from './doctype';
+import { sameEnglishLabel } from './hindiPrint';
 
 export interface CauseSideLabels {
   petitioner: string;
@@ -32,7 +33,31 @@ export const APPLICANT_OPPOSITE_PARTY: CauseSideLabels = { petitioner: side('App
 export const causeSideLabelsFor = (
   definition: DocTypeDefinition,
 ): CauseSideLabels | undefined => {
-  if (definition.family === 'appeal') return { ...APPELLANT_RESPONDENT };
+  // The sides the definition itself names, when they differ from the court template's Petitioner and Respondent.
+  // A suit's Plaintiff and Defendant and a revision's Revisionist and Opposite party print as the definition says.
+  const own = (): CauseSideLabels | undefined => {
+    const p = definition.parties.find((side) => side.role === 'petitioner');
+    const r = definition.parties.find((side) => side.role === 'respondent');
+    if (p === undefined || r === undefined) return undefined;
+    if (sameEnglishLabel(p.label, 'Petitioner') && sameEnglishLabel(r.label, 'Respondent')) return undefined;
+    const proforma = definition.parties.find((side) => side.role === 'proforma_respondent');
+    return { petitioner: p.label, respondent: r.label,
+      ...(proforma === undefined ? {} : { proforma: proforma.label }) };
+  };
+  if (definition.family === 'appeal') {
+    const given = own();
+    if (given !== undefined && !sameEnglishLabel(given.petitioner, 'Appellant')) return { ...given };
+    return { ...APPELLANT_RESPONDENT };
+  }
   if (definition.id === 'criminal_application') return { ...APPLICANT_OPPOSITE_PARTY };
-  return undefined;
+  const explicit = own();
+  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) return { ...explicit };
+  // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
+  // comment at the head of this file). A notice and the writ petition keep their own labels as before.
+  if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
+    return undefined;
+  }
+  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
+    && sameEnglishLabel(explicit.respondent, 'Defendant')) return undefined;
+  return explicit;
 };

@@ -11,6 +11,7 @@ import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { sameEnglishLabel } from '@arzi/core/hindiPrint';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -27,13 +28,26 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 // A notice and an appeal title their two sides in their own words, not a writ petition's. Only the word shown changes:
 // the stored role is the same. An application follows the main petition (causeTitleContext.ts), so it is not here.
 export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
-  const family = paper === undefined ? undefined : definitionFor(paper)?.family;
+  const found = paper === undefined ? undefined : definitionFor(paper);
+  const definition = found === null ? undefined : found;
+  const family = definition?.family;
   if (family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
   if (family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
   if (family === 'appeal' && role === 'petitioner') return 'parties.side.appellant';
+  if (definition !== undefined && (family !== 'application' || definition.causeTitleQuestions !== undefined)
+    && (role === 'petitioner' || role === 'respondent')) {
+    const side = definition.parties.find((one) => one.role === role);
+    const usual = role === 'petitioner' ? 'Petitioner' : 'Respondent';
+    if (side !== undefined && !sameEnglishLabel(side.label, usual)) {
+      const lower = side.label.trim().toLowerCase();
+      if (lower === 'appellant') return 'parties.side.appellant';
+      if (lower === 'applicant') return 'doctype.side.criminal_application.applicant';
+      if (lower === 'opposite party') return 'doctype.side.criminal_application.opposite_party';
+      return side.label;
+    }
+  }
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };
-
 const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
   { field: 'age', labelKey: 'parties.register.age' },
   { field: 'parentage', labelKey: 'parties.register.parentage' },
