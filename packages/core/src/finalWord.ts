@@ -1060,7 +1060,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   const finishingContext = (one: Occurrence): boolean => {
     if (one.kind !== 'date' && one.kind !== 'amount') return false
     const base = baseOf(one.text)
-    if (one.kind === 'amount') return COURT_FEE.test(base)
+    if (one.kind === 'amount') return COURT_FEE.test(base) && partnerOf(one.line) === undefined
     return closingDate(one)
   }
   const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
@@ -1089,7 +1089,6 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     const allDraft = group(draft, kind)
     const allEdited = group(edited, kind)
     for (const one of surplus(inDraft, inEdited, editedNorms)) {
-      if (finishingContext(one) || fillsBlank(one)) continue
       findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: allEdited.has(one.key) })
     }
     for (const one of surplus(inEdited, inDraft, draftNorms)) {

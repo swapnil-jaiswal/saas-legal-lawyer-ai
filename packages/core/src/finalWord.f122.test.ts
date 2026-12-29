@@ -35,3 +35,16 @@ describe('2. a date on a line that says verified', () => {
       .toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
   })
 })
+
+describe('3. a line naming a court fee', () => {
+  it('lists a changed sum on an existing court fee line', () => {
+    expect(kinds('The court fee of Rs. 5,000 was paid on a claim of Rs. 9,00,000',
+      'The court fee of Rs. 5,000 was paid on a claim of Rs. 8,00,000'))
+      .toEqual(['amount:gone:Rs. 9,00,000', 'amount:added:Rs. 8,00,000'])
+    expect(kinds('The court fee of Rs. 5,000 was paid', 'The court fee of Rs. 6,000 was paid'))
+      .toEqual(['amount:gone:Rs. 5,000', 'amount:added:Rs. 6,000'])
+  })
+  it('stays silent for a wholly new court fee line', () => {
+    expect(kinds('1. The shop was sealed.', '1. The shop was sealed.\nCourt fee of Rs. 250 affixed.')).toEqual([])
+  })
+})
