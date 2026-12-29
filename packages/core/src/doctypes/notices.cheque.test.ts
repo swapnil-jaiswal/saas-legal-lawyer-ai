@@ -158,7 +158,10 @@ describe('the section 138 notice amount', () => {
       const question = definition?.questions.find((q) => q.key === key)
       const guide = `doctype.guidance.notice_ni_138.${key}`
       expect(question?.guidance, key).toBeDefined()
-      expect(translate('en', guide), guide).toBe(question?.guidance)
+      // The definition text carries no period; the catalogue's screen guidance adds the period sentence.
+      expect(translate('en', guide), guide).toBe(key === 'demand_amount'
+        ? `${question?.guidance} The notice asks the drawer to pay within 15 days of receiving it.`
+        : question?.guidance)
       expect(translate('hi', guide), guide).toMatch(/[\u0900-\u097F]/)
       expect(translate('hi', guide), guide).not.toBe(translate('en', guide))
     }
