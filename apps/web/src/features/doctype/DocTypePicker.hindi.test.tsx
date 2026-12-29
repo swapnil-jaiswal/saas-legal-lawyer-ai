@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { translate } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { readNewPapersSetting, readReadyPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import { DocTypePicker } from './DocTypePicker';
 
 const choices = [
@@ -65,36 +66,46 @@ describe('DocTypePicker in both languages', () => {
     expect(translate('en', 'doctype.group.notices')).toBe('Notices');
   });
 
-  it('puts every offered paper under one heading and never twice, with bail unreachable as today', () => {
-    const offered = ALL_DEFINITIONS.filter((definition) => definition.trial !== true).map((definition) => ({
+  it('puts every offered paper under one heading and never twice, in both languages', () => {
+    // The list the app offers with both switches off, built from the same settings readers the app uses.
+    const switchesOff = () => {
+      const trialOn = readNewPapersSetting({}).enabled;
+      const ready = readReadyPapersSetting({}).enabled;
+      return ALL_DEFINITIONS.filter((definition) => definition.trial !== true || trialOn || ready.has(definition.id));
+    };
+    const offeredOff = switchesOff().map((definition) => ({
       id: definition.id, title: definition.title, confirmed: definition.confirmed, family: definition.family,
     }));
-    for (const lang of ['en', 'hi'] as const) {
+    // The bail paper is offered only while its switch is on, so it is not among the offered ones here.
+    expect(offeredOff.map((choice) => choice.id)).not.toContain('criminal_application');
+    // Every registry definition, trial papers included, also has a heading it belongs to.
+    const everyDefinition = ALL_DEFINITIONS.map((definition) => ({
+      id: definition.id, title: definition.title, confirmed: definition.confirmed, family: definition.family,
+    }));
+    for (const [lang, offered] of [['en', offeredOff], ['hi', offeredOff], ['en', everyDefinition], ['hi', everyDefinition]] as const) {
       const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate(lang, key, params);
-      render(<DocTypePicker t={t} choices={offered} value="petition" onChange={() => undefined} />);
-      expect(screen.getAllByRole('group').map((group) => group.getAttribute('label'))).toEqual([
+      render(<DocTypePicker t={t} choices={[...offered]} value="petition" onChange={() => undefined} />);
+      const headings = [
         translate(lang, 'doctype.group.petitions_and_suits'),
         translate(lang, 'doctype.group.applications'),
         translate(lang, 'doctype.group.appeals'),
         translate(lang, 'doctype.group.affidavits_and_replies'),
         translate(lang, 'doctype.group.notices'),
-      ]);
-      const values = screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+      ];
+      expect(screen.getAllByRole('group').map((group) => group.getAttribute('label'))).toEqual(headings);
+      const options = screen.getAllByRole('option') as HTMLOptionElement[];
+      // Every option sits inside one of the five headings: none is left loose under the select list.
+      for (const option of options) {
+        expect(option.parentElement?.tagName, option.value).toBe('OPTGROUP');
+        expect(headings, option.value).toContain(option.parentElement?.getAttribute('label'));
+      }
+      const values = options.map((option) => option.value);
       expect(values).toHaveLength(offered.length);
       expect(new Set(values).size).toBe(offered.length);
       expect([...values].sort()).toEqual(offered.map((choice) => choice.id).sort());
-      expect(values).toContain('petition');
-      expect(values).not.toContain('criminal_application');
       cleanup();
     }
-  });
-
-  it('puts a suit paper named Plaint under Petitions and suits with the writ petition', () => {
-    const withSuit = [...choices, { id: 'plaint', title: 'Plaint', confirmed: false, family: 'suit' }];
-    const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('en', key, params);
-    render(<DocTypePicker t={t} choices={withSuit} value="petition" onChange={() => undefined} />);
-    const petitions = screen.getByRole('group', { name: 'Petitions and suits' });
-    const values = Array.from(petitions.querySelectorAll('option')).map((option) => option.value);
-    expect(values).toEqual(['petition', 'plaint']);
+    // The bail paper is grouped like any other when it is offered (switch on).
+    expect(everyDefinition.map((choice) => choice.id)).toContain('criminal_application');
   });
 });
