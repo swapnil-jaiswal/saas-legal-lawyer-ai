@@ -84,4 +84,6 @@ export const factsWords: UiCatalogue = {
   },
   // translator: check
   'facts.date_not_in_calendar': { en: 'This date is not in the calendar.', hi: 'यह तिथि कैलेंडर में नहीं है।' },
+  // translator: check
+  'facts.date_filled': { en: 'Filled from the date as written', hi: 'जैसी लिखी तिथि से भरा गया' },
 }

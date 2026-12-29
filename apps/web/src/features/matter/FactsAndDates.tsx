@@ -196,6 +196,32 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   // until this step is left; the draft itself holds nothing of it.
   const [deleted, setDeleted] = useState<DeletedRow | null>(null);
   const deletedNote = useRef<HTMLLIElement | null>(null);
+  // The date auto-filled into a row from its "Date as written" text, by row id: the small line and Undo show while
+  // the Date box still holds that value, and the advocate's own date is never replaced.
+  const [filledDates, setFilledDates] = useState<Record<string, string>>({});
+  const editWritten = (entry: ChronologyEntry, next: string): void => {
+    const read = readWrittenDate(next);
+    const auto = filledDates[entry.id] !== undefined && filledDates[entry.id] === entry.date;
+    if ((entry.date === null || entry.date === '') && read !== null) {
+      setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
+      editEntry(entry.id, { dateText: next, date: read });
+      return;
+    }
+    if (auto && read !== null) {
+      setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
+      editEntry(entry.id, { dateText: next, date: read });
+      return;
+    }
+    editEntry(entry.id, { dateText: next });
+  };
+  const undoFill = (id: string): void => {
+    setFilledDates((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    editEntry(id, { date: null });
+  };
   const focusNote = useRef(false);
   const focusRestored = useRef<{ list: Element; at: number } | null>(null);
   useEffect(() => {
@@ -393,7 +419,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       type="text"
                       style={field}
                       value={entry.dateText}
-                      onChange={(event) => editEntry(entry.id, { dateText: event.target.value })}
+                      onChange={(event) => editWritten(entry, event.target.value)}
                     />
                   </div>
                   <div style={fieldBox}>
@@ -408,10 +434,26 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       onChange={(event) => {
                         const { value } = event.target;
                         // A box that ignores its last day may still hand over a longer year; the date stays as it is.
-                        if (value === '' || isIsoDate(value)) editEntry(entry.id, { date: value === '' ? null : value });
+                        if (value === '' || isIsoDate(value)) {
+                          setFilledDates((prev) => {
+                            if (prev[entry.id] === undefined) return prev;
+                            const next = { ...prev };
+                            delete next[entry.id];
+                            return next;
+                          });
+                          editEntry(entry.id, { date: value === '' ? null : value });
+                        }
                       }}
                     />
                     <DateWords id={dateId} value={entry.date ?? ''} />
+                    {filledDates[entry.id] === undefined || entry.date !== filledDates[entry.id] ? null : (
+                      <p className="muted" role="status" style={quietNote}>
+                        {t('facts.date_filled')}{' '}
+                        <button type="button" style={actionButton} onClick={() => { undoFill(entry.id); }}>
+                          {t('facts.undo')}
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </div>
                 {dateDiffers(entry) ? <p role="status" style={warning}>{t('facts.date_differs')}</p> : null}
