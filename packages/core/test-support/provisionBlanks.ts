@@ -5,12 +5,21 @@ export const BLANK_PROVISION_TEXTS = [
   'Rule__',
   'नियम__',
   'Rule ....',
+  'Rule ...',
   'Rule [ ]',
   'Rule [__]',
+  'Section … of the Act',
+  'Order ...',
+  'Article …',
+  'नियम ...',
+  'धारा ... ',
+  'आदेश …',
 ] as const
 
 export const TYPED_PROVISION_TEXTS = [
   'Rule 10',
   'O. 39 r. 1',
   'Order XXXIX Rules 1 and 2',
+  'An order ends etc... in a sentence',
+  'Section 138 of the Negotiable Instruments Act, 1881',
 ] as const
