@@ -59,16 +59,16 @@ describe('PasteEntry in Hindi', () => {
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
-  it('says in Hindi why the review is blocked when the register has no party and offers Add a party', async () => {
+  it('says in Hindi that the register has no party yet, offers Add a party and keeps the review open', async () => {
     const onAddParty = vi.fn();
     const { props: p } = inLang('hi', { registerHasParty: false, onAddParty });
     const review = screen.getByRole('button', { name: hi('polish_entry.check_sent') });
-    expect(review).toBeDisabled();
+    expect(review).toBeEnabled();
     expect(screen.getByText(hi('facts.need_party'))).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: hi('design_m.add_party') }));
     expect(onAddParty).toHaveBeenCalledTimes(1);
     await userEvent.click(review);
-    expect(p.onSubmit).not.toHaveBeenCalled();
+    expect(p.onSubmit).toHaveBeenCalledTimes(1);
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
