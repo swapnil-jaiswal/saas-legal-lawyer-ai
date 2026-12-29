@@ -378,12 +378,14 @@ describe('Hindi buildDocument', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: '541fe73586e116a9f8ad8ba3180c467911d84633cb25eebe78c54201916afc04',
-      condonation_application: '38df63bc902ceb812cc81599716f86a040c216973b09b65480c01518b50d93e2',
-      early_hearing_application: 'b07f32bfbc37962a997ffe625316ccc4475e26251938ed5df104a9778beb8dc5',
-      amendment_application: '46c69959f0619e729f34dcc9a6be7b9193370af7810042898ae34bedbc8683a5',
-      substitution_application: '58d1338f36cd508cf244d383de87d4d18dc9639b7ad7eb59b3d7b2068d7139a0',
-      interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
+      misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
+      // The six general applications print their own title heading (187a831c) and, except interim relief, name their
+      // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
+      condonation_application: 'bea06c31c2942df4fe7a85442878f4700becb9ffd3b905121346bfc39095d8a1',
+      early_hearing_application: 'ef1de96b6afc5d9846db65f34d218ad87d2f1ab7e2ef93a413f52a5252fde569',
+      amendment_application: '4f1f6aff5cb83dee7c55e1394cf89cdb1b93f2d16a5f3ef3f34e591b8649a389',
+      substitution_application: '37773f3737f3d6856c01278a29707556694869ec5ae48f903bacc9b0ee8767ac',
+      interim_relief_application: 'dbca149457111a030589e0f1da2e56ba2270f80fac340bd885b0e121ff197a46',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
