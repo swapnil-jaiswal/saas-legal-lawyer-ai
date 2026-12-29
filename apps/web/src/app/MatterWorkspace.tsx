@@ -2101,7 +2101,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A panel over the Brief (the vakalatnama, the final Word check) and a download still waiting for its margins write or
   // read a file, so they always get the draft as it stands.
   const fileAtWork = draftTool !== null || exportWaitingRef.current.size > 0 || exportWakeRef.current;
-  // The checks read the draft as it rests while a letter is typed in the Brief, so typing does not wait for them.
+  // The checks that are only a hint on the screen read the draft as it rests while a letter is typed in the Brief,
+  // so typing does not wait for them. Nothing the annexure list shows, saves or prints is read from here.
   const settledForChecks = useSettled(matter, stage === 'brief' && !fileAtWork);
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
   // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
@@ -2110,8 +2111,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
     [template],
   );
-  const annexureRefs = useMemo(() => annexureReferences(settledForChecks, annexureLabelOf),
-    [settledForChecks, annexureLabelOf]);
+  // The references are read from the present draft, never held: a sentence typed and a press within 400 ms must
+  // number the new annexure past the one that sentence names, and the list saves what it shows.
+  const annexureRefs = useMemo(() => annexureReferences(matter, annexureLabelOf),
+    [matter, annexureLabelOf]);
   // Every number this matter ever used, also those of annexures that were removed: none is given to another paper.
   const annexureUsed = Math.max(matter.annexureNumberUsed ?? 0, highestNumber(matter.annexures, annexureLabelOf));
   const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf, annexureUsed),

@@ -1,5 +1,6 @@
-// Typing in the Brief lets the three checks rest on the settled draft, and the moment a stage that reads them is
-// opened they read the draft as it stands, so no download or send is decided on an old result. Invented data only.
+// Typing in the Brief lets the readings that are only a hint rest on the settled draft, while the annexure references
+// read the present draft at once, and the moment a stage that reads them is opened they read the draft as it stands,
+// so no download or send is decided on an old result. Invented data only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as Details from '@arzi/core/factDetails';
@@ -72,7 +73,8 @@ describe('MatterWorkspace: the checks rest while typing, and read the present dr
     fireEvent.change(box, { target: { value: 'A first line and a letter' } });
     expect(seen.gaps).toEqual([]);
     expect(seen.contradictions).toEqual([]);
-    expect(seen.annexureRefs).toEqual([]);
+    // The annexure references are not held: the list shows and saves the present words at once.
+    expect(seen.annexureRefs.at(-1)).toBe('A first line and a letter');
     // After a pause the checks run on the settled words.
     await waitFor(() => expect(seen.contradictions.at(-1)).toBe('A first line and a letter'));
     // A letter and the Check stage at once: the checks read the words as they stand at the stage.
