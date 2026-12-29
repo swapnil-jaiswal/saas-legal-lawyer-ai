@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, ModelSectionId, SectionRevision } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { editParagraph } from '@arzi/core/paragraphEdit';
 import { appendRevision } from '@arzi/core/sections';
 import { withSectionAnswer } from '../drafting/answerDelta';
 import { openDraftStore } from '../storage/draftStore';
@@ -105,11 +106,16 @@ describe('a second tab drafting a section whose revisions are at the cap', () =>
     rev, createdAt: NOW, instruction: null, model: 'invented-model', promptVersion: '1',
     paragraphs: [{ id: `${text}-p`, text, factIds: [], basis: null }],
   });
-  const factsWith = (count: number): MatterBodyV1 => ({
+  const factsWith = (count: number, inForce = count): MatterBodyV1 => ({
     ...start,
-    sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: count, staleBecause: null,
+    sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: inForce, staleBecause: null,
       revisions: Array.from({ length: count }, (_, i) => revOf(i + 1, `revision ${i + 1}`)) } },
   });
+  const rewritten = (paragraphId: string, text: string) => (m: MatterBodyV1): MatterBodyV1 => {
+    const out = editParagraph(m, { sectionId: 'facts', paragraphId, text, at: NOW });
+    if (!out.ok) throw new Error(out.refused);
+    return out.matter;
+  };
   const draftOne = (text: string) => (m: MatterBodyV1): MatterBodyV1 =>
     appendRevision(m, 'facts', [{ id: `${text}-p`, text, factIds: [], basis: null }],
       { instruction: null, model: 'invented-model', promptVersion: '1', at: NOW });
@@ -164,6 +170,36 @@ describe('a second tab drafting a section whose revisions are at the cap', () =>
         revisions: [...kept, revOf(21, 'new one')] } } };
     };
     expect(await lateWhere(t, withoutMiddle)).toBe('gone');
+  });
+
+  it('writes the late answer nowhere when the oldest revision in force was rewritten in place at the cap', async () => {
+    const t = await tabsOn(factsWith(20, 1));
+    expect(await lateWhere(t, rewritten('revision 1-p', 'advocate words here'))).toBe('gone');
+    const held = matterOf((await t.store.get('d1'))!.body).sections['facts']!;
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toContain('advocate words here');
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).not.toContain('late answer');
+  });
+
+  it('writes the late answer nowhere when the newest revision was rewritten in place at the cap', async () => {
+    const t = await tabsOn(factsWith(20));
+    expect(await lateWhere(t, rewritten('revision 20-p', 'advocate words here'))).toBe('gone');
+    const held = matterOf((await t.store.get('d1'))!.body).sections['facts']!;
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toContain('advocate words here');
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).not.toContain('late answer');
+  });
+
+  it('writes the late answer nowhere when a new revision pushed out the oldest one in force', async () => {
+    const t = await tabsOn(factsWith(20, 1));
+    const otherPickedNewest = (m: MatterBodyV1): MatterBodyV1 => {
+      const held = m.sections['facts']!;
+      return appendRevision({ ...m, sections: { ...m.sections, facts: { ...held, currentRev: 20 } } },
+        'facts', [{ id: 'new-p', text: 'new one', factIds: [], basis: null }],
+        { instruction: null, model: 'invented-model', promptVersion: '1', at: NOW });
+    };
+    expect(await lateWhere(t, otherPickedNewest)).toBe('gone');
+    const held = matterOf((await t.store.get('d1'))!.body).sections['facts']!;
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toContain('new one');
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).not.toContain('late answer');
   });
 
   it('still writes it nowhere when the other tab approved the section', async () => {
