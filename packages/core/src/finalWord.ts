@@ -963,19 +963,47 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: reado
   return found
 }
 
-const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>, kinds: readonly FinalWordValueKind[] = KINDS): FinalWordFinding[] => {
+// Lines that stand unchanged in both files, matched one to one by their words apart from the typed number. Such a
+// line gives no finding of any kind, and never enters the swap pairing: the advocate did not touch it.
+interface StandingLines {
+  draft: Set<number>
+  edited: Set<number>
+}
+const standingLines = (draft: ReadLine[], edited: ReadLine[]): StandingLines => {
+  const pool = new Map<string, number[]>()
+  draft.forEach((line, at) => {
+    const list = pool.get(line.norm)
+    if (list) list.push(at)
+    else pool.set(line.norm, [at])
+  })
+  const standing: StandingLines = { draft: new Set<number>(), edited: new Set<number>() }
+  edited.forEach((line, at) => {
+    const found = pool.get(line.norm)?.shift()
+    if (found === undefined) return
+    standing.draft.add(found)
+    standing.edited.add(at)
+  })
+  return standing
+}
+
+const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>,
+  kinds: readonly FinalWordValueKind[] = KINDS, standing?: StandingLines): FinalWordFinding[] => {
+  const liveDraft = standing ? draft.filter((one) => !standing.draft.has(one.line)) : draft
+  const liveEdited = standing ? edited.filter((one) => !standing.edited.has(one.line)) : edited
   const findings: FinalWordFinding[] = []
   for (const kind of kinds) {
-    const inDraft = group(draft, kind)
-    const inEdited = group(edited, kind)
+    const inDraft = group(liveDraft, kind)
+    const inEdited = group(liveEdited, kind)
+    const allDraft = group(draft, kind)
+    const allEdited = group(edited, kind)
     for (const one of surplus(inDraft, inEdited, editedNorms)) {
-      findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: inEdited.has(one.key) })
+      findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: allEdited.has(one.key) })
     }
     for (const one of surplus(inEdited, inDraft, draftNorms)) {
-      findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: inDraft.has(one.key) })
+      findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: allDraft.has(one.key) })
     }
   }
-  findings.push(...swappedFindings(draft, edited, kinds))
+  findings.push(...swappedFindings(liveDraft, liveEdited, kinds))
   return findings
 }
 
@@ -1837,9 +1865,10 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   }
   const draftNorms = draftLines.map((line) => line.norm)
   const editedNorms = editedLines.map((line) => line.norm)
+  const standing = standingLines(draftLines, editedLines)
   const findings: FinalWordFinding[] = [
     ...nameCodeFindings(editedLines),
-    ...valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS),
+    ...valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS, standing),
   ]
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked: true }
 }
