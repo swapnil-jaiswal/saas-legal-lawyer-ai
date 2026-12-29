@@ -1808,6 +1808,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The open draft's unsaved-edits guard, filled by MatterWorkspace while it is mounted, and whether an old address
   // waiting on the dictation question is to be replaced once the advocate answers Close anyway.
   const unsavedGuard = useRef<UnsavedGuardHandle | null>(null);
+  // Filled by MatterWorkspace while it is mounted: whether the scans tool holds prepared pages that leaving loses.
+  const scansGuard = useRef<{ held(): boolean } | null>(null);
+  // The question the scans panel's own Close asks, shown before another draft replaces this one or the advocate signs out.
+  const [scansLeaveAsk, setScansLeaveAsk] = useState<{ proceed: () => void; refuse: () => void } | null>(null);
+  const askScans = useCallback((proceed: () => void, refuse: () => void): boolean => {
+    if (scansGuard.current?.held() !== true) return false;
+    closeModalSheets();
+    if (!frontNowRef.current) setDraftInFront(true);
+    setScansLeaveAsk({ proceed, refuse });
+    return true;
+  }, []);
   const pendingReplaceRef = useRef(false);
   const frontNowRef = useRef(draftInFront);
   frontNowRef.current = draftInFront;
@@ -1856,7 +1867,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     accepted?.();
     if (handle === null || handle.pending(leaves).length === 0) {
-      proceed();
+      if (!(leaves === true && askScans(proceed, refuse))) proceed();
       return true;
     }
     // A phone's full-width sheet would cover the question and make everything behind it inert: it closes first.
@@ -1879,8 +1890,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           // The move runs only once the browser is back on the very entry the question held (review 25): when it went
           // anywhere else, or never moved, nothing runs and the place still shown stays, as Keep editing leaves it.
           void (navHandleRef.current?.goAgain(replay) ?? Promise.resolve(true)).then((arrived) => {
-            if (arrived) proceed();
-            else endHold(true);
+            if (arrived) {
+              if (!(leaves === true && askScans(proceed, () => { refuse(); endHold(true); }))) proceed();
+            } else endHold(true);
           });
         }, (withdrawn) => { endHold(withdrawn !== true); }, leaves);
       };
@@ -1891,12 +1903,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return true;
     }
     if (!frontNowRef.current) setDraftInFront(true);
-    handle.guard(proceed, (withdrawn) => {
+    handle.guard(leaves === true ? () => { if (!askScans(proceed, refuse)) proceed(); } : proceed, (withdrawn) => {
       refuse();
       if (withdrawn !== true) focusWorkspaceIfLost();
     }, leaves);
     return true;
-  }, [endHold]);
+  }, [endHold, askScans]);
 
   // Saves the open draft before the page goes to the same address (Reload): dictation still waiting is asked about
   // first, then unsaved words and a due answer (leaves: the draft closes with the page; 'reload' also asks about a
@@ -2071,9 +2083,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     askUnsaved(() => {
-      checkDictationLeave('signOut', () => signOutLeave(), () => setSignOutNotSaved(true));
+      const go = (): void => { checkDictationLeave('signOut', () => signOutLeave(), () => setSignOutNotSaved(true)); };
+      if (askScans(go, () => undefined)) return;
+      go();
     }, () => undefined);
-  }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow, signOutLeave]);
+  }, [drafts.openId, askUnsaved, checkDictationLeave, signOutNow, signOutLeave, askScans]);
 
   // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
   // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
@@ -2298,8 +2312,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
   useEffect(() => {
-    if (pendingOpenId !== null || leaveAsk !== null) goBackButtonRef.current?.focus();
-  }, [pendingOpenId, leaveAsk]);
+    if (pendingOpenId !== null || leaveAsk !== null || scansLeaveAsk !== null) goBackButtonRef.current?.focus();
+  }, [pendingOpenId, leaveAsk, scansLeaveAsk]);
 
   // "Close anyway" or "Sign out anyway" saves the open draft first and drops the dictated words the question was
   // about only once the flush answered true. For a sign-out the advocate's answer already accepted dropping those
@@ -3358,6 +3372,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {...(papersSwitchOn(papersSwitch, sessionSub) ? { referencePapers: true } : {})}
         dictationGuardRef={dictationGuard}
         unsavedGuardRef={unsavedGuard}
+        scansGuardRef={scansGuard}
         openNonce={openNonce}
         pageLibrary={pageLibrary}
         fetchImpl={fetchForWorkspace}
@@ -3804,6 +3819,28 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             </button>
             <button type="button" onClick={openPendingDraft}>
               {pendingOpenWords.closeAnyway}
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Prepared scans pages would be lost: the scans panel's own Close question asks before another draft or sign-out. */}
+      {scansLeaveAsk === null ? null : (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{t('scans.close_ask')}</p>
+          <div style={dictationBarStyle}>
+            <button type="button" ref={goBackButtonRef} onClick={() => {
+              const ask = scansLeaveAsk;
+              setScansLeaveAsk(null);
+              ask.refuse();
+            }}>
+              {t('scans.close_no')}
+            </button>
+            <button type="button" onClick={() => {
+              const ask = scansLeaveAsk;
+              setScansLeaveAsk(null);
+              ask.proceed();
+            }}>
+              {t('scans.close_yes')}
             </button>
           </div>
         </div>

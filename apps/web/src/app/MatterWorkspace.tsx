@@ -362,6 +362,11 @@ export interface MatterWorkspaceProps {
    * before anything that abandons the workspace (a list press, Continue, Back or Forward to another draft).
    */
   unsavedGuardRef?: RefObject<UnsavedGuardHandle | null>;
+  /**
+   * Told whether the scans tool holds prepared pages that leaving the draft would lose, so the app asks before it
+   * replaces or signs out of the draft, as the scans panel's own Close does.
+   */
+  scansGuardRef?: RefObject<{ held(): boolean } | null>;
   /** The case register of this draft. Absent: the switch is off and nothing of it is drawn. */
   caseHost?: OpenCaseHost;
   /** True while the case register's switch is on, also before the host exists (still loading). */
@@ -1258,6 +1263,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
   // until it is closed. The number counts the times it was asked for; 0 is closed.
   const [scansAsked, setScansAsked] = useState(0);
+  // True while the scans tool holds prepared pages that leaving the draft would lose; the asks below show the question.
+  const scansHeld = useRef(false);
+  const onScansHeld = useCallback((held: boolean): void => { scansHeld.current = held; }, []);
+  const [scansAsk, setScansAsk] = useState<{ go: () => void } | null>(null);
+  useEffect(() => {
+    const ref = p.scansGuardRef;
+    if (ref === undefined) return undefined;
+    const handle = { held: (): boolean => scansHeld.current };
+    ref.current = handle;
+    return () => { if (ref.current === handle) ref.current = null; };
+  }, [p.scansGuardRef]);
   const openDraftTool = (tool: DraftTool) => {
     if (tool === 'scans') setScansAsked((n) => n + 1);
     else {
@@ -3578,7 +3594,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DraftToolButtons t={t} tools={draftTools} onOpen={openDraftTool} />
             {p.headerActions}
           </>
-        )} onClose={() => leave(close)}
+        )} onClose={() => leave(() => {
+          // Prepared scans pages ask first, with the same question the scans panel's own Close asks.
+          if (scansHeld.current) setScansAsk({ go: close });
+          else close();
+        })}
         onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}
         metaBadge={definition.confirmed ? null : (
           // A definition nobody has confirmed says so, on every screen of its draft, on the type line.
@@ -3619,6 +3639,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+          scansHeld={onScansHeld}
           asked={tool === 'scans' ? scansAsked : draftToolAsked}
           onClose={() => {
             if (tool === 'scans') setScansAsked(0);
@@ -3635,6 +3656,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('design_w.return_to_checks')}
           </button>
         </p>
+      ) : null}
+
+      {scansAsk !== null ? (
+        <div role="alert" style={noticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{t('scans.close_ask')}</p>
+          <div style={barStyle}>
+            <button type="button" onClick={() => { const go = scansAsk.go; setScansAsk(null); go(); }}>{t('scans.close_yes')}</button>
+            <button type="button" onClick={() => setScansAsk(null)}>{t('scans.close_no')}</button>
+          </div>
+        </div>
       ) : null}
 
       {closeUnsaved ? (

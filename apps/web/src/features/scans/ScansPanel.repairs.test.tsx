@@ -19,7 +19,7 @@ const PDF = new Uint8Array([37, 80, 68, 70]);
 const good: BuildScanPdf = async (pages, options) => ({ ok: true, bytes: PDF, facts: { bytes: 18_000_000, pages: pages.map(() => ({ dpi: 300, hadText: false })), options } });
 const picture: PagePicture = async (page, edits) => `data:image/png;base64,${page.id}-${edits.turn}`;
 
-const show = (over: Partial<ScansPanelProps> = {}) => {
+const show = (over: Partial<ScansPanelProps> & { onHeld?: (held: boolean) => void } = {}) => {
   const open = vi.fn<OpenScanFile>(async (file) => ({ ok: true, pages: pagesOf(file.name, 2), close: () => undefined }));
   const build = vi.fn<BuildScanPdf>(good);
   const save = vi.fn();
@@ -32,7 +32,7 @@ const file = (name: string, size = 4) => { const f = new File([new Uint8Array(4)
 const press = (name: string) => { fireEvent.click(screen.getByRole('button', { name })); };
 const onPage = (action: string, n: number) => en('scans.on_page', { action: en(`scans.${action}`), n });
 const names = () => screen.queryAllByTestId('scan-page').map((card) => within(card).getByTestId('scan-page-from').textContent);
-const withPages = async (over: Partial<ScansPanelProps> = {}) => {
+const withPages = async (over: Partial<ScansPanelProps> & { onHeld?: (held: boolean) => void } = {}) => {
   const all = show(over);
   choose(file('one.pdf'));
   await waitFor(() => { expect(names()).toHaveLength(2); });
@@ -217,6 +217,24 @@ describe('the words that were missing', () => {
     show({ open: async () => ({ ok: false, reason: 'no_reader' }) });
     choose(file('scan.pdf'));
     await waitFor(() => { expect(screen.getByRole('alert')).toHaveTextContent(en('scans.refused.no_reader', { name: 'scan.pdf' })); });
+  });
+});
+
+describe('prepared pages when leaving the draft', () => {
+  it('tells the host that pages are held and holds the tab close, until the made PDF is downloaded', async () => {
+    const held: boolean[] = [];
+    await withPages({ onHeld: (value) => held.push(value) });
+    expect(held.at(-1)).toBe(true);
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    press(en('scans.download'));
+    await waitFor(() => { expect(held.at(-1)).toBe(false); });
+    const after = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
   });
 });
 

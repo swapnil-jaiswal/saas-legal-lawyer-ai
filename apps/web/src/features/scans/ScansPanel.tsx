@@ -32,7 +32,7 @@ type Outcome =
   | { kind: 'ready'; bytes: Uint8Array; lines: ReportLine[]; pages: number; size: string; downloaded: boolean }
   | { kind: 'failed'; text: string };
 
-export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture, safeTotalMb }) => {
+export const ScansPanel: FC<ScansPanelProps & { onHeld?: (held: boolean) => void }> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture, safeTotalMb, onHeld }) => {
   const headingId = useId();
   const inputId = useId();
   const askId = useId();
@@ -401,6 +401,23 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const { entries } = store;
   const hasPages = entries.length > 0;
   const ready = outcome?.kind === 'ready' ? outcome : null;
+  // Pages are prepared, and a made PDF has not been downloaded: leaving now loses them, as Close asks.
+  const prepared = (hasPages || store.removed !== null) && !(ready !== null && ready.downloaded);
+  // The host asks before it leaves the draft, and the browser asks before the tab is closed.
+  useEffect(() => {
+    if (onHeld === undefined) return undefined;
+    onHeld(prepared);
+    return () => { onHeld(false); };
+  }, [onHeld, prepared]);
+  useEffect(() => {
+    if (!prepared) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [prepared]);
   // A page's colour may be chosen only once both its pictures are drawn; All waits for every page.
   const drawn = (id: string): boolean => views[id]?.grey.status === 'ready' && views[id]?.black_white.status === 'ready';
   const allDrawn = hasPages && entries.every((e) => drawn(e.page.id));

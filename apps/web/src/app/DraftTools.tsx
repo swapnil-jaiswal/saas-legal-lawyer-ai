@@ -133,6 +133,8 @@ export interface DraftToolPanelProps {
   asked?: number;
   /** Save one made PDF: the same browser download the Word file uses. */
   savePdf(fileName: string, bytes: Uint8Array): void;
+  /** Told when the scans tool holds prepared pages that leaving the draft would lose. */
+  scansHeld?: (held: boolean) => void;
   /** Keep the vakalatnama's typed particulars in the draft: the whole of its new fieldValues. */
   onFieldValues(next: Record<string, string>): void;
   onClose(): void;
@@ -188,7 +190,7 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
       case 'client_questions':
         return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
       case 'scans':
-        return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} /></Suspense>;
+        return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} {...(p.scansHeld === undefined ? {} : { onHeld: p.scansHeld })} /></Suspense>;
       case 'vakalatnama':
         return <VakalatnamaTool t={p.t} matter={p.matter} draftInput={p.draftInput} steps={p.steps}
           onFieldValues={p.onFieldValues} onClose={p.onClose} />;
