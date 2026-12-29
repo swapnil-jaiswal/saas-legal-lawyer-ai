@@ -27,11 +27,11 @@ const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
 const PARTY_NUMBER = /\{n\}/g;
 // A template placeholder, with or without spaces inside the braces: the builder and the printed-text checks read
 // one rule, so "{{ court }}" and "{{court}}" print and check alike.
-const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
+const PLACEHOLDER = /\{\{\s*([^{}]*?)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
-const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+applications?(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
+const STAY_LABEL = /^\s*(?:(?:civil\s+misc\.?|c\.?\s*m\.?(?:\s*a\.?)?)(?:\s+(?:stay\s+)?applications?)?|(?:stay\s+)?applications?)(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
 // The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
 // Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
 // second wording and no word is invented here.
@@ -499,10 +499,12 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
       const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
       const body: DocParagraph[] = [];
+      const caseLineAt = spec.lines.findIndex((raw) => /\{\{\s*case_number\s*\}\}/.test(raw));
+      const numberLineAt = caseLineAt >= 0 ? caseLineAt : spec.lines.findIndex((raw) => /\{\{\s*application_number\s*\}\}/.test(raw));
       let placed = false;
-      for (const raw of spec.lines) {
+      for (const [at, raw] of spec.lines.entries()) {
         body.push(...lineParagraphs(raw, spec.align));
-        if (!placed && ctx.underLine !== undefined && /\{\{\s*case_number\s*\}\}/.test(raw)) {
+        if (!placed && ctx.underLine !== undefined && at === numberLineAt) {
           body.push(paragraph(ctx.underLine, 'center'));
           placed = true;
         }

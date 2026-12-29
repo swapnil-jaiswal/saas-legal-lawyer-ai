@@ -226,6 +226,41 @@ const deponentFromRegister = (typed: CaseDetails): boolean =>
 export const holdsPlaceholder = (block: BlockSpec | undefined, name: string): boolean =>
   (block?.lines ?? []).some((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
 
+const linesHoldPlaceholder = (lines: readonly string[] | undefined, name: string): boolean =>
+  (lines ?? []).some((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
+
+/**
+ * True when this document's own layout prints one of the three cause-title details (the court, the bench or the
+ * case number) through a placeholder the template actually holds. A fixed court heading that carries no
+ * {{court}} or {{bench}} placeholder prints neither detail, so a value typed there reaches no page. A template
+ * without the part's data stays conservative: a part the template does not describe is read as before.
+ */
+export const templatePrintsCaseDetail = (
+  m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  field: 'court' | 'bench' | 'caseNumber',
+): boolean => {
+  const definition = definitionFor(document);
+  if (definition === null) return false;
+  if (definition.causeTitleQuestions !== undefined) return false;
+  const slots = resolveSlots(definition);
+  const holdsPart = (...parts: string[]): boolean =>
+    slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
+  const name = field === 'caseNumber' ? 'case_number' : field;
+  if (holdsPart('cause_title')) {
+    const cause = template?.causeTitle;
+    if (cause === undefined) return true;
+    const lines = [...(cause.courtLines ?? []), ...(cause.caseNumberLine ? [cause.caseNumberLine] : [])];
+    if (linesHoldPlaceholder(lines, name)) return true;
+  }
+  if (holdsPart('stay_title')) {
+    const override = readStayTitleOverride(m);
+    const spec = template?.parts?.stayTitle;
+    if (spec === undefined && override === null) return true;
+    if (linesHoldPlaceholder(override?.lines ?? spec?.lines, name)) return true;
+  }
+  return false;
+};
+
 // The 1-based line of the block that holds a placeholder, or null when the block holds none: the place a reader names
 // is a fixed phrase and a number, never a value from the matter.
 const lineOfPlaceholder = (block: BlockSpec | undefined, name: string): number | null => {
@@ -448,7 +483,6 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // prints the deponent. A detail no part of this document prints is no text of the file, so no check reads it: a
   // notice, which leaves the sender and reaches the addressee, prints no court, and a date standing only in that field
   // is not in the notice.
-  const printsCourt = holdsPart('cause_title', 'stay_title');
   const printsAdvocate = holdsPart('advocate_block');
   const printsVerification = holdsPart('verification_block');
   // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES and
@@ -456,8 +490,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const printsAffidavitOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id));
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
-      // A type that asks the court and the suit number itself prints those answers, never these three details.
-      case 'court': case 'bench': case 'caseNumber': return printsCourt && causeTitleQuestions === undefined;
+      // Only the parts that print the detail through their own placeholders read it: a fixed court heading that
+      // never places {{court}} or {{bench}} does not read a value typed in those boxes.
+      case 'court': case 'bench': case 'caseNumber':
+        return templatePrintsCaseDetail(m, document, template, field);
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
       case 'deponent': return printsAffidavitOpening;
       case 'place': case 'date': return printsAdvocate || printsVerification;

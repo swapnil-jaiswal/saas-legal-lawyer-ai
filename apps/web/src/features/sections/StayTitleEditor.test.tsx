@@ -50,6 +50,14 @@ describe('StayTitleEditor', () => {
       'Civil Misc. Stay Application No. {{application_number}}', '{{case_number}}', '{{parties}}'])
   })
 
+  it('refuses to remove the last title line', () => {
+    const { onChange } = setup({ override: overrideOf(['Only line']) })
+    const remove = screen.getByRole('button', { name: 'Remove line 1' }) as HTMLButtonElement
+    expect(remove.disabled).toBe(true)
+    fireEvent.click(remove)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('shows the edited lines of a draft and resets to the court default', () => {
     const edited = ['In the matter of {{court}}', 'Stay Application No. {{application_number}}']
     const { onChange } = setup({ override: overrideOf(edited) })
@@ -70,6 +78,12 @@ describe('StayTitleEditor', () => {
   it('warns in plain words about a placeholder the court title does not fill', () => {
     setup({ override: overrideOf(['{{court}}', 'No. {{invented_thing}}']) })
     expect(screen.getByText(/\{\{invented_thing\}\}/)).toBeInTheDocument()
+  })
+
+  it('warns about a malformed or uppercase placeholder line', () => {
+    setup({ override: overrideOf(['x {{Court}} y']) })
+    expect(screen.getByText(/\{\{Court\}\}/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Line 1')).toHaveAttribute('aria-invalid', 'true')
   })
 
   it('limits each input to the stored line length', () => {

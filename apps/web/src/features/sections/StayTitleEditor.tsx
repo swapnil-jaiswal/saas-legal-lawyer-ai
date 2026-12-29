@@ -56,6 +56,7 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
   }
 
   const removeLine = (index: number): void => {
+    if (lines.length <= 1) return
     report(lines.filter((_, at) => at !== index))
   }
 
@@ -92,6 +93,7 @@ export const StayTitleEditor: FC<StayTitleEditorProps> = ({ defaultLines, overri
           <button
             type="button"
             aria-label={t('stay_title.remove', { number: index + 1 })}
+            disabled={lines.length <= 1}
             onClick={() => {
               removeLine(index)
             }}
