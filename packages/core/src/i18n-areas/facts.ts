@@ -75,6 +75,17 @@ export const factsWords: UiCatalogue = {
   'facts.confirm_all_left_one': { en: '1 left out: doubtful or in conflict', hi: '1 छोड़ा गया: संदिग्ध या टकराव में' },
   'facts.confirm_all_left_many': { en: '{count} left out: doubtful or in conflict', hi: '{count} छोड़े गए: संदिग्ध या टकराव में' },
   'facts.confirm_all_done_one': { en: '1 confirmed', hi: '1 पुष्ट हुआ' },
+  // translator: check
+  // The one button that confirms every open row names what it will use, facts and dates by their own words.
+  'facts.use_prefix': { en: 'Use {parts}', hi: 'लें {parts}' },
+  'facts.use_and': { en: 'and', hi: 'और' },
+  'facts.use_one_fact': { en: 'this fact', hi: 'यह तथ्य' },
+  'facts.use_many_facts': { en: 'these {count} facts', hi: 'ये {count} तथ्य' },
+  'facts.use_one_date': { en: 'this date', hi: 'यह तारीख' },
+  'facts.use_many_dates': { en: 'these {count} dates', hi: 'ये {count} तारीखें' },
+  'facts.use_rows_label': { en: 'Rows this press covers', hi: 'इस दबाव में शामिल पंक्तियाँ' },
+  'facts.take_out': { en: 'Take out', hi: 'हटाएँ' },
+  'facts.put_back': { en: 'Put back', hi: 'वापस रखें' },
   'facts.confirm_all_done_many': { en: '{count} confirmed', hi: '{count} पुष्ट हुए' },
   'facts.undo': { en: 'Undo', hi: 'वापस लें' },
   // translator: check

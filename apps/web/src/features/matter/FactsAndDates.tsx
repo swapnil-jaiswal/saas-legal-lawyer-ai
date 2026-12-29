@@ -285,12 +285,29 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   const bulkDateIds = openDates.filter((entry) => !heldDate(entry)).map((entry) => entry.id);
   const bulkCount = bulkFactIds.length + bulkDateIds.length;
   const leftOut = openFacts.length + openDates.length - bulkCount;
+  // A row can be taken out of the one press before it is made, or after it: before, it stays open; after, it goes
+  // back to open on its own while the rest stay confirmed.
+  const [takenOut, setTakenOut] = useState<string[]>([]);
   const [bulkDone, setBulkDone] = useState<{ facts: string[]; dates: string[]; count: number } | null>(null);
+  const coveredFacts = bulkFactIds.filter((id) => !takenOut.includes(id));
+  const coveredDates = bulkDateIds.filter((id) => !takenOut.includes(id));
+  const coveredCount = coveredFacts.length + coveredDates.length;
+  const useLabel = (): string => {
+    const factsPart = coveredFacts.length === 0 ? null
+      : t(coveredFacts.length === 1 ? 'facts.use_one_fact' : 'facts.use_many_facts', { count: String(coveredFacts.length) });
+    const datesPart = coveredDates.length === 0 ? null
+      : t(coveredDates.length === 1 ? 'facts.use_one_date' : 'facts.use_many_dates', { count: String(coveredDates.length) });
+    const parts = factsPart !== null && datesPart !== null
+      ? `${factsPart} ${t('facts.use_and')} ${datesPart}`
+      : (factsPart ?? datesPart ?? '');
+    return t('facts.use_prefix', { parts });
+  };
   const confirmAll = (): void => {
-    setBulkDone({ facts: bulkFactIds, dates: bulkDateIds, count: bulkCount });
+    setBulkDone({ facts: coveredFacts, dates: coveredDates, count: coveredCount });
+    setTakenOut([]);
     onChange({
-      facts: facts.map((fact) => (bulkFactIds.includes(fact.id) ? { ...fact, status: 'confirmed' } : fact)),
-      chronology: chronology.map((entry) => (bulkDateIds.includes(entry.id) ? { ...entry, status: 'confirmed' } : entry)),
+      facts: facts.map((fact) => (coveredFacts.includes(fact.id) ? { ...fact, status: 'confirmed' } : fact)),
+      chronology: chronology.map((entry) => (coveredDates.includes(entry.id) ? { ...entry, status: 'confirmed' } : entry)),
     });
   };
   const undoConfirmAll = (): void => {
@@ -301,28 +318,94 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     });
     setBulkDone(null);
   };
+  const takeOneOut = (id: string, kind: 'fact' | 'date'): void => {
+    if (bulkDone !== null) {
+      // After the press: only this row goes back to open; the rest of the press stands.
+      setBulkDone({ ...bulkDone,
+        facts: kind === 'fact' ? bulkDone.facts.filter((one) => one !== id) : bulkDone.facts,
+        dates: kind === 'date' ? bulkDone.dates.filter((one) => one !== id) : bulkDone.dates,
+        count: bulkDone.count - 1 });
+      if (kind === 'fact') editFact(id, { status: 'proposed' });
+      else editEntry(id, { status: 'proposed' });
+      return;
+    }
+    setTakenOut([...takenOut, id]);
+  };
+  const putOneBack = (id: string): void => { setTakenOut(takenOut.filter((one) => one !== id)); };
 
   return (
     <div className="card entry-flush-phone" style={{ ...stack, padding: 16 }}>
-      {bulkCount > 0 ? (
-        <div style={buttons}>
-          <button type="button" style={actionButton} onClick={confirmAll}>
-            <Icon name="check" size={16} />
-            {t(bulkCount === 1 ? 'facts.confirm_all_one' : 'facts.confirm_all_many', { count: String(bulkCount) })}
-          </button>
-          {leftOut > 0 ? (
-            <span className="muted">
-              {t(leftOut === 1 ? 'facts.confirm_all_left_one' : 'facts.confirm_all_left_many', { count: String(leftOut) })}
-            </span>
-          ) : null}
+      {bulkCount > 0 && bulkDone === null ? (
+        <div>
+          <div style={buttons}>
+            <button type="button" style={actionButton} disabled={coveredCount === 0} onClick={confirmAll}>
+              <Icon name="check" size={16} />
+              {useLabel()}
+            </button>
+            {leftOut > 0 ? (
+              <span className="muted">
+                {t(leftOut === 1 ? 'facts.confirm_all_left_one' : 'facts.confirm_all_left_many', { count: String(leftOut) })}
+              </span>
+            ) : null}
+          </div>
+          <ul aria-label={t('facts.use_rows_label')} style={list}>
+            {bulkFactIds.map((id) => {
+              const fact = facts.find((one) => one.id === id);
+              if (fact === undefined) return null;
+              return (
+                <li key={id} style={row}>
+                  <span>{fact.text}</span>{' '}
+                  {takenOut.includes(id)
+                    ? <button type="button" style={actionButton} onClick={() => { putOneBack(id); }}>{t('facts.put_back')}</button>
+                    : <button type="button" style={actionButton} onClick={() => { takeOneOut(id, 'fact'); }}>{t('facts.take_out')}</button>}
+                </li>
+              );
+            })}
+            {bulkDateIds.map((id) => {
+              const entry = chronology.find((one) => one.id === id);
+              if (entry === undefined) return null;
+              return (
+                <li key={id} style={row}>
+                  <span>{entry.dateText} {entry.event}</span>{' '}
+                  {takenOut.includes(id)
+                    ? <button type="button" style={actionButton} onClick={() => { putOneBack(id); }}>{t('facts.put_back')}</button>
+                    : <button type="button" style={actionButton} onClick={() => { takeOneOut(id, 'date'); }}>{t('facts.take_out')}</button>}
+                </li>
+              );
+            })}
+          </ul>
         </div>
       ) : null}
       {bulkDone !== null && bulkDone.count > 0 ? (
-        <div style={buttons}>
-          <span role="status">
-            {t(bulkDone.count === 1 ? 'facts.confirm_all_done_one' : 'facts.confirm_all_done_many', { count: String(bulkDone.count) })}
-          </span>
-          <button type="button" style={actionButton} onClick={undoConfirmAll}>{t('facts.undo')}</button>
+        <div>
+          <div style={buttons}>
+            <span role="status">
+              {t(bulkDone.count === 1 ? 'facts.confirm_all_done_one' : 'facts.confirm_all_done_many', { count: String(bulkDone.count) })}
+            </span>
+            <button type="button" style={actionButton} onClick={undoConfirmAll}>{t('facts.undo')}</button>
+          </div>
+          <ul aria-label={t('facts.use_rows_label')} style={list}>
+            {bulkDone.facts.map((id) => {
+              const fact = facts.find((one) => one.id === id);
+              if (fact === undefined) return null;
+              return (
+                <li key={id} style={row}>
+                  <span>{fact.text}</span>{' '}
+                  <button type="button" style={actionButton} onClick={() => { takeOneOut(id, 'fact'); }}>{t('facts.take_out')}</button>
+                </li>
+              );
+            })}
+            {bulkDone.dates.map((id) => {
+              const entry = chronology.find((one) => one.id === id);
+              if (entry === undefined) return null;
+              return (
+                <li key={id} style={row}>
+                  <span>{entry.dateText} {entry.event}</span>{' '}
+                  <button type="button" style={actionButton} onClick={() => { takeOneOut(id, 'date'); }}>{t('facts.take_out')}</button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       ) : null}
       <section aria-labelledby={factsLabelId}>
