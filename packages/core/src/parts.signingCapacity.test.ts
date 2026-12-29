@@ -83,7 +83,7 @@ describe('a signatory who acts in a capacity', () => {
     expect(deponent?.signingFor).toBe('Zorvan Minor')
   })
 
-  it('prints the capacity of the one deponent-role party that has signingAs, whatever name is printed', () => {
+  it('prints no capacity when the printed deponent is not the party that has signingAs', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
@@ -93,11 +93,28 @@ describe('a signatory who acts in a capacity', () => {
       ],
       caseDetails: { deponent: 'Asha Imaginary' },
     }
-    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
-      .toEqual(['Asha Imaginary (guardian of the minor Zorvan Minor)'])
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
     const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
-    expect(opening).toHaveLength(2)
-    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain('I, Asha Imaginary')
+    expect(opening[0]).not.toContain('duly authorised')
+  })
+
+  it('takes the capacity of the deponent printed in the paper, not of another party', () => {
+    const m: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        party('p1', 'petitioner', 1, 'Sita Devi'),
+        party('d1', 'deponent', 1, 'Dev Raj'),
+        party('d2', 'deponent', 2, 'Esh Raj', { signingAs: 'guardian', signingFor: 'Zorvan' }),
+      ],
+    }
+    expect(texts(run('deponent_signature', m, { deponent: '' }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: '' }).blocks)
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain('I, Dev Raj')
+    expect(opening[0]).not.toContain('as guardian')
   })
 
   it('prints DEPONENT when only a non-deponent petitioner signs in a capacity', () => {
