@@ -35,14 +35,16 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
     ...(labelForRole('proforma_respondent') === undefined
       ? {} : { proforma: labelForRole('proforma_respondent') as string }),
   };
-  // Only an appeal prints its own side pair; an application keeps the template's (see causeLabels.ts).
+  // Only an appeal, a bail application and the five general applications print their own side pair; an excluded
+  // application keeps the template's (see causeLabels.ts).
   const causeLabels = causeSideLabelsFor(definition);
   const followsMainPetition = definition.family === 'application'
     && definition.id !== 'injunction_application' && definition.id !== 'stay';
   // A Hindi draft carries the document type's own side labels into the part, where they are printed in Hindi only
   // when the English label is exactly a catalogue word. An English draft does so for a type that asks for its own
-  // cause-title questions and for a notice, whose sender and addressee labels are its own. An appeal prints the
-  // appeal pair; an application keeps the template's Petitioner and Respondent in both languages.
+  // cause-title questions and for a notice, whose sender and addressee labels are its own. An appeal, a bail
+  // application and the five general applications print their own side pair; an excluded application keeps the
+  // template's Petitioner and Respondent in both languages.
   const partyLabels = causeLabels !== undefined ? causeLabels
     : hindiDraft
       ? (followsMainPetition ? undefined

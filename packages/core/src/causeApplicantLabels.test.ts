@@ -1,5 +1,6 @@
 // The five general applications name their sides Applicant and Opposite party in the cause title, the memo of
 // parties, the Hindi forms and the vakalatnama; the excluded papers and a drafted section keep their words.
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildCaseDocument, definitionFor } from './buildDocument';
 import { buildPart } from './parts';
@@ -69,11 +70,18 @@ describe('applicant and opposite party labels for the five general applications'
       const m = matter(id, 'hi');
       const def = definitionFor(id)!;
       expect(causeTitleContextFor(def, m).partyLabels, id).toEqual({
-        petitioner: '…Applicant(s)', respondent: '…Opposite party(s)',
+        petitioner: '…Applicant(s)', respondent: '…Opposite party(ies)',
       });
-      const doc = build(m, id);
-      expect(texts(doc.sections.find((s) => s.part === 'cause_title')!.blocks).join('\n'), id)
-        .not.toMatch(/याचिकाकर्ता|प्रतिवादी/);
+      const cause = causeTexts(build(m, id)).join('\n');
+      expect(cause, id).toContain('…आवेदक(गण)');
+      expect(cause, id).toContain('…प्रत्यर्थी(गण)');
+      expect(cause, id).not.toMatch(/याचिकाकर्ता|प्रतिवादी/);
+      let n = 0;
+      const ctx = { matter: m, template: tpl(), labels: new Map<string, string>(), values: VALUES,
+        ...causeTitleContextFor(def, m) };
+      const memo = texts(buildPart('memo_of_parties', ctx, () => `id-${++n}`).blocks).join('\n');
+      expect(memo, id).toContain('…आवेदक(गण)');
+      expect(memo, id).toContain('…प्रत्यर्थी(गण)');
     }
   });
 
@@ -88,7 +96,7 @@ describe('applicant and opposite party labels for the five general applications'
         const memo = texts(buildPart('memo_of_parties', ctx, () => `id-${++n}`).blocks);
         if (lang === 'en') {
           expect(memo, id).toContain('…Applicant(s)');
-          expect(memo, id).toContain('…Opposite party(s)');
+          expect(memo, id).toContain('…Opposite party(ies)');
         } else {
           expect(memo, id).toContain('…आवेदक(गण)');
           expect(memo, id).toContain('…प्रत्यर्थी(गण)');
@@ -109,28 +117,64 @@ describe('applicant and opposite party labels for the five general applications'
     expect(all).toContain(drafted);
     expect(all).toContain('The petitioner affirms this affidavit.');
     expect(causeTexts(doc)).toContain('…Applicant(s)');
-    expect(causeTexts(doc)).toContain('…Opposite party(s)');
+    expect(causeTexts(doc)).toContain('…Opposite party(ies)');
   });
 
-  it('keeps the excluded papers and a writ petition exactly as they print today', () => {
-    for (const id of ['petition', 'interim_relief_application', 'other_party_application',
-      'interim_order_application', 'injunction_application', 'criminal_application'] as const) {
-      const en = causeTexts(build(matter(id, 'en'), id));
-      const hi = causeTexts(build(matter(id, 'hi'), id));
-      if (id === 'criminal_application') {
-        expect(en, id).toContain('…Applicant(s)');
-        expect(en, id).toContain('…Opposite party');
-        expect(hi, id).toContain('…आवेदक(गण)');
-        expect(hi, id).toContain('…प्रत्यर्थी');
-      } else if (id === 'injunction_application') {
-        expect(en, id).toContain('Plaintiff');
-        expect(en, id).toContain('Defendant');
-      } else {
-        expect(en, id).toContain('…Petitioner(s)');
-        expect(en, id).toContain('…Respondent(s)');
-        expect(hi, id).toContain('…याचिकाकर्ता(गण)');
-        expect(hi, id).toContain('…प्रतिवादी(गण)');
+  it('keeps the full built text of every excluded paper and a writ petition exactly as at 0f1c21db', () => {
+    // SHA-256 of the full built text (every section's text joined with newlines) at 0f1c21db for the same fixture.
+    const BASELINE: Readonly<Record<string, { en: string; hi: string }>> = {
+      petition: {
+        en: 'd3c124e0f766cd38e8cbd7376c571e3916ba8756d98c38c6fc86582d95fbd73e',
+        hi: '1b6302479743479a43de31371278d0cf5e9b9f5251d0e409037cf78a4327bd9b',
+      },
+      stay: {
+        en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',
+        hi: '9eafaa9ce2c8f7725b7b1871ee64dba83a719884661a601169063261abe4b770',
+      },
+      interim_relief_application: {
+        en: 'e88a84e32432e69a99bddc31e1174a1294ad2acb57dc7ed66c2b9a0c5c379cef',
+        hi: '92f6e08922892c8264ae904e1d89e729af4c9e4b3e24a13112a1052d78112f5c',
+      },
+      other_party_application: {
+        en: '3d095dee66b02b3a295cefa7e72754329739716f62295f83c1b14d4df0effde9',
+        hi: 'e4af73bcc7300b44016745533fa94d5fef642d55750170b7dfacbf504885089e',
+      },
+      interim_order_application: {
+        en: '74342a2087ff3081bab5b0a17e1abfbf364bc784e9ad1e899e2069fa0205271c',
+        hi: '2ebf80e7562ab1a6cb45f32efa227a99c03ff38b0533ae2ae7d83a81419d97a1',
+      },
+      injunction_application: {
+        en: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',
+        hi: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',
+      },
+      criminal_application: {
+        en: '45c2eb518c6b90ba95792c462f16de1f09cdbfe1b33dc74403d4a4fe581db036',
+        hi: '34ab089a8d099b0275baba190ef565c1062e4a4fabc55d65c026cd3463919357',
+      },
+    };
+    for (const [id, expected] of Object.entries(BASELINE)) {
+      for (const lang of ['en', 'hi'] as const) {
+        const doc = build(matter(id as MatterBodyV1['docTypeId'], lang), id);
+        const full = doc.sections.flatMap((s) => texts(s.blocks)).join('\n');
+        const hash = createHash('sha256').update(full).digest('hex');
+        expect(hash, `${id} ${lang}`).toBe(expected[lang]);
       }
+    }
+    // The side words printed in the excluded papers stay what they were.
+    expect(causeTexts(build(matter('criminal_application', 'en'), 'criminal_application'))).toContain('…Opposite party');
+    expect(causeTexts(build(matter('criminal_application', 'hi'), 'criminal_application'))).toContain('…प्रत्यर्थी');
+    expect(causeTexts(build(matter('injunction_application', 'en'), 'injunction_application'))).toContain('Plaintiff');
+    expect(causeTexts(build(matter('injunction_application', 'en'), 'injunction_application'))).toContain('Defendant');
+    for (const id of ['petition', 'stay', 'interim_relief_application', 'other_party_application',
+      'interim_order_application'] as const) {
+      const en = build(matter(id, 'en'), id);
+      const hi = build(matter(id, 'hi'), id);
+      const enText = texts(en.sections.flatMap((s) => s.blocks)).join('\n');
+      const hiText = texts(hi.sections.flatMap((s) => s.blocks)).join('\n');
+      expect(enText, id).toContain('…Petitioner(s)');
+      expect(enText, id).toContain('…Respondent(s)');
+      expect(hiText, id).toContain('…याचिकाकर्ता(गण)');
+      expect(hiText, id).toContain('…प्रतिवादी(गण)');
     }
   });
 });

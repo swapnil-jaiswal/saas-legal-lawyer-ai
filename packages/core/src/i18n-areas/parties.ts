@@ -34,6 +34,13 @@ export const partiesWords: UiCatalogue = {
   'parties.side.applicant': { en: 'Applicant', hi: 'आवेदक' },
   // translator: check
   'parties.side.opposite_party': { en: 'Opposite party', hi: 'प्रत्यर्थी' },
+  // The hint on the party sheet of the five general applications: whichever side they are on in the main case, the
+  // party who files this application is the applicant.
+  // translator: check
+  'parties.application_side_hint': {
+    en: 'The applicant is the one who files this application, whichever side they are on in the main case.',
+    hi: 'आवेदक वही है जो यह आवेदन दाख़िल करता है, मुख्य मामले में वह चाहे किसी भी पक्ष पर हो।',
+  },
   // Shown in the party register of a notice only. Not a side word: a side word would also change what a Hindi paper prints.
   'parties.shown.sender': { en: 'Sender', hi: 'प्रेषक' },
   'parties.shown.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
