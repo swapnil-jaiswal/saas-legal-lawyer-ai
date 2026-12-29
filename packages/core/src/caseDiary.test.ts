@@ -216,6 +216,13 @@ describe('diaryRows', () => {
     expect(diaryRows([a, b, c], { nextDate: null, orderNote: '' }).map((row) => row.id)).toEqual(['e1', 'e2', 'e3'])
     expect(diaryRows([c, b, a], { nextDate: null, orderNote: '' }).map((row) => row.id)).toEqual(['e1', 'e2', 'e3'])
   })
+
+  it('reads a stamp naming no real day as no stamp at all when it orders the rows', () => {
+    const real = stored({ id: 'e1', hearingDate: '2026-04-02', updatedAt: NOW })
+    const odd = stored({ id: 'e2', hearingDate: '2026-04-02', updatedAt: '2030-02-30T10:00:00.000Z' })
+    expect(diaryRows([odd, real], { nextDate: null, orderNote: '' }).map((row) => row.id)).toEqual(['e1', 'e2'])
+    expect(diaryRows([real, odd], { nextDate: null, orderNote: '' }).map((row) => row.id)).toEqual(['e1', 'e2'])
+  })
 })
 
 describe('the words of the screen', () => {

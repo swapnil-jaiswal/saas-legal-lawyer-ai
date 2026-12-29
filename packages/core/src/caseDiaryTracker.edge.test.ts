@@ -183,6 +183,14 @@ describe('damaged data is dropped, never thrown over', () => {
       entry({ id: 'e2', hearingDate: '2020-01-01', nextDate: '2020-02-01' })])).toBe('2020-02-01')
   })
 
+  it('ranks an updated stamp naming no real day below a readable one', () => {
+    const real = entry({ id: 'e1', hearingDate: '2026-06-11', nextDate: '2026-07-30', updatedAt: T1 })
+    const odd = entry({ id: 'e2', hearingDate: '2026-06-11', nextDate: '2026-08-01',
+      updatedAt: '2030-02-30T10:00:00.000Z' })
+    expect(diaryNextDate([real, odd])).toBe('2026-07-30')
+    expect(diaryNextDate([odd, real])).toBe('2026-07-30')
+  })
+
   it('takes a damaged removal stamp as a removal, so a removed hearing never becomes the latest again', () => {
     expect(diaryNextDate([entry({ nextDate: '2026-05-20', removedAt: 'not a stamp' as unknown as string })])).toBeNull()
   })

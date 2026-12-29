@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
+import { isIsoDate } from '@arzi/core/drafts';
 import { indiaDayOf } from '@arzi/core/indiaTime';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
@@ -96,14 +97,11 @@ const docTypeShort = (docType: string | undefined, t: T): string | null => {
   return word === key ? null : word;
 };
 
-// Compares two YYYY-MM-DD dates as UTC midnights, so the result does not depend on the
-// browser's time zone. A row is overdue when either of its dates has gone, as in Due, Week and the Tracker.
+// A stored YYYY-MM-DD date compares in date order whatever the time zone; a value that is not a real date is
+// overdue for nothing. A row is overdue when either of its dates has gone, as in Due, Week and the Tracker.
 const isOverdue = (dueDate: string | null, today: string): boolean => {
-  if (!dueDate) return false;
-  const due = Date.parse(`${dueDate}T00:00:00Z`);
-  const now = Date.parse(`${today}T00:00:00Z`);
-  if (Number.isNaN(due) || Number.isNaN(now)) return false;
-  return due < now;
+  if (!dueDate || !isIsoDate(dueDate) || !isIsoDate(today)) return false;
+  return dueDate < today;
 };
 
 // Item 13: "Edited 2 days ago", from the record's updated time (updatedAt) and the given day, both read as Indian

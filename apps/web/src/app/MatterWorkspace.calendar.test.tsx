@@ -223,6 +223,27 @@ describe('MatterWorkspace calendar file', () => {
     expect(screen.getByLabelText('2026-12-25 (next date)')).toBeTruthy()
   })
 
+  it('shows the next date and note an old draft saved with it, updated from another tab', async () => {
+    const draft = record({ id: 'd1', title: TITLE, docType: 'petition', dueDate: null,
+      nextDate: '2026-03-01', orderNote: 'Order saved with the draft.' }, body([]));
+    const fake = fakeStore([draft]);
+    const { rerender } = render(view(fake.store));
+    await screen.findByRole('region', { name: 'Calendar file' });
+    await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
+    expect(screen.getByText('2026-03-01')).toBeTruthy();
+    expect(screen.getByText('Order saved with the draft.')).toBeTruthy();
+
+    const row = fake.rows.get('d1')!;
+    fake.rows.set('d1', { ...row, meta: { ...row.meta, nextDate: '2026-03-05', orderNote: 'Order saved elsewhere.',
+      versions: { ...row.meta.versions, 'device-other': 1 }, revision: row.meta.revision + 1 } });
+    rerender(view(fake.store, 'heard-of-old-draft'));
+
+    await waitFor(() => expect(screen.getByText('2026-03-05')).toBeTruthy());
+    expect(screen.getByText('Order saved elsewhere.')).toBeTruthy();
+    expect(screen.queryByText('2026-03-01')).toBeNull();
+    expect(screen.queryByText('Order saved with the draft.')).toBeNull();
+  });
+
   it('keeps a note changed here and the next date another tab saved', async () => {
     blobs = []
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true,

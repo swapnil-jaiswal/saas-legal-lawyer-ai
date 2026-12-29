@@ -22,7 +22,7 @@
 import type { IsoDate } from './types'
 import type { DiaryEntry } from './caseDiary'
 import type { DiaryMetaNextDate, DiaryNextDateFn, NextDatePatchFn } from './signaturesS4A'
-import { isIsoDate } from './drafts'
+import { isIsoDate, isIsoDateTime } from './drafts'
 
 // Plain code point order, never a locale's: the order of two ids must be the same on every device.
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -40,7 +40,7 @@ const ownDate = (value: unknown): IsoDate | null => (isIsoDate(value) ? value : 
 // The stamp of the last change, as an instant. A stamp this build cannot read ranks below every real one, and two
 // unreadable stamps rank as equal, so the id settles them and the answer stays the same on every run.
 const stampOf = (entry: DiaryEntry): number => {
-  const stamp = typeof entry.updatedAt === 'string' ? Date.parse(entry.updatedAt) : Number.NaN
+  const stamp = isIsoDateTime(entry.updatedAt) ? Date.parse(entry.updatedAt) : Number.NaN
   return Number.isFinite(stamp) ? stamp : Number.NEGATIVE_INFINITY
 }
 
