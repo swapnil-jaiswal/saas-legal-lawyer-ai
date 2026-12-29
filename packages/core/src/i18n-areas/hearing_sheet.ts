@@ -49,6 +49,8 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.citation_not_found': { en: 'Citation not found in the check', hi: 'जाँच में उद्धरण नहीं मिला' },
   // translator: check
+  'hearing_sheet.citation_details_differ': { en: 'Details differ from the judgment found', hi: 'मिले निर्णय से विवरण अलग हैं' },
+  // translator: check
   'hearing_sheet.choose': { en: 'Choose up to {count} dates', hi: 'ज़्यादा से ज़्यादा {count} तारीखें चुनें' },
   // translator: check
   'hearing_sheet.print': { en: 'Print', hi: 'प्रिंट करें' },

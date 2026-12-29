@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NAME_NOT_RESTORED, choosableDates, hearingSheet, hearingSheetText } from './hearingSheet'
+import type { HearingSheetCitationNote } from './hearingSheet'
+import type { AuthorityEntry } from './citations'
 import { resolveExportRefs } from './exportRefs'
 import { diaryNextDate } from './caseDiaryTracker'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
@@ -98,18 +100,39 @@ describe('hearingSheet', () => {
     ]
     const sheet = hearingSheet(input({ authorities: authorities as never }))
     expect(sheet.authorities.map((one) => one.citationNote)).toEqual([
-      'not_checked', 'not_checked', 'not_found', 'not_found', 'not_found', '', '', 'not_checked',
+      'not_checked', 'not_checked', 'not_found', 'details_differ', 'not_checked', '', '', 'not_checked',
     ])
     const enText = hearingSheetText(sheet, en)
-    expect(enText).toContain('Nine v. Ten, Invented Reports 5, Citation not found in the check')
+    expect(enText).toContain('Five v. Six, Invented Reports 3, Citation not found in the check')
+    expect(enText).toContain('Seven v. Eight, Invented Reports 4, Details differ from the judgment found')
+    expect(enText).toContain('Nine v. Ten, Invented Reports 5, Citation not yet checked')
     expect(enText).toContain('One v. Two, Invented Reports 1, Citation not yet checked')
     expect(enText).toContain('Thirteen v. Fourteen, Invented Reports 7, paragraph 7')
     expect(enText).not.toMatch(/Thirteen v\. Fourteen[^\n]*Citation/)
     expect(enText).not.toMatch(/Eleven v\. Twelve[^\n]*Citation/)
     const hiText = hearingSheetText(sheet, hiT)
     expect(hiText).toContain('One v. Two, Invented Reports 1, उद्धरण की जाँच अभी नहीं हुई')
-    expect(hiText).toContain('Nine v. Ten, Invented Reports 5, जाँच में उद्धरण नहीं मिला')
+    expect(hiText).toContain('Five v. Six, Invented Reports 3, जाँच में उद्धरण नहीं मिला')
+    expect(hiText).toContain('Seven v. Eight, Invented Reports 4, मिले निर्णय से विवरण अलग हैं')
     expect(hiText).not.toMatch(/Eleven v\. Twelve[^\n]*उद्धरण/)
+  })
+  it('gives the citation note for every identity the type holds, and none for a valid manual confirmation', () => {
+    const expectedNotes: Record<NonNullable<AuthorityEntry['identity']>, HearingSheetCitationNote> = {
+      found: '',
+      details_differ: 'details_differ',
+      not_found: 'not_found',
+      lookup_failed: 'not_checked',
+      not_checked: 'not_checked',
+      pending: 'not_checked',
+    }
+    const manual = { authorityId: 'm1', paragraphNumber: '7', sourceUrl: 'https://example.com/judgment/7', passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' }
+    for (const identity of Object.keys(expectedNotes) as AuthorityEntry['identity'][]) {
+      const one = { authority: { id: `a-${identity}`, ikDocId: '', title: 'One v. Two', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
+        source: 'search', addedAt: '', identity, passages: [] }
+      expect(hearingSheet(input({ authorities: [one] as never })).authorities[0]?.citationNote).toBe(expectedNotes[identity])
+      const confirmed = { ...one, source: 'manual', manualConfirmation: { ...manual, authorityId: `a-${identity}` } }
+      expect(hearingSheet(input({ authorities: [confirmed] as never })).authorities[0]?.citationNote).toBe('')
+    }
   })
   it('never throws on a damaged body and does not change the one it reads', () => {
     const matter = { chronology: undefined, parties: null, annexures: undefined, authorities: undefined, stay: undefined, reliefSought: undefined, impugnedOrder: undefined }
@@ -668,9 +691,9 @@ describe('the hearing sheet for an ordinary matter', () => {
       interimNote: '',
       annexures: [{ label: 'P-1', description: 'Impugned order dated 2 February 2030' }],
       authorities: [
-        { title: 'Asha v. Bhanu', citation: 'Invented Reports 1', paragraph: '7' },
-        { title: 'Chand v. Dev', citation: 'Invented Reports 2', paragraph: '' },
-        { title: 'Ela v. Farid', citation: 'Invented Reports 3', paragraph: '' },
+        { title: 'Asha v. Bhanu', citation: 'Invented Reports 1', paragraph: '7', citationNote: 'not_checked' },
+        { title: 'Chand v. Dev', citation: 'Invented Reports 2', paragraph: '', citationNote: 'not_checked' },
+        { title: 'Ela v. Farid', citation: 'Invented Reports 3', paragraph: '', citationNote: 'not_checked' },
       ],
       missing: [],
     })
@@ -697,9 +720,9 @@ describe('the hearing sheet for an ordinary matter', () => {
       'Annexures',
       'P-1: Impugned order dated 2 February 2030',
       'Judgments',
-      'Asha v. Bhanu, Invented Reports 1, paragraph 7',
-      'Chand v. Dev, Invented Reports 2',
-      'Ela v. Farid, Invented Reports 3',
+      'Asha v. Bhanu, Invented Reports 1, paragraph 7, Citation not yet checked',
+      'Chand v. Dev, Invented Reports 2, Citation not yet checked',
+      'Ela v. Farid, Invented Reports 3, Citation not yet checked',
     ].join('\n')
     expect(hearingSheetText(sheet, en)).toBe(english)
     const hindi = [
@@ -722,9 +745,9 @@ describe('the hearing sheet for an ordinary matter', () => {
       'संलग्नक',
       'P-1: Impugned order dated 2 February 2030',
       'निर्णय',
-      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7',
-      'Chand v. Dev, Invented Reports 2',
-      'Ela v. Farid, Invented Reports 3',
+      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7, उद्धरण की जाँच अभी नहीं हुई',
+      'Chand v. Dev, Invented Reports 2, उद्धरण की जाँच अभी नहीं हुई',
+      'Ela v. Farid, Invented Reports 3, उद्धरण की जाँच अभी नहीं हुई',
     ].join('\n')
     expect(hearingSheetText(sheet, hiT)).toBe(hindi)
   })
