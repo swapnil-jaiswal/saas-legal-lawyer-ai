@@ -21,7 +21,8 @@ describe('draftAllStore', () => {
 
   it('sends the panel presses to the registered hook and forgets them when it is gone', () => {
     resetDraftAllStore();
-    const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn() };
+    const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
+      previewSection: vi.fn(() => true) };
     const off = registerDraftAll(control);
     expect(isDraftAllRegistered()).toBe(true);
     draftAllActions.start();
@@ -29,6 +30,8 @@ describe('draftAllStore', () => {
     draftAllActions.goOn();
     draftAllActions.cancel();
     draftAllActions.confirm();
+    expect(draftAllActions.previewSection('facts')).toBe(true);
+    expect(control.previewSection).toHaveBeenCalledWith('facts');
     expect(control.start).toHaveBeenCalledTimes(1);
     expect(control.stop).toHaveBeenCalledTimes(1);
     expect(control.goOn).toHaveBeenCalledTimes(1);

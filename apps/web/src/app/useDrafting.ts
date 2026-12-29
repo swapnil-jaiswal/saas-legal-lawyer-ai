@@ -1100,6 +1100,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const m = latest.current;
     const typeOfDraft = chosenDocType ?? m.docTypeId;
     const definition = definitionFor(typeOfDraft ?? 'petition');
+    if (definition === null) return;
     let order = draftAllOrder(definition, m);
     if (restrict !== undefined) order = order.filter((id) => restrict.includes(id));
     if (order.length === 0) {
@@ -1215,10 +1216,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
   }, []);
 
+  const previewSectionDraftAll = useCallback((sectionId: ModelSectionId): boolean => {
+    if (running.current || stopped()) return false;
+    showPreviewRef.current(sectionId, null);
+    return true;
+  }, [stopped]);
+
   const draftAllControlRef = useRef({ start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
-    confirm: confirmDraftAll });
+    confirm: confirmDraftAll, previewSection: previewSectionDraftAll });
   draftAllControlRef.current = { start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
-    confirm: confirmDraftAll };
+    confirm: confirmDraftAll, previewSection: previewSectionDraftAll };
   useEffect(() => {
     const off = registerDraftAll({
       start: () => draftAllControlRef.current.start(),
@@ -1226,6 +1233,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       goOn: () => draftAllControlRef.current.goOn(),
       cancel: () => draftAllControlRef.current.cancel(),
       confirm: () => draftAllControlRef.current.confirm(),
+      previewSection: (sectionId) => draftAllControlRef.current.previewSection(sectionId),
     });
     return () => {
       off();
