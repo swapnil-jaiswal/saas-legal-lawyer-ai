@@ -1,6 +1,7 @@
 // Matter body operations: the empty body, a tolerant parse of a stored body, answering a question, the list of
 // dates, the cause title, annexure labels and staleness. Pure: no I/O, no clock, no crypto. Ids and times arrive
 // as parameters. Text is masked or unmasked as the caller holds it; nothing here assumes names are absent.
+import { takesReason, withReason } from './staleReasons'
 import type {
   Annexure, CaseDetails, CauseTitle, ChronologyEntry, Fact, FactSource, InterviewAnswer, InterviewKey, MatterBodyV1, Party,
   PartyRole, Question, SectionDraft, SectionId,
@@ -660,11 +661,11 @@ const staleAffected = (m: MatterBodyV1, changedFactIds: readonly string[], reaso
     const usesChangedFact = section.revisions.length > 0 && currentParagraphs(section)
       .some((paragraph) => paragraph.factIds.some((factId) => changed.has(factId)))
     const needsReason = section.revisions.length > 0 && (usesChangedFact || extra.has(key))
-    if (!needsReason || section.status === 'stale') {
+    if (!needsReason || !takesReason(section)) {
       sections[key] = section
       continue
     }
-    sections[key] = { ...section, status: 'stale', staleBecause: reason }
+    sections[key] = withReason(section, reason)
     touched = true
   }
   return touched ? { ...m, sections } : { ...m, sections: { ...m.sections } }
