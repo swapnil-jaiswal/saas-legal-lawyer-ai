@@ -52,8 +52,9 @@ describe('the section 138 notice amount', () => {
       ['1,25,000/-', '1,25,000/-', '1,30,000/-'],
       ['Rs 1,25,000', 'Rs 1,25,000', 'Rs 1,30,000'],
       ['Rs. 1,25,000', 'Rs. 1,25,000', 'Rs. 1,30,000'],
-      ['INR 1,25,000', 'INR 1,25,000', 'INR 1,30,000'],
       ['₹ 1,25,000', '₹ 1,25,000', '₹ 1,30,000'],
+      ['रु. 1,25,000', 'रु. 1,25,000', 'रु. 1,30,000'],
+      ['Rupees 1,25,000', 'Rupees 1,25,000', 'Rupees 1,30,000'],
       ['1,25,000/-', '1,25,000/-', 'Rs 1,30,000'],
     ]
     for (const [cheque, same, other] of forms) {
@@ -73,49 +74,17 @@ describe('the section 138 notice amount', () => {
     expect(result.blockedBy).not.toContain('cheque_demand_amount')
   })
 
-  it('passes when the equal figure has spaces after the commas', () => {
-    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1, 25, 000' }))
-    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
-    expect(result.blockedBy).toEqual([])
-  })
-
-  it('passes when the equal figure is followed by words', () => {
-    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,25,000 15 days' }))
-    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
-    expect(result.blockedBy).toEqual([])
-  })
-
-  it('reads lakh, decimals, spaces, sums and Hindi forms alike', () => {
+  it('passes on Indian and plain grouping of one figure', () => {
     const pairs: readonly [string, string][] = [
-      ['1 lakh', '1,00,000'],
-      ['1.5 lakh', '1,50,000'],
-      ['Rs. 50,000 and Rs. 50,000', '1,00,000'],
-      ['1 00 000', '100000'],
+      ['1,25,000', '125000'],
       ['1,500,000', '15,00,000'],
-      ['Rs 2.5 lac', '2,50,000'],
-      ['INR 2 crore', '2,00,00,000'],
-      ['1 thousand', '1,000'],
-      ['५ लाख', '5,00,000'],
-      ['1 लाख', '1,00,000'],
-      ['1 करोड़', '1,00,00,000'],
-      ['1 हजार', '1,000'],
-      ['1 लाख और 50 हज़ार', '1,50,000'],
-      ['25,000 + 75,000', '1,00,000'],
+      ['5,00,000.00', '500000'],
     ]
     for (const [cheque, demand] of pairs) {
       const result = gate(notice({ cheque_amount: cheque, demand_amount: demand }))
       expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
       expect(result.blockedBy, cheque).not.toContain('cheque_demand_amount')
     }
-  })
-
-  it('names both typed amounts in the core item detail when lakh and crore differ', () => {
-    const result = gate(notice({ cheque_amount: '5 lakh', demand_amount: '5 crore' }))
-    const item = result.items.find((one) => one.id === 'cheque_demand_amount')
-    expect(item?.status).toBe('warn')
-    expect(result.blockedBy).not.toContain('cheque_demand_amount')
-    expect(item?.detail.join(' ')).toContain('5 lakh')
-    expect(item?.detail.join(' ')).toContain('5 crore')
   })
 
   it('shows the same-amount note when either amount cannot be read', () => {

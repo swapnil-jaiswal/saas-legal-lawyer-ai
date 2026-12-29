@@ -31,90 +31,51 @@ const itemFor = (cheque: string, demand: string) => exportGate({
 }).items.find((one) => one.id === 'cheque_demand_amount')
 
 const SAME_NOTE = 'Check that both amounts are the same'
+type Outcome = 'pass' | 'same-note' | 'differ'
 
 describe('section 138 amount reading', () => {
-  it('passes hyphenated word amounts equal to the cheque figure', () => {
-    expect(itemFor('25000', 'Rupees twenty-five thousand only')?.status).toBe('pass')
-    expect(itemFor('125000', 'Rupees one lakh twenty-five thousand only')?.status).toBe('pass')
-  })
-
-  it('shows the same-amount note for a percentage phrase and does not claim a difference', () => {
-    const item = itemFor('50000', '50% of 1,00,000')
-    expect(item?.status).toBe('warn')
-    expect(item?.detail).toEqual([SAME_NOTE])
-  })
-
-  it('warns instead of passing when रु. prefixed figures differ', () => {
-    for (const prefix of ['रु. ', 'रुपये ']) {
-      const item = itemFor(`${prefix}5,00,000`, `${prefix}6,00,000`)
-      expect(item?.status, prefix).toBe('warn')
-      expect(item?.detail, prefix).toContain(`Cheque amount: ${prefix}5,00,000`)
-      expect(item?.detail, prefix).toContain(`Amount demanded: ${prefix}6,00,000`)
-    }
-  })
-
-  it('compares compound lakh and thousand amounts exactly', () => {
-    expect(itemFor('5 lakh 50 thousand', '5,00,000')?.status).toBe('warn')
-    expect(itemFor('5 lakh 50 thousand', '5,50,000')?.status).toBe('pass')
-  })
-
-  it('compares compound crore and lakh amounts exactly', () => {
-    expect(itemFor('1 crore 20 lakh', '1 crore')?.status).toBe('warn')
-  })
-
-  it('reads Hindi number words and warns when the typed amounts differ', () => {
-    expect(readAmount('पाँच लाख')).toEqual({ value: 500000, complete: true })
-    expect(readAmount('पचास हज़ार')).toEqual({ value: 50000, complete: true })
-    const differing = itemFor('पाँच लाख', '6,00,000')
-    expect(differing?.status).toBe('warn')
-    expect(differing?.detail).toEqual(['Cheque amount: पाँच लाख', 'Amount demanded: 6,00,000'])
-    expect(itemFor('पाँच लाख', '5,00,000')?.status).toBe('pass')
-  })
-
-  it('gives the soft note when a bare number trails a multiplier', () => {
-    for (const cheque of ['5 lakh 50', '1 crore 20', '5 lakh fifty']) {
-      const item = itemFor(cheque, cheque === '1 crore 20' ? '1,00,00,000' : '5,00,000')
-      expect(item?.status, cheque).toBe('warn')
-      expect(item?.detail, cheque).toEqual([SAME_NOTE])
-    }
-    expect(readAmount('1,25,000 15 days')).toEqual({ value: 125000, complete: true })
-  })
-
-  it('shows one same-amount note when any part of either amount was not read', () => {
-    const cases: readonly (readonly [string, string])[] = [['many', '1,00,000'], ['1,00,000', 'many'], ['many', 'more']]
-    for (const [cheque, demand] of cases) {
+  it('reads one whole figure, compares it when both sides are read, and otherwise gives one soft note', () => {
+    const cases: readonly (readonly [string, string, Outcome, string])[] = [
+      ['Rs. 5,00,000/-', '500000', 'pass', 'currency prefix and trailing slash'],
+      ['₹5,00,000 (Rupees five lakh only)', '5,00,000', 'pass', 'bracket after the figure is not read'],
+      ['Rs 50,000 (one lakh)', '50,000', 'pass', 'a wrong bracket does not change the figure'],
+      ['5,00,000', '6,00,000', 'differ', 'two read figures that differ'],
+      ['पाँच लाख', 'पाँच लाख', 'pass', 'identical unread texts pass with no note'],
+      ['पाँच लाख', '5,00,000', 'same-note', 'unread text beside a figure'],
+      ['1 lakh, 2 lakh', '3,00,000', 'same-note', 'two word amounts'],
+      ['Rs 50,000, 60,000', '50,000', 'same-note', 'a trailing extra figure'],
+      ['50% of 1,00,000', '50,000', 'same-note', 'a percentage phrase'],
+    ]
+    for (const [cheque, demand, outcome, why] of cases) {
       const item = itemFor(cheque, demand)
-      expect(item?.status, `${cheque} / ${demand}`).toBe('warn')
-      expect(item?.detail, `${cheque} / ${demand}`).toEqual([SAME_NOTE])
+      expect(item?.status, why).toBe(outcome === 'pass' ? 'pass' : 'warn')
+      if (outcome === 'pass') expect(item?.detail, why).toEqual([])
+      else if (outcome === 'same-note') expect(item?.detail, why).toEqual([SAME_NOTE])
+      else expect(item?.detail, why).toEqual([
+        UI_CATALOGUE['export_panel.detail.cheque_amount']?.en.replace('{amount}', cheque.trim()),
+        UI_CATALOGUE['export_panel.detail.demand_amount']?.en.replace('{amount}', demand.trim()),
+      ])
     }
   })
 
-  it('compares compound Hindi and mixed amounts when both sides are read', () => {
-    const crore = itemFor('एक करोड़ बीस लाख', 'एक करोड़')
-    expect(crore?.status).toBe('warn')
-    expect(crore?.detail).toEqual(['Cheque amount: एक करोड़ बीस लाख', 'Amount demanded: एक करोड़'])
-    const lakh = itemFor('एक लाख पचास हजार', '1,00,000')
-    expect(lakh?.status).toBe('warn')
-    expect(lakh?.detail).toEqual(['Cheque amount: एक लाख पचास हजार', 'Amount demanded: 1,00,000'])
+  it('keeps today behaviour for empty answers', () => {
+    expect(itemFor('', '')?.status).toBe('pass')
+    expect(itemFor('', '')?.detail).toEqual([])
+    expect(itemFor('1,00,000', '')?.status).toBe('warn')
+    expect(itemFor('1,00,000', '')?.detail).toEqual([SAME_NOTE])
+    expect(itemFor('', '1,00,000')?.status).toBe('warn')
+    expect(itemFor('', '1,00,000')?.detail).toEqual([SAME_NOTE])
   })
 
-  it('reads comma-separated parts and never passes a partly read amount', () => {
-    const comma = itemFor('5 lakh, 50 thousand', '5 lakh')
-    expect(comma?.status).toBe('warn')
-    expect(comma?.detail).toEqual(['Cheque amount: 5 lakh, 50 thousand', 'Amount demanded: 5 lakh'])
-    const trailing = itemFor('1 lakh 500', '1,00,000')
-    expect(trailing?.status).toBe('warn')
-    expect(trailing?.detail).toEqual([SAME_NOTE])
-    expect(itemFor('5 lakh, 50 thousand', '5,50,000')?.status).toBe('pass')
-  })
-
-  it('names both typed amounts from the catalogue when both are read and differ', () => {
-    const item = itemFor('5 lakh', '5 crore')
-    expect(item?.status).toBe('warn')
-    expect(item?.detail).toEqual([
-      UI_CATALOGUE['export_panel.detail.cheque_amount']?.en.replace('{amount}', '5 lakh'),
-      UI_CATALOGUE['export_panel.detail.demand_amount']?.en.replace('{amount}', '5 crore'),
-    ])
+  it('reads only a whole figure in digits with the allowed wrappers', () => {
+    expect(readAmount('Rs 5,00,000')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('5,00,000.25')).toEqual({ value: 500000.25, complete: true })
+    expect(readAmount('Rupees 500000 only')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('रु. 5,00,000 मात्र')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('5,00,000/- केवल')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('5,00,000 (a) (b)')).toEqual({ value: null, complete: false })
+    expect(readAmount('5,00,000 15 days')).toEqual({ value: null, complete: false })
+    expect(readAmount('5 lakh')).toEqual({ value: null, complete: false })
   })
 
   it('gives the same-amount note and the amount labels in Hindi through the catalogue', () => {
