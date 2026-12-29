@@ -304,6 +304,8 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       strField(out, at(p, 'group'), rule.group)
       // The formatter throws on a style it does not have, so a definition may only name one it does.
       oneOf(out, at(p, 'style'), rule.style, NUMBER_STYLES)
+      if (rule.prefix !== undefined) strField(out, at(p, 'prefix'), rule.prefix)
+      if (rule.suffix !== undefined) strField(out, at(p, 'suffix'), rule.suffix)
     }
   }
 
