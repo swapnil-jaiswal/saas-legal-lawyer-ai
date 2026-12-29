@@ -143,40 +143,73 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
     let span: Span = { lo: first, hi: first };
     const range = RANGE_SEP.exec(rest.slice(cursor));
     if (range !== null) {
-      const second = laterNumber(rest.slice(cursor + range[0].length));
+      const afterRange = rest.slice(cursor + range[0].length);
+      const word = PARAGRAPH_WORD_AT.exec(afterRange);
+      const wordLength = word === null ? 0 : word[0].length;
+      const skip = SKIP_WORDS.exec(afterRange.slice(wordLength))?.[0].length ?? 0;
+      const second = laterNumber(afterRange.slice(wordLength + skip));
       if (second !== null) {
         const other = Number(second[1]);
         if (Number.isSafeInteger(other) && other >= 1) {
           span = { lo: Math.min(first, other), hi: Math.max(first, other) };
-          cursor += range[0].length + second[0].length;
+          cursor += range[0].length + wordLength + skip + second[0].length;
         }
       }
     }
     spans.push(span);
-    const sep = LIST_SEP.exec(rest.slice(cursor));
-    if (sep === null) break;
-    const next = laterNumber(rest.slice(cursor + sep[0].length));
+    let sepLength = LIST_SEP.exec(rest.slice(cursor))?.[0].length;
+    if (sepLength === undefined) {
+      const bridge = BRIDGE_TO_COMMA.exec(rest.slice(cursor));
+      if (bridge === null) break;
+      sepLength = bridge[0].length;
+    }
+    const next = laterNumber(rest.slice(cursor + sepLength));
     if (next === null) break;
-    cursor += sep[0].length;
+    cursor += sepLength;
   }
   if (spans.length === 0) return null;
   const after = rest.slice(cursor, cursor + 120);
   // "I have read the counter affidavit, paragraphs 1 to 40 of this rejoinder": the numbers are this paper's own, and
   // a paper named as the present one is not another Act or another pleading.
   const ownPaper = checked.ownAfter?.test(after) === true || checked.ownBefore?.test(before) === true;
+  const generic = checked.preliminaryKey === '';
+  if (generic) {
+    const namedPart = (NAMED_AFFIDAVIT_AFTER.test(after) || NAMED_AFFIDAVIT_BEFORE.test(before))
+      ? AFFIDAVIT_PART
+      : (NAMED_APPLICATION_AFTER.test(after) || NAMED_APPLICATION_BEFORE.test(before))
+        ? APPLICATION_PART : null;
+    if (!ownPaper && (OTHER_PAPER_NAMED_AFTER.test(after) || OTHER_PAPER_NAMED_BEFORE.test(before))) return null;
+    if (namedPart !== null) part = namedPart;
+  } else {
+    if (PARAWISE_AFTER.test(after) || PARAWISE_BEFORE.test(before)) part = PARA_WISE;
+    else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
+  }
   if (!ownPaper && (OTHER_THING.test(after) || OTHER_PAPER.test(after) || OTHER_DOCUMENT_BEFORE.test(before) || DATE_THING.test(after))) return null;
   if (!ownPaper && (checked.otherAfter?.test(after) === true || checked.otherBefore?.test(before) === true)) return null;
-  if (PARAWISE_AFTER.test(after) || PARAWISE_BEFORE.test(before)) part = PARA_WISE;
-  else if (PRELIMINARY_AFTER.test(after) || PRELIMINARY_BEFORE.test(before)) part = PRELIMINARY;
   return { spans, part };
 };
 
 /** The words after a mention that call it the present paper, for every type beyond the two named above. */
-const GENERIC_OWN_AFTER = /^\s*(?:of|in)\s+(?:this|the\s+(?:present|instant))\s+(?:petition|affidavit|application|reply|rejoinder|appeal|memorandum|document|paper|statement)(?![a-z])/i;
+const GENERIC_OWN_AFTER = /^\s*(?:of|in)\s+(?:this|the\s+(?:present|instant))\s+(?:(?:counter|rejoinder|writ)\s+)?(?:petition|affidavit|application|reply|rejoinder|appeal|memorandum|document|paper|statement)(?![a-z])/i;
+const GENERIC_OWN_BEFORE = /(?:\bthis\s+(?:(?:counter|rejoinder|writ)\s+)?(?:petition|affidavit|application|reply|rejoinder|appeal|memorandum|document|paper|statement)\s*(?:[,:-]\s*)?|इस\s+(?:(?:प्रति|जवाबी|प्रत्युत्तर)\s*-?\s*)?(?:शपथ\s*पत्र|प्रतिपत्र|याचिका|आवेदन|प्रत्युत्तर|जवाब|दस्तावेज़|दस्तावेज)\s*(?:के|का|की|में|से)?\s*)$/i;
 const GENERIC: CheckedDocument = {
   preliminaryKey: '', paraWiseKey: '', preliminaryTitle: '', paraWiseTitle: '',
-  otherAfter: null, otherBefore: null, ownAfter: GENERIC_OWN_AFTER, ownBefore: null,
+  otherAfter: null, otherBefore: null, ownAfter: GENERIC_OWN_AFTER, ownBefore: GENERIC_OWN_BEFORE,
 };
+// A named part of this paper: the affidavit's own numbers or the application's own numbers.
+const AFFIDAVIT_PART = 'affidavit_part';
+const APPLICATION_PART = 'application_part';
+const NAMED_AFFIDAVIT_AFTER = /^\s*(?:of|in)\s+(?:the\s+)?(?:(?:this|said|aforesaid)\s+)?affidavit(?![a-z])/i;
+const NAMED_APPLICATION_AFTER = /^\s*(?:of|in)\s+(?:the\s+)?(?:(?:this|said|aforesaid)\s+)?application(?![a-z])/i;
+const NAMED_AFFIDAVIT_BEFORE = /(?:इस\s+)?शपथ\s*पत्र\s*(?:के|का|की|में|से)?\s*$/;
+const NAMED_APPLICATION_BEFORE = /(?:इस\s+)?आवेदन\s*(?:के|का|की|में|से)?\s*$/;
+// Another paper named after the number, or before it in Hindi. Plain "affidavit" and "application" are parts, not other papers.
+const OTHER_PAPER_NAMED_AFTER = /(?:^\s*(?:of|in|under|from)\s+(?:the\s+|a\s+|an\s+|said\s+|aforesaid\s+)?(?:(?:counter|rejoinder|writ|supplementary|additional|further)\s+)?(?:petition|plaint|order|written\s+statement|rejoinder|reply|notice|representation|report|letter|decision|judgment)(?![a-z])|^\s*(?:of|in|under|from)\s+(?:the\s+|a\s+|an\s+|said\s+|aforesaid\s+)?(?:counter|rejoinder|writ)\s+affidavit(?![a-z]))/i;
+const OTHER_PAPER_NAMED_BEFORE = /(?:प्रतिपत्र|(?:प्रति|जवाबी|प्रत्युत्तर)\s*-?\s*शपथ\s*पत्र)\s*(?:के|का|की|में|से)?\s*$/;
+// A range may repeat the paragraph word before its second number: "paragraphs 1 to paragraph 9", "पैरा 1 से पैरा 9 तक".
+const PARAGRAPH_WORD_AT = /^(?:paragraphs?|paras?\.?|पैराग्रा(?:फ[\u093C]?|\u095E)|पैरा(?:-?वार)?|प्रस्तर(?:ों)?|अनुच्छेद(?:ों)?)(?![a-z])\s*/i;
+// A comma after a clause that carries on a list: "1 to 3 are true, 4 to 6 to my records, 7 to 9 on legal advice".
+const BRIDGE_TO_COMMA = /^[^.;।\n]{0,80}?[,;]\s*/;
 // A section whose text is a sworn verification or affidavit closing, read by this check.
 const SWORN_TEXT = /verification|affidavit/i;
 
@@ -233,11 +266,31 @@ export const counterAffidavitVerificationWarnings = (
     // Every paragraph the parts print, called "the reply": the whole paper is meant.
     const after = working.slice(match.index + match[0].length, match.index + match[0].length + 500);
     const named = new Set(mention.spans.flatMap((span) => all.filter((value) => value >= span.lo && value <= span.hi)));
-    const part = checked === undefined ? null : mention.part;
+    const part = mention.part;
     const wholePaper = named.size === all.length && mention.spans.every((span) => covers(all, span))
       && BARE_REPLY.test(after.slice(after.search(/\s+(?:of|in|from)\s/i)));
     if (wholePaper) continue;
-    const allowed = part === PARA_WISE ? paraWise : part === PRELIMINARY ? preliminary : all;
+    const pick = (predicate: (one: { readonly key: string }) => boolean): number[] | null => {
+      const matched = numbers.filter(predicate);
+      if (matched.length === 0) return null;
+      return [...new Set(matched.flatMap((one) => one.numbers))];
+    };
+    let allowed = all;
+    let skip = false;
+    if (checked !== undefined) {
+      allowed = part === PARA_WISE ? paraWise : part === PRELIMINARY ? preliminary : all;
+    } else if (part === AFFIDAVIT_PART) {
+      const picked = pick((one) => /affidavit/i.test(one.key));
+      if (picked === null) {
+        if (definition !== null && (definition.family === 'affidavit' || /affidavit/i.test(definition.title))) allowed = all;
+        else skip = true;
+      } else allowed = picked;
+    } else if (part === APPLICATION_PART) {
+      const picked = pick((one) => one.key === 'application' || /_application$/.test(one.key));
+      if (picked === null) skip = true;
+      else allowed = picked;
+    }
+    if (skip || allowed.length === 0) continue;
     // Every other type: a range written from the first paragraph that stops before the last names a list now short.
     const short = checked === undefined && part === null && mention.spans.some((span) => span.hi > span.lo)
       && all.some((value) => !named.has(value));
