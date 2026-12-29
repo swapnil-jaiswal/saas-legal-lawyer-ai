@@ -4235,6 +4235,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onRepair={onExportRepair}
               notesCount={openNotes.length}
               notes={notesPanel}
+              notesStayOpen
               fileTools={exportFileTools}
             />
           ) : (

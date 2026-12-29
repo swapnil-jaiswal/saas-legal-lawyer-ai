@@ -116,6 +116,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   /** Stored sides outside 0.25 to 3 inches for this document: named beside the margin fields, as DocTypeExport does. */
   marginNotes?: readonly number[]
   severalPapers?: boolean
+  /** True when the screen keeps the notes in sight on a phone even while something blocks the download. */
+  notesStayOpen?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -149,6 +151,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginError,
   marginNotes,
   severalPapers,
+  notesStayOpen,
 }: ExportPanelProps & {
   /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
   severalPapers?: boolean
@@ -168,6 +171,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   onMargins?(next: MarginOverride | null): void
   marginError?: boolean
   marginNotes?: readonly number[]
+  notesStayOpen?: boolean
 }) => {
   const ids = {
     document: useId(),
@@ -196,7 +200,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   }, [error]);
   // The notes fold on a phone only while anything blocks and there is a count and a panel to fold; the heading is
   // handed to the fold only when the fold is really drawn (review 24, Sol 2 and DeepSeek m2).
-  const foldNotes = phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null;
+  const foldNotes = phone && !gate.canExport && notesStayOpen !== true && (notesCount ?? 0) > 0
+    && notes !== undefined && notes !== null;
   const framing = !gate.canExport ? (foldNotes ? NOTES_BLOCKED_FOLD : NOTES_BLOCKED) : NOTES_OPEN;
 
   return (
