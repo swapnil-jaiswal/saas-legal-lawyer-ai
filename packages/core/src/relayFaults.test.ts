@@ -169,17 +169,28 @@ describe('relayFault', () => {
     }
   })
 
-  it('reads a used-up follow-up allowance apart from a spent month by what was asked, not by the message text', () => {
-    const followUp = relayFault('reading', 'quota_exceeded', 'followup');
+  it('reads a refused follow-up in the exact words when the app knows the month, and in words true for both when it does not', () => {
+    const unknown = relayFault('reading', 'quota_exceeded', 'followup');
+    const usedUp = relayFault('reading', 'quota_exceeded', 'followup', 'used_up');
+    const left = relayFault('reading', 'quota_exceeded', 'followup', 'left');
     const month = relayFault('reading', 'quota_exceeded');
     const summary = relayFault('reading', 'quota_exceeded', 'summary');
-    expect(followUp.code).toBe('quota_exceeded');
-    expect(followUp.keys.happened).toBe('relay_fault.reading.follow_up.happened');
-    expect(followUp.keys.now).toBe('relay_fault.reading.follow_up.now');
-    expect(translate('en', followUp.keys.happened)).toContain('follow-up questions');
-    expect(translate('en', followUp.keys.happened)).not.toContain('month');
-    expect(translate('en', followUp.keys.now)).toContain('new reading');
-    expect(translate('hi', followUp.keys.happened)).toMatch(DEVANAGARI);
+    expect(unknown.code).toBe('quota_exceeded');
+    expect(unknown.keys.happened).toBe('relay_fault.reading.follow_up_uncertain.happened');
+    expect(unknown.keys.now).toBe('relay_fault.reading.follow_up_uncertain.now');
+    expect(translate('en', unknown.keys.happened)).toBe('This follow-up question could not be asked: either this reading has used all its follow-up questions or the month\'s allowance is used up. The monthly allowance is shown on the first page.');
+    expect(translate('en', unknown.keys.now)).toContain('new reading');
+    expect(translate('en', unknown.keys.now)).toContain('wait for the month');
+    expect(translate('hi', unknown.keys.happened)).toMatch(DEVANAGARI);
+    expect(translate('hi', unknown.keys.now)).toMatch(DEVANAGARI);
+    // The month the app counted itself decides the exact words: used up, or room left.
+    expect(usedUp.keys.happened).toBe('relay_fault.reading.allowance.happened');
+    expect(usedUp.keys.now).toBe('relay_fault.reading.allowance.now');
+    expect(left.keys.happened).toBe('relay_fault.reading.follow_up.happened');
+    expect(left.keys.now).toBe('relay_fault.reading.follow_up.now');
+    expect(translate('en', left.keys.happened)).toContain('follow-up questions');
+    expect(translate('en', left.keys.happened)).not.toContain('month');
+    expect(translate('en', left.keys.now)).toContain('new reading');
     // The month's own allowance keeps its words on every other reading call.
     for (const other of [month, summary]) {
       expect(other.keys.happened).toBe('relay_fault.reading.allowance.happened');
@@ -187,6 +198,6 @@ describe('relayFault', () => {
       expect(translate('en', other.keys.happened)).toContain('this month');
       expect(translate('en', other.keys.now)).toContain('Wait for the month');
     }
-    expect(ROUTE_CLASSES.reading).toContain(followUp.keys.happened.split('.')[2]);
+    expect(ROUTE_CLASSES.reading).toContain(unknown.keys.happened.split('.')[2]);
   })
 })
