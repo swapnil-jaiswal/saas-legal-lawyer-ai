@@ -148,6 +148,10 @@ const assertSwornBases = (sectionId: SectionId, context: PromptSection[], own: S
   if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
 }
 
+/** The version 1 definition whose document-type answers one section's request carries, or null when none holds it. */
+export const v1DefinitionOf = (sectionId: SectionId) =>
+  V1_DEFINITIONS.find((one) => one.sections.some((section) => section.key === sectionId)) ?? null
+
 export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const spec = specOf(i.sectionId)
   if (!spec) throw new Error(`unknown section: ${i.sectionId}`)
@@ -157,7 +161,7 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const own = SWORN_SECTIONS.has(i.sectionId) ? current : null
   if (i.sectionId === 'verification' || own !== null) assertSwornBases(i.sectionId, context, own)
   const authorities = authoritiesFor(i.m, i.passageText)
-  const definition = V1_DEFINITIONS.find((one) => one.sections.some((section) => section.key === i.sectionId)) ?? null
+  const definition = v1DefinitionOf(i.sectionId)
   const answers = definition === null ? matter.answers
     : [...matter.answers, ...docAnswerLines(definition, i.m.docAnswers)]
   const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
