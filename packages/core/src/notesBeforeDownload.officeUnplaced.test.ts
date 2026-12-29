@@ -1,5 +1,6 @@
-// With more than one party signing in an office and no party whose name matches the deponent, the office the paper
-// prints is not placed: the note before the download names the office that was left out. Invented words only.
+// When more than one deponent-role party is recorded as signing in an office, no office is placed on the signature:
+// the note before the download says so once. One deponent-role party with an office prints it; no deponent-role party
+// with an office stays quiet. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { PARTY_REGISTER_PLACE, notesBeforeDownload } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
@@ -38,32 +39,7 @@ const unplaced = (list: readonly DownloadNote[]): DownloadNote[] =>
   list.filter((note) => note.kind === 'office_unplaced')
 
 describe('notesBeforeDownload: an office that could not be placed', () => {
-  it('names each office left out when more than one deponent-role party signs in an office and neither matches the printed name', () => {
-    const list = unplaced(notes(paper({
-      parties: [
-        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-        party('d-2', 'deponent', 2, 'Sita Devi', { signingAs: 'next_friend' }),
-      ],
-    })))
-    expect(list.map((note) => note.detail)).toEqual(['guardian', 'next_friend'])
-    expect(list.map((note) => note.place)).toEqual(['Party register', 'Party register'])
-    expect(list.map((note) => note.sectionId)).toEqual([PARTY_REGISTER_PLACE, PARTY_REGISTER_PLACE])
-    expect(list.map((note) => note.itemId)).toEqual([null, null])
-    expect(list.map((note) => note.document)).toEqual(['petition', 'petition'])
-  })
-
-  it('stays quiet when a deponent-role signing party matches the deponent', () => {
-    const m = paper({
-      parties: [
-        party('p-1', 'petitioner', 1, 'Sita Devi'),
-        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-      ],
-      caseDetails: { deponent: 'Ram Prakash' },
-    })
-    expect(unplaced(notes(m))).toEqual([])
-  })
-
-  it('names the office when one deponent-role party signs in an office and no party that swears the paper owns the printed name', () => {
+  it('stays quiet when exactly one deponent-role party signs in an office', () => {
     const m = paper({
       parties: [
         party('p-1', 'petitioner', 1, 'Sita Devi'),
@@ -71,30 +47,33 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
       ],
       caseDetails: { deponent: 'Asha Imaginary' },
     })
-    expect(unplaced(notes(m)).map((note) => note.detail)).toEqual(['guardian'])
-  })
-
-  it('stays quiet when the printed name carries a title and the deponent entry matches by folded name', () => {
-    const m = paper({
-      parties: [
-        party('p-1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
-        party('r-1', 'respondent', 1, 'Mirel Tandakar', { signingAs: 'attorney' }),
-        party('r-2', 'respondent', 2, 'Zorvan Quillfeather', { signingAs: 'guardian' }),
-        party('d-1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
-      ],
-      caseDetails: { deponent: 'Shri Ram Prakash' },
-    })
     expect(unplaced(notes(m))).toEqual([])
   })
 
-  it('stays quiet when only a non-deponent party signs in an office, which is not borrowed', () => {
+  it('gives one note when more than one deponent-role party signs in an office', () => {
+    const list = unplaced(notes(paper({
+      parties: [
+        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('d-2', 'deponent', 2, 'Sita Devi', { signingAs: 'next_friend' }),
+      ],
+    })))
+    const [note] = list
+    expect(list).toHaveLength(1)
+    if (note === undefined) return
+    expect(note.detail).toBe('')
+    expect(note.place).toBe('Party register')
+    expect(note.sectionId).toBe(PARTY_REGISTER_PLACE)
+    expect(note.itemId).toBeNull()
+    expect(note.document).toBe('petition')
+  })
+
+  it('stays quiet when only non-deponent parties sign in an office', () => {
     const m = paper({
       parties: [
-        party('p-1', 'petitioner', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-        party('p-2', 'petitioner', 2, 'Sita Devi'),
+        party('p-1', 'petitioner', 1, 'Sita Devi W/o Invented Father', { signingAs: 'attorney' }),
+        party('r-1', 'respondent', 1, 'Mirel Tandakar'),
       ],
+      caseDetails: { deponent: 'Invented Father' },
     })
     expect(unplaced(notes(m))).toEqual([])
   })
@@ -104,14 +83,22 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
   })
 
   it('stays quiet where the paper prints no signature or opening line', () => {
-    const m = paper({ docTypeId: 'notice_ni_138' })
+    const m = paper({
+      docTypeId: 'notice_ni_138',
+      parties: [
+        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('d-2', 'deponent', 2, 'Sita Devi', { signingAs: 'next_friend' }),
+      ],
+    })
     expect(unplaced(notes(m, 'notice_ni_138'))).toEqual([])
   })
 
-  it('has the note in English and Hindi naming the office', () => {
-    expect(translate('en', 'notes_before_download.kind.office_unplaced',
-      { office: translate('en', 'parties.office.guardian') })).toContain('guardian of the minor')
-    expect(translate('hi', 'notes_before_download.kind.office_unplaced',
-      { office: translate('hi', 'parties.office.guardian') })).toContain('नाबालिग का संरक्षक')
+  it('has the note in English and Hindi saying more than one deponent-role party signs in an office', () => {
+    const en = translate('en', 'notes_before_download.kind.office_unplaced')
+    const hi = translate('hi', 'notes_before_download.kind.office_unplaced')
+    expect(en).toContain('More than one deponent-role party')
+    expect(en).toContain('office')
+    expect(hi).toContain('एक से अधिक')
+    expect(hi).toContain('पद')
   })
 })

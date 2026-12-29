@@ -1,5 +1,6 @@
 // A guardian, next friend or attorney signs in that office: the signature shows the office in brackets and the
-// affidavit carries the authority paragraph. An ordinary signatory prints exactly as before. Invented words only.
+// affidavit carries the authority paragraph. The office comes only from the deponent-role party's signingAs and
+// signingFor fields. An ordinary signatory prints exactly as before. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { buildPart } from './parts'
 import { parseMatterBody } from './matterOps'
@@ -81,166 +82,75 @@ describe('a signatory who acts in an office', () => {
     expect(deponent?.signingFor).toBe('Zorvan Minor')
   })
 
-  it('prints the office when the petitioner signs through a guardian on an ordinary petition', () => {
+  it('prints the office of the one deponent-role party that has signingAs, whatever name is printed', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
       parties: [
-        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane', signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-        party('r1', 'respondent', 1, 'Mirel Tandakar'),
+        party('p1', 'petitioner', 1, 'Sita Devi'),
+        party('d1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
       ],
-      caseDetails: { deponent: 'Ram Prakash' },
-    }
-    expect(texts(run('deponent_signature', m).blocks)).toEqual(['Ram Prakash (guardian of the minor Zorvan Minor)'])
-    const opening = texts(run('affidavit_opening', m).blocks)
-    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
-  })
-
-  it.each([
-    ['parentage', 'Ram Prakash S/o Invented Father'],
-    ['a title', 'Shri Ram Prakash'],
-  ])('finds the office when Case Details holds the deponent name with %s', (_kind, printed) => {
-    const m: MatterBodyV1 = {
-      ...matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-      caseDetails: { deponent: printed },
-    }
-    expect(texts(run('deponent_signature', m, { deponent: printed }).blocks))
-      .toEqual([`${printed} (guardian of the minor Zorvan Minor)`])
-    const opening = texts(run('affidavit_opening', m, { deponent: printed }).blocks)
-    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
-  })
-
-  it('finds the office when Case Details holds an older spelling kept in the party aliases', () => {
-    const m: MatterBodyV1 = {
-      ...matter({ signingAs: 'attorney' }),
-      parties: [
-        party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
-        party('r1', 'respondent', 1, 'Mirel Tandakar'),
-        party('d1', 'deponent', 2, 'Ram Prakash Verma', { aliases: ['Ram Prakash'],
-          signingAs: 'attorney' }),
-      ],
-      caseDetails: { deponent: 'Ram Prakash' },
-    }
-    expect(texts(run('deponent_signature', m, { deponent: 'Ram Prakash' }).blocks))
-      .toEqual(['Ram Prakash (attorney)'])
-  })
-
-  it('prints DEPONENT when no party owns the printed name, even when one party has signingAs set', () => {
-    const m: MatterBodyV1 = {
-      ...matter({ signingAs: 'next_friend' }),
       caseDetails: { deponent: 'Asha Imaginary' },
     }
-    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
+      .toEqual(['Asha Imaginary (guardian of the minor Zorvan Minor)'])
     const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
-    expect(opening).toHaveLength(1)
-    expect(opening[0]).not.toContain('duly authorised')
+    expect(opening).toHaveLength(2)
+    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
   })
 
-  it('prints DEPONENT when a respondent who owns the printed name signs in an office on a petition', () => {
+  it('prints DEPONENT when only a non-deponent petitioner signs in an office', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
       parties: [
-        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
-        party('r1', 'respondent', 1, 'Asha Imaginary', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-        party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
+        party('p1', 'petitioner', 1, 'Sita Devi W/o Invented Father', { signingAs: 'attorney' }),
+        party('r1', 'respondent', 1, 'Mirel Tandakar'),
       ],
-      caseDetails: { deponent: 'Asha Imaginary' },
+      caseDetails: { deponent: 'Invented Father' },
     }
-    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
-    const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
+    expect(texts(run('deponent_signature', m, { deponent: 'Invented Father' }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: 'Invented Father' }).blocks)
     expect(opening).toHaveLength(1)
-    expect(opening[0]).toContain('I, Asha Imaginary')
+    expect(opening[0]).toContain('I, Invented Father')
     expect(opening[0]).not.toContain('duly authorised')
   })
 
-  it.each(['counter_affidavit', 'interim_order_application'])(
-    'prints the office when a respondent who owns the printed name signs on %s', (docTypeId) => {
+  it.each(['petition', 'counter_affidavit'] as const)(
+    'never prints a non-deponent party office on a %s', (docTypeId) => {
       const m: MatterBodyV1 = {
         ...matter(),
         docTypeId,
         parties: [
           party('p1', 'petitioner', 1, 'Mirel Tandakar'),
-          party('r1', 'respondent', 1, 'Asha Imaginary', { age: '40', parentage: 'son of Invented Father',
-            address: 'Invented Lane', signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+          party('r1', 'respondent', 1, 'Asha Imaginary',
+            { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+          party('d1', 'deponent', 2, 'Ram Prakash'),
         ],
         caseDetails: { deponent: 'Asha Imaginary' },
       }
-      expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
-        .toEqual(['Asha Imaginary (guardian of the minor Zorvan Minor)'])
+      expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
       const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
-      expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
-    })
-
-  it.each([
-    ['attorney', { signingAs: 'attorney' }],
-    ['guardian', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }],
-  ] as const)('does not print another party %s office on a deponent whose own entry signs in person',
-    (_name, other) => {
-      const m: MatterBodyV1 = {
-        ...matter(),
-        docTypeId: 'petition',
-        parties: [
-          party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-            address: 'Invented Lane' }),
-          party('r1', 'respondent', 1, 'Mirel Tandakar', other),
-          party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-            address: 'Invented Lane' }),
-        ],
-        caseDetails: { deponent: 'Ram Prakash' },
-      }
-      expect(texts(run('deponent_signature', m).blocks)).toEqual(['DEPONENT'])
-      const opening = texts(run('affidavit_opening', m).blocks)
       expect(opening).toHaveLength(1)
-      expect(opening[0]).toContain('I, Ram Prakash, aged about 40 years')
+      expect(opening[0]).toContain('I, Asha Imaginary')
       expect(opening[0]).not.toContain('duly authorised')
     })
 
-  it.each([
-    ['a title', 'Shri Ram Prakash'],
-    ['a parentage form', 'Ram Prakash S/o Invented Father'],
-  ])('takes the deponent own entry when the printed name carries %s and that entry signs in person', (_kind, printed) => {
+  it('prints DEPONENT when more than one deponent-role party has signingAs', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
       parties: [
-        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
-        party('r1', 'respondent', 1, 'Mirel Tandakar',
-          { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
-        party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
+        party('p1', 'petitioner', 1, 'Sita Devi'),
+        party('d1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('d2', 'deponent', 2, 'Sita Devi', { signingAs: 'next_friend' }),
       ],
-      caseDetails: { deponent: printed },
+      caseDetails: { deponent: 'Ram Prakash' },
     }
-    expect(texts(run('deponent_signature', m, { deponent: printed }).blocks)).toEqual(['DEPONENT'])
-    const opening = texts(run('affidavit_opening', m, { deponent: printed }).blocks)
+    expect(texts(run('deponent_signature', m).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m).blocks)
     expect(opening).toHaveLength(1)
-    expect(opening[0]).toContain(`I, ${printed}`)
-    expect(opening[0]).not.toContain('duly authorised')
-  })
-
-  it('prints no office on a printed deponent name that no register entry owns, even when one other party signs in an office', () => {
-    const m: MatterBodyV1 = {
-      ...matter(),
-      docTypeId: 'petition',
-      parties: [
-        party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
-        party('r1', 'respondent', 1, 'Mirel Tandakar', { signingAs: 'attorney' }),
-        party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
-          address: 'Invented Lane' }),
-      ],
-      caseDetails: { deponent: 'Asha Imaginary' },
-    }
-    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
-    const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
-    expect(opening).toHaveLength(1)
-    expect(opening[0]).toContain('I, Asha Imaginary')
-    expect(opening[0]).toContain('the deponent')
+    expect(opening[0]).toContain('I, Ram Prakash')
     expect(opening[0]).not.toContain('duly authorised')
   })
 })
