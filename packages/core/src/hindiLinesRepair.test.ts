@@ -1,6 +1,6 @@
 // Repairs from the reviewer's list for the Hindi fixed lines: each test names one point.
 import { describe, expect, it } from 'vitest'
-import { buildCaseDocument } from './buildDocument'
+import { buildCaseDocument, counterAffidavitHeadingFor, noticeSubjectLabelFor } from './buildDocument'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { emptyMatter } from './matterOps'
@@ -127,6 +127,17 @@ describe('point 5: the reviewer\'s usual words in the table', () => {
   it('uses प्रस्तर for the paragraphs of the verification', () => {
     expect(hindiFixedLine('verification.paragraphs_one', { ...on, from: '1' })).toBe('प्रस्तर 1 के कथन')
     expect(hindiFixedLine('verification.paragraphs_range', { ...on, from: '1', to: '3' })).toBe('प्रस्तर 1 से 3 के कथन')
+  })
+})
+
+describe('point 7: the Hindi heading literals are not wrapped in the unreachable English-branch call', () => {
+  it('keeps the counter affidavit heading and notice subject in the draft language, whatever the switch', () => {
+    const en = { ...emptyMatter(), draftLanguage: 'en', parties: [] } as unknown as MatterBodyV1
+    const hi = { ...en, draftLanguage: 'hi' } as unknown as MatterBodyV1
+    expect(counterAffidavitHeadingFor(en)).toBe(`COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${'__________'}`)
+    expect(counterAffidavitHeadingFor(hi)).toContain('प्रतिवादी संख्या')
+    expect(noticeSubjectLabelFor(en)).toBe('Subject:')
+    expect(noticeSubjectLabelFor(hi)).toBe('विषय:')
   })
 })
 
