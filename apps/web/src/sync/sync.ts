@@ -409,13 +409,17 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       const sound = downloaded.map(({ record }) => clearBadDraftDates(repairDraft(record)));
       // An empty body never silently beats words: it takes them before the merge, unless it is simply behind them.
       // No editor writes {} over words, so such a body comes from damage.
-      const live = [...(held === null || broken !== null ? [] : [held]), ...sound].filter((record) => !record.meta.deleted);
+      const all = [...(held === null || broken !== null ? [] : [held]), ...sound];
+      const deletions = all.filter((record) => record.meta.deleted);
+      // Words a deletion had seen are deleted words: they never fill an empty body.
+      const live = all.filter((record) => !record.meta.deleted && !deletions.some((one) => recordAheadOf(one, record)));
       const written = live.filter((record) => hasContent(record.body));
       const words = written.length === 0 || written.length === live.length ? null : foldAll(written, merge, now, newId);
       let filled = false;
       const fill = (record: DraftRecord): DraftRecord => {
         const best = words?.record ?? null;
-        if (best === null || record.meta.deleted || hasContent(record.body) || recordAheadOf(best, record)) return record;
+        if (best === null || record.meta.deleted || hasContent(record.body)
+          || written.some((one) => recordAheadOf(one, record))) return record;
         filled = true;
         return { ...record, body: best.body };
       };
@@ -449,7 +453,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       const contestedLocal = behind || restoredWin ? local : null;
       const result = foldAll(records, merge, now, newId, contestedLocal);
       let merged = result.record;
-      const copies = filled ? [...(words?.copies ?? []), ...result.copies] : result.copies;
+      const copies = filled && merged !== null && !merged.meta.deleted ? [...(words?.copies ?? []), ...result.copies] : result.copies;
       // The healed record is one save ahead of everything it was made from, so it is uploaded and every device takes it.
       if (filled && merged !== null && !merged.meta.deleted) {
         merged = withVersions(merged, { ...merged.meta.versions, 'm:body': (merged.meta.versions['m:body'] ?? 0) + 1 });
