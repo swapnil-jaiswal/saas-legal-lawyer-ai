@@ -194,6 +194,22 @@ describe('the repair link of a blocked check', () => {
     pane.remove()
   })
 
+  it('counts a shaped non-date as empty for the focus, as the gate does', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    // A box holding 31 February is no date: it takes the focus, not the next box past it.
+    pane.innerHTML = '<div><label for="d-order">Date of the order</label><input id="d-order" type="text" value="2030-02-31"></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of the order'])])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('required_date_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'd-order']])
+    await waitFor(() => expect(document.getElementById('d-order')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
   it('finds the empty answer while the whole Brief stage is hidden, and opens the step when no box is found', async () => {
     const onRepair = vi.fn()
     const stage = document.createElement('div')

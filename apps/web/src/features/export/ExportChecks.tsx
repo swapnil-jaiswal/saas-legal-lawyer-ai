@@ -12,6 +12,7 @@ import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
 import { MARGIN_OVERRIDE_KEYS, marginRangeProblem, parseMarginText } from '@arzi/core/margins';
 import { PLACEHOLDER_TEXT, type ExportGateSaid } from '@arzi/core/exportGate';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
+import { isIsoDate } from '@arzi/core/drafts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { UiLang } from '@arzi/core/signaturesNext';
@@ -445,7 +446,8 @@ const firstEmptyDate = (pane: HTMLElement, words: readonly string[]): HTMLElemen
     // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
     const hidden = field?.closest('[hidden]') ?? null;
     if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
-    if (field instanceof HTMLInputElement && /^\d{4}-\d{2}-\d{2}$/.test(field.value.trim())) continue;
+    // A box that holds a real date is filled in; a shaped non-date (2030-02-31) counts as empty, as the gate reads it.
+    if (field instanceof HTMLInputElement && isIsoDate(field.value.trim())) continue;
     return field;
   }
   return null;

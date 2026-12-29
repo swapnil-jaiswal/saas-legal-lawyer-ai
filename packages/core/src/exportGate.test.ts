@@ -1183,30 +1183,78 @@ describe('exportGate: a reference in the index', () => {
   })
 })
 
-// ---- a required date left blank holds the download -------------------------------------------------------------
+// ---- a required date left blank: a blank the paper prints stops the download, an unprinted box only warns ------
 describe('exportGate: a required date left blank', () => {
-  const dated = (documentId: DocumentId, dateValues?: Record<string, string>) =>
-    exportGate(input({ documentId, matter: { ...matter(requiredSections()), dateValues } }))
-  it('blocks a condonation application without its order date, naming the field', () => {
-    const blanks: (Record<string, string> | undefined)[] = [undefined, {}, { order_date: '' }, { order_date: 'not a date' }]
+  const definitionOf = (documentId: DocumentId) => ALL_DEFINITIONS.find((d) => d.id === documentId)!
+  // Every section of the document type drafted in force, each paragraph in the given words.
+  const drafted = (documentId: DocumentId, text: string, over: Partial<MatterBodyV1> = {}): MatterBodyV1 => {
+    const d = definitionOf(documentId)
+    const sections = Object.fromEntries(d.sections.map((s) => [s.key,
+      section(s.key, [{ id: `${s.key}-p1`, text, factIds: [], basis: s.sworn ? 'personal_knowledge' : null }])]))
+    return { ...matter(sections), docTypeId: documentId, ...over }
+  }
+  const dated = (documentId: DocumentId, text: string, dateValues?: Record<string, string>): MatterBodyV1 =>
+    drafted(documentId, text, { dateValues })
+  const gate = (documentId: DocumentId, m: MatterBodyV1) => exportGate(input({ documentId, matter: m }))
+
+  it('blocks a condonation application whose empty order date the paper prints as a blank', () => {
+    const blanks: (Record<string, string> | undefined)[] = [undefined, {}, { order_date: '' }, { order_date: 'not a date' },
+      { order_date: '2030-02-31' }]
     for (const dateValues of blanks) {
-      const g = dated('condonation_application', dateValues)
+      const g = gate('condonation_application', dated('condonation_application', 'The order is dated __________.', dateValues))
       expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'block',
         detail: ['Date of the order'] })
       expect(g.blockedBy).toContain('required_date_missing')
       expect(g.canExport).toBe(false)
     }
   })
-  it('blocks a substitution application without the date of death', () => {
-    const g = dated('substitution_application', { knowledge_date: '2030-01-05' })
-    expect(item(g, 'required_date_missing')?.detail).toEqual(['Date of death'])
+  it('is silent when the body states the date in figures, words or Hindi digits', () => {
+    for (const text of ['The order dated 5 January 2030 is challenged.', 'The order is dated 05.01.2030.',
+      'आदेश दिनांकित ५ जनवरी २०३० है।']) {
+      const g = gate('condonation_application', dated('condonation_application', text, {}))
+      expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'pass', detail: [] })
+    }
+  })
+  it('warns and stops nothing when the box is empty and the paper prints neither a blank nor a date', () => {
+    const g = gate('substitution_application',
+      dated('substitution_application', 'The applicant sets out the grounds.', { knowledge_date: '2030-01-05' }))
+    expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'warn',
+      detail: ['Date of death'] })
+    expect(g.blockedBy).not.toContain('required_date_missing')
   })
   it('passes when the required date is filled in and leaves a paper with no date fields alone', () => {
-    expect(item(dated('condonation_application', { order_date: '2030-01-05' }), 'required_date_missing')?.status).toBe('pass')
-    expect(item(dated('petition', { order_date: '' }), 'required_date_missing')?.status).toBe('pass')
+    expect(item(gate('condonation_application',
+      dated('condonation_application', 'The order dated 5 January 2030.', { order_date: '2030-01-05' })),
+    'required_date_missing')?.status).toBe('pass')
+    expect(item(exportGate(input({ matter: { ...matter(requiredSections()), dateValues: { order_date: '' } } })),
+      'required_date_missing')?.status).toBe('pass')
+  })
+  it('reads every document type with a required date, English and Hindi, the same way', () => {
+    const withDate = ALL_DEFINITIONS.filter((d) => d.dateFields.some((f) => f.required))
+    expect(withDate.length).toBeGreaterThan(0)
+    for (const d of withDate) {
+      const required = d.dateFields.filter((f) => f.required)
+      const labels = required.map((f) => f.label)
+      const filled = Object.fromEntries(required.map((f) => [f.key, '2030-01-05']))
+      for (const draftLanguage of ['en', 'hi'] as const) {
+        const blank = draftLanguage === 'en' ? 'The order is dated __________.' : 'आदेश दिनांकित __________ है।'
+        const stated = draftLanguage === 'en' ? 'The order dated 5 January 2030 is challenged.' : 'आदेश दिनांकित ५ जनवरी २०३० है।'
+        const where = `${d.id} (${draftLanguage})`
+        // Box empty and a blank printed: stopped.
+        const blankGate = gate(d.id, drafted(d.id, blank, { draftLanguage }))
+        expect(item(blankGate, 'required_date_missing'), where).toEqual({ id: 'required_date_missing', status: 'block',
+          detail: labels })
+        expect(blankGate.canExport, where).toBe(false)
+        // Box empty, no blank, date in the body: silent.
+        expect(item(gate(d.id, drafted(d.id, stated, { draftLanguage })), 'required_date_missing'), where)
+          .toEqual({ id: 'required_date_missing', status: 'pass', detail: [] })
+        // Sound: silent.
+        expect(item(gate(d.id, drafted(d.id, stated, { draftLanguage, dateValues: filled })), 'required_date_missing'), where)
+          .toEqual({ id: 'required_date_missing', status: 'pass', detail: [] })
+      }
+    }
   })
 })
-
 // ---- the deponent the register prints --------------------------------------------------------------------------
 describe('exportGate: the deponent of the register', () => {
   const deponent = { id: 'p-9', role: 'deponent', order: 3, name: 'Zorvan Quillfeather', aliases: [], description: '',
