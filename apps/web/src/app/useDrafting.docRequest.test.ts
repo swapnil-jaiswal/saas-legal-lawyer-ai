@@ -85,10 +85,11 @@ describe('buildDocRequest: the dates the advocate entered (part B finding 1)', (
       'date:cheque_date', 'date:presentation_date', 'date:return_memo_date', 'date:notice_date',
       'date:bank_information_date', 'date:notice_received_date']));
     const json = sent(request);
-    for (const expected of ['Rs. 1,50,000', 'Invented cheque number 000123 of Invented Bank', '2026-10-01', '2026-10-20',
-      '2026-10-22', '2026-11-10', '2026-11-14']) {
+    for (const expected of ['2026-10-01', '2026-10-20', '2026-10-22', '2026-11-10', '2026-11-14']) {
       expect(json, expected).not.toContain(expected);
     }
+    expect(json).toContain('Rs. 1,50,000');
+    expect(json).toContain('Invented cheque number 000123 of Invented Bank');
     const facts = request.matter.facts.map((fact) => fact.text).join('\n');
     expect(facts).toContain('Invented cheque number 000123 of Invented Bank');
     expect(facts).toContain('Rs. 1,50,000');

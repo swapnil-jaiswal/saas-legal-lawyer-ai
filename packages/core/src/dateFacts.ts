@@ -114,17 +114,21 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       createdAt: '',
     })
   }
-  // The exact cheque amount the advocate typed is a fact the notice body may state, beside the answers line.
-  if (definition.id === 'notice_ni_138' && typeof matter.docAnswers?.cheque_amount === 'string') {
-    const id = 'answer:cheque_amount'
-    const amount = matter.docAnswers.cheque_amount.trim()
-    const sameId = matter.facts.filter((fact) => fact.id === id)
-    if (amount === '') {
-      // A cleared answer retracts the stored row, as a cleared date field does.
-      for (const fact of sameId) removed.add(fact)
-    } else {
-      const label = translate(hindi ? 'hi' : 'en', 'doctype.question.cheque_amount')
-      const text = hindi ? `${label}: ${amount}।` : `${label}: ${amount}.`
+  // The cheque answers the advocate typed are facts the notice body may state, beside the answers line.
+  if (definition.id === 'notice_ni_138') {
+    for (const key of ['cheque_particulars', 'cheque_amount', 'demand_amount'] as const) {
+      const raw = matter.docAnswers?.[key]
+      if (typeof raw !== 'string') continue
+      const id = `answer:${key}`
+      const value = raw.trim()
+      const sameId = matter.facts.filter((fact) => fact.id === id)
+      if (value === '') {
+        // A cleared answer retracts the stored row, as a cleared date field does.
+        for (const fact of sameId) removed.add(fact)
+        continue
+      }
+      const label = translate(hindi ? 'hi' : 'en', `doctype.question.${key}`)
+      const text = hindi ? `${label}: ${value}।` : `${label}: ${value}.`
       const matching = sameId.filter((fact) => fact.status === 'confirmed' && fact.text === text)
       for (const fact of sameId) if (!matching.includes(fact)) removed.add(fact)
       for (const fact of matching.slice(1)) removed.add(fact)
