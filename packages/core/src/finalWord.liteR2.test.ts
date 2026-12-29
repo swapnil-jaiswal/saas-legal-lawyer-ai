@@ -52,3 +52,25 @@ describe('only sums with a rupee mark or word are compared', () => {
     expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['amount', 'gone'], ['amount', 'added']])
   })
 })
+
+describe('रूपये, रूपया and रूपयों are read like रुपये', () => {
+  it('gives nothing for an unchanged sum in रूपये', () => {
+    const line = '१. शुल्क 500 रूपये दिया गया।'
+    expect(checkFinalWord(text(line), text(line)).findings).toEqual([])
+  })
+  it.each([
+    ['रूपये figures', '१. शुल्क 500 रूपये दिया गया।', '१. शुल्क 600 रूपये दिया गया।'],
+    ['रूपये words', '१. शुल्क पचास रूपये दिया गया।', '१. शुल्क साठ रूपये दिया गया।'],
+    ['रूपयों', '१. शुल्क 500 रूपयों में दिया गया।', '१. शुल्क 600 रूपयों में दिया गया।'],
+    ['रूपया', '१. शुल्क 500 रूपया दिया गया।', '१. शुल्क 600 रूपया दिया गया।'],
+  ])('reports a changed sum in %s', (_name, draft, edited) => {
+    const findings = checkFinalWord(text(draft), text(edited)).findings
+    expect(findings.map((one) => one.kind)).toEqual(['amount', 'amount'])
+  })
+  it('gives nothing when रूपये is corrected to रुपये', () => {
+    expect(checkFinalWord(text('१. शुल्क 500 रूपये दिया गया।'), text('१. शुल्क 500 रुपये दिया गया।')).findings).toEqual([])
+  })
+  it('reads एक रूपया like रु. १', () => {
+    expect(checkFinalWord(text('१. शुल्क रु. १ दिया गया।'), text('१. शुल्क एक रूपया दिया गया।')).findings).toEqual([])
+  })
+})

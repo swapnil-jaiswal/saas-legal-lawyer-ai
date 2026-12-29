@@ -493,7 +493,7 @@ type FigureClass = 'A' | 'B' | 'C'
 const NUM = '\\d+(?:,\\d{2,3})*(?:\\.\\d+)?'
 // Every way a text marks a sum as money. The letters of a mark are a word of their own: the 'rs' of 'cars' is no mark.
 // The longer Hindi spellings stand first, so 'रुपये' is read whole and not as 'रु' beside the letters of its own tail.
-const MONEY = '₹|(?<![\\p{L}])(?:rs|inr)\\.?|(?<![\\p{L}\\p{N}])(?:रुपये|रुपए|रुपया|रु)\\.?|/-'
+const MONEY = '₹|(?<![\\p{L}])(?:rs|inr)\\.?|(?<![\\p{L}\\p{N}])(?:रुपये|रुपए|रुपया|रुपयों|रूपये|रूपए|रूपया|रूपयों|रु)\\.?|/-'
   + '|(?<![\\p{L}\\p{N}])rupees?(?![\\p{L}\\p{N}])'
 const AMOUNT_TOKEN = new RegExp(`(?<num>${NUM})|(?<money>${MONEY})|(?<word>[\\p{L}\\p{M}]+)`, 'giu')
 

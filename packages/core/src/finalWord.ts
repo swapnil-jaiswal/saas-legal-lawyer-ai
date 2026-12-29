@@ -458,7 +458,7 @@ const HINDI_NUMBER = foldedTable(HINDI_NUMBER_WORDS)
 const HINDI_SCALE = foldedTable([['सौ', 100], ['सो', 100], ['हजार', 1e3], ['लाख', 1e5], ['लक्ष', 1e5],
   ['करोड़', 1e7], ['अरब', 1e9]])
 const HINDI_FRACTION = foldedTable([['सवा', 1.25], ['डेढ़', 1.5], ['ढाई', 2.5]])
-const HINDI_MONEY = new Set(['रुपये', 'रुपए', 'रुपया', 'रु', '₹'].map((word) => plainForReading(word)))
+const HINDI_MONEY = new Set(['रुपये', 'रुपए', 'रुपया', 'रुपयों', 'रूपये', 'रूपए', 'रूपया', 'रूपयों', 'रु', '₹'].map((word) => plainForReading(word)))
 const HINDI_JOIN = '(?:,|\\band\\b|\\bor\\b|\\bto\\b|&|-|–|और|एवं|तथा|से|व)'
 const MONTH_NUMBER_WORD: Readonly<Record<string, number>> = (() => {
   const rows: readonly (readonly [string, number])[] = [
