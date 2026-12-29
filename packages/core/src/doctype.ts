@@ -80,7 +80,7 @@ export interface DocCauseTitleQuestions { court: string; suitNumber: string }
 export interface DocTitleVariant { question: string; answer: boolean; title: string }
 
 /** A date the advocate types. The app shows the field and never computes a period or a last day from it. */
-export interface DateFieldDef { key: string; label: string; required: boolean }
+export interface DateFieldDef { key: string; label: string; required: boolean; group?: 'more_details' }
 
 /** Default numbering for a section the court template has no rule for. The template always wins. */
 export interface DocNumberingRule { group: string; style: NumberStyle }
