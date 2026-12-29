@@ -270,11 +270,11 @@ describe('SectionCard, the ask before a redraft', () => {
 });
 
 describe('SectionCard buttons that sound alike', () => {
-  it('each "Draft this section" is described by its own section heading', () => {
+  it('each "Draft this section" is named with its own section heading, which is not read a second time', () => {
     setup({ sections: {} });
     for (const name of ['Grounds', 'Affidavit']) {
-      const button = card(name).getByRole('button', { name: /^Draft this section / });
-      expect(button).toHaveAccessibleDescription(name);
+      const button = card(name).getByRole('button', { name: `Draft this section ${name}` });
+      expect(button).toHaveAccessibleDescription('');
     }
   });
 });

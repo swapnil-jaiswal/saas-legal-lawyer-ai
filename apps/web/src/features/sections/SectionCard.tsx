@@ -411,7 +411,6 @@ export const SectionCard = ({
         <div style={buttonRowStyle}>
           <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
             style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
-            aria-describedby={`${fieldId}-title`}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
             <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
