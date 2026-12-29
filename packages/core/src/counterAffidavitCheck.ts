@@ -263,11 +263,13 @@ export const counterAffidavitVerificationWarnings = (
   const numbers = partKeys.map((part) => ({ ...part, numbers: printedNumbers(m, part.key, labels) }));
   const preliminary = checked === undefined ? [] : numbers[0]?.numbers ?? [];
   const paraWise = checked === undefined ? [] : numbers[1]?.numbers ?? [];
-  const own = printedNumbers(m, VERIFICATION, labels);
-  const all = [...new Set([...numbers.flatMap((part) => part.numbers), ...(checked === undefined ? [] : own)])];
+  // The sworn sections whose text is the clause are printed paragraphs too: a clause may swear its own paragraph.
+  const own = [...new Set(textKeys.flatMap((key) => printedNumbers(m, key, labels)))];
+  const all = [...new Set([...numbers.flatMap((part) => part.numbers), ...own])];
   const rules = checked ?? GENERIC;
   const working = asciiDigits(asRead(text));
-  let stale = false;
+  // Every mention of the clause is read before judging: the groups of one clause name one list of paragraphs.
+  const pending: { readonly spans: readonly Span[]; readonly allowed: readonly number[]; readonly scope: string }[] = [];
   KEYWORD.lastIndex = 0;
   for (let match = KEYWORD.exec(working); match !== null; match = KEYWORD.exec(working)) {
     const before = working.slice(Math.max(0, match.index - 60), match.index);
@@ -303,10 +305,27 @@ export const counterAffidavitVerificationWarnings = (
       else allowed = picked;
     }
     if (skip || allowed.length === 0) continue;
-    // Every other type: a range written from the first paragraph that stops before the last names a list now short.
-    const short = checked === undefined && part === null && mention.spans.some((span) => span.hi > span.lo)
-      && all.some((value) => !named.has(value));
-    if (short || mention.spans.some((span) => !covers(allowed, span))) { stale = true; break; }
+    pending.push({ spans: mention.spans, allowed, scope: `${part ?? ''}|${allowed.join(',')}` });
+  }
+  // One named number or range that does not print is stale. So is a range written from the first paragraph that stops
+  // before the last of the paragraphs it names: those printed paragraphs are in none of the clause's groups.
+  const scopes = new Map<string, { allowed: readonly number[]; named: Set<number>; ranged: boolean }>();
+  let stale = false;
+  for (const one of pending) {
+    if (one.spans.some((span) => !covers(one.allowed, span))) { stale = true; break; }
+    const found = scopes.get(one.scope) ?? { allowed: one.allowed, named: new Set<number>(), ranged: false };
+    for (const span of one.spans) {
+      if (span.hi > span.lo) found.ranged = true;
+      for (const value of one.allowed) if (value >= span.lo && value <= span.hi) found.named.add(value);
+    }
+    scopes.set(one.scope, found);
+  }
+  // Every other type: a range written from the first paragraph that stops before the last names a list now short.
+  if (!stale) {
+    for (const [scope, found] of scopes) {
+      if (checked === undefined && scope.startsWith('|') && found.ranged
+        && found.allowed.some((value) => !found.named.has(value))) { stale = true; break; }
+    }
   }
   if (!stale) return [];
   if (checked !== undefined) {

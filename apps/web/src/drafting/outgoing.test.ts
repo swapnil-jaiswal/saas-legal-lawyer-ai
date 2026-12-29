@@ -25,7 +25,8 @@ const fake = vi.hoisted(() => {
     findUnmasked: (t: string, m: Map_) => m.entries.filter((e) => re(e.original, 'i').test(t)).map((e) => e.original),
   };
 });
-vi.mock('@arzi/core/masking', () => ({
+vi.mock('@arzi/core/masking', async (original) => ({
+  ...await original<typeof masking>(),
   maskDeep: vi.fn(fake.maskDeep), findUnmasked: vi.fn(fake.findUnmasked), mask: vi.fn(fake.mask),
 }));
 

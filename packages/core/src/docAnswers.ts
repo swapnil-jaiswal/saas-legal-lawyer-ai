@@ -1,6 +1,6 @@
 // Answers to a document type's questions, and the title variant they select. Pure: no I/O, no clock.
 import type { DocQuestion, DocTitleVariant, DocTypeDefinition } from './doctype';
-import { catalogueHindi, hindiTitleVariant } from './hindiPrint';
+import { catalogueHindi } from './hindiPrint';
 import { translate } from './i18n';
 import { suitCourtAnswerText } from './civilCourts';
 
@@ -123,7 +123,7 @@ export const titleVariantTextFor = (definition: DocTypeDefinition, variant: DocT
   language: TitleLanguage = 'en'): string => {
   if (language !== 'hi') return variant.title;
   const key = `doctype.title_variant.${definition.id}.${variant.question}.${variant.answer ? 'yes' : 'no'}`;
-  return hindiTitleVariant(key) ?? catalogueHindi(key) ?? variant.title;
+  return catalogueHindi(key) ?? variant.title;
 };
 
 /**

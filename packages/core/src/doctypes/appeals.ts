@@ -163,7 +163,6 @@ const appeal = (spec: AppealSpec): AppealDefinition => ({
   limitationCheck: true,
   numbering: numberingOf(spec.sections),
   fields: APPEAL_FIELDS,
-  titleHeading: true,
 })
 
 // The first appeal: grounds against the decree appealed from, then the prayer.
@@ -176,7 +175,7 @@ const secondAppealSections = (): DocSectionDef[] => [
 export const APPEAL_DEFINITIONS: readonly AppealDefinition[] = [
   appeal({
     id: 'first_appeal',
-    title: 'MEMO OF APPEAL',
+    title: 'First appeal',
     forum: 'appellate_court',
     dateFields: decreeDates(),
     sections: firstAppealSections(),
@@ -184,7 +183,7 @@ export const APPEAL_DEFINITIONS: readonly AppealDefinition[] = [
   }),
   appeal({
     id: 'second_appeal',
-    title: 'MEMO OF APPEAL',
+    title: 'Second appeal',
     forum: 'high_court',
     dateFields: decreeDates(),
     sections: secondAppealSections(),
@@ -192,7 +191,7 @@ export const APPEAL_DEFINITIONS: readonly AppealDefinition[] = [
   }),
   appeal({
     id: 'fafo',
-    title: 'MEMO OF APPEAL',
+    title: 'First appeal from order',
     forum: 'appellate_court',
     dateFields: orderDates(),
     sections: firstAppealSections(),
@@ -200,7 +199,7 @@ export const APPEAL_DEFINITIONS: readonly AppealDefinition[] = [
   }),
   appeal({
     id: 'special_appeal',
-    title: 'MEMO OF APPEAL',
+    title: 'Special appeal',
     forum: 'high_court',
     dateFields: orderDates(),
     sections: firstAppealSections(),

@@ -22,8 +22,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   dictation_paused: "Today's dictation time is used up. It starts again tomorrow.",
   dictation_service_busy: 'The speech service is busy. Try again in a little while.',
   dictation_piece_failed: 'The speech service failed on this piece and no text was made. Try again to send it as a new piece.',
-  // The relay's only Indian Kanoon cap is the month's (ledger claimIk): the same words as relay_fault.ik.cap.*.
-  ik_cap_reached: 'You have used all the research searches your account allows this month.',
+  ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
   service_paused: 'This service is paused for now by the person who runs the app. Try again later.',
   rate_limited: 'Too many changes in a short time. Wait a while, then try again.',
   bonus_cap_reached: 'That is more extra allowance than can be given. Choose a smaller amount.',

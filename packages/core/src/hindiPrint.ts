@@ -51,49 +51,9 @@ const wordFor = (keys: readonly string[]): string | null => {
 export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
 
-// The plain Hindi words for the paper headings added for notices, the general applications and appeals. The screen
-// catalogue holds some of them with the English gloss in brackets (screen text) and none for the others; these words
-// still wait for a translator: check.
-const PRINT_DOCUMENT_TITLES: Readonly<Record<string, string>> = {
-  // translator: check
-  misc_application: 'विविध आवेदन',
-  // translator: check
-  condonation_application: 'विलंब की क्षमा',
-  // translator: check
-  early_hearing_application: 'शीघ्र सुनावाई आवेदन',
-  // translator: check
-  amendment_application: 'संशोधन आवेदन',
-  // translator: check
-  substitution_application: 'प्रतिस्थापन आवेदन',
-  // translator: check
-  interim_relief_application: 'अंतरिम राहत आवेदन',
-  // translator: check
-  notice_tpa_106: 'विधिक नोटिस',
-  // translator: check
-  notice_ni_138: 'विधिक नोटिस',
-  // translator: check
-  first_appeal: 'अपील का ज्ञापन',
-  // translator: check
-  second_appeal: 'अपील का ज्ञापन',
-  // translator: check
-  fafo: 'अपील का ज्ञापन',
-  // translator: check
-  special_appeal: 'अपील का ज्ञापन',
-};
-
-// The plain Hindi words for the printed title variants of those papers.
-const PRINT_TITLE_VARIANTS: Readonly<Record<string, string>> = {
-  // translator: check
-  'doctype.title_variant.substitution_application.setting_aside_abatement.yes':
-    'प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन',
-};
-
 /** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */
 export const hindiDocumentTitle = (documentId: string): string | null =>
-  PRINT_DOCUMENT_TITLES[documentId] ?? catalogueHindi(`doctype.title.${documentId}`);
-
-/** The Hindi print word for a title variant's catalogue key, or null when none is marked for the paper. */
-export const hindiTitleVariant = (key: string): string | null => PRINT_TITLE_VARIANTS[key] ?? null;
+  catalogueHindi(`doctype.title.${documentId}`);
 
 const ROLE_KEY: Readonly<Record<PartyRole, string>> = {
   petitioner: 'parties.role.petitioner',
