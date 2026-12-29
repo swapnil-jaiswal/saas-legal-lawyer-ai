@@ -98,7 +98,7 @@ An appeal also asks whether it is filed after the limitation period. A yes answe
 
 ## Legal (F.S.) paper by default
 
-A new draft for the "Lucknow Bench" starts on "Legal (F.S.)" paper. Under "More choices" the "Paper size" choice shows "A4" first and "Legal (F.S.)" second, and you pick "A4" for a draft you want on A4. The document type is fixed once the draft is made, but the paper is not. The "Paper size" list in the "Export" panel on the "Check and download" stage changes the paper: see [Legal (F.S.) paper](27-legal-paper.md). A draft made before this change keeps the paper it had.
+A new draft for the "Lucknow Bench" starts on "Legal (F.S.)" paper. Under "More choices" the "Paper size" choice shows "Legal (F.S.)" first and "A4" stays there for a draft you want on A4. The document type is fixed once the draft is made, but the paper is not. The "Paper size" list in the "Export" panel on the "Check and download" stage changes the paper: see [Legal (F.S.) paper](27-legal-paper.md). A draft made before this change keeps the paper it had.
 
 ## "Delhi High Court"
 

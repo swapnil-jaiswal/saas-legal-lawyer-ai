@@ -47,7 +47,7 @@ A .pdf file is read here, in the browser, one page at a time. The app reads a PD
 
 The annexure list gains a row for the PDF and you attach the file by hand at the filing counter. While the imported text waits, the panel also says "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
 
-A PDF with no text at all, such as a scan, is listed and not read. So is a PDF over 150 pages and one that cannot be opened, such as one with a password. For each of these the panel says "This PDF gave no text, so it is probably a scan. Paste the text you need, or check the file yourself." For a PDF over 150 pages those words do not mean a scan. The file was not read because it is too long.
+A PDF with no text at all, such as a scan, is listed and not read. So is a PDF over 150 pages and one that cannot be opened, such as one with a password. For each of these the panel says "No text could be read from this PDF. It may be a scan, a locked or damaged file, or typed in an old Hindi font. Paste the text you need, or check the file yourself." For a PDF over 150 pages those words do not mean a scan. The file was not read because it is too long.
 
 A page with no readable text gives no words. That includes a blank page and a picture of a page. The app names those pages before "Keep imported text". An example: Pages 2 and 4 had no readable text. Type or paste them. For one page it says "Page 3 had no readable text. Type or paste it.". Type or paste those pages yourself. The notice stays while the imported text waits, even if you close and open the panel.
 

@@ -122,7 +122,7 @@ export const PAGES: readonly PageSpec[] = [
       'Checking your session...',
       'Use the Google account the office has approved for you.',
       'This account is not on the approved list. Ask the office to add it, then sign in again.',
-      'Sign in with another account, or sign out of this one.',
+      'Sign in with another Google account.',
       'Checking your account…',
     ],
   },
