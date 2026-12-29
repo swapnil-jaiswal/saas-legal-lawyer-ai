@@ -84,4 +84,20 @@ describe('a pending Shusha word when the text is edited elsewhere', () => {
     type(el, ' ')
     expect(el.value).toBe(' किताब ')
   })
+
+  it('converts only the waiting word when a key is typed into the old text after it', () => {
+    const el = setup('Alpha Beta')
+    select(el, 0)
+    type(el, 'iktaba')
+    select(el, 12)
+    type(el, 'k')
+    expect(el.value).toContain('किताब')
+    expect(el.value).toContain('Alpha')
+    expect(el.value).toContain('Beta')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toContain('Alpha')
+    expect(el.value).toContain('Beta')
+  })
 })

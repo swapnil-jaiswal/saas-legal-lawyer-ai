@@ -236,7 +236,10 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         let at = caret
         let workBase = base
         let wrotePending = false
-        if (run.ok === false && final === false && held !== undefined && held.base === base) {
+        // The edit is anywhere but the end of the pending word: the pending word is finished first, so the new edit
+        // forms its own run and the old text between them is never read as part of it.
+        const pendingWordEnd = held === undefined ? -1 : sourceText.length - (held.base.length - held.start)
+        if ((run.ok === false || caret !== pendingWordEnd) && final === false && held !== undefined && held.base === base) {
           // The pending word was typed with these keys before the caret went elsewhere: finish it first, so the new
           // edit can carry on as its own run instead of the whole field becoming the base with the word still Latin.
           const pending = pendingAfterEdit(sourceText, held, caret, insert)
