@@ -53,6 +53,15 @@ describe('possible names in the advocate text', () => {
     expect(names('Sections 65, 66, 67, 72 and 79 of the Act apply in WP 1234/2024 and CPC Order 7.')).toEqual([]);
   });
 
+  it('leaves the rupee marks out of the possible names', () => {
+    expect(names('Rs. 5,000 was paid by Ram Prakash')).toEqual(['Ram', 'Prakash']);
+    expect(names('The fee was Rs. 5,000 paid by Ram Prakash.')).toEqual(['Ram', 'Prakash']);
+    expect(names('The fee was Rs. 5,000 and Rs. 5,000 was paid by Ram Prakash.')).toEqual(['Ram', 'Prakash']);
+    expect(names('The fee of INR 5,000 was paid by Ram Prakash.')).toEqual(['Ram', 'Prakash']);
+    expect(names('The fee of Re. 5,000 was paid by Ram Prakash.')).toEqual(['Ram', 'Prakash']);
+    expect(names('The fee of Rupees 5,000 was paid by Ram Prakash.')).toEqual(['Ram', 'Prakash']);
+  });
+
   it('leaves courts, Acts, months and known places in clear', () => {
     expect(names('The Allahabad High Court heard the Hindu Succession Act matter in January in Lucknow.')).toEqual([]);
   });
