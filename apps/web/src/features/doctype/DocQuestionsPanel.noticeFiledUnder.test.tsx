@@ -24,17 +24,23 @@ const Harness = ({ definition, initial }: {
 };
 
 describe('the notice Filed under box', () => {
-  it('pre-fills section 138 on a cheque notice and saves an edit', () => {
+  it('shows a saved section 138 on a new cheque notice and saves an edit', () => {
     const onChange = vi.fn();
-    render(<DocQuestionsPanel definition={noticeNi} answers={{}} onChange={onChange} />);
+    render(<DocQuestionsPanel definition={noticeNi}
+      answers={{ filed_under: 'Section 138 of the Negotiable Instruments Act, 1881' }} onChange={onChange} />);
     const box = screen.getByLabelText(LABEL);
     expect(box).toHaveValue('Section 138 of the Negotiable Instruments Act, 1881');
     fireEvent.change(box, { target: { value: 'Invented section of the Invented Act' } });
     expect(onChange).toHaveBeenCalledWith('filed_under', 'Invented section of the Invented Act');
   });
 
+  it('leaves an old notice draft with no stored answer empty, as its blank paper and block say', () => {
+    render(<DocQuestionsPanel definition={noticeNi} answers={{}} onChange={vi.fn()} />);
+    expect(screen.getByLabelText(LABEL)).toHaveValue('');
+  });
+
   it('pre-fills section 106 on a property notice and keeps the typed words', () => {
-    render(<Harness definition={noticeTpa} />);
+    render(<Harness definition={noticeTpa} initial={{ filed_under: 'Section 106 of the Transfer of Property Act, 1882' }} />);
     const box = screen.getByLabelText(LABEL);
     expect(box).toHaveValue('Section 106 of the Transfer of Property Act, 1882');
     fireEvent.change(box, { target: { value: 'Invented typed provision' } });
