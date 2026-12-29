@@ -288,6 +288,17 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
               setTypedHere(true);
               setTypedFields((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
             }
+            if (field === 'court' && value !== rawOf('court') && rawOf('bench').trim() !== '') {
+              // The bench stood for the earlier court (filled by the app or typed for it): a changed court empties it.
+              setTypedFields((previous) => {
+                if (!previous.has('bench')) return previous;
+                const next = new Set(previous);
+                next.delete('bench');
+                return next;
+              });
+              onChange({ ...details, court: value, bench: '' });
+              return;
+            }
             onChange({ ...details, [field]: value });
           }}
         />

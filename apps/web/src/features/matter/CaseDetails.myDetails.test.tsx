@@ -2,7 +2,7 @@
 // details in a draft a single quiet line offers to keep them for the next draft, and nothing is kept without Keep.
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
 import { CaseDetails } from './CaseDetails';
 import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
@@ -65,5 +65,51 @@ describe('Case details and My details', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Advocate name' }), { target: { value: 'Zorvan Quillfeather' } });
     expect(screen.getByText('Keep these for your next draft')).toBeInTheDocument();
     expect(loadMyDetails('sub-b').name).toBe('');
+  });
+});
+
+const changeFilled = async (label: string, old: string, next: string): Promise<void> => {
+  const line = screen.getByText(`${label}: ${old}`).closest('div') as HTMLElement;
+  fireEvent.click(within(line).getByRole('button', { name: 'Change' }));
+  const box = screen.getByRole('textbox', { name: label });
+  fireEvent.change(box, { target: { value: next } });
+  fireEvent.blur(box);
+};
+
+describe('Changing the court empties the earlier bench', () => {
+  it('empties the template bench when the court changes to Delhi', async () => {
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    expect(screen.getByText('Bench: Lucknow Bench')).toBeInTheDocument();
+    await changeFilled('Court', 'Allahabad High Court', 'Delhi High Court');
+    expect(screen.getByText('Court: Delhi High Court')).toBeInTheDocument();
+    expect(screen.queryByText('Bench: Lucknow Bench')).toBeNull();
+  });
+
+  it('empties a bench that came from My details even when its words are not the template bench', async () => {
+    render(<Controlled initial={{ court: 'Invented Forum', bench: 'Invented Bench' }} accountKey="sub-a"
+      fromMyDetails={['court', 'bench']} />);
+    await changeFilled('Court', 'Invented Forum', 'Another Forum');
+    expect(screen.queryByText('Bench: Invented Bench')).toBeNull();
+  });
+
+  it('empties a bench typed for the earlier court', async () => {
+    render(<Controlled initial={{ court: 'Invented Forum', bench: 'Invented Bench' }} accountKey="sub-a" />);
+    await changeFilled('Court', 'Invented Forum', 'Another Forum');
+    expect(screen.queryByText('Bench: Invented Bench')).toBeNull();
+  });
+
+  it('keeps a bench typed after the court change', async () => {
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    await changeFilled('Court', 'Allahabad High Court', 'Delhi High Court');
+    const benchBox = screen.getByRole('textbox', { name: 'Bench' });
+    fireEvent.focus(benchBox);
+    fireEvent.change(benchBox, { target: { value: 'Invented Bench' } });
+    fireEvent.blur(benchBox);
+    expect(screen.getByText('Bench: Invented Bench')).toBeInTheDocument();
+    const placeBox = screen.getByRole('textbox', { name: 'Place' });
+    fireEvent.change(placeBox, { target: { value: 'Zentapur' } });
+    expect(screen.getByText('Bench: Invented Bench')).toBeInTheDocument();
+    await changeFilled('Court', 'Delhi High Court', 'Another Forum');
+    expect(screen.queryByText('Bench: Invented Bench')).toBeNull();
   });
 });
