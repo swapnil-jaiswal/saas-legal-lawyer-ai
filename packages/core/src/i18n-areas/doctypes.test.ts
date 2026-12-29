@@ -8,12 +8,22 @@ const DEVANAGARI = /[\u0900-\u097F]/
 
 describe('document type words', () => {
   it('names every shipped type, in both languages, without changing the English title', () => {
+    // The screen catalogue names a notice or appeal by its kind; the paper prints LEGAL NOTICE or MEMO OF APPEAL as its heading.
+    const screenTitles: Readonly<Record<string, string>> = {
+      notice_tpa_106: 'Notice under section 106 of the Transfer of Property Act',
+      notice_ni_138: 'Notice under section 138 of the Negotiable Instruments Act',
+      first_appeal: 'First appeal',
+      second_appeal: 'Second appeal',
+      fafo: 'First appeal from order',
+      special_appeal: 'Special appeal',
+    }
     for (const definition of ALL_DEFINITIONS) {
       const titleKey = `doctype.title.${definition.id}`
-      expect(translate('en', titleKey), titleKey).toBe(definition.title)
+      const screenTitle = screenTitles[definition.id] ?? definition.title
+      expect(translate('en', titleKey), titleKey).toBe(screenTitle)
       const hi = translate('hi', titleKey)
       expect(hi, titleKey).toMatch(DEVANAGARI)
-      expect(hi, titleKey).toContain(`(${definition.title})`)
+      expect(hi, titleKey).toContain(`(${screenTitle})`)
       const shortKey = `doctype.short.${definition.id}`
       expect(translate('en', shortKey), shortKey).not.toBe(shortKey)
       expect(translate('hi', shortKey), shortKey).toMatch(DEVANAGARI)

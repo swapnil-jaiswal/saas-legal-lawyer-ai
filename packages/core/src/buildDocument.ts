@@ -1007,10 +1007,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (sections.some((section) => section.part === 'cause_title' || section.part === 'stay_title')) return [...sections];
     const first = sections[0];
     if (first === undefined) return [...sections];
+    // The opening block stays together: the UNDER line under the title keeps with the subject line below it.
     const line: DocParagraph = {
       kind: 'paragraph', id: i.newId(), label: null,
       runs: [runFor(underLine, null, null)],
-      align: 'center', keepWithNext: false, bookmark: null,
+      align: 'center', keepWithNext: true, bookmark: null,
     };
     const blocks = [...first.blocks];
     const headingAt = blocks.findIndex((block) => block.kind === 'heading');
