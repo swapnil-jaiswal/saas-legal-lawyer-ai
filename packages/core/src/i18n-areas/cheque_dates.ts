@@ -57,6 +57,8 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.held_missing': { en: 'Do not rely on this day yet: type the earlier dates first.', hi: 'इस दिन पर अभी भरोसा न करें: पहले पिछली तिथियाँ टाइप करें।' },
   // translator: check
+  'cheque.status.held_dates_order': { en: 'Do not rely on this day yet: the first day to file a complaint falls after the last day. Check the receipt dates.', hi: 'इस दिन पर अभी भरोसा न करें: परिवाद दाखिल करने का पहला दिन अंतिम दिन के बाद पड़ता है। प्राप्ति तिथियों की जाँच कर लें।' },
+  // translator: check
   'cheque.date_problem': { en: 'One of the dates you typed cannot be used. Correct it before you rely on the days shown.', hi: 'आपकी टाइप की गई तिथियों में से एक का उपयोग नहीं किया जा सकता। दिखाए गए दिनों पर भरोसा करने से पहले उसे सुधारें।' },
   // translator: check
   'cheque.maybe_late': { en: 'An earlier step may be late, going by the dates you typed. Check it before you rely on the days below.', hi: 'आपकी टाइप की गई तिथियों के अनुसार एक पिछला चरण विलंब से हो सकता है। नीचे की तिथियों पर भरोसा करने से पहले उसकी जाँच कर लें।' },
@@ -116,6 +118,8 @@ export const chequeDatesWords: UiCatalogue = {
   'cheque.warning.notice_refusal_no_day': { en: 'The notice came back so late that the earliest day to file falls after the last day counted from the refusal. The two counts leave no day safe on both views: the advocate must decide.', hi: 'नोटिस इतनी देर से वापस आया कि परिवाद दाखिल करने का सबसे पहला दिन इनकार से गिने गए अंतिम दिन के बाद पड़ता है। दोनों गिनतियों से ऐसा कोई दिन नहीं बचता जो दोनों मतों पर सुरक्षित हो: यह निर्णय अधिवक्ता को करना है।' },
   // translator: check
   'cheque.warning.notice_refusal_few_days': { en: 'The earliest day to file and the last day counted from the refusal are only a few days (three or fewer) apart. Check these dates carefully.', hi: 'परिवाद दाखिल करने का सबसे पहला दिन और इनकार से गिना गया अंतिम दिन केवल कुछ दिन (तीन या कम) के अंतर पर हैं। इन तिथियों को ध्यान से जाँचें।' },
+  // translator: check
+  'cheque.warning.receipt_dates_order': { en: 'The first day to file is after the last day, going by the receipt dates you typed. Check those dates before you rely on the complaint days.', hi: 'आपकी टाइप की गई प्राप्ति तिथियों के अनुसार परिवाद दाखिल करने का पहला दिन अंतिम दिन के बाद पड़ता है। परिवाद के दिनों पर भरोसा करने से पहले उन तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.sunday_notice': { en: 'This is a Sunday. Send the notice before it.', hi: 'यह रविवार है। नोटिस इससे पहले भेज दें।' },
   // translator: check

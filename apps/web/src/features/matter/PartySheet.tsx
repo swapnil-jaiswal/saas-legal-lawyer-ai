@@ -1,6 +1,7 @@
 // One party in the side sheet (decision 6.5): name as it should appear in court and the role first, everything else
 // behind the fold "Address and other details". Controlled: every change leaves through onPatch and nothing here keeps
 // a copy of a name. The aliases are rows of spellings; text is trimmed only when stored, never while it is typed.
+import { signsForOffered } from './signsForSetting';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
@@ -10,8 +11,8 @@ import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
-import { definitionFor } from '@arzi/core/buildDocument';
-import { causeSideLabelsFor } from '@arzi/core/causeLabels';
+import { definitionFor, printsDeponentSignature } from '@arzi/core/buildDocument';
+import { causeSideLabelsFor, hasApplicantSideLabels } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import './parties.css';
@@ -58,13 +59,19 @@ const printedSideWord = (definition: DocTypeDefinition, role: 'petitioner' | 're
   return undefined;
 };
 
-export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinition): string => {
+export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinition,
+  newNames?: boolean | { applicationSides?: 'applicant' }): string => {
   const found = paper === undefined ? undefined
     : typeof paper === 'string' ? definitionFor(paper) : paper;
   const definition = found === null ? undefined : found;
   if (definition !== undefined && APPLICANT_APPLICATIONS.has(definition.id)) {
-    if (role === 'petitioner') return 'parties.side.applicant';
-    if (role === 'respondent') return 'parties.side.opposite_party';
+    // A draft saved before this version keeps Petitioner and Respondent in the sheet; a marked draft shows
+    // Applicant and Opposite party. When the draft's answer is not known, the old words stay, as its paper prints them.
+    const shown = typeof newNames === 'boolean' ? newNames
+      : newNames !== undefined ? hasApplicantSideLabels(newNames)
+        : false;
+    if (role === 'petitioner') return shown ? 'parties.side.applicant' : 'parties.role.petitioner';
+    if (role === 'respondent') return shown ? 'parties.side.opposite_party' : 'parties.role.respondent';
   }
   if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
   if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
@@ -219,6 +226,8 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
 export interface PartySheetProps {
   /** The paper's type, for the words of its two sides. */
   paper?: string;
+  /** True when the open draft carries the side-words answer; false or absent: the old words, as an old draft prints them. */
+  newNames?: boolean;
   open: boolean;
   party: Party | null;
   // False while the party's role is not chosen yet (Party.roleChosen false): the select starts unselected and asks for
@@ -243,7 +252,7 @@ const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
-export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
+export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
   canMoveDown = false, onMove, onRemove, adding = false }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
@@ -290,6 +299,9 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
 
   if (party === null) return null;
   const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
+  const paperDefinition = paper === undefined ? undefined : definitionFor(paper);
+  const signaturePaper = paperDefinition !== undefined && paperDefinition !== null
+    && printsDeponentSignature(paperDefinition);
   const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
   // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
   // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
@@ -344,7 +356,7 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
             ) : null}
             {shownRoles.map((role) => (
               <option key={role.value} value={role.value}>
-                {t(roleLabelKeyFor(role.value, paper))}
+                {t(roleLabelKeyFor(role.value, paper, newNames))}
               </option>
             ))}
           </select>
@@ -398,9 +410,11 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
               />
             </div>
           ))}
-          {/* Signs as is offered only on a deponent: the built paper prints the capacity only from the deponent's own
-              fields. On any other role the control is not shown and a stored value is left untouched. */}
-          {party.role === 'deponent' ? (
+          {/* Signs as is offered only on a deponent of a paper whose layout prints a deponent signature (an affidavit
+              or a sworn verification): the built paper reads the capacity only from the deponent's own fields, and an
+              appeal or a notice has no such line. On any other role or paper the control is not shown and a stored
+              value is left untouched. */}
+          {party.role === 'deponent' && signaturePaper ? (
             <>
               <div style={fieldStyle}>
                 <label style={labelStyle} htmlFor={`${roleId}-signing-as`}>
@@ -418,15 +432,17 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
                   }}
                 >
                   <option value="">{t('parties.register.signing_as_none')}</option>
-                  <option value="guardian">{t('parties.register.signing_as_guardian')}</option>
-                  <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option>
+                  {signsForOffered() || party.signingAs === 'guardian'
+                    ? <option value="guardian">{t('parties.register.signing_as_guardian')}</option> : null}
+                  {signsForOffered() || party.signingAs === 'next_friend'
+                    ? <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option> : null}
                   <option value="attorney">{t('parties.register.signing_as_attorney')}</option>
                 </select>
                 <span className="muted" style={labelStyle} id={`${roleId}-signing-hint`}>
                   {t('parties.register.signing_hint')}
                 </span>
               </div>
-              {party.signingAs === 'guardian' ? (
+              {party.signingAs === 'guardian' || party.signingAs === 'next_friend' ? (
                 <div style={fieldStyle}>
                   <label style={labelStyle} htmlFor={`${roleId}-signing-for`}>
                     {t('parties.register.signing_for')}

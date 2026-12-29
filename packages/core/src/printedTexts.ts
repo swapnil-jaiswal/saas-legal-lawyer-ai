@@ -13,13 +13,14 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
@@ -416,7 +417,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     for (const [key, label] of [[causeTitleQuestions.court, 'court line'], [causeTitleQuestions.suitNumber, 'suit number']] as const) {
       const value = docAnswerOf(m.docAnswers, key);
       if (typeof value === 'string' && hasVisibleText(value)) {
-        out.push({ place: `Cause title, ${label}`, section: 'Cause title', text: value,
+        const text = key === causeTitleQuestions.court
+          ? (suitCourtHeading(value, printLanguageOf(m)) ?? value) : value;
+        out.push({ place: `Cause title, ${label}`, section: 'Cause title', text,
           sectionId: 'cause_title', itemId: key, checked: false });
       }
     }
@@ -651,7 +654,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       revision.paragraphs.forEach((paragraph, at) => {
         if (!hasVisibleText(paragraph.text)) return;
         out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
-          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${paragraph.text}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${noticeSubjectTextFor(paragraph.text)}`,
           sectionId, itemId: paragraph.id, checked: true });
       });
       continue;
@@ -704,7 +707,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       if (row.kind !== 'answer') continue;
       const value = docAnswerOf(m.docAnswers, row.question);
       if (typeof value === 'string' && hasVisibleText(value)) {
-        out.push({ place: 'Table of particulars', section: 'Table of particulars', text: value,
+        out.push({ place: 'Table of particulars', section: 'Table of particulars', text: suitCourtAnswerText(value),
           sectionId: 'answers_table', itemId: row.question, checked: false });
       }
     }

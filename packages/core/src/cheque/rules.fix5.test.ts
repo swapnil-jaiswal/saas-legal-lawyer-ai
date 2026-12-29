@@ -16,7 +16,7 @@ describe('a notice received in time is shown in time even when it came back late
     expect(view.hold).toBeNull()
     expect(view.steps.find((row) => row.id === 'pay')?.day).toBe('2026-12-05')
     expect(view.steps.find((row) => row.id === 'complaint_from')?.day).toBe('2026-12-06')
-    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2027-01-05')
+    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-12-10')
     expect(view.warnings).toEqual([])
   })
 })

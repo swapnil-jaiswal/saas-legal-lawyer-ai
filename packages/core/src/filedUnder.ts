@@ -3,7 +3,7 @@
 // they can never disagree about whether the advocate has answered.
 import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1 } from './matter'
-import { docAnswerOf } from './docAnswers'
+import { docAnswerOf, provisionWithoutBlank } from './docAnswers'
 import { hasVisibleText } from './visibleText'
 
 export const FILED_UNDER_KEY = 'filed_under'
@@ -31,21 +31,26 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
   const defaultAnswer = trimmedText(question?.defaultAnswer)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
-  if (typeof saved === 'string' && hasVisibleText(saved)) return saved.trim()
+  if (typeof saved === 'string' && hasVisibleText(saved)) return provisionWithoutBlank(saved.trim())
   // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
   if (typeof saved === 'string' && defaultAnswer !== '') return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
+  let sawBlank = false
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
     const said = trimmedText(answer.answer)
-    if (said !== '') return said
+    if (said === '') continue
+    if (provisionWithoutBlank(said) === '') { sawBlank = true; continue }
+    return said
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
   if (details !== undefined && details !== null && typeof details === 'object') {
     for (const key of ['filedUnder', 'filed_under']) {
       if (!Object.prototype.hasOwnProperty.call(details, key)) continue
       const value = trimmedText(details[key])
-      if (value !== '') return value
+      if (value === '') continue
+      if (provisionWithoutBlank(value) === '') { sawBlank = true; continue }
+      return value
     }
   }
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
@@ -55,7 +60,51 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
     const byLabel = label !== '' && trimmedText(question.text) === label
     if (!byKey && !byLabel) continue
     const answered = trimmedText(question.answer)
-    if (answered !== '') return answered
+    if (answered === '') continue
+    if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
+    return answered
   }
-  return defaultAnswer
+  return sawBlank ? '' : provisionWithoutBlank(defaultAnswer)
+}
+
+// True when a source holds a provision that still carries a blank to fill in by hand (an underscore run, dotted
+// blank or bracketed blank): the line must be called out and block the download, never vanish from the paper.
+export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinition): boolean => {
+  const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
+  const defaultAnswer = trimmedText(question?.defaultAnswer)
+  const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
+  if (typeof saved === 'string' && hasVisibleText(saved)) {
+    return provisionWithoutBlank(saved.trim()) === ''
+  }
+  if (typeof saved === 'string' && defaultAnswer !== '') return false
+  let sawBlank = false
+  for (const answer of m.interview) {
+    if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
+    const said = trimmedText(answer.answer)
+    if (said === '') continue
+    if (provisionWithoutBlank(said) === '') { sawBlank = true; continue }
+    return false
+  }
+  const details = m.caseDetails as Record<string, unknown> | undefined
+  if (details !== undefined && details !== null && typeof details === 'object') {
+    for (const key of ['filedUnder', 'filed_under']) {
+      if (!Object.prototype.hasOwnProperty.call(details, key)) continue
+      const value = trimmedText(details[key])
+      if (value === '') continue
+      if (provisionWithoutBlank(value) === '') { sawBlank = true; continue }
+      return false
+    }
+  }
+  const label = question?.label ?? ''
+  for (const answer of m.questions) {
+    if (answer.status !== 'answered') continue
+    const byKey = answer.factKey === FILED_UNDER_KEY
+    const byLabel = label !== '' && trimmedText(answer.text) === label
+    if (!byKey && !byLabel) continue
+    const answered = trimmedText(answer.answer)
+    if (answered === '') continue
+    if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
+    return false
+  }
+  return sawBlank || (defaultAnswer !== '' && provisionWithoutBlank(defaultAnswer) === '')
 }

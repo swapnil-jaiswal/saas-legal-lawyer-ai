@@ -29,7 +29,7 @@ const sec = (sectionId: string, text: string): SectionDraft => ({
     paragraphs: [{ id: `${sectionId}-p1`, text, factIds: [], basis: 'records' }] }],
 });
 const matter = (docTypeId: MatterBodyV1['docTypeId'], lang: 'en' | 'hi', over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  ...emptyMatter(), docTypeId, draftLanguage: lang,
+  ...emptyMatter(), docTypeId, draftLanguage: lang, applicationSides: 'applicant',
   parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Mirel Tandakar')],
   ...over,
 });
@@ -131,15 +131,17 @@ describe('applicant and opposite party labels for the five general applications'
         en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',
         hi: '9eafaa9ce2c8f7725b7b1871ee64dba83a719884661a601169063261abe4b770',
       },
+      // Changed in 187a831c "Notice, counter affidavit, application and appeal headings": the paper now prints
+      // its own title heading, "Interim relief application" / "अंतरिम राहत आवेदन".
       interim_relief_application: {
-        en: 'e88a84e32432e69a99bddc31e1174a1294ad2acb57dc7ed66c2b9a0c5c379cef',
-        hi: '92f6e08922892c8264ae904e1d89e729af4c9e4b3e24a13112a1052d78112f5c',
+        en: '5875b1cf9ffb82e6badba63c0dcbc0469698379a043cfd485556102668d97f06',
+        hi: '6cd1c9bd24a7d378cad42b5f3d13d530463e76bd18b042f1698e1690954cae85',
       },
-      // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
-      // the under line now prints the suggested Order I provision instead of a blank.
+      // Changed in "Impleadment: the rule number is asked before download": an untyped rule blank in the suggested
+      // provision prints the blank UNDER line instead of the provision with the untyped rule blank.
       other_party_application: {
-        en: 'af0ca13f7a04e602799c42e0fa1d0c532a88f00eff88bb9482c96dc860a5de85',
-        hi: '4eb23f7ecf8772f1ce6274d290226d8a91029519fa1ec78d8ddac5ec4ff748b4',
+        en: '3d095dee66b02b3a295cefa7e72754329739716f62295f83c1b14d4df0effde9',
+        hi: 'e4af73bcc7300b44016745533fa94d5fef642d55750170b7dfacbf504885089e',
       },
       // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
       // its empty under line is no longer printed.

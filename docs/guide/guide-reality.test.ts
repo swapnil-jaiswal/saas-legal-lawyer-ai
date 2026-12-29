@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { switchOn } from '../../apps/web/src/app/trySwitch';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -77,7 +78,10 @@ describe('the interim relief application', () => {
 describe('a feature the build switches off', () => {
   it('says reference papers sit behind a build switch that is off by default', () => {
     const setting = readFileSync(join(ROOT, 'apps/web/src/app/referencePapersSetting.ts'), 'utf8');
-    expect(setting).toContain("=== 'on'");
+    expect(setting).toContain('switchOn(env.VITE_REFERENCE_PAPERS)');
+    // Without a value, or with any value but on or try, the shared reader answers off.
+    for (const value of [undefined, '', 'off', 'yes']) expect(switchOn(value)).toBe(false);
+    expect(switchOn('on')).toBe(true);
     const workspace = readFileSync(join(ROOT, 'apps/web/src/app/MatterWorkspace.tsx'), 'utf8');
     expect(workspace).toContain('readReferencePapersSetting().enabled && p.referencePapers === true');
     const text = flatten(read('31-admin-page.md'));

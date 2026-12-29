@@ -7,13 +7,24 @@ import { translate } from '../i18n'
 const DEVANAGARI = /[\u0900-\u097F]/
 
 describe('document type words', () => {
+  // A notice and an appeal print a paper heading (LEGAL NOTICE, MEMO OF APPEAL) that is not their screen title: the
+  // screen keeps the descriptive title it always had, so the picker still tells the two notices and four appeals apart.
+  const SCREEN_TITLE: Readonly<Record<string, string>> = {
+    notice_tpa_106: 'Notice under section 106 of the Transfer of Property Act',
+    notice_ni_138: 'Notice under section 138 of the Negotiable Instruments Act',
+    first_appeal: 'First appeal',
+    second_appeal: 'Second appeal',
+    fafo: 'First appeal from order',
+    special_appeal: 'Special appeal',
+  }
   it('names every shipped type, in both languages, without changing the English title', () => {
     for (const definition of ALL_DEFINITIONS) {
       const titleKey = `doctype.title.${definition.id}`
-      expect(translate('en', titleKey), titleKey).toBe(definition.title)
+      const english = SCREEN_TITLE[definition.id] ?? definition.title
+      expect(translate('en', titleKey), titleKey).toBe(english)
       const hi = translate('hi', titleKey)
       expect(hi, titleKey).toMatch(DEVANAGARI)
-      expect(hi, titleKey).toContain(`(${definition.title})`)
+      expect(hi, titleKey).toContain(`(${english})`)
       const shortKey = `doctype.short.${definition.id}`
       expect(translate('en', shortKey), shortKey).not.toBe(shortKey)
       expect(translate('hi', shortKey), shortKey).toMatch(DEVANAGARI)

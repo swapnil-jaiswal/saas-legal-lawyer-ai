@@ -10,6 +10,7 @@ import type { PartyRegisterProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { PartySheet, roleLabelKeyFor } from './PartySheet';
+import { applicationSidesOfParty } from '@arzi/core/causeLabels';
 import './parties.css';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -134,9 +135,12 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   );
 };
 
-export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyRegisterProps & { paper?: string }) => {
+export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicationSides }:
+PartyRegisterProps & { paper?: string; applicationSides?: boolean }) => {
   const t = useT();
   const ordered = byOrder(parties);
+  // The open draft's side-word setting rides on its parties; a register rendered on its own shows the current words.
+  const newNames = applicationSides ?? applicationSidesOfParty(ordered[0]) ?? true;
   const [editingId, setEditingId] = useState<string | null>(null);
   // The party Add just made, while its sheet is open: only that sheet puts the focus in the name.
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -196,7 +200,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
 
   // A party that Add just made and that holds nothing typed yet.
   const blankNew = (party: Party): boolean => party.id === addingId && party.roleChosen === false
-    && [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', ...party.aliases]
+    && [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', party.signingFor ?? '', ...party.aliases]
       .every((text) => text.trim() === '');
 
   const openEdit = (id: string) => {
@@ -251,7 +255,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
     }
     const ordinal = (roleCounts.get(party.role) ?? 0) + 1;
     roleCounts.set(party.role, ordinal);
-    return { party, position: index, roleText: `${t(roleLabelKeyFor(party.role, paper))} ${ordinal}` };
+    return { party, position: index, roleText: `${t(roleLabelKeyFor(party.role, paper, newNames))} ${ordinal}` };
   });
 
   const editingIndex = ordered.findIndex((party) => party.id === editingId);
@@ -288,6 +292,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
       </button>
       <PartySheet
         paper={paper}
+        newNames={newNames}
         open={editing !== null}
         party={editing}
         roleChosen={editingRoleChosen}

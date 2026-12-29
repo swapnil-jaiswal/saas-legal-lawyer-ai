@@ -1,7 +1,11 @@
 // One rule for the case number a paper shows: the number typed in Case details wins, else a type that asks for its
 // own suit number prints that answer, else an application filed in a pending case (the type asks main_case) prints the
-// pending case named in that answer, the advocate's own words trimmed, never a shortened version. An answer with no
-// digit holds no number at all and prints nothing, so the blank stays blank and the gate names it. A paper that asks
+// pending case named in that answer, the advocate's own words trimmed, never a shortened version. An answer prints
+// as typed when it holds a digit outside a written date; it holds none and prints nothing when it is a bare date,
+// when no digit stands outside a written date, or when it reads as a sentence (a finite verb, or a saying that no
+// number exists) with no part that is plainly a case number (a kind or label word with a number carrying a year,
+// digits over digits, digits and a short year). A refused answer prints nothing, so the blank stays blank and the
+// gate names it. A paper that asks
 // neither prints its typed case number as before. The case-number reader below is shared with the calendar file
 // reference, where a number is parted from a cause title so a lock screen names no party.
 import type { MatterBodyV1 } from './matter';
@@ -212,6 +216,129 @@ export const caseNumberOf = (raw: string | null | undefined, partyNames?: readon
   return unique.length === 1 ? unique[0]! : null
 }
 
+// How long a pending case answer may run and still be read as a case number: a sentence of a line or two is not one.
+const CASE_NUMBER_MAX_LENGTH = 120
+
+const DEV_DIGIT = '[0-9\\u0966-\\u096F]'
+const DAY = `${DEV_DIGIT}{1,2}(?:st|nd|rd|th)?`
+const YEAR4 = `${DEV_DIGIT}{4}`
+const EN_MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?'
+const HI_MONTH = '(?:जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितम्बर|सितंबर|अक्टूबर|अक्तूबर|नवम्बर|नवंबर|दिसम्बर|दिसंबर)'
+
+const validDateParts = (d: string, m: string, y: string): boolean => {
+  const day = Number(toLatinDigits(d))
+  const month = Number(toLatinDigits(m))
+  if (!(day >= 1 && day <= 31) || !(month >= 1 && month <= 12)) return false
+  if (y.length === 4) {
+    const year = Number(toLatinDigits(y))
+    return year >= 1800 && year <= 2999
+  }
+  return true
+}
+
+const ISO_DATE = new RegExp(`(?<!${DEV_DIGIT})(${YEAR4})\\s*[-/.]\\s*(${DEV_DIGIT}{1,2})\\s*[-/.]\\s*(${DEV_DIGIT}{1,2})(?!${DEV_DIGIT})`, 'gu')
+const NUMERIC_DATE = new RegExp(`(?<![0-9\\u0966-\\u096F/\\\\])(${DEV_DIGIT}{1,2})\\s*[./-]\\s*(${DEV_DIGIT}{1,2})\\s*[./-]\\s*(${YEAR4}|${DEV_DIGIT}{2})(?![0-9\\u0966-\\u096F/])`, 'gu')
+const NAMED_DATE = new RegExp(`(?<!${DEV_DIGIT})${DAY}\\s+(?:day\\s+of\\s+)?(?:${EN_MONTH}|${HI_MONTH}),?\\s+${YEAR4}(?!${DEV_DIGIT}/?)`, 'giu')
+const MONTH_FIRST_DATE = new RegExp(`(?<![A-Za-z])(?:${EN_MONTH})\\s+${DAY},?\\s+${YEAR4}(?!${DEV_DIGIT}/?)`, 'giu')
+
+// A written date is no case number: the day, month and year are taken out before a number is looked for. A
+// numeric date is read only when its day and month can be a day and a month, so a case number such as 45-46/2031
+// is left whole.
+const stripWrittenDates = (text: string): string => {
+  let out = text.replace(ISO_DATE, (whole, y: string, m: string, d: string) => {
+    const year = Number(toLatinDigits(y))
+    const month = Number(toLatinDigits(m))
+    const day = Number(toLatinDigits(d))
+    return year >= 1800 && year <= 2999 && month >= 1 && month <= 12 && day >= 1 && day <= 31 ? ' ; ' : whole
+  })
+  out = out.replace(NUMERIC_DATE, (whole, d: string, m: string, y: string) => (validDateParts(d, m, y) ? ' ; ' : whole))
+  out = out.replace(NAMED_DATE, ' ; ')
+  return out.replace(MONTH_FIRST_DATE, ' ; ')
+}
+
+// A bare date in any writing, alone in the answer, is refused whatever its shape.
+const BARE_DATE_RES = [
+  new RegExp(`^(?:dated\\s+|on\\s+|दिनांक\\s+|को\\s+)?${DEV_DIGIT}{1,2}\\s*[./-]\\s*${DEV_DIGIT}{1,2}\\s*[./-]\\s*${YEAR4}(?:${DEV_DIGIT}{2})?$`, 'iu'),
+  new RegExp(`^(?:dated\\s+|on\\s+|दिनांक\\s+)?${YEAR4}\\s*[-/.]\\s*${DEV_DIGIT}{1,2}\\s*[-/.]\\s*${DEV_DIGIT}{1,2}$`, 'u'),
+  new RegExp(`^(?:dated\\s+|on\\s+|दिनांक\\s+)?${DAY}\\s+(?:day\\s+of\\s+)?(?:${EN_MONTH}|${HI_MONTH}),?\\s+${YEAR4}$`, 'iu'),
+  new RegExp(`^(?:dated\\s+|on\\s+|दिनांक\\s+)?(?:${EN_MONTH})\\s+${DAY},?\\s+${YEAR4}$`, 'iu'),
+  new RegExp(`^(?:${EN_MONTH}|${HI_MONTH}),?\\s+${YEAR4}$`, 'iu'),
+]
+
+const isBareDate = (answer: string): boolean => {
+  const bare = answer.trim().replace(/[.,;:।]+$/u, '').trim()
+  if (!BARE_DATE_RES.some((one) => one.test(bare))) return false
+  // A numeric date must hold a real day and month: 45-46/2031 is a case number, not a date.
+  const parts = /^([0-9\u0966-\u096F]{1,2})\s*[./-]\s*([0-9\u0966-\u096F]{1,2})\s*[./-]\s*([0-9\u0966-\u096F]{2,4})$/u.exec(bare)
+  if (parts !== null) return validDateParts(parts[1]!, parts[2]!, parts[3]!)
+  return true
+}
+
+// A sentence is told from a case number by a finite verb or a saying that no number exists. A plain case number
+// in the same answer beats it: 'Writ Petition No. 77 of 2030, filed on 3 May 2030' prints.
+const SENTENCE_EN = /\b(?:is|was|were|has\s+been|filed\s+on|filed\s+in|pending\s+since|awaited|not\s+yet\s+numbered|to\s+be\s+numbered|ago)\b/iu
+const SENTENCE_HI = /(?<![\u0900-\u097F])(?:है|था|थी|दाखिल|प्रतीक्षित)(?![\u0900-\u097F])|अभी[^\n]{0,40}नहीं/u
+
+const hasSentenceWord = (answer: string): boolean => SENTENCE_EN.test(answer) || SENTENCE_HI.test(answer)
+
+// A plain case number: a kind or label word close before a number that carries a year (77 of 2030, 1234/2031),
+// digits over digits (12/31), or digits and a short year (5 of 31). A bare year after a kind is not one.
+const PLAIN_NUMBER = new RegExp(
+  `(${DEV_DIGIT}+)(\\s*[/\\\\-–—]\\s*|\\s+(?:of|वर्ष|के\\s+वर्ष)\\s+)(${YEAR4}|${DEV_DIGIT}{2})`, 'giu')
+
+const hasPlainCaseNumber = (text: string): boolean => {
+  for (const match of text.matchAll(PLAIN_NUMBER)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    const numberText = match[1] ?? ''
+    const joinText = match[2] ?? ''
+    const yearText = match[3] ?? ''
+    if (!numberStartOk(text, start) || !numberEndOk(text, end)) continue
+    if (numberText.length > 8) continue
+    if (yearText.length === 4) {
+      const year = Number(toLatinDigits(yearText))
+      if (!Number.isFinite(year) || year < 1800 || year > 2999) continue
+    } else if (/^[-–—]$/u.test(joinText.trim())) {
+      // A short year needs a slash, 'of' or 'वर्ष' to read as a year, so '3-4 pages' is not a case number.
+      continue
+    }
+    const before = text.slice(0, start).replace(/[\s([{]+$/u, '')
+    const words = [...before.matchAll(/\S+/gu)].slice(-3).map((token) => token[0])
+    for (let i = words.length - 1; i >= 0; i -= 1) {
+      const word = words[i]!
+      if (LABEL_WORDS.test(unwrapToken(word)) || kindTokenOk(word)) return true
+      if (!isJoinToken(word)) break
+    }
+  }
+  return false
+}
+
+// A token that can stand between a kind or a label and its number: another kind word, a label, 'of', a join mark.
+const isJoinToken = (token: string): boolean => {
+  const bare = unwrapToken(token)
+  if (bare === '') return true
+  if (/^(?:of|[-–—,:;./&])$/iu.test(bare)) return true
+  if (LABEL_WORDS.test(bare)) return true
+  return kindTokenOk(token)
+}
+
+/**
+ * Whether a pending case answer prints as the case number: what the advocate typed prints as typed when it holds a
+ * digit outside a written date. It is refused only when it is a bare date, holds no digit once written dates are
+ * taken out, or reads as a sentence (a finite verb or a saying that no number exists) with no part that is plainly
+ * a case number (a kind or label word followed by a number carrying a year, digits over digits, digits and a short
+ * year). No answer longer than a case number runs is read as one. Connected cases separated by comma, 'and' or
+ * 'with' stay whole.
+ */
+const looksLikeCaseNumber = (whole: string): boolean => {
+  if (whole.length > CASE_NUMBER_MAX_LENGTH) return false
+  if (isBareDate(whole)) return false
+  const answer = stripWrittenDates(whole)
+  if (!/[0-9\u0966-\u096F]/u.test(answer)) return false
+  if (!hasSentenceWord(answer)) return true
+  return hasPlainCaseNumber(answer)
+}
+
 const recordOf = (value: unknown): Record<string, unknown> =>
   (value !== null && typeof value === 'object' ? value as Record<string, unknown> : {})
 
@@ -238,6 +365,8 @@ export const caseNumberFor = (matter: unknown, document?: string): string => {
   if (definition === null || !definition.questions.some((one) => one.key === 'main_case')) return ''
   const answer = textOf(answers.main_case)
   if (!hasVisibleText(answer) || !/[0-9\u0966-\u096F]/u.test(answer)) return ''
+  // An answer that reads as a sentence rather than a case number prints nothing, as an empty one does.
+  if (!looksLikeCaseNumber(answer)) return ''
   return answer
 }
 

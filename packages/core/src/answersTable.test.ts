@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
+import { formatSuitCourtAnswer } from './civilCourts'
 import { BLANK_DETAIL } from './parts'
 import { printedTexts } from './printedTexts'
 import { validateDefinition } from './doctypeRegistry'
@@ -135,6 +136,30 @@ describe('the table of particulars', () => {
     ])
     const heading = tableOf(build(matter())).rows[0]?.cells[0]
     expect(heading?.bold).toBe(true)
+  })
+
+  it('prints a chosen civil court in the cause title words, not its stored mark', () => {
+    const answer = formatSuitCourtAnswer('district_judge', '3')
+    expect(printedTexts(matter({ docAnswers: { ...matter().docAnswers, extra_line: answer } }), DOC, tpl())
+      .filter((p) => p.place === 'Table of particulars').map((p) => p.text)).toContain('District Judge, Court No. 3')
+  })
+
+  it('prints a chosen civil court as its heading in the cause title text the checks read', () => {
+    const answer = formatSuitCourtAnswer('district_judge', '3')
+    const m = { ...matter(), docTypeId: 'injunction_application',
+      docAnswers: { court: answer, suit_number: 'Original Suit No. 17 of 2031' } } as MatterBodyV1
+    expect(printedTexts(m, 'injunction_application', tpl())
+      .filter((p) => p.place === 'Cause title, court line').map((p) => p.text))
+      .toContain('BEFORE THE COURT OF District Judge, Court No. 3')
+  })
+
+  it('prints a chosen civil court answer in the table as the court name and number, not its stored mark', () => {
+    const doc = build(matter({ docAnswers: {
+      sworn_by: '  Invented answer\nsecond line  ', has_order: true,
+      extra_line: formatSuitCourtAnswer('district_judge', '3'),
+    } }))
+    const rows = tableOf(doc).rows.map((row) => row.cells.map(cellText))
+    expect(rows).toContainEqual(['Invented label three', 'District Judge, Court No. 3'])
   })
 
   it('prints No for a no and the Hindi labels and yes word in a Hindi draft', () => {

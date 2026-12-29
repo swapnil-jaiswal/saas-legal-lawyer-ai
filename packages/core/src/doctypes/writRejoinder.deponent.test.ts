@@ -123,13 +123,14 @@ describe('the rejoinder oath stands above the first section that prints', () => 
 describe('the counter affidavit opening', () => {
   it('prints the opening above the first reply section, byte for byte', () => {
     const hash = createHash('sha256').update(JSON.stringify(build(counterAffidavit(), 'counter_affidavit'))).digest('hex')
-    expect(hash).toBe('eb2a56807bc4ff73fdc8a49316522e1489a72ac310d481488badf4f7fdae5023')
+    expect(hash).toBe('ae6c1bcb1465cfe17e03af2021eb383c920ca7d1cee4e620e2dc8100781bd0e8')
   })
 
   it('prints the opening line above the preliminary submissions', () => {
     expect(textsOf(build(counterAffidavit(), 'counter_affidavit'))).toEqual([
       '__________', '__________', '__________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
       '1. Mirel Tandakar', '…Respondent(s)',
+      'COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. 1',
       'I, Mirel Tandakar, aged about __________ years, __________, resident of __________, the deponent, do hereby '
       + 'solemnly affirm and state as under:',
       'Preliminary submissions', 'Invented preliminary submission.',

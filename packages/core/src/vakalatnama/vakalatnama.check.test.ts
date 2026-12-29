@@ -21,7 +21,7 @@ const P1 = party('p1', 'petitioner', 1, 'Invented Rohan')
 const P2 = party('p2', 'petitioner', 2, 'Invented Vaidehi')
 const R1 = party('r1', 'respondent', 1, 'Invented Board')
 const R2 = party('r2', 'respondent', 2, 'Invented Trust')
-const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1, R2], ...over })
+const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), applicationSides: 'applicant', parties: [P1, P2, R1, R2], ...over })
 let n = 0
 const VALUES = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
 const built = (m: MatterBodyV1, document: Parameters<BuildVakalatnamaFn>[0]['document'], clients: string[]): CaseDocument => buildVakalatnama({ matter: m, document,

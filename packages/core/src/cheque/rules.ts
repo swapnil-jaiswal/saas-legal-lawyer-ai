@@ -145,10 +145,20 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const received = dates.notice_received_date
   const returned = dates.notice_return_date
   const refusedDay = dates.notice_refusal_date
-  const receiptDay = returned ?? received
+  const receiptDates: { key: ChequeDateKey; date: IsoDate }[] = []
+  if (received !== undefined) receiptDates.push({ key: 'notice_received_date', date: received })
+  if (returned !== undefined) receiptDates.push({ key: 'notice_return_date', date: returned })
+  if (refusedDay !== undefined) receiptDates.push({ key: 'notice_refusal_date', date: refusedDay })
+  let earliestReceipt: { key: ChequeDateKey; date: IsoDate } | undefined
+  let latestReceipt: { key: ChequeDateKey; date: IsoDate } | undefined
+  for (const item of receiptDates) {
+    if (earliestReceipt === undefined || item.date < earliestReceipt.date) earliestReceipt = item
+    if (latestReceipt === undefined || item.date > latestReceipt.date) latestReceipt = item
+  }
   // Shown in time: the received date decides, else the refusal date; the return date only when neither is known.
   const receivedBy = received ?? refusedDay ?? returned
-  const receiptKey: ChequeDateKey = returned !== undefined ? 'notice_return_date' : 'notice_received_date'
+  const receiptDay = latestReceipt?.date
+  const receiptKey: ChequeDateKey = latestReceipt?.key ?? 'notice_received_date'
   steps.push(row('notice', noticeDay, noticeNeeds,
     from === undefined ? null
       : counted(from.key, from.date, counts ? null : from.date, counts ? from.date : addDays(from.date, 1), false, from.memo),
@@ -156,17 +166,17 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
       // A notice dated later than today can't have been sent yet, so its date shows nothing done.
       : dates.notice_date !== undefined && dates.notice_date <= today ? dates.notice_date : null))
 
-  // Pay: 15 days from the day of receipt, which is left out (s.138 proviso (c)). An unclaimed notice counts from
-  // the day it came back; a refused notice also waits out the 15 days from the day it came back.
-  const receiptNeeds: ChequeDateKey | null = receiptDay === undefined ? 'notice_received_date' : null
+  // Pay and the first day to file count 15 days from the latest receipt-side date, which is left out (s.138
+  // proviso (c)). The complaint last day counts from the earliest of them, leaving that day out too: 15 days,
+  // then the cause of action on the next day, then the earlier of 30 days and one calendar month (s.142(1)(b)).
+  // No day is added for a court vacation.
+  const badReceipt = problems.find((problem) => problem.key === 'notice_received_date'
+    || problem.key === 'notice_return_date' || problem.key === 'notice_refusal_date')?.key
+  const receiptNeeds: ChequeDateKey | null = receiptDay === undefined
+    ? badReceipt ?? 'notice_received_date' : null
   const payEnd = receiptDay === undefined ? null : addDays(receiptDay, payDays)
   const cause = payEnd === null ? null : addDays(payEnd, 1)
-  // Complaint: the cause of action is the day after the 15 days end; the last day is the earlier of 30 days and
-  // one calendar month from it (s.142(1)(b)). No day is added for a court vacation. A refused notice counts its
-  // own 15 days from the refusal for the last day: leave out the refusal day, 15 days, then the cause of action
-  // is the next day, and the last day is the earlier of 30 days and one calendar month from that day.
-  const refusedBase = refusedDay !== undefined && cause !== null ? addDays(refusedDay, payDays + 1) : null
-  const complaintBase = refusedBase ?? cause
+  const complaintBase = earliestReceipt === undefined ? null : addDays(earliestReceipt.date, payDays + 1)
   const month = complaintBase === null ? null : addMonths(complaintBase, complaintMonths)
   const thirty = complaintBase === null ? null : addDays(complaintBase, complaintDays)
   const complaint = month === null || thirty === null ? null
@@ -176,18 +186,20 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   // The disputed reading can never run past the 30-day limit either.
   const cappedUntil = rawUntil === null ? null : thirty !== null && thirty < rawUntil ? thirty : rawUntil
   const complaintUntil = cappedUntil === null || complaint === null || cappedUntil <= complaint.date ? null : cappedUntil
-  const complaintKey: ChequeDateKey = refusedBase !== null ? 'notice_refusal_date' : receiptKey
-  const complaintLeftOut = complaintBase
+  // Any receipt-side date, a refusal included, can leave the first day after the last day: the days cannot both be
+  // right, so show no firm complaint days and ask for the dates to be checked. A refusal notice keeps its own
+  // warning (notice_refusal_no_day) as well.
+  const complaintOrder = cause !== null && complaint !== null && cause > complaint.date
   steps.push(row('pay', payEnd, receiptNeeds,
     receiptDay === undefined ? null : counted(receiptKey, receiptDay, receiptDay, addDays(receiptDay, 1)), null))
-  steps.push(row('complaint_from', cause, receiptNeeds,
-    receiptDay === undefined || payEnd === null || cause === null ? null
+  steps.push(row('complaint_from', complaintOrder ? null : cause, complaintOrder ? null : receiptNeeds,
+    receiptDay === undefined || payEnd === null || cause === null || complaintOrder ? null
       : counted(receiptKey, receiptDay, payEnd, cause), null,
     { closesAfter: complaint === null ? null : complaintUntil ?? complaint.date }))
-  steps.push(row('complaint_by', complaint?.date ?? null, receiptNeeds,
-    receiptDay === undefined || complaintBase === null || complaint === null || complaintLeftOut === null ? null
-      : counted(complaintKey, refusedDay ?? receiptDay, complaintLeftOut, addDays(complaintLeftOut, 1), complaint.monthEnd), null,
-    { disputedUntil: complaintUntil }))
+  steps.push(row('complaint_by', complaintOrder ? null : complaint?.date ?? null, complaintOrder ? null : receiptNeeds,
+    earliestReceipt === undefined || complaintBase === null || complaint === null || complaintOrder ? null
+      : counted(earliestReceipt.key, earliestReceipt.date, complaintBase, addDays(complaintBase, 1), complaint.monthEnd), null,
+    { disputedUntil: complaintOrder ? null : complaintUntil }))
 
   // What holds back the pay and complaint rows, the worst first (see ChequeHold). A late step is certain; a notice
   // counted from the return memo, or a presentation on a disputed day, is only doubtful. A limit that has passed
@@ -210,9 +222,9 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
     || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
   const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed' || presentDisputed
   const notShown = (presentRow?.status === 'passed' && !presentedByThen) || (noticeRow?.status === 'passed' && !noticeShownInTime)
-  // A date that can't be used holds the rows too, since a day counted from a wrong date can't be relied on. A receipt
-  // date that can't be used already leaves the pay and complaint rows with no day, so it is not counted here.
-  const dateProblem = problems.some((problem) => problem.key !== 'notice_received_date')
+  // A date that can't be used holds the rows too, since a day counted from a wrong date can't be relied on. That
+  // includes a receipt-side date: another usable receipt date must not keep a firm day beside a wrong one.
+  const dateProblem = problems.length > 0
   const hold: ChequeHold | null = certainlyLate ? 'late' : dateProblem ? 'date_problem'
     : doubtful ? 'maybe_late' : notShown ? 'not_shown' : null
   // The hold that a date problem stands in front of, so the box can still say it (see ChequeDatesView).
@@ -225,6 +237,7 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   if (dates.notice_date !== undefined && dates.notice_date > today && noticeLast !== null && dates.notice_date > noticeLast) {
     warnings.push('notice_planned_late')
   }
+  if (complaintOrder) warnings.push('receipt_dates_order')
   if (refusedDay !== undefined && complaint !== null && cause !== null) {
     const days = (Date.parse(complaint.date) - Date.parse(cause)) / 86400000
     if (days < 0) warnings.push('notice_refusal_no_day')

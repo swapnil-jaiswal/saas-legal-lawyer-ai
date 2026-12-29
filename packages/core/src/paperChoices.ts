@@ -97,22 +97,53 @@ export const paperOrder = (choices: PaperChoices): readonly PaperOrderKey[] => {
 const sectionKey = (s: DocSection): string =>
   (s.part ?? s.sectionId ?? s.id) as string;
 
+// The document title a type prints as a heading of its own right after the cause title. It heads the paper and
+// travels with the cause title, never left behind at the old place when the parts trade places.
+const isDocumentTitle = (s: DocSection): boolean => {
+  if (s.part !== null || s.sectionId !== null || s.blocks.length !== 1) return false;
+  const only = s.blocks[0];
+  return only !== undefined && only.kind === 'heading'
+    && (only.bookmark ?? '').startsWith('document_title_heading');
+};
+
 /**
  * The file's sections with the three named parts in the chosen order. Only the places those parts already hold are
- * written over: every other section of the file keeps its place, so a choice can never move a pleading's text.
+ * written over: every other section of the file keeps its place, so a choice can never move a pleading's text. The
+ * document title stands directly after the cause title and moves with it as one unit.
  */
 export const applyPaperOrder = (sections: readonly DocSection[], choices: PaperChoices): readonly DocSection[] => {
   const wanted = paperOrder(choices);
   const at: number[] = [];
   sections.forEach((s, i) => { if ((PAPER_ORDER_KEYS as readonly string[]).includes(sectionKey(s))) at.push(i); });
   if (at.length < 2) return sections;
-  const present = at.map((i) => sections[i] as DocSection);
-  const ranked = [...present].sort((a, b) => wanted.indexOf(sectionKey(a) as PaperOrderKey)
-    - wanted.indexOf(sectionKey(b) as PaperOrderKey));
-  const same = ranked.every((s, i) => s === present[i]);
+  const taken = new Set<number>();
+  const units: { key: PaperOrderKey; sections: DocSection[] }[] = [];
+  for (const i of at) {
+    const key = sectionKey(sections[i] as DocSection) as PaperOrderKey;
+    const spots = [i];
+    taken.add(i);
+    if (key === 'cause_title') {
+      let next = i + 1;
+      while (next < sections.length && !taken.has(next) && isDocumentTitle(sections[next] as DocSection)) {
+        spots.push(next);
+        taken.add(next);
+        next += 1;
+      }
+    }
+    units.push({ key, sections: spots.map((spot) => sections[spot] as DocSection) });
+  }
+  const ranked = [...units].sort((a, b) => wanted.indexOf(a.key) - wanted.indexOf(b.key));
+  const same = ranked.every((unit, i) => unit.key === units[i]?.key);
   if (same) return sections;
+  const positions = [...taken].sort((a, b) => a - b);
   const out = [...sections];
-  at.forEach((slot, i) => { out[slot] = ranked[i] as DocSection; });
+  let cursor = 0;
+  for (const unit of ranked) {
+    for (const section of unit.sections) {
+      out[positions[cursor] as number] = section;
+      cursor += 1;
+    }
+  }
   return out;
 };
 

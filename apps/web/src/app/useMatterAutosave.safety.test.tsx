@@ -524,11 +524,13 @@ describe('a late answer after another tab saved', () => {
     ['notesLeftBeforeDownload', { notesLeftBeforeDownload: [{ id: 'n1' }] }],
     ['citationQuotationFindings', { citationQuotationFindings: [{ id: 'q1' }] }],
     ['caseRegister', { caseRegister: { version: 1, state: 'in', links: [] } }],
+    ['groundsNumbering', { groundsNumbering: 'roman' }],
     ['pdf-filing', { 'pdf-filing': { kind: 'arzi-pdf-filing', version: 1 } }],
   ];
 
   // One valid stored change for every field that can change the words a section answer was written from.
   const ANSWER_INPUTS: [string, Record<string, unknown>][] = [
+    ['applicationSides', { applicationSides: 'applicant' }],
     ['templateId', { templateId: 'invented-court' }],
     ['impugnedOrder', { impugnedOrder: { text: 'Invented order text', date: null, authority: 'Invented Authority',
       reference: 'Invented Reference' } }],

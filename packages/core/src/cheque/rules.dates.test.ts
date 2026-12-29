@@ -42,12 +42,12 @@ describe('a notice that came back unclaimed', () => {
     expect(step(values, 'complaint_by').day).toBe('2026-12-17')
   })
 
-  it('counts from the day it came back when a receipt date is also typed', () => {
+  it('counts the last day from the earlier received date when a return date is also typed', () => {
     const values = { notice_received_date: '2026-11-01', notice_return_date: '2026-11-20' }
     expect(step(values, 'pay')).toMatchObject({ day: '2026-12-05',
       counted: { fromKey: 'notice_return_date', from: '2026-11-20', leftOut: '2026-11-20', firstDay: '2026-11-21' } })
     expect(step(values, 'complaint_from').day).toBe('2026-12-06')
-    expect(step(values, 'complaint_by').day).toBe('2027-01-05')
+    expect(step(values, 'complaint_by').day).toBe('2026-12-17')
   })
 })
 
@@ -85,7 +85,9 @@ describe('a refused notice', () => {
     // after the last day.
     const view = chequeDates({ notice_return_date: '2026-12-02', notice_refusal_date: '2026-11-01' }, TODAY)
     expect(view.warnings).toContain('notice_refusal_no_day')
-    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-12-17')
+    expect(view.warnings).toContain('receipt_dates_order')
+    expect(view.steps.find((row) => row.id === 'complaint_from')?.day).toBeNull()
+    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBeNull()
   })
 
   it('says plainly when the two counts leave only a few days', () => {
@@ -96,11 +98,37 @@ describe('a refused notice', () => {
     expect(view.warnings).toContain('notice_refusal_few_days')
   })
 
-  it('shows no complaint last day until the 15-day wait has a return or receipt day to count from', () => {
+  it('counts the pay and complaint days from a refusal date on its own', () => {
     const values = { notice_refusal_date: '2026-11-01' }
-    expect(step(values, 'pay').day).toBeNull()
-    expect(step(values, 'complaint_from').day).toBeNull()
-    expect(step(values, 'complaint_by')).toMatchObject({ day: null, needs: 'notice_received_date' })
+    expect(step(values, 'pay')).toMatchObject({ day: '2026-11-16', needs: null })
+    expect(step(values, 'complaint_from')).toMatchObject({ day: '2026-11-17', needs: null })
+    expect(step(values, 'complaint_by')).toMatchObject({ day: '2026-12-17', needs: null })
     expect(chequeDates(values, TODAY).warnings).toEqual([])
+  })
+})
+
+describe('more than one receipt-side date', () => {
+  it('counts the complaint last day from the earliest and the first day from the latest', () => {
+    // Information 12 October 2026; notice sent 20 October, received 25 October, returned 20 November.
+    // Earliest (25 October): 15 days end 9 November, cause of action 10 November, last day 10 December 2026.
+    // Latest (20 November): 15 days end 5 December, first day to file 6 December 2026.
+    const values = { bank_information_date: '2026-10-12', notice_date: '2026-10-20',
+      notice_received_date: '2026-10-25', notice_return_date: '2026-11-20' }
+    const today = '2026-12-23'
+    expect(step(values, 'complaint_from', today).day).toBe('2026-12-06')
+    const by = step(values, 'complaint_by', today)
+    expect(by.day).toBe('2026-12-10')
+    expect(by.counted).toMatchObject({ fromKey: 'notice_received_date', from: '2026-10-25',
+      leftOut: '2026-11-10', firstDay: '2026-11-11' })
+  })
+})
+
+describe('a refusal after the return date', () => {
+  it('counts the complaint last day from the earlier return date', () => {
+    // Returned 28 January 2026: leave out 28 January, 15 days end 12 February, cause of action 13 February.
+    // 30 days is 15 March and one calendar month is 13 March, so the last day is 13 March 2026.
+    // Refused 10 February: its own count gives 26 March, which must not replace the earlier last day.
+    const values = { notice_return_date: '2026-01-28', notice_refusal_date: '2026-02-10' }
+    expect(step(values, 'complaint_by', '2026-03-01').day).toBe('2026-03-13')
   })
 })

@@ -41,10 +41,10 @@ describe('the section 138 notice amount', () => {
       .items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
   })
 
-  it('blocks when the demanded figure differs from the cheque amount', () => {
+  it('warns when the demanded figure differs from the cheque amount', () => {
     const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,30,000' }))
-    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('block')
-    expect(result.blockedBy).toContain('cheque_demand_amount')
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
   })
 
   it('reads the usual Indian amount forms for the cheque and the demand alike', () => {
@@ -61,16 +61,16 @@ describe('the section 138 notice amount', () => {
       expect(equal.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
       expect(equal.blockedBy, cheque).not.toContain('cheque_demand_amount')
       const differs = gate(notice({ cheque_amount: cheque, demand_amount: other }))
-      expect(differs.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('block')
-      expect(differs.blockedBy, cheque).toContain('cheque_demand_amount')
+      expect(differs.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('warn')
+      expect(differs.blockedBy, cheque).not.toContain('cheque_demand_amount')
     }
   })
 
-  it('blocks when the demanded figure is followed by words and differs', () => {
+  it('warns when the demanded figure is followed by words and differs', () => {
     const result = gate(notice({ cheque_amount: '1,25,000',
       demand_amount: '1,30,000/- (Rupees one lakh thirty thousand only)' }))
-    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('block')
-    expect(result.blockedBy).toContain('cheque_demand_amount')
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
   })
 
   it('passes when the equal figure has spaces after the commas', () => {
@@ -83,6 +83,49 @@ describe('the section 138 notice amount', () => {
     const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,25,000 15 days' }))
     expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
     expect(result.blockedBy).toEqual([])
+  })
+
+  it('reads lakh, decimals, spaces, sums and Hindi forms alike', () => {
+    const pairs: readonly [string, string][] = [
+      ['1 lakh', '1,00,000'],
+      ['1.5 lakh', '1,50,000'],
+      ['Rs. 50,000 and Rs. 50,000', '1,00,000'],
+      ['1 00 000', '100000'],
+      ['1,500,000', '15,00,000'],
+      ['Rs 2.5 lac', '2,50,000'],
+      ['INR 2 crore', '2,00,00,000'],
+      ['1 thousand', '1,000'],
+      ['५ लाख', '5,00,000'],
+      ['1 लाख', '1,00,000'],
+      ['1 करोड़', '1,00,00,000'],
+      ['1 हजार', '1,000'],
+      ['1 लाख और 50 हज़ार', '1,50,000'],
+      ['25,000 + 75,000', '1,00,000'],
+    ]
+    for (const [cheque, demand] of pairs) {
+      const result = gate(notice({ cheque_amount: cheque, demand_amount: demand }))
+      expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
+      expect(result.blockedBy, cheque).not.toContain('cheque_demand_amount')
+    }
+  })
+
+  it('names both typed amounts in the core item detail when lakh and crore differ', () => {
+    const result = gate(notice({ cheque_amount: '5 lakh', demand_amount: '5 crore' }))
+    const item = result.items.find((one) => one.id === 'cheque_demand_amount')
+    expect(item?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+    expect(item?.detail.join(' ')).toContain('5 lakh')
+    expect(item?.detail.join(' ')).toContain('5 crore')
+  })
+
+  it('shows the same-amount note when either amount cannot be read', () => {
+    const cases: readonly (readonly [string, string])[] = [['many', '1,00,000'], ['1,00,000', 'many'], ['many', 'more']]
+    for (const [cheque, demand] of cases) {
+      const result = gate(notice({ cheque_amount: cheque, demand_amount: demand }))
+      const item = result.items.find((one) => one.id === 'cheque_demand_amount')
+      expect(item?.status, cheque).toBe('warn')
+      expect(item?.detail, cheque).toEqual(['Check that both amounts are the same'])
+    }
   })
 
   it('warns when both amounts are written only in words', () => {

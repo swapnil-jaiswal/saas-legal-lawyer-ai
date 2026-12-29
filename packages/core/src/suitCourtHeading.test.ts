@@ -52,6 +52,10 @@ describe('a suit cause title names its civil court', () => {
       'अपर जिला जज के न्यायालय के समक्ष'],
     ['District Judge', 'BEFORE THE COURT OF District Judge',
       'जिला जज के न्यायालय के समक्ष'],
+    ['Judge, Small Causes Court', 'BEFORE THE COURT OF Judge, Small Causes Court',
+      'जज, लघुवाद न्यायालय के न्यायालय के समक्ष'],
+    ['Family Court', 'BEFORE THE COURT OF Family Court',
+      'परिवार न्यायालय के न्यायालय के समक्ष'],
   ]
   for (const [court, en, hi] of courts) {
     it(`English: ${court}, with and without a court number`, () => {
@@ -63,15 +67,30 @@ describe('a suit cause title names its civil court', () => {
       const base = { draftLanguage: 'hi' as const }
       expect(courtLinesOf('injunction_application', matter(formatSuitCourtAnswer(court, ''), base))).toContain(hi)
       expect(courtLinesOf('injunction_application', matter(formatSuitCourtAnswer(court, '3'), base)))
-        .toContain(`${court === 'Civil Judge (Senior Division)' ? 'सिविल जज (सीनियर डिवीजन)'
-          : court === 'Civil Judge (Junior Division)' ? 'सिविल जज (जूनियर डिवीजन)'
-            : court === 'Additional District Judge' ? 'अपर जिला जज' : 'जिला जज'}, कोर्ट नंबर 3 के न्यायालय के समक्ष`)
+        .toContain(hi.replace(' के न्यायालय के समक्ष', ', कोर्ट नंबर 3 के न्यायालय के समक्ष'))
     })
   }
 
   it('keeps a court line typed before this change exactly as typed', () => {
     const typed = 'In the Court of the Civil Judge (Senior Division), Lucknow'
     expect(courtLinesOf('injunction_application', matter(typed))).toContain(typed)
+  })
+
+  it('prints a place or district beside the chosen court and its court number', () => {
+    const answer = formatSuitCourtAnswer('District Judge', '3', 'Sampurnagar')
+    expect(courtLinesOf('injunction_application', matter(answer)))
+      .toContain('BEFORE THE COURT OF District Judge, Sampurnagar, Court No. 3')
+    expect(courtLinesOf('injunction_application', matter(answer, { draftLanguage: 'hi' })))
+      .toContain('जिला जज, Sampurnagar, कोर्ट नंबर 3 के न्यायालय के समक्ष')
+  })
+
+  it('prints a place and court number trimmed when the stored answer keeps typed spaces', () => {
+    const answer = formatSuitCourtAnswer('District Judge', ' 3 A ', ' Sant Kabir Nagar ')
+    expect(answer).toBe('suit-court:district_judge| 3 A | Sant Kabir Nagar ')
+    expect(courtLinesOf('injunction_application', matter(answer)))
+      .toContain('BEFORE THE COURT OF District Judge, Sant Kabir Nagar, Court No. 3 A')
+    expect(courtLinesOf('injunction_application', matter(answer, { draftLanguage: 'hi' })))
+      .toContain('जिला जज, Sant Kabir Nagar, कोर्ट नंबर 3 A के न्यायालय के समक्ष')
   })
 
   it('keeps a plain stored court name as a typed line in English and Hindi', () => {

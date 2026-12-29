@@ -251,7 +251,9 @@ export const openStep = async (page: Page, name: string): Promise<void> => {
   await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
-export const addParty = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' = 'Petitioner'): Promise<void> => {
+export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party';
+
+export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 'Petitioner'): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const dialog = page.getByRole('dialog');

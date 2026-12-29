@@ -39,12 +39,32 @@ export const GENERAL_APPLICATION_SIDES: CauseSideLabels = {
   respondent: '\u2026Opposite party(ies)',
 };
 
+/** True for the five general applications whose side words depend on the stored mark. */
+export const isGeneralApplicationDocType = (id: string | undefined): boolean =>
+  id !== undefined && GENERAL_APPLICATIONS.has(id);
+
+/** True when a matter carries the stored mark for the new side words of a general application. */
+export const hasApplicantSideLabels = (matter: { applicationSides?: 'applicant' } | undefined): boolean =>
+  matter?.applicationSides === 'applicant';
+
+// The side-word setting of the open draft, carried on the party objects it hands to the party sheet. Each draft's
+// parties belong to that draft alone, so opening or closing another draft never changes what this one shows.
+const partyApplicationSides = new WeakMap<object, boolean>();
+export const rememberPartiesApplicationSides = (parties: readonly object[], newSides: boolean): void => {
+  for (const party of parties) partyApplicationSides.set(party, newSides);
+};
+export const applicationSidesOfParty = (party: object | null | undefined): boolean | undefined =>
+  party === null || party === undefined ? undefined : partyApplicationSides.get(party);
+
 /**
  * The labels this document type prints instead of the template's, or undefined when the template's own labels
- * stay.
+ * stay. The five general applications print Applicant and Opposite party only when the draft carries the stored
+ * side-words answer (a draft begun with this version, or one carrying that answer); before it their labels stay the
+ * template's. Adding, editing or removing a party never changes the answer.
  */
 export const causeSideLabelsFor = (
   definition: DocTypeDefinition,
+  matter?: { applicationSides?: 'applicant' },
 ): CauseSideLabels | undefined => {
   // The sides the definition itself names, when they differ from the court template's Petitioner and Respondent.
   // A revision's Revisionist and Opposite party print as the definition says; a suit's Plaintiff and Defendant
@@ -68,7 +88,11 @@ export const causeSideLabelsFor = (
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) return { ...explicit };
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
   // comment at the head of this file). A notice and the writ petition keep their own labels as before.
-  if (GENERAL_APPLICATIONS.has(definition.id)) return { ...GENERAL_APPLICATION_SIDES };
+  if (GENERAL_APPLICATIONS.has(definition.id)) {
+    // A draft saved before this version carries no mark and keeps the template's Petitioner and Respondent.
+    if (matter !== undefined && !hasApplicantSideLabels(matter)) return undefined;
+    return { ...GENERAL_APPLICATION_SIDES };
+  }
   if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
     return undefined;
   }

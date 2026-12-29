@@ -97,7 +97,7 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
       advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', counselFor: 'काल्पनिक',
       deponent: 'ज़ोरवन क्विलफ़ेदर', applicationNumber: 'काल्पनिक 1', place: 'काल्पनिक नगर', date: '2030-01-10',
       earlierPetition: 'none_filed' },
-    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', fieldValues, docAnswers,
+    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', applicationSides: 'applicant', fieldValues, docAnswers,
   } as unknown as MatterBodyV1
 }
 const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {
@@ -267,7 +267,7 @@ describe('Hindi buildDocument', () => {
     stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
     misc_application: ['विविध आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     condonation_application: ['विलंब की क्षमा', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    early_hearing_application: ['शीघ्र सुनावाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    early_hearing_application: ['शीघ्र सुनवाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     amendment_application: ['संशोधन आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     substitution_application: ['प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_relief_application: ['अंतरिम राहत आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
@@ -378,25 +378,28 @@ describe('Hindi buildDocument', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: '541fe73586e116a9f8ad8ba3180c467911d84633cb25eebe78c54201916afc04',
-      condonation_application: '38df63bc902ceb812cc81599716f86a040c216973b09b65480c01518b50d93e2',
-      early_hearing_application: 'b07f32bfbc37962a997ffe625316ccc4475e26251938ed5df104a9778beb8dc5',
-      amendment_application: '46c69959f0619e729f34dcc9a6be7b9193370af7810042898ae34bedbc8683a5',
-      substitution_application: '58d1338f36cd508cf244d383de87d4d18dc9639b7ad7eb59b3d7b2068d7139a0',
-      interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
+      misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
+      // The six general applications print their own title heading (187a831c) and, except interim relief, name their
+      // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
+      condonation_application: 'bea06c31c2942df4fe7a85442878f4700becb9ffd3b905121346bfc39095d8a1',
+      early_hearing_application: 'ef1de96b6afc5d9846db65f34d218ad87d2f1ab7e2ef93a413f52a5252fde569',
+      amendment_application: '4f1f6aff5cb83dee7c55e1394cf89cdb1b93f2d16a5f3ef3f34e591b8649a389',
+      substitution_application: '37773f3737f3d6856c01278a29707556694869ec5ae48f903bacc9b0ee8767ac',
+      interim_relief_application: 'dbca149457111a030589e0f1da2e56ba2270f80fac340bd885b0e121ff197a46',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
-      notice_tpa_106: '406490b774ccf3a0de6ee72789295fe1c9fd0a6e3b89f68295d79a7a5455e841',
-      notice_ni_138: '0b2d264fba9f828ac684f5bead66bb14873d2e2220a84b87d57d14ab7f08425b',
+      // Same words as before; its UNDER line now keeps with the subject line below it.
+      notice_tpa_106: '27499f49ab1d8cbc57857e12a27487e18147697d8a4ba447d7db9ec053844fdd',
+      notice_ni_138: '4c9548bc47ce177d5a2efad7eda5ab0f07e485523289266f1d29a454dff3d97a',
       replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: '2f240a7d42fb994c5bba99ca96aedd9003f07b321fbf65cbf3e039cc6b6e2c11',
-      second_appeal: '59376209f76c57f2d740d0f13e79307660fa4354e50555a9dbde3c0fe87fbd2b',
-      fafo: '65b3591f8a7aba6711ab3b43790fb23231a161ceb4284c6ab51284e5944c47a0',
-      special_appeal: '0ae854121f6fbbc539e5f2311b27fd663921a972ec512746132b807111b31c5d',
+      first_appeal: '31d524de43b0acade1a00e9a633bacc3c609f449198b1d406c74380082daa081',
+      second_appeal: '348541e0edb1ca2d0251b56dd6413ee5e9c734a783150fd0a62bb6d3f99fe218',
+      fafo: '98406d2b4bc2069f1926365ae9e3a57a3a7a6cbae1eff377dd309a93b1462a5d',
+      special_appeal: 'ce92eb9299464e0e7ef97d06e7c273efe60911e1005373e4d73fd8797ee9fb0c',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
       counter_affidavit: 'f99fc9a1bf347e27cd6fa65ab3d16d43efa0294ba2199fbd5be22c93dcda03d3',

@@ -80,10 +80,17 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
   return null;
 };
 
+// A blank left inside the provision ("Order I Rule __ ...") is no answer: the paper must never print the blank, and
+// the gate asks for the provision exactly as when the field is empty. One rule, shared with the gate and the builder
+// in filedUnder.ts.
+const PROVISION_BLANK = /_{2,}|(^|[^\p{L}\p{N}_])_(?=$|[^\p{L}\p{N}_])|\.{4,}|\[\s*(?:_+\s*)*\]/u
+export const provisionWithoutBlank = (value: string): string => (PROVISION_BLANK.test(value) ? '' : value)
+
 /**
  * The answers a document type's questions hold, as the question and answer lines a drafting request carries like the
- * other answers: a yes is Yes, a no is No, a typed answer is trimmed, and an empty answer is left out. In the order the
- * definition asks the questions.
+ * other answers: a yes is Yes, a no is No, a typed answer is trimmed, and an empty answer is left out. A provision
+ * still holding a blank token is no answer and is left out like an empty one. In the order the definition asks the
+ * questions.
  */
 export const docAnswerLines = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): { question: string; answer: string }[] => {
@@ -91,7 +98,8 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   for (const question of definition.questions ?? []) {
     const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
-    const answer = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : suitCourtAnswerText(value).trim();
+    const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : suitCourtAnswerText(value).trim();
+    const answer = question.key === 'filed_under' ? provisionWithoutBlank(text) : text;
     if (answer !== '') lines.push({ question: question.label, answer });
   }
   return lines;

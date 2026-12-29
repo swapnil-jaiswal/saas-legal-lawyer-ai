@@ -84,7 +84,7 @@ const PAPERS = [
   { name: 'impleadment application', docType: 'other_party_application', roles: ['Petitioner', 'Respondent'] },
   { name: 'application to vacate the interim order', docType: 'interim_order_application', roles: ['Petitioner', 'Respondent'] },
   { name: 'writ rejoinder affidavit', docType: 'writ_rejoinder_affidavit', roles: ['Petitioner', 'Respondent'] },
-  { name: 'bail application', docType: 'criminal_application', roles: ['Petitioner', 'Respondent'] },
+  { name: 'bail application', docType: 'criminal_application', roles: ['Applicant', 'Opposite party'] },
 ] as const;
 
 test.describe('the new papers and the vakalatnama at 375 and 1280', () => {

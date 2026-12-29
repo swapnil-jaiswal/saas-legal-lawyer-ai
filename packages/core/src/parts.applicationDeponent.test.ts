@@ -58,6 +58,7 @@ describe('a guardian deponent on a misc application', () => {
 
   it('prints the capacity on the signature line and the authority paragraph in the affidavit', () => {
     const text = lines(build(parties))
+    expect(text).toContain('DEPONENT')
     expect(text).toContain('Ram Prakash (guardian of the minor Zorvan Minor)')
     expect(text).toContain('I, Ram Prakash, aged about 40 years, son of Invented Father, resident of Invented Lane, '
       + 'the deponent, do hereby solemnly affirm and state as under:')
