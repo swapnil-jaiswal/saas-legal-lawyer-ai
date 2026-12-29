@@ -118,6 +118,13 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // A new writ petition numbers its grounds (i), (ii), (iii): 'roman' is set when the draft is made. Absent on a
   // draft begun before that rule, whose grounds keep their letters so a reference it already holds still matches.
   groundsNumbering?: 'letters' | 'roman';
+  // The basis the advocate chose for the whole draft, used by every sworn paragraph that states none of its own
+  // (oneBasis.ts). Absent means no draft-wide choice: every paragraph reads its own basis, exactly as before.
+  oneBasis?: Basis;
+  // The five general applications name their sides Applicant and Opposite party in a draft begun with this version.
+  // Absent on a draft saved before that rule, whose side words stay Petitioner and Respondent until the advocate
+  // chooses a side role in the party sheet.
+  applicationSides?: 'applicant';
   // Answers to the questions the document type asks (doctype.ts DocQuestion), kept with the draft. A yes/no question
   // holds true or false; a text question holds text. Absent on a draft whose type asks nothing or that predates the
   // field, so an older draft opens and saves back exactly as it was.

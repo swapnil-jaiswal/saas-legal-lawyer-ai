@@ -58,7 +58,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
-  'groundsNumbering',
+  'groundsNumbering', 'applicationSides', 'oneBasis',
   'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
@@ -612,6 +612,11 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
   // Absent on an older draft, which keeps its lettered grounds; a damaged value is dropped like the others.
   if (isOneOf(body.groundsNumbering, ['letters', 'roman'] as const)) matter.groundsNumbering = body.groundsNumbering
+  // Absent on an older draft, whose side words stay Petitioner and Respondent; a damaged value is dropped.
+  if (isOneOf(body.applicationSides, ['applicant'] as const)) matter.applicationSides = body.applicationSides
+  // The draft-wide basis (oneBasis.ts). Absent on every older draft, which keeps its paragraph-by-paragraph rule;
+  // a damaged value is dropped and never refuses the draft.
+  if (isOneOf(body.oneBasis, ['personal_knowledge', 'records', 'legal_advice'] as const)) matter.oneBasis = body.oneBasis
   // The ticks are read by the ids every shipped checklist names, whatever paper type they belong to: a tick either
   // paper type does not show stays in the matter, never shown or counted. The stay application of a petition draft
   // keeps its own ticks in its own field, so a tick of one file never shows on the other.
