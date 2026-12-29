@@ -36,7 +36,7 @@ describe('deponentEntry', () => {
 
 describe('deponentOnRegisterFor', () => {
   const definition = definitionFor('injunction_application')
-  const partyWith = (id: string, role: Party['role'], order: number, name: string, roleChosen?: boolean): Party =>
+  const partyWith = (id: string, role: Party['role'], order: number, name: string, roleChosen?: false): Party =>
     ({ ...party(id, role, order, name), ...(roleChosen === undefined ? {} : { roleChosen }) })
 
   it('leaves out a petitioner whose role is not chosen', () => {
