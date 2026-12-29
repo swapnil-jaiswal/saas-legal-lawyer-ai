@@ -10,7 +10,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, S
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
-import { affidavitVerificationClauseOf, revisionInForce } from './sections';
+import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -493,6 +493,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // marks the template asks for, such as "1." or "(a)".
   const printedLabel = (sectionId: SectionId, label: string | undefined): string | null => {
     if (label === undefined) return null;
+    // A new writ petition's grounds print in parentheses; a draft begun before that rule keeps the template marks.
+    if (petitionGroundsRoman(m, i.document, sectionId)) return `(${label})`;
     const rule = t.numbering[sectionId];
     return rule === undefined ? label : `${rule.prefix}${label}${rule.suffix}`;
   };

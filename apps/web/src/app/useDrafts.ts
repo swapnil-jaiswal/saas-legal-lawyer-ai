@@ -505,14 +505,19 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         // A starting body is copied, never changed. Its own type, template, language, numerals and page values are
         // dropped: the form decides them, so the rule of the new type wins.
         let body: Record<string, unknown>;
+        // A new writ petition (no type chosen is the version 1 petition) numbers its grounds in roman numerals; a
+        // draft made before that rule carries no key and keeps its letters. A stay or another paper sets no key.
+        const romanGrounds = input.docType === undefined || input.docType === 'petition';
         if (input.startBody === undefined) {
           const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
             && input.pageSettings === undefined && input.templateId === undefined
             ? null
-            : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
+            : { ...emptyMatter(), ...(romanGrounds ? { groundsNumbering: 'roman' } : {}),
+              ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
               ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
               ...(input.draftLanguage !== 'hi' ? {} : { draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' }) };
-          body = withSettings === null ? {}
+          body = withSettings === null
+            ? (romanGrounds ? { groundsNumbering: 'roman' } : {})
             : input.pageSettings === undefined ? withSettings
               : withDraftPageSettings(withSettings as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         } else {
@@ -521,7 +526,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           delete copy.templateId;
           delete copy.draftLanguage;
           delete copy.draftNumerals;
+          delete copy.groundsNumbering;
           delete copy[DRAFT_PAGE_SETTINGS_KEY];
+          if (romanGrounds) copy.groundsNumbering = 'roman';
           if (input.docType !== undefined) copy.docTypeId = input.docType;
           if (input.templateId !== undefined) copy.templateId = input.templateId;
           if (input.draftLanguage === 'hi') {
