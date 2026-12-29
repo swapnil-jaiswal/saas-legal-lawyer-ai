@@ -126,6 +126,11 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
       return t(note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
         : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'
           : 'notes_before_download.kind.deponent_particulars.age')
+    case 'office_unplaced': {
+      const known = ['guardian', 'next_friend', 'attorney']
+      const office = known.includes(note.detail) ? t(`parties.office.${note.detail}`) : note.detail
+      return t('notes_before_download.kind.office_unplaced', { office })
+    }
     default:
       return ''
   }

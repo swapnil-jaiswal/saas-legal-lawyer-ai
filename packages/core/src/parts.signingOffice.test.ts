@@ -115,7 +115,7 @@ describe('a signatory who acts in an office', () => {
     const m: MatterBodyV1 = {
       ...matter({ signingAs: 'attorney' }),
       parties: [
-        party('p1', 'petitioner', 1, 'Ram Prakash'),
+        party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
         party('r1', 'respondent', 1, 'Mirel Tandakar'),
         party('d1', 'deponent', 2, 'Ram Prakash Verma', { aliases: ['Ram Prakash'],
           signingAs: 'attorney' }),
@@ -134,4 +134,28 @@ describe('a signatory who acts in an office', () => {
     expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
       .toEqual(['Asha Imaginary (next friend)'])
   })
+
+  it.each([
+    ['attorney', { signingAs: 'attorney' }],
+    ['guardian', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }],
+  ] as const)('does not print another party %s office on a deponent whose own entry signs in person',
+    (_name, other) => {
+      const m: MatterBodyV1 = {
+        ...matter(),
+        docTypeId: 'petition',
+        parties: [
+          party('p1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+            address: 'Invented Lane' }),
+          party('r1', 'respondent', 1, 'Mirel Tandakar', other),
+          party('d1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+            address: 'Invented Lane' }),
+        ],
+        caseDetails: { deponent: 'Ram Prakash' },
+      }
+      expect(texts(run('deponent_signature', m).blocks)).toEqual(['DEPONENT'])
+      const opening = texts(run('affidavit_opening', m).blocks)
+      expect(opening).toHaveLength(1)
+      expect(opening[0]).toContain('I, Ram Prakash, aged about 40 years')
+      expect(opening[0]).not.toContain('duly authorised')
+    })
 })
