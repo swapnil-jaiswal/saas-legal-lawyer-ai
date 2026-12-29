@@ -54,11 +54,11 @@ describe('useDrafts and the document type', () => {
     expect(readMatter(body).ok).toBe(true);
   });
 
-  it('an English draft stores the grounds rule alone, as version 1 stored it empty', async () => {
+  it('an English draft is stored empty, as version 1 stored it', async () => {
     const { hook, store } = openHook();
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
     await act(() => hook.result.current.createDraft({ title: 'Invented petition', paperSize: 'A4', draftLanguage: 'en',
       draftNumerals: 'devanagari' }));
-    expect(store.put.mock.calls[0]?.[0]?.body).toEqual({ groundsNumbering: 'roman' });
+    expect(store.put.mock.calls[0]?.[0]?.body).toEqual({});
   });
 });

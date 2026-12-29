@@ -166,6 +166,15 @@ describe('an empty body an older version made from a damaged file', () => {
     expect([...shared.files.values()].map(words).filter((body) => body !== undefined)).toEqual([{ text: 'good words' }]);
   });
 
+  it('a body holding only the grounds flag never empties the good words', async () => {
+    const shared = sharedDrive([]);
+    const c = await device(shared.drive, 'devC', [draft('d1', STAMPS.newer, { groundsNumbering: 'roman' })]);
+    const b = await device(shared.drive, 'devB', [draft('d1', {}, { text: 'good words' })]);
+    for (const turn of [c, b, c, b]) await turn.sync().catch(() => undefined);
+    expect(words(await b.store.get('d1'))).toEqual({ text: 'good words' });
+    expect(words(await c.store.get('d1'))).toEqual({ text: 'good words' });
+  });
+
   it('is not taken from a Drive file beside the damaged one either', async () => {
     const shared = sharedDrive([broken(), hollow()]);
     const b = await device(shared.drive, 'devB', [draft('d1')]);

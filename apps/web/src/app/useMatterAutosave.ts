@@ -55,6 +55,7 @@ import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
+import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import { planRefusedSave } from './autosavePlan';
 import { STOP_WAITING_AFTER_MS } from './useDrafting';
 
@@ -119,6 +120,11 @@ const versionsShown = new Map<string, DraftRecord['meta']['versions']>();
 export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] | undefined => versionsShown.get(draftId);
 
 let answerLineSeq = 0;
+
+/** A new petition carries its roman grounds rule beside the body until typed words let it move into the body. */
+const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
+  meta.groundsNumbering === 'roman' && matter.groundsNumbering !== 'roman' && bodyHasTypedWords(matter)
+    ? { ...matter, groundsNumbering: 'roman' } : matter;
 
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
@@ -329,7 +335,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
-  const [matter, setMatterState] = useState<MatterBodyV1>(() => (opened.ok ? opened.matter : emptyMatter()));
+  const [matter, setMatterState] = useState<MatterBodyV1>(() =>
+    (opened.ok ? withStoredGroundsRule(opened.matter, initial.meta) : emptyMatter()));
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
@@ -414,6 +421,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     baseRef.current = record;
     noteShown(record);
     const next = matterOf(record.body);
+    const next = withStoredGroundsRule(matterOf(record.body), record.meta);
     matterRef.current = next;
     setMatter(next);
     // The fields the app patches beside the body belong to this editor's own saves. A record taken up from another
@@ -431,8 +439,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const takeOther = useCallback((record: DraftRecord): void => {
     const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions, ...rest }:
       Record<string, unknown>) => rest;
-    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))
-      || !onlyDrafted(matterRef.current, matterOf(record.body))) lineRef.current = `${lineRef.current}+`;
+    const stored = withStoredGroundsRule(matterOf(record.body), record.meta);
+    if (!sameBody(words(bodyOf(stored)), words(bodyOf(matterRef.current)))
+      || !onlyDrafted(matterRef.current, stored)) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
   }, [adopt]);
 
@@ -811,9 +820,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (unreadableRef.current) return;
     droppedRef.current = false;
     lostReportedRef.current = false;
-    matterRef.current = next;
+    const ruled = withStoredGroundsRule(next, baseRef.current.meta);
+    matterRef.current = ruled;
     genRef.current += 1;
-    setMatter(next);
+    setMatter(ruled);
     pendingRef.current = true;
     setPending(true);
     schedule();
@@ -993,7 +1003,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const body = bodyOf(change(matterOf(copy.body)));
+        const body = bodyOf(withStoredGroundsRule(change(matterOf(copy.body)), copy.meta));
         if (sameBody(body, copy.body)) return 'copy';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
