@@ -102,8 +102,8 @@ const BASE_WORDS: UiCatalogue = {
   'settings.my_details': { en: 'My details', hi: 'मेरे विवरण' },
   // translator: check
   'settings.my_details.note': {
-    en: 'Your own name, enrolment number, place, usual court and bench. Kept in this browser; when a draft is made from them they are saved and synced with that draft, under your account only.',
-    hi: 'आपका अपना नाम, नामांकन संख्या, स्थान, सामान्य न्यायालय और सामान्य पीठ। ये इसी ब्राउज़र में रखे जाते हैं; इनसे बना मसौदा इन्हें अपने साथ सहेजता और सिंक करता है, केवल आपके खाते के अंतर्गत।',
+    en: 'Your own name, enrolment number, address for service, place, phone, usual court and bench. Address for service and phone are kept here but are not yet used in papers. Kept in this browser; when a draft is made from them they are saved and synced with that draft, under your account only.',
+    hi: 'आपका अपना नाम, नामांकन संख्या, तामील का पता, स्थान, फ़ोन, सामान्य न्यायालय और सामान्य पीठ। तामील का पता और फ़ोन यहाँ रखे जाते हैं, पर अभी मसौदों में उपयोग नहीं होते। ये इसी ब्राउज़र में रखे जाते हैं; इनसे बना मसौदा इन्हें अपने साथ सहेजता और सिंक करता है, केवल आपके खाते के अंतर्गत।',
   },
   // translator: check
   'settings.my_details.name': { en: "Advocate's name", hi: 'अधिवक्ता का नाम' },

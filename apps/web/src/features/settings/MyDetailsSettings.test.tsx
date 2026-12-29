@@ -36,14 +36,16 @@ describe('My details', () => {
     expect(translate('hi', 'settings.my_details.note')).not.toContain('कभी नहीं भेजा');
   });
 
-  it('does not promise address or phone, which no draft or paper takes from My details', () => {
+  it('says address and phone are kept but not yet used in papers', () => {
     render(<MyDetailsSettings t={t} accountKey="sub-a" />);
     const note = screen.getByText(/Kept in this browser/).textContent ?? '';
-    expect(note).not.toMatch(/address/i);
-    expect(note).not.toMatch(/phone/i);
+    expect(note).toMatch(/address/i);
+    expect(note).toMatch(/phone/i);
+    expect(note).toMatch(/not yet used in papers/i);
     const hindi = translate('hi', 'settings.my_details.note') as string;
-    expect(hindi).not.toContain('तामील का पता');
-    expect(hindi).not.toContain('फ़ोन');
+    expect(hindi).toContain('तामील का पता');
+    expect(hindi).toContain('फ़ोन');
+    expect(hindi).toContain('मसौदों में उपयोग नहीं');
   });
 
   it('stores nothing when every field is blank, and forgets one account on clear', () => {
