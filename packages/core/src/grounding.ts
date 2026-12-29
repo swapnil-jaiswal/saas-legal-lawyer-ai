@@ -798,8 +798,10 @@ const placeholderSpans = (text: string): { start: number; end: number }[] => {
 const insidePlaceholder = (spans: readonly { start: number; end: number }[], start: number, end: number): boolean =>
   spans.some((span) => start >= span.start && end <= span.end)
 
-// Nothing but punctuation and space between two sums: the bracket a pleading puts its sum in words into.
-const onlyPunctuation = (gap: string): boolean => /^[^\p{L}\p{N}]*$/u.test(gap)
+// Nothing but punctuation and space between two sums: the bracket a pleading puts its sum in words into. The closing
+// words 'only' and 'मात्र' stand there too — '1,00,000/- only (Rupees One Lakh only)' is one sum named twice, not two.
+const onlyPunctuation = (gap: string): boolean =>
+  /^(?:[^\p{L}\p{N}]|(?:only|मात्र)(?![\p{L}\p{N}]))*$/iu.test(gap)
 
 // Every figure the text states, with the class that decides what may be done about it, in one pass over its tokens. A
 // sum in digits with a money mark at it is class A, and the mark is part of the span, so the figure is quoted back as
