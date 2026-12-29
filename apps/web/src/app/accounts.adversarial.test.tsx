@@ -645,7 +645,7 @@ describe("the workspace keeps each account's work to that account", () => {
 
     await openDraftOf(undefined, 'Invented A bail plea');
     await userEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     await waitFor(() => expect(tab.wire.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(1));
@@ -789,7 +789,7 @@ const sendSection = async (): Promise<void> => {
   // The body, not only the tab strip: the strip is drawn while the record is still being read, and the body replaces it.
   await screen.findByLabelText('Bare facts');
   await userEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-  fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+  fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
   await screen.findByRole('region', { name: 'What will be sent' });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
 };
@@ -806,7 +806,7 @@ describe('the token of one account is never spent on another', () => {
 
     await screen.findByLabelText('Bare facts');
     await userEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     // B is signed in now, and this workspace's preview is still on screen.
     token = sessionOf(subB).idToken;

@@ -387,7 +387,7 @@ describe('New paper from this case: wiring', () => {
     // The new draft opens; go to its Draft tab and draft its first section through the real preview and send.
     fireEvent.click(await screen.findByRole('tab', { name: 'Draft' }));
     await settle(20);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     await vi.waitFor(() => expect(fetch.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(1), { timeout: 5000 });

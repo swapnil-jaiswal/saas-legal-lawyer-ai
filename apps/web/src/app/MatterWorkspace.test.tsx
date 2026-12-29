@@ -674,7 +674,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     // The Authorities tab was never opened, so this session holds no text for the marked passage.
     expect(panel.textContent).toContain('1 marked passage is not included because it has not been read in this session');
@@ -698,7 +698,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
       await new Promise((r) => setTimeout(r, 20));
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     expect(panel.textContent).toContain('The facts are being read out of the order');
     expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
@@ -1463,7 +1463,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     mount({ store, fetchImpl: f.impl });
     await openSections();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     expect(shown.length).toBeGreaterThan(0);
@@ -1484,7 +1484,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     const f = sectionFetch();
     mount({ store, fetchImpl: f.impl });
     await openSections();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1499,7 +1499,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     const f = sectionFetch();
     mount({ store, fetchImpl: f.impl });
     await openSections();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
 
     await act(async () => {
@@ -1888,9 +1888,9 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     await openTab('Draft');
     const factsCard = screen.getByRole('region', { name: 'Facts' });
     expect(factsCard.textContent).toContain('Confirm at least one fact in the Brief step Check facts and dates first.');
-    expect(within(factsCard).getByRole('button', { name: 'Draft this section' })).toBeDisabled();
+    expect(within(factsCard).getByRole('button', { name: /^Draft this section / })).toBeDisabled();
     await act(async () => {
-      fireEvent.click(within(factsCard).getByRole('button', { name: 'Check the facts' }));
+      fireEvent.click(within(factsCard).getByRole('button', { name: /^Check the facts / }));
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
@@ -1904,9 +1904,9 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
     const verification = screen.getByRole('region', { name: 'Verification' });
-    expect(within(verification).getByRole('button', { name: 'Draft this section' })).not.toBeDisabled();
+    expect(within(verification).getByRole('button', { name: /^Draft this section / })).not.toBeDisabled();
     await act(async () => {
-      fireEvent.click(within(verification).getByRole('button', { name: 'Draft this section' }));
+      fireEvent.click(within(verification).getByRole('button', { name: /^Draft this section / }));
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.getByRole('region', { name: 'What will be sent' })).toBeTruthy();
@@ -1920,7 +1920,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1945,7 +1945,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1962,7 +1962,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -1981,7 +1981,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -2003,7 +2003,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -2024,7 +2024,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     mount({ store, fetchImpl: f.impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await openTab('Draft');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));

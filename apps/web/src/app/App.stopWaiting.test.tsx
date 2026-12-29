@@ -80,7 +80,7 @@ const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false, in
   await press(screen.getByRole('tab', { name: 'Draft' }));
   await press(button('Edit sections'));
   const grounds = within(screen.getByRole('region', { name: 'Grounds' }));
-  if (instruction === null) await press(grounds.getByRole('button', { name: 'Draft this section' }));
+  if (instruction === null) await press(grounds.getByRole('button', { name: /^Draft this section / }));
   else {
     fireEvent.change(grounds.getByRole('textbox'), { target: { value: instruction } });
     await press(grounds.getByRole('button', { name: translate('en', 'polish_paper.redraft') }));
@@ -161,7 +161,7 @@ describe('Stop waiting for a section whose answer never comes', () => {
     expect(notice.textContent).toContain(translate('en', 'relay_fault.shared.timeout.happened'));
     expect(document.activeElement?.contains(notice)).toBe(true);
     expect((grounds().getByRole('textbox') as HTMLTextAreaElement).value).toBe('Shorter, please.');
-    expect((grounds().getByRole('button', { name: 'Draft this section' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((grounds().getByRole('button', { name: /^Draft this section / }) as HTMLButtonElement).disabled).toBe(false);
     await answer();
     expect(texts(rows, 'd1')).toBe(before);
     expect(screen.getByRole('alert').textContent).toContain(translate('en', 'relay_fault.model.counted.unknown'));

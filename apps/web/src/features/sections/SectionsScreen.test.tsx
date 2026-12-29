@@ -123,19 +123,19 @@ describe('SectionsScreen', () => {
 
   it('code-built sections have no Draft this section', () => {
     setup();
-    expect(within(region('Cause title')).queryByRole('button', { name: 'Draft this section' })).not.toBeInTheDocument();
-    expect(within(region('List of dates')).queryByRole('button', { name: 'Draft this section' })).not.toBeInTheDocument();
+    expect(within(region('Cause title')).queryByRole('button', { name: /^Draft this section / })).not.toBeInTheDocument();
+    expect(within(region('List of dates')).queryByRole('button', { name: /^Draft this section / })).not.toBeInTheDocument();
   });
 
   it('Draft this section on a model section calls onGenerate with its id', async () => {
     const p = setup();
-    await userEvent.click(within(region('Grounds')).getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(within(region('Grounds')).getByRole('button', { name: /^Draft this section / }));
     expect(p.onGenerate).toHaveBeenCalledWith('grounds');
   });
 
   it('Draft this section is disabled while that section is busy', () => {
     setup({ busy: 'synopsis' });
-    expect(within(region('Synopsis')).getByRole('button', { name: 'Draft this section' })).toBeDisabled();
+    expect(within(region('Synopsis')).getByRole('button', { name: /^Draft this section / })).toBeDisabled();
   });
 
   it('shows the error', () => {

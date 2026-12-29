@@ -87,7 +87,7 @@ describe('the oldest version, chosen again and edited by hand', () => {
     await press(card().getByRole('button', { name: 'Edit' }));
     fireEvent.change(card().getByRole('textbox', { name: 'Paragraph text' }), { target: { value: MINE } });
     await press(card().getByRole('button', { name: 'Save' }));
-    await press(card().getByRole('button', { name: 'Draft this section' }));
+    await press(card().getByRole('button', { name: /^Draft this section / }));
     await press(screen.getByRole('button', { name: 'Go ahead' }));
     await press(screen.getByRole('button', { name: 'Confirm and send' }));
     await wait(1200);
