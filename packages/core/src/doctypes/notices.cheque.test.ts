@@ -13,6 +13,7 @@ const notice = (docAnswers: Record<string, string | boolean>): MatterBodyV1 => (
   ...emptyMatter(),
   docTypeId: 'notice_ni_138',
   docAnswers,
+  dateValues: { cheque_date: '2031-01-01', return_memo_date: '2031-01-02', notice_date: '2031-01-03' },
   interview: [{ key: 'filed_under', answer: 'Section 138 of the Negotiable Instruments Act',
     notApplicable: false, answeredAt: '2031-01-01T00:00:00.000Z' }],
   sections: {
