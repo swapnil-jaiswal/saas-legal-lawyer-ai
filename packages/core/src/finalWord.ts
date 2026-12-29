@@ -741,6 +741,11 @@ const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|here
 const REPLY_TO = /\b(?:reply|response|answer)\s+to\s+(?:the\s+(?:contents?|averments?|allegations?)\s+(?:of|in)\s+)?(?:the\s+)?$/iu
 const CONTENTS_OF = /\b(?:(?:contents?|averments?|allegations?|facts?)\s+(?:(?:made|contained|set\s+out|stated|mentioned|given|alleged|averred)\s+)?(?:of|in)|what\s+(?:is|are)\s+(?:stated|said|alleged|averred|mentioned)\s+in)\s+(?:the\s+)?$/iu
 const DENIED = /^\s*(?:is|are)\s+(?:\S+\s+){0,3}?(?:denied|admitted|disputed|wrong|false|incorrect)\b/iu
+// A bare denial that ends the sentence: "Para 12 is denied." It answers the other side's paper, with no more words.
+const bareDenial = (after: string): boolean => {
+  const hit = DENIED.exec(after)
+  return hit !== null && /^[\s.,;:!?]*$/.test(after.slice(hit[0].length))
+}
 const DENIED_HI = /^\s*के\s+(?:\S+\s+){0,2}?(?:कथन|कथनों|तथ्य|अभिकथन)\s+(?:\S+\s+){0,3}?(?:असत्य|अस्वीकार|स्वीकार|गलत|ग़लत|इनकार|इंकार)(?![\p{L}\p{M}])/u
 const POINTS_HERE = /\b(?:hereinabove|hereinbefore|hereof|herein|supra|above|aforesaid|aforementioned|preceding|foregoing)\b|(?:पूर्व|उपरोक्त|उपर्युक्त|ऊपर)(?![\p{L}\p{M}])/iu
 const isAnswered = (safe: string, at: number, end: number, draftKind: string | null): boolean => {
@@ -748,7 +753,12 @@ const isAnswered = (safe: string, at: number, end: number, draftKind: string | n
   const before = safe.slice(Math.max(0, at - 70), at)
   const after = safe.slice(end).replace(/^\s*\([\p{L}\p{M}]{1,2}\)/u, '')
   if (/^\s+of\s/iu.test(after) || POINTS_HERE.test(after.slice(0, 30)) || POINTS_HERE.test(before.slice(-20))) return false
-  return REPLY_TO.test(before) || (CONTENTS_OF.test(before) && DENIED.test(after)) || DENIED_HI.test(after)
+  // A bare denial names the other paper only when no paper is named before the reference: "the reply at para 99"
+  // is the reply's own paragraph even in a reply.
+  const paperBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before) || ADJACENT_BEFORE.test(before)
+    || BEFORE_PAPER_EN.test(before) || BEFORE_JUDGMENT.test(before)
+  return REPLY_TO.test(before) || (CONTENTS_OF.test(before) && DENIED.test(after)) || (bareDenial(after) && !paperBefore)
+    || DENIED_HI.test(after)
 }
 // The key of a Hindi paper named before the reference, or null when it is this paper's own kind.
 const hiBeforeOther = (before: string, draftKind: string | null): string | null => {
