@@ -91,11 +91,11 @@ describe('readingEstimateRooms', () => {
       { limit: 4_000_000, used: 0 },
       { limit: 3_000_000, used: 0 },
     ])
-    // A window still running with autoRenew on still counts its spend.
+    // A window still running with autoRenew on renews on the next claim, so the room is the fresh full allowance.
     const running = new Map(autoPlan)
     running.set('period:' + ACC, period({ enforced: true, settledMicroUsd: 1_000_000 }))
     expect(readingEstimateRooms(running, ACC, limitsOf('on'), NOW)).toEqual([
-      { limit: 10_000_000, used: 1_000_000 },
+      { limit: 10_000_000, used: 0 },
       { limit: 4_000_000, used: 0 },
       { limit: 3_000_000, used: 0 },
     ])

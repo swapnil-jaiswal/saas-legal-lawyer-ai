@@ -329,6 +329,12 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [moreBusyEmail, setMoreBusyEmail] = useState<string | null>(null);
   const [moreGone, setMoreGone] = useState(false);
   const moreSeq = useRef(0);
+  // A renewal error is newer than any list read already on its way: bump the list sequence so a slow answer
+  // cannot clear it (its setMoreError(null) is behind the seq check).
+  const setMoreFailure = useCallback((msg: string): void => {
+    moreSeq.current += 1;
+    setMoreError(msg);
+  }, []);
   // After the last request is renewed or declined, the section disappears: focus goes to this status line, never
   // back to the page top.
   const [moreCleared, setMoreCleared] = useState(false);
@@ -402,7 +408,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       // read again and shown; only when the spend read answered is the old one let go and the check text shown.
       // The next press is then a new renewal made with that in view.
       if (earlier.inFlight) {
-        setMoreError(PENDING_CHANGE_TEXT);
+        setMoreFailure(PENDING_CHANGE_TEXT);
         throw new Error(PENDING_CHANGE_TEXT);
       }
       const readAgain = await loadMore();
@@ -411,7 +417,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
         pending.settle(earlier.key);
       }
       const msg = readAgain ? RENEWAL_CHECK_TEXT : PENDING_CHANGE_TEXT;
-      setMoreError(msg);
+      setMoreFailure(msg);
       throw new Error(msg);
     }
     // The number of the allowance shown: a repeat keeps the number of its first try. With no number known (the
@@ -423,7 +429,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       } else if (moreSpendKnownRef.current) {
         seenN = moreSeenNRef.current.get(email) ?? 0;
       } else {
-        setMoreError(FIGURES_FIRST_TEXT);
+        setMoreFailure(FIGURES_FIRST_TEXT);
         throw new Error(FIGURES_FIRST_TEXT);
       }
     }
@@ -434,7 +440,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       const fresh = newId();
       if (fresh === null) {
         const msg = 'This browser cannot generate a safe request id. Use a current browser and try again.';
-        setMoreError(msg);
+        setMoreFailure(msg);
         throw new Error(msg);
       }
       id = fresh;
@@ -474,7 +480,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (answer.kind === 'gone') {
       settled();
       // The part stays for this opening with the true words; a later read of the list hides it.
-      setMoreError(GONE_ACT_TEXT);
+      setMoreFailure(GONE_ACT_TEXT);
       throw new Error(GONE_ACT_TEXT);
     }
     const keep = answer.kind === 'network'
@@ -493,9 +499,9 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       : renewalUnknown ? translate('en', 'admin.renew.list_unknown')
         : answer.kind === 'refused' ? codeMessage(answer.code, answer.status)
           : 'Could not reach the relay. Try again.';
-    setMoreError(msg);
+    setMoreFailure(msg);
     throw new Error(msg);
-  }, [laterClient, load, loadMore, pending]);
+  }, [laterClient, load, loadMore, pending, setMoreFailure]);
 
   const moreRenew = useCallback((email: string): Promise<void> => moreAct('renew', email), [moreAct]);
   const moreDecline = useCallback((email: string): Promise<void> => moreAct('decline', email), [moreAct]);

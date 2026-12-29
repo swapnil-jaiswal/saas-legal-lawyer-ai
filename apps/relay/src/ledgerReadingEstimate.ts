@@ -80,7 +80,9 @@ export function readingEstimateRooms(values: ReadonlyMap<string, unknown>, accou
   // room entry to weigh. An unenforced or auto-renewed window becomes a fresh period at the next claim, so its
   // room is the in-force plan's full allowance.
   if (plan.microUsd > 0 && period !== null && period.endedMs === null) {
-    const spent = inForcePeriod === null ? 0 : inForcePeriod.reservedMicroUsd + inForcePeriod.settledMicroUsd
+    const spent = inForcePeriod === null || plan.autoRenew
+      ? 0
+      : inForcePeriod.reservedMicroUsd + inForcePeriod.settledMicroUsd
     rooms.push({ limit: plan.microUsd, used: spent })
   }
   if (plan.perDayMicroUsd > 0) {
