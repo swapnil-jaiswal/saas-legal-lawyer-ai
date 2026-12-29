@@ -64,6 +64,11 @@ export const factsWords: UiCatalogue = {
   'facts.counter_affidavit_document': {
     en: 'Counter affidavit you are answering (optional)',
     hi: 'जिस प्रति शपथपत्र का उत्तर दिया जा रहा है (वैकल्पिक)' },
+  'facts.paste_intro_petition': {
+    en: 'Paste the petition the counter affidavit answers and the bare facts as you have them. The interview follows.',
+    hi: 'जिस याचिका का प्रति शपथपत्र उत्तर है, उसे और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे।' },
+  'facts.petition_answered': { en: 'Petition answered (optional)', hi: 'जिस याचिका का उत्तर है (वैकल्पिक)' },
+  'facts.upload_petition': { en: 'Upload the petition', hi: 'याचिका अपलोड करें' },
   'facts.notice_document': { en: 'Order or document (optional)', hi: 'आदेश या दस्तावेज़ (वैकल्पिक)' },
   'facts.upload_document': { en: 'Upload the document', hi: 'दस्तावेज़ अपलोड करें' },
   'facts.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },

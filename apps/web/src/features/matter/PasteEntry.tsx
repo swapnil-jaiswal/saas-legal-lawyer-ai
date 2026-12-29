@@ -73,11 +73,14 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   const notice = paper !== undefined && definitionFor(paper)?.family === 'notice';
   const reply = paper === 'replication' || paper === 'rejoinder';
   const counterReply = paper === 'writ_rejoinder_affidavit';
+  const counterPetition = paper === 'counter_affidavit';
   const orderLabel = notice ? 'facts.notice_document'
     : counterReply ? 'facts.counter_affidavit_document'
+    : counterPetition ? 'facts.petition_answered'
     : reply ? 'facts.reply_document' : 'facts.impugned_order';
   const intro = notice ? 'facts.paste_intro_notice'
     : counterReply ? 'facts.paste_intro_counter_affidavit'
+    : counterPetition ? 'facts.paste_intro_petition'
     : reply ? 'facts.paste_intro_reply' : 'facts.paste_intro';
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
@@ -132,7 +135,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
     <div className="card entry-flush-phone" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="copy" size={18} />
-        {t('stagesix_entry.heading')}
+        {t(reply || counterPetition ? 'stagesix_entry.heading_reply' : 'stagesix_entry.heading')}
       </h2>
       <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(intro)}</p>
 
@@ -160,7 +163,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
             <button type="button" className="btn-quiet" style={linkButtonStyle} aria-expanded={uploadOpen}
               aria-controls={uploadId} onClick={uploadPress}>
               <Icon name="upload" size={16} />
-              {t(notice ? 'facts.upload_document' : 'polish_entry.upload_order')}
+              {t(notice ? 'facts.upload_document' : counterPetition ? 'facts.upload_petition' : 'polish_entry.upload_order')}
             </button>
           )}
         </div>
