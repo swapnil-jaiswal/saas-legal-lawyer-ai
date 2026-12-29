@@ -214,5 +214,6 @@ describe('the final Word check in the tools panel', () => {
     release();
     await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No changed citation/), { timeout: 10_000 });
     expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+    expect(reads.count).toBe(2);
   });
 });
