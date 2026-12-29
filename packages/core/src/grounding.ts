@@ -538,11 +538,25 @@ const writtenFullDate = (day: number, month: number, year: number, like: string)
 }
 
 const YEARS_STANDING_ALONE = /(?<![\d./-])(\d{4})(?![\d./-])/gu
+// A year is plausible between these, as cheque/rules.ts holds, and stands in a date context only when a word that
+// introduces a year comes right before it. 'and 5000 posts', 'and 2031 posts' and 'In 5000' state no year.
+const FIRST_PLAUSIBLE_YEAR = 1900
+const LAST_PLAUSIBLE_YEAR = 2200
+const YEAR_INTRODUCING = new Set(['in', 'year', 'years', 'dated', 'date', 'since', 'during', 'by', 'from', 'to',
+  'till', 'until', 'before', 'after', 'of', 'on', 'around', 'early', 'late',
+  'वर्ष', 'साल', 'सन्', 'सन', 'ईस्वी', 'दिनांक', 'तारीख'])
+const introducesYear = (before: string): boolean => {
+  const word = /([\p{L}\p{M}.]+)\s*$/u.exec(before)?.[1]?.toLowerCase().replace(/\.$/, '') ?? ''
+  return YEAR_INTRODUCING.has(word)
+}
 const yearsStatedIn = (text: string): number[] => {
   const years = new Set<number>()
-  for (const match of plainForReading(text).matchAll(YEARS_STANDING_ALONE)) {
+  const plain = plainForReading(text)
+  for (const match of plain.matchAll(YEARS_STANDING_ALONE)) {
     const year = Number(match[1])
-    if (year >= 1000 && year <= 9999) years.add(year)
+    if (year < FIRST_PLAUSIBLE_YEAR || year > LAST_PLAUSIBLE_YEAR) continue
+    if (!introducesYear(plain.slice(0, match.index))) continue
+    years.add(year)
   }
   return [...years]
 }
