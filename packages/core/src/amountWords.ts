@@ -45,7 +45,7 @@ const readAmountWords = (text: string, start: number): AmountTerm | null => {
   let saw = false
   let hasMultiplier = false
   while (index < text.length) {
-    const word = /^[a-z\p{L}]+(?:[-–][a-z\p{L}]+)*/iu.exec(text.slice(index))
+    const word = /^[a-z\p{L}\p{M}]+(?:[-–][a-z\p{L}\p{M}]+)*/iu.exec(text.slice(index))
     if (word === null) break
     let valid = true
     for (const part of word[0].split(/[-–]/)) {
@@ -110,7 +110,7 @@ const readAmountTerm = (text: string, start: number): AmountTerm | null => {
     if (suffix !== null) after += suffix[0].length
     let next = after
     while (next < text.length && /\s/.test(text.charAt(next))) next++
-    const word = /^[a-z\p{L}]+/iu.exec(text.slice(next))
+    const word = /^[a-z\p{L}\p{M}]+/iu.exec(text.slice(next))
     const multiplier = word === null ? undefined : AMOUNT_MULTIPLIERS[word[0].toLowerCase()]
     if (word !== null && multiplier !== undefined) {
       value *= multiplier
@@ -131,6 +131,7 @@ export const readAmount = (raw: unknown): AmountRead => {
   let total = parsed.value
   let index = parsed.end
   let complete = true
+  let previousMultiplier = parsed.hasMultiplier
   while (index < text.length) {
     let next = index
     while (next < text.length && /\s/.test(text.charAt(next))) next++
@@ -143,8 +144,12 @@ export const readAmount = (raw: unknown): AmountRead => {
       if (connector) complete = false
       break
     }
-    if (!connector && !term.hasMultiplier) break
+    if (!connector && !term.hasMultiplier) {
+      if (previousMultiplier) complete = false
+      break
+    }
     total += term.value
+    previousMultiplier = term.hasMultiplier
     index = term.end
   }
   return complete ? { value: total, complete: true } : { value: null, complete: false }

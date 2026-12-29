@@ -4,6 +4,7 @@ import { exportGate } from './exportGate'
 import { UI_CATALOGUE } from './i18n'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { emptyMatter } from './matterOps'
+import { readAmount } from './amountWords'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
 
@@ -61,8 +62,22 @@ describe('section 138 amount reading', () => {
     expect(itemFor('1 crore 20 lakh', '1 crore')?.status).toBe('warn')
   })
 
-  it('warns instead of passing for a Hindi number word amount', () => {
-    expect(itemFor('पाँच लाख', '6,00,000')?.status).toBe('warn')
+  it('reads Hindi number words and warns when the typed amounts differ', () => {
+    expect(readAmount('पाँच लाख')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('पचास हज़ार')).toEqual({ value: 50000, complete: true })
+    const differing = itemFor('पाँच लाख', '6,00,000')
+    expect(differing?.status).toBe('warn')
+    expect(differing?.detail).toEqual(['Cheque amount: पाँच लाख', 'Amount demanded: 6,00,000'])
+    expect(itemFor('पाँच लाख', '5,00,000')?.status).toBe('pass')
+  })
+
+  it('gives the soft note when a bare number trails a multiplier', () => {
+    for (const cheque of ['5 lakh 50', '1 crore 20', '5 lakh fifty']) {
+      const item = itemFor(cheque, cheque === '1 crore 20' ? '1,00,00,000' : '5,00,000')
+      expect(item?.status, cheque).toBe('warn')
+      expect(item?.detail, cheque).toEqual([SAME_NOTE])
+    }
+    expect(readAmount('1,25,000 15 days')).toEqual({ value: 125000, complete: true })
   })
 
   it('shows one same-amount note when any part of either amount was not read', () => {
