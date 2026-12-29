@@ -5,6 +5,8 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
 import { DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import type { CourtTemplateId } from '@arzi/core/templateData';
+import { definitionFor } from '@arzi/core/buildDocument';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
@@ -107,6 +109,15 @@ const choiceFor = (docType: DocTypeId | undefined, offered: readonly string[]): 
   if (docType === 'petition' && offered.includes('petition')) return 'petition';
   if (docType === 'stay' && offered.includes('stay')) return 'stay';
   return 'other';
+};
+
+// A paper shows the court choice when the High Court template changes its printed text: its cause title or stay
+// title comes from the template. A notice has no court line and a paper with its own cause-title questions prints
+// the answers it was given, so the choice is hidden there.
+const courtChangesPaper = (definition: DocTypeDefinition): boolean => {
+  if (definition.causeTitleQuestions !== undefined) return false;
+  return definition.layout.some((slot) => slot.kind === 'part'
+    && (slot.part === 'cause_title' || slot.part === 'stay_title'));
 };
 
 // The controls a modal panel keeps Tab inside.
@@ -263,9 +274,11 @@ export const NewDraftForm = ({
   // advocate picks one it is the saved drafting language, so a Hindi default is never silently overridden.
   const [ownLanguage, setOwnLanguage] = useState<'en' | 'hi' | null>(null);
   const draftLanguage = ownLanguage ?? defaultDraftLanguage;
-  // The court template of a writ petition, Lucknow Bench to begin with. Stay and other documents keep no court choice.
+  // The court template of a paper whose printed text depends on it, Lucknow Bench to begin with; a notice and a
+  // paper with its own court answers keep no court choice.
   const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(defaultCourt ?? DEFAULT_COURT_TEMPLATE_ID);
-  const showCourt = docType === undefined || docType === 'petition';
+  const chosenDefinition = docType === undefined ? null : definitionFor(docType);
+  const showCourt = docType === undefined || (chosenDefinition !== null && courtChangesPaper(chosenDefinition));
   // F1: the ticks and roles of the tick list. A change of paper type starts them again and keeps the typed title.
   // Each party starts on the role shown in its row: a stored role that was never chosen starts as "Role not chosen",
   // so carryChoiceReady can refuse to go on while a ticked party is left there.
@@ -315,9 +328,11 @@ export const NewDraftForm = ({
   const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
   const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;
   // No radio can stand for a set's own size, so none is shown as chosen until the advocate picks one.
-  // The court chosen sets the paper the draft starts on: Delhi High Court prints on A4, the Lucknow default on legal.
-  const courtPaper = (showCourt ? COURT_TEMPLATES.find((tpl) => tpl.id === courtTemplate)?.defaultPaperSize : undefined)
-    ?? defaultPaperSize;
+  // The court chosen sets the paper the draft starts on: Delhi High Court prints on A4, the Lucknow default on the
+  // given default paper.
+  const courtPaper = (showCourt && courtTemplate !== DEFAULT_COURT_TEMPLATE_ID
+    ? COURT_TEMPLATES.find((tpl) => tpl.id === courtTemplate)?.defaultPaperSize
+    : undefined) ?? defaultPaperSize;
   const shownPaper: PaperSize | null = ownPaper ?? setNamed ?? (setOwnSize === null ? courtPaper : null);
   // What the draft is made on: the pick, else the set's named paper, else the standard paper (a set's own size is
   // carried by the copy of the set itself, so the draft's meta keeps the paper it was handed).
