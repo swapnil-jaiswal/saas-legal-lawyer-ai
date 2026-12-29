@@ -78,7 +78,7 @@ import type {
 } from '../contract';
 import { NO_PERMISSIONS, envelope, permissionsOf, readEnvelope } from '../authorities/docPermissions';
 import type { DocPermissions } from '../authorities/docPermissions';
-import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
+import { heldTextReader, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
 import { HELD_SUPPORT_REASON, NAMES_FIRST_REASON } from '../authorities/runChecks';
 import { IK_QUERY_TOO_LONG } from '../drafting/outgoing';
@@ -447,8 +447,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [matter.authorities]);
 
   const map = useMemo(() => core.buildMaskMapFromParties(matter.parties), [core, matter.parties]);
-  const holdOfText = useCallback((text: string): HeldText | null => heldTextOf(text, map, matter.parties),
-    [map, matter.parties]);
+  const holdOfText = useMemo(() => heldTextReader(map, matter.parties), [map, matter.parties]);
 
   const byId = useCallback((authorityId: string): AuthorityEntry | undefined =>
     entries.find((entry) => entry.authority.id === authorityId), [entries]);
