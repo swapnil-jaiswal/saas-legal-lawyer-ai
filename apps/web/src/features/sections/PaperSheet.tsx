@@ -21,6 +21,7 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1, IndexColumnKey } from '@arzi/core/courtFormat';
@@ -672,7 +673,7 @@ export function PaperSheet({
                         <Icon name="triangle-alert" size={18} />
                         {t('sections.stale')}
                       </span>{' '}
-                      {draft.staleBecause?.startsWith('answered question ') ? null : <span>{draft.staleBecause === 'a fact changed' ? t('sections.stale_fact') : draft.staleBecause}</span>}
+                      {draft.staleBecause?.startsWith('answered question ') ? null : <span>{draft.staleBecause === 'a fact changed' ? t('sections.stale_fact') : draft.staleBecause === CASE_STALE_REASON ? t('sections.stale_words_changed') : draft.staleBecause}</span>}
                     </p>
                   ) : null}
                   {draft?.status === 'approved' ? (

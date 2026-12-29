@@ -1,6 +1,8 @@
 // The paper sheet and the view switch read in Hindi: nothing English is left but the data and the word "Word".
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { PaperSheet, DraftViewSwitch } from './PaperSheet';
@@ -106,5 +108,17 @@ describe('DraftViewSwitch in Hindi', () => {
     fireEvent.click(editing);
     expect(onView).toHaveBeenCalledWith('cards');
     expect(englishLeft(document.body, [])).toEqual([]);
+  });
+});
+
+describe('the reason a section rests on words changed in the case register on the paper sheet', () => {
+  it('reads the reason in Hindi on the Hindi screen, and keeps the record English', () => {
+    const stale: SectionDraft = { ...grounds, status: 'stale', staleBecause: CASE_STALE_REASON };
+    setup({ sections: { grounds: stale, synopsis }, onApprove: vi.fn() });
+    const region = screen.getByRole('region', { name: 'आधार' });
+    expect(within(region).getByText(UI_CATALOGUE['sections.stale_words_changed']?.hi ?? '')).toBeInTheDocument();
+    expect(within(region).queryByText(CASE_STALE_REASON)).not.toBeInTheDocument();
+    expect(stale.staleBecause).toBe(CASE_STALE_REASON);
+    expect(UI_CATALOGUE['sections.stale_words_changed']?.en).toBe(CASE_STALE_REASON);
   });
 });

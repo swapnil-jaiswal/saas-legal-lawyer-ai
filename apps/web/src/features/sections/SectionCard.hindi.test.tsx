@@ -3,8 +3,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SectionsScreen } from './SectionsScreen';
 
@@ -158,5 +160,16 @@ describe('SectionCard in Hindi: the one next step', () => {
     expect(card(CAUSE_TITLE).getByText(FILLED_HI)).toBeInTheDocument();
     expect(card(CAUSE_TITLE).queryByText('अभी कोई मसौदा नहीं')).not.toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
+  });
+});
+
+describe('the reason a section rests on words changed in the case register', () => {
+  it('reads the reason in Hindi on the Hindi screen, and keeps the record English', () => {
+    const stale: SectionDraft = { ...grounds, status: 'stale', staleBecause: CASE_STALE_REASON };
+    renderHindi(<SectionsScreen {...props({ sections: { grounds: stale, affidavit } })} />);
+    expect(card(GROUNDS).getByText(UI_CATALOGUE['sections.stale_words_changed']?.hi ?? '')).toBeInTheDocument();
+    expect(card(GROUNDS).queryByText(CASE_STALE_REASON)).not.toBeInTheDocument();
+    expect(stale.staleBecause).toBe(CASE_STALE_REASON);
+    expect(UI_CATALOGUE['sections.stale_words_changed']?.en).toBe(CASE_STALE_REASON);
   });
 });
