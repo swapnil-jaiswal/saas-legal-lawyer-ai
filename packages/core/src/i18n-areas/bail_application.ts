@@ -134,4 +134,9 @@ export const bailApplicationWords: UiCatalogue = {
     en: 'Who swears the affidavit, and how is this person related to the applicant?',
     hi: 'शपथपत्र कौन देता है, और इस व्यक्ति का आवेदक से क्या संबंध है? (Who swears the affidavit, and how is this person related to the applicant?)',
   },
+  // translator: check
+  'doctype.guidance.criminal_application.affidavit_by': {
+    en: 'If the applicant is in custody, the affidavit is sworn by an authorised representative.',
+    hi: 'यदि आवेदक हिरासत में है, तो शपथपत्र अधिकृत प्रतिनिधि द्वारा दिया जाता है (If the applicant is in custody, the affidavit is sworn by an authorised representative.)',
+  },
 }
