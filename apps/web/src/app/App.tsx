@@ -2408,11 +2408,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (deleteAsking) keepButtonRef.current?.focus();
   }, [deleteAsking]);
 
-  // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked.
-  // The question sits inside the "Draft actions" menu, so its Escape is heard in the capture phase and goes no
-  // further: the menu stays open (the menu's own Escape would close it and take the focus off the question) and the
-  // press that asked, now back in the menu, takes the focus again. It acts only while the focus is inside the
-  // question: an Escape pressed anywhere else on the page is left to that place.
+  // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked,
+  // inside the still-open "Draft actions" panel. It stops there: the panel's own Escape would close it and take the
+  // focus off the question, so a second Escape closes the panel from "Delete this draft" and puts the focus on More.
+  // It acts only while the focus is inside the question: an Escape pressed anywhere else on the page is left to that
+  // place.
   useEffect(() => {
     if (!deleteAsking) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -2651,7 +2651,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const opener = newPaperOpenerRef.current;
     if (opener !== null && opener.isConnected) opener.focus();
     if (opener !== null && document.activeElement === opener) return;
-    draftPageRef.current?.querySelector<HTMLElement>('[aria-haspopup="true"]')?.focus();
+    draftPageRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
   }, [newPaperFlow]);
   const closeNewPaper = useCallback((): void => {
     newPaperSeq.current += 1;

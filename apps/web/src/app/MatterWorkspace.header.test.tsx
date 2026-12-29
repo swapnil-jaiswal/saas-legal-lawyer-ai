@@ -92,7 +92,9 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     mount({ store, onClose, onMenuClosed, headerActions: <button type="button">Delete this draft</button> });
     const actions = await screen.findByRole('button', { name: 'More' });
     const header = actions.closest('.draft-header') as HTMLElement;
-    expect(actions.getAttribute('aria-haspopup')).toBeTruthy();
+    // More is a plain disclosure of buttons, not a menu: no aria-haspopup and no menu roles.
+    expect(actions.getAttribute('aria-haspopup')).toBeNull();
+    expect(actions.getAttribute('role')).toBeNull();
     expect(actions.getAttribute('aria-expanded')).toBe('false');
     // Decision 10, final polish: one press on Close, in the header itself as the "‹ Drafts" link above the title, with
     // no menu to open first. Its name says where it goes; the right group holds only Saved and More.
@@ -114,9 +116,17 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     expect(actions.getAttribute('aria-expanded')).toBe('true');
     const menu = document.getElementById(actions.getAttribute('aria-controls')!) as HTMLElement;
     expect(menu).not.toBeNull();
-    expect(within(menu).getByRole('button', { name: 'Delete this draft' })).toBeTruthy();
+    expect(menu.getAttribute('role')).toBeNull();
+    expect(within(menu).queryByRole('menu')).toBeNull();
+    expect(within(menu).queryByRole('menuitem')).toBeNull();
+    const deleteAction = within(menu).getByRole('button', { name: 'Delete this draft' });
+    expect(deleteAction.getAttribute('role')).toBeNull();
     expect(within(menu).queryByRole('button', { name: 'Back to drafts' })).toBeNull();
     expect(onMenuClosed).not.toHaveBeenCalled();
+
+    // Arrow keys belong to the page: a disclosure does not take them.
+    fireEvent.keyDown(deleteAction, { key: 'ArrowDown' });
+    expect(actions.getAttribute('aria-expanded')).toBe('true');
 
     // Escape closes it, puts the focus back on its button and tells the owner.
     fireEvent.keyDown(menu, { key: 'Escape' });
