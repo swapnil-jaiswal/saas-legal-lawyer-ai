@@ -1851,11 +1851,6 @@ export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'a
     ...real.flatMap(typedOf).flatMap(addressesIn)]) {
     if (add(raw, tokenFor(next))) next += 1;
   }
-  // The person a deponent signs for is named in the party's own field: another person like a relative named in the
-  // entry, so masked whole and given a token of its own, and unmask gives the name back as it was typed.
-  for (const raw of real.flatMap((party) => ownNamesIn(party.signingFor ?? ''))) {
-    if (add(raw, tokenFor(next))) next += 1;
-  }
   // A hidden word is masked whole, word for word as the advocate hid it, and never split into the names it holds: its
   // number comes after every party and every relative, so hiding a word never moves the token of a person.
   // A hidden entry keeps every spelling of its own, differing in case, dots, joiners, spaces, line breaks or nukta,
@@ -1905,6 +1900,17 @@ export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'a
       next += 1;
     }
   });
+  // The person a deponent signs for is named in the party's own field: another person like a relative named in the
+  // entry. It goes through the same own-name, relative, through and address handling as a party name, and its tokens
+  // come after every party, relative, hidden word and alt-alias token, so no token of the map before it moves.
+  for (const raw of real.flatMap((party) => ownNamesIn(party.signingFor ?? ''))) {
+    if (add(raw, tokenFor(next))) next += 1;
+  }
+  const signingTyped = real.map((party) => collapse(party.signingFor ?? ''));
+  for (const raw of [...signingTyped.flatMap(relativesIn), ...signingTyped.flatMap(throughIn),
+    ...signingTyped.flatMap(addressesIn)]) {
+    if (add(raw, tokenFor(next))) next += 1;
+  }
   return { entries };
 }
 
