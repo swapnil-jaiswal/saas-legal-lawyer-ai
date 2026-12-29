@@ -73,7 +73,7 @@ const Words: FC<{ t: T; entry: CaseEntry; version: CaseVersion; thisDeviceId: st
       </p>
       {earlier.length > 0 && (
         <details style={{ marginTop: 8, fontSize: 'var(--small-text, 13px)' }}>
-          <summary>{t('case_register.history')}</summary>
+          <summary style={{ boxSizing: 'border-box', minHeight: 44, padding: '10px 0', cursor: 'pointer' }}>{t('case_register.history')}</summary>
           <ul style={{ ...listStyle, marginTop: 8 }}>
             {earlier.map((old) => (
               <li key={old.id}>

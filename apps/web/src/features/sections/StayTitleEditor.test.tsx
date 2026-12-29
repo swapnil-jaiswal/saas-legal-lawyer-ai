@@ -33,6 +33,11 @@ describe('StayTitleEditor', () => {
     expect(screen.queryByRole('button', { name: /Reset to court default/ })).not.toBeInTheDocument()
   })
 
+  it('gives the line boxes 16 px text, on a tablet as on a laptop', () => {
+    setup()
+    for (const input of screen.getAllByRole('textbox')) expect(input.style.fontSize).toBe('16px')
+  })
+
   it('edits one line and reports the whole edited list', () => {
     const { onChange } = setup()
     const second = screen.getByLabelText('Line 2')

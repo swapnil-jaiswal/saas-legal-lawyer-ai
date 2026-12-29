@@ -28,6 +28,12 @@ it('names the Indian day in the register, its history and the conflict view', ()
   expect(conflict.container.textContent!.match(/Approved by you on 2 March 2031/g)).toHaveLength(2);
 });
 
+it('gives the History summary a 44 px touch target', () => {
+  const { container } = render(<RegisterEntries t={t} thisDeviceId="dev-a" entries={[entryOf('e1', first, second)]} lookAlikes={[]}
+    onNew={vi.fn()} onVersion={vi.fn()} onWithdraw={vi.fn()} onSettle={vi.fn()} />);
+  expect((container.querySelector('summary') as HTMLElement).style.minHeight).toBe('44px');
+});
+
 it('names the Indian day on the take list, for an entry and for the last sync', () => {
   const row: TakeRow = { entryId: 'e1', itemKind: 'fact', version: first, way: 'tick', refusal: null, fresh: true };
   const { container } = render(<TakeList t={t} rows={[row]} value={[]} lastSyncedAt={LATE} heldOrder={null} notYet={[]} changed={[]}

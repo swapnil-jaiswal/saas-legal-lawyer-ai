@@ -155,6 +155,18 @@ describe('SideSheet', () => {
     expect(main).not.toHaveAttribute('inert');
   });
 
+  it('leaves the live region out of the inert background, so what the app says is still read', () => {
+    render(
+      <>
+        <p id="app-announcer" aria-live="polite" />
+        <main><button type="button">Behind</button></main>
+        <SideSheet open title="Party" onClose={vi.fn()} closeLabel="Close">{body}</SideSheet>
+      </>,
+    );
+    expect(screen.getByRole('main')).toHaveAttribute('inert');
+    expect(document.getElementById('app-announcer')).not.toHaveAttribute('inert');
+  });
+
   it('wraps Shift+Tab from the heading or the sheet itself to the last control', () => {
     render(
       <SideSheet open title="Party" onClose={vi.fn()} closeLabel="Close">

@@ -11,7 +11,7 @@ There are two ways in and both end in the list headed "Authorities".
 
 Two lines under the search box say what the search is: "Text may not be sent to the model" and "Results are not kept after this session".
 
-The search leaves your browser as words only. A registered party name is refused and the app says "Remove party names from the search". The search also has a daily cap, which the page [the monthly limits](14-monthly-limits.md) explains.
+The search leaves your browser as words only. A registered party name is refused and the app says "Remove party names from the search". The search also has a monthly cap, which the page [the monthly limits](14-monthly-limits.md) explains.
 
 A link that is not a judgment gives "That link is not an Indian Kanoon judgment". An empty box gives "Paste an Indian Kanoon link first.". A good one gives "Authority added.".
 

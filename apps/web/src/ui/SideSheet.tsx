@@ -123,6 +123,9 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
       const parent: HTMLElement = node.parentElement;
       for (const sibling of Array.from(parent.children)) {
         if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+        // The one polite live region (#app-announcer) stays live, as under the New draft panel: what the app says
+        // while the sheet is open must still be read out.
+        if (sibling.hasAttribute('aria-live')) continue;
         if (!sibling.hasAttribute('inert')) {
           sibling.setAttribute('inert', '');
           changed.push(sibling);
