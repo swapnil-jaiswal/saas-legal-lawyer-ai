@@ -10,7 +10,7 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -1119,9 +1119,10 @@ describe('exportGate: the dates the document type asks for', () => {
     exportGate(input({ matter: m, documentId }))
 
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
-    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
+    // Every required date is filled so the only question here is the dates the text does not hold.
+    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } }))
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque', 'Date of the notice'] })
+      detail: ['Date on the cheque', 'Date of the return memo', 'Date of the notice'] })
     expect(g.blockedBy).toEqual([])
     expect(g.canExport).toBe(true)
   })

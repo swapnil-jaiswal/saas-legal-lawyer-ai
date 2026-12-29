@@ -27,6 +27,7 @@ import './checkDownload.css';
 export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   citations: 'export_panel.places.citations',
   details_missing: 'export_panel.places.details_missing',
+  required_date_missing: 'export_panel.places.required_date_missing',
   party_role_missing: 'design_k3.party_roles_places',
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
@@ -365,6 +366,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   impugned_order_missing: 'entry',
   required_answer_missing: 'entry',
   cheque_demand_amount: 'entry',
+  required_date_missing: 'entry',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
   appeal_particulars: 'entry',
@@ -454,19 +456,21 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElem
 
 const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string, fieldId?: string) => void,
   t: T, lang: UiLang): void => {
+  const isDate = item.id === 'required_date_missing';
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
-    : item.id === 'required_answer_missing'
+    : item.id === 'required_answer_missing' || isDate
       ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
       : null;
-  const pane = find === null ? null : globalThis.document.getElementById('step-questions');
+  // A date field lives on the Court step of Brief, the answers of a document type on the Questions step.
+  const pane = find === null ? null : globalThis.document.getElementById(isDate ? 'step-court' : 'step-questions');
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
   if (repair.fold === undefined) {
-    // An answer whose box cannot be found still opens its step.
-    if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
+    // An answer or a date whose box cannot be found still opens its step.
+    if (fieldId === undefined && find !== null) onRepair(repair.target, isDate ? 'case' : 'questions');
     else if (fieldId === undefined) onRepair(repair.target);
-    else onRepair(repair.target, undefined, fieldId);
+    else onRepair(repair.target, isDate ? 'case' : undefined, fieldId);
   } else onRepair(repair.target, repair.fold);
   if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
     if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
