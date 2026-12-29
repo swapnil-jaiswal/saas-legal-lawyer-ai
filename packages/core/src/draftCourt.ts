@@ -23,19 +23,21 @@ export const draftCourtOf = (templateId: string | undefined): DraftCourt | null 
   return Object.hasOwn(BY_TEMPLATE, key) ? (BY_TEMPLATE[key] ?? null) : null;
 };
 
-const blank = (text: string | undefined): boolean => typeof text !== 'string' || text.trim() === '';
+// Only a field that was never written takes the template. A field the advocate cleared is stored as '' and stays
+// empty: filling it again on every draw is what kept a cleared Court or Bench from staying empty.
+const neverWritten = (text: string | undefined): boolean => text === undefined;
 
 /**
- * The matter with the template's court and bench standing in the fields of Court and bench while those fields are
- * blank. Text the advocate typed (anything with words in it) stays exactly as typed. A matter that changes nothing
- * is returned as it was.
+ * The matter with the template's court and bench standing in the fields of Court and bench while those fields were
+ * never written. Text the advocate typed, or cleared, stays exactly as it stands. A matter that changes nothing is
+ * returned as it was.
  */
 export const withDraftCourt = (matter: MatterBodyV1): MatterBodyV1 => {
   const picked = draftCourtOf(matter.templateId);
   if (picked === null) return matter;
   const d = matter.caseDetails ?? {};
-  const court = blank(d.court) && picked.court !== '' ? picked.court : undefined;
-  const bench = blank(d.bench) && picked.bench !== '' ? picked.bench : undefined;
+  const court = neverWritten(d.court) && picked.court !== '' ? picked.court : undefined;
+  const bench = neverWritten(d.bench) && picked.bench !== '' ? picked.bench : undefined;
   if (court === undefined && bench === undefined) return matter;
   return {
     ...matter,

@@ -31,4 +31,9 @@ describe('the court and bench picked when a draft was made', () => {
     expect(draftCourtOf(undefined)).toEqual({ court: 'Allahabad High Court', bench: 'Lucknow Bench' });
     expect(draftCourtOf('a-template-of-the-future')).toBeNull();
   });
+
+  it('keeps a field the advocate cleared empty', () => {
+    const cleared = { ...emptyMatter(), caseDetails: { court: '', bench: '' } };
+    expect(withDraftCourt(cleared)).toBe(cleared);
+  });
 });
