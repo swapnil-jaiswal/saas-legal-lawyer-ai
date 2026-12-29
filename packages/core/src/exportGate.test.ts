@@ -4,6 +4,7 @@ import { ALL_DEFINITIONS } from './doctypes'
 import { sectionAsksBasis } from './buildDocument'
 import { printedTexts } from './printedTexts'
 import { messageFor } from './messages'
+import { translate } from './i18n'
 import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
 import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat'
@@ -1208,6 +1209,30 @@ describe('exportGate: a required date left blank', () => {
       expect(g.canExport).toBe(false)
     }
   })
+  it('blocks when the order carries the blank although the verification carries a date', () => {
+    const base = dated('condonation_application', 'The order is dated __________.', { order_date: '' })
+    const m = { ...base, caseDetails: { ...base.caseDetails, date: '1 June 2030' } }
+    expect(item(gate('condonation_application', m), 'required_date_missing')).toEqual({ id: 'required_date_missing',
+      status: 'block', detail: ['Date of the order'] })
+  })
+  it('warns when the blank or a bracketed stand-in stands in a sentence about something else', () => {
+    for (const text of ['The order was passed. The applicant lives at __________.',
+      'The notice reads "[date]"']) {
+      const base = dated('condonation_application', text, { order_date: '' })
+      const m = { ...base, caseDetails: { ...base.caseDetails, date: '1 June 2030' } }
+      expect(item(gate('condonation_application', m), 'required_date_missing'), text).toEqual({
+        id: 'required_date_missing', status: 'warn', detail: ['Date of the order'] })
+    }
+  })
+  it('reads a date for another event as no date for this one', () => {
+    const withBlank = 'The notice dated 5 January 2030 was issued. The order is dated __________.'
+    const g = gate('condonation_application', dated('condonation_application', withBlank, { order_date: '' }))
+    expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'block',
+      detail: ['Date of the order'] })
+    const other = 'The notice dated 5 January 2030 was issued. The order was passed.'
+    expect(item(gate('condonation_application', dated('condonation_application', other, { order_date: '' })),
+      'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'warn', detail: ['Date of the order'] })
+  })
   it('is silent when the body states the date in figures, words or Hindi digits', () => {
     for (const text of ['The order dated 5 January 2030 is challenged.', 'The order is dated 05.01.2030.',
       'आदेश दिनांकित ५ जनवरी २०३० है।']) {
@@ -1237,8 +1262,15 @@ describe('exportGate: a required date left blank', () => {
       const labels = required.map((f) => f.label)
       const filled = Object.fromEntries(required.map((f) => [f.key, '2030-01-05']))
       for (const draftLanguage of ['en', 'hi'] as const) {
-        const blank = draftLanguage === 'en' ? 'The order is dated __________.' : 'आदेश दिनांकित __________ है।'
-        const stated = draftLanguage === 'en' ? 'The order dated 5 January 2030 is challenged.' : 'आदेश दिनांकित ५ जनवरी २०३० है।'
+        // Each required date's own sentence, in the words of its own label, so the blank speaks of that thing.
+        const sentence = (word: (label: string) => string): string =>
+          required.map((f) => word(f.label)).join(' ')
+        const blank = draftLanguage === 'en'
+          ? sentence((l) => `${l} __________.`)
+          : sentence((l) => `${translate('hi', `doctype.date.${required.find((f) => f.label === l)!.key}`)} __________ है।`)
+        const stated = draftLanguage === 'en'
+          ? sentence((l) => `${l} 5 January 2030.`)
+          : sentence((l) => `${translate('hi', `doctype.date.${required.find((f) => f.label === l)!.key}`)} ५ जनवरी २०३० है।`)
         const where = `${d.id} (${draftLanguage})`
         // Box empty and a blank printed: stopped.
         const blankGate = gate(d.id, drafted(d.id, blank, { draftLanguage }))

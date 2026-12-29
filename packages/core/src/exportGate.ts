@@ -35,6 +35,8 @@ import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { dateFieldsView } from './dateFields';
+import { splitSentences } from './sentences';
+import { translate } from './i18n';
 import type { IsoDate } from './types';
 
 // The order the panel shows and the order blockedBy is reported in.
@@ -474,6 +476,33 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
 // check is silent; where the body prints no blank either, the empty box is one warning line and stops nothing.
 const ANY_DAY: IsoDate = '1970-01-01';
 const DATE_BLANK = /_{2,}|\[\s*(?:date|dt\.?|तारीख|दिनांक)[^\]]*\]/iu;
+// The words that say nothing about which thing a date belongs to: the date's own label minus these names the thing
+// (order, notice, cheque, decree, death ...). A blank or a date counts for the field only in a sentence that names it.
+const LABEL_STOP: ReadonlySet<string> = new Set(['date', 'dates', 'of', 'on', 'the', 'a', 'an', 'this', 'that', 'was',
+  'were', 'is', 'are', 'be', 'been', 'being', 'to', 'for', 'by', 'and', 'or', 'in', 'at', 'given', 'served',
+  'presented', 'received', 'applied', 'ready', 'began', 'with', 'from']);
+const HINDI_LABEL_STOP: ReadonlySet<string> = new Set(['की', 'का', 'के', 'को', 'से', 'में', 'तिथि', 'दिनांक', 'तारीख',
+  'होने', 'लिए', 'करने', 'करना', 'हुआ', 'हुई', 'हुए', 'पर', 'और', 'यह', 'इस']);
+const stripNukta = (text: string): string => text.replace(/\u093C/g, '');
+// The words of this date's own label, English and Hindi (through the catalogue's Hindi label for its key).
+const thingWords = (field: { readonly key: string; readonly label: string }): string[] => {
+  const english = field.label.toLowerCase().split(/[^\p{L}]+/u)
+    .filter((word) => word.length > 1 && !LABEL_STOP.has(word));
+  const key = `doctype.date.${field.key}`;
+  const hindi = translate('hi', key);
+  const hindiWords = (hindi === key ? '' : hindi.replace(/\([^)]*\)/g, ' ')).split(/[^\u0900-\u097F]+/u)
+    .filter((word) => word.length > 1 && !HINDI_LABEL_STOP.has(word));
+  return [...new Set([...english, ...hindiWords])].map(stripNukta);
+};
+const escapeRegex = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// True when a sentence speaks of this thing: it names one of the thing's own label words. A Hindi word is looked for
+// as it stands; an English word as a whole word, with an ordinary plural.
+const speaksOfThing = (sentence: string, words: readonly string[]): boolean => {
+  const plain = stripNukta(sentence);
+  return words.some((word) => /^[\p{Script=Latin}]+$/u.test(word)
+    ? new RegExp(`\\b${escapeRegex(word)}s?\\b`, 'iu').test(plain)
+    : plain.includes(word));
+};
 export interface RequiredDateGap { readonly label: string; readonly blank: boolean }
 export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition | null,
   printed: readonly PrintedText[]): RequiredDateGap[] {
@@ -481,11 +510,18 @@ export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition 
   const view = dateFieldsView(definition.dateFields, m.dateValues ?? {}, ANY_DAY, false);
   const missing = view.rows.filter((row) => view.missingRequired.includes(row.key));
   if (missing.length === 0) return [];
-  const texts = printed.map((one) => asRead(one.text));
-  // The body already states a date for the thing: nothing is left to warn about, so the empty box says nothing.
-  if (texts.some((text) => holdsAnyWrittenDate(text))) return [];
-  const blank = texts.some((text) => DATE_BLANK.test(text));
-  return missing.map((row) => ({ label: row.label, blank }));
+  const sentences = printed.flatMap((one) => splitSentences(asRead(one.text)));
+  const gaps: RequiredDateGap[] = [];
+  for (const row of missing) {
+    const field = definition.dateFields.find((one) => one.key === row.key);
+    const words = field === undefined ? [] : thingWords(field);
+    const about = sentences.filter((sentence) => speaksOfThing(sentence, words));
+    // A date states the field only in a sentence that speaks of the same thing; a date for another event says nothing.
+    if (about.some((sentence) => holdsAnyWrittenDate(sentence))) continue;
+    // The blank is this date's blank only where it stands in a sentence about this thing; a blank elsewhere is another.
+    gaps.push({ label: row.label, blank: about.some((sentence) => DATE_BLANK.test(sentence)) });
+  }
+  return gaps;
 }
 
 // The reasons for seeking an ex parte order without notice (the proviso to Order XXXIX Rule 3): while the answer says
