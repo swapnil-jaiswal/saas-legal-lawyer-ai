@@ -215,6 +215,14 @@ export const doctypeWords: UiCatalogue = {
     en: 'Court',
     hi: 'न्यायालय (Court)',
   },
+  'doctype.court.choose': {
+    en: 'Choose a court',
+    hi: 'न्यायालय चुनें', // translator: check
+  },
+  'doctype.court_number': {
+    en: 'Court number',
+    hi: 'कोर्ट नंबर', // translator: check
+  },
   'doctype.question.injunction_application.suit_number': {
     en: 'Suit number and date of filing',
     hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',

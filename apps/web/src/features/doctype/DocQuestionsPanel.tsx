@@ -4,7 +4,8 @@
 import { useId, useRef } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
-import { useT } from '../../i18n/language';
+import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
+import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
 export interface DocQuestionsPanelProps {
@@ -83,10 +84,12 @@ const clearButtonStyle: CSSProperties = {
 };
 
 const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
+const isCourt = (question: DocQuestion): boolean => question.kind === 'court';
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 
 export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
   const t = useT();
+  const lang = useUiLang();
   const prefix = useId();
   // The first choice (Yes) of each question, so clearing an answer puts the focus there.
   const firstChoices = useRef(new Map<string, HTMLInputElement>());
@@ -157,6 +160,52 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                 <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
               )}
             </fieldset>
+          );
+        }
+        if (isCourt(question)) {
+          // The four civil courts of a suit, chosen from a list, and the court number when there is one. A typed
+          // court line saved before this choice stays as it is until the advocate chooses a court here.
+          const boxId = `${prefix}-${question.key}`;
+          const raw = typeof held === 'string' ? held : '';
+          const parsed = parseSuitCourtAnswer(raw);
+          const unknown = raw.trim() !== '' && parsed === null ? raw : null;
+          const chosen = parsed?.court.en ?? '';
+          const number = parsed?.number ?? '';
+          return (
+            <div key={question.key} style={fieldStyle}>
+              <label style={labelStyle} htmlFor={boxId}>
+                {label}
+              </label>
+              <select
+                id={boxId}
+                style={controlStyle}
+                value={unknown ?? chosen}
+                onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+                  onChange(question.key, formatSuitCourtAnswer(event.target.value, number) || event.target.value)}
+              >
+                <option value="">{t('doctype.court.choose')}</option>
+                {unknown === null ? null : <option value={unknown}>{unknown}</option>}
+                {CIVIL_COURTS.map((court) => (
+                  <option key={court.id} value={court.en}>{lang === 'hi' ? court.hi : court.en}</option>
+                ))}
+              </select>
+              <label style={{ ...labelStyle, marginTop: 8 }} htmlFor={`${boxId}-number`}>
+                {t('doctype.court_number')}
+              </label>
+              <input
+                id={`${boxId}-number`}
+                style={controlStyle}
+                type="text"
+                value={number}
+                onChange={(event) => {
+                  if (chosen === '') return;
+                  onChange(question.key, formatSuitCourtAnswer(chosen, event.target.value));
+                }}
+              />
+              {guidanceText(definition.id, question) === null ? null : (
+                <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
+              )}
+            </div>
           );
         }
         const boxId = `${prefix}-${question.key}`;

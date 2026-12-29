@@ -106,7 +106,7 @@ const INJUNCTION_SIDES = [
 const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { ...FILED_UNDER, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
     guidance: 'Section 151 is optional; it asks the court to use its inherent power.' },
-  { key: 'court', label: 'Court', interviewKey: null, required: true },
+  { key: 'court', label: 'Court', interviewKey: null, required: true, kind: 'court' },
   // Neutral-placeholder rule forbids the word "year"; the example of a suit number includes its year in the value.
   { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null, required: true },
   { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null },
