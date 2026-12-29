@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
-import { revisionInForce } from '@arzi/core/sections';
+import { BASIS_PREDICATE, revisionInForce } from '@arzi/core/sections';
 import { sectionAsksBasis } from '@arzi/core/buildDocument';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
@@ -336,7 +336,7 @@ export const SectionsScreen = ({
         {oneBasis === null ? null : (
           <>
             <p style={{ margin: '4px 0 0', fontSize: 13 }}>
-              {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${oneBasis}`) })}
+              {t('sections.basis_verification_words', { words: BASIS_PREDICATE[oneBasis] })}
             </p>
             {covered.length === 0 ? null : (
               <ul aria-label={t('sections.basis_draft_paragraphs')}
