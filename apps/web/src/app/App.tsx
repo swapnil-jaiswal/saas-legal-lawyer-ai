@@ -67,6 +67,7 @@ import { WeekView } from '../features/drafts/WeekView';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import { calendarCasesOf, calendarItemsOf } from '../features/calendar/draftsCalendar';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { TrySwitchNotice } from '../features/settings/TrySwitchNotice';
 import { DefectChecksSettings } from '../features/settings/DefectChecksSettings';
 import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
 import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
@@ -3623,6 +3624,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pending={drafts.sync.pending === true}
           />
         )}
+        <TrySwitchNotice t={t} />
         <LanguageSettings
           t={t}
           uiLang={uiLang}
