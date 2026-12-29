@@ -135,6 +135,9 @@ export interface DraftToolPanelProps {
   savePdf(fileName: string, bytes: Uint8Array): void;
   /** Keep the vakalatnama's typed particulars in the draft: the whole of its new fieldValues. */
   onFieldValues(next: Record<string, string>): void;
+  /** The client question list's typed line and ticks for this open draft, kept in memory only. */
+  clientQuestionsMemo?: { ticks: Record<string, boolean>; opening: string | null };
+  onClientQuestionsMemo?: (next: { ticks: Record<string, boolean>; opening: string | null }) => void;
   onClose(): void;
 }
 
@@ -186,7 +189,10 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
           }} />;
       }
       case 'client_questions':
-        return <ClientQuestionsPanel questions={p.matter.questions} onClose={p.onClose} />;
+        return <ClientQuestionsPanel questions={p.matter.questions}
+          {...(p.clientQuestionsMemo === undefined ? {} : { saved: p.clientQuestionsMemo })}
+          {...(p.onClientQuestionsMemo === undefined ? {} : { onSaved: p.onClientQuestionsMemo })}
+          onClose={p.onClose} />;
       case 'scans':
         return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} /></Suspense>;
       case 'vakalatnama':
