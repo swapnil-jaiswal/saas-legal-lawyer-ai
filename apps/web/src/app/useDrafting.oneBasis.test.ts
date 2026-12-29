@@ -29,7 +29,7 @@ describe('buildDocRequest reads the draft-wide basis', () => {
     } })
     const request = build(m, 'application_affidavit', 'Shorten it.')
     expect(request.context.find((c) => c.sectionId === 'application')?.paragraphs[0]?.basis).toBe('records')
-    expect(request.current?.paragraphs[0]?.basis).toBe('records')
+    expect('current' in request ? request.current?.paragraphs[0]?.basis : null).toBe('records')
   })
 
   it('keeps a paragraph own basis over the draft-wide choice', () => {
@@ -39,7 +39,7 @@ describe('buildDocRequest reads the draft-wide basis', () => {
     } })
     const request = build(m, 'application_affidavit', 'Shorten it.')
     expect(request.context.find((c) => c.sectionId === 'application')?.paragraphs[0]?.basis).toBe('legal_advice')
-    expect(request.current?.paragraphs[0]?.basis).toBe('personal_knowledge')
+    expect('current' in request ? request.current?.paragraphs[0]?.basis : null).toBe('personal_knowledge')
   })
 
   it('still refuses when neither the paragraph nor the draft states a basis', () => {
