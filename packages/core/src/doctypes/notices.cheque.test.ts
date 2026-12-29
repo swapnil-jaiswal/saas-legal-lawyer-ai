@@ -66,6 +66,18 @@ describe('the section 138 notice amount', () => {
     }
   })
 
+  it('blocks when the demanded figure is followed by words and differs', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000',
+      demand_amount: '1,30,000/- (Rupees one lakh thirty thousand only)' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('block')
+    expect(result.blockedBy).toContain('cheque_demand_amount')
+  })
+
+  it('states the 15-day period in both languages', () => {
+    expect(translate('en', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 days')
+    expect(translate('hi', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 दिन')
+  })
+
   it('names the guidance of both amount questions in Hindi as well as English', () => {
     const definition = NOTICE_DEFINITIONS.find((d) => d.id === 'notice_ni_138')
     for (const key of ['cheque_amount', 'demand_amount']) {

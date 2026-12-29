@@ -163,9 +163,11 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // over a notice date that can't be used: that one has to be corrected first.
   const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
   const receiptKey = good('notice_return_date') ? 'notice_return_date' : 'notice_received_date';
-  const receipt = (values[receiptKey] ?? '').trim();
-  const noticeSent = noticeLast !== null && receipt !== '' && receipt <= noticeLast
-    && !firstProblem.has(receiptKey) && !firstProblem.has('notice_date');
+  const receiptInTime = ['notice_received_date', 'notice_return_date'].some((key) => {
+    const day = (values[key] ?? '').trim();
+    return good(key) && day !== '' && noticeLast !== null && day <= noticeLast;
+  });
+  const noticeSent = receiptInTime && !firstProblem.has('notice_date');
   // The pay and complaint days rest only on the receipt date and on the notice having a date (or showing it was
   // sent in time); the cheque and presentation dates are not needed for them, and under the default the bank's
   // information date stands in for the return memo. Under 'ask' the return memo is not a stand-in for that date.
@@ -177,7 +179,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   const rowDates = (step: ChequeStep): string[] => {
     if (step.id === 'present') return ['cheque_date', 'presentation_date'];
     if (step.id === 'notice') return [step.counted?.fromKey ?? 'bank_information_date',
-      settings.noticeMustBe === 'received' ? 'notice_received_date' : 'notice_date'];
+      settings.noticeMustBe === 'received' ? receiptKey : 'notice_date'];
     const fromKey = step.counted?.fromKey;
     return fromKey !== undefined && fromKey !== receiptKey ? [receiptKey, fromKey] : [receiptKey];
   };
