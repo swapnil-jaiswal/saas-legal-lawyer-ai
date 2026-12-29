@@ -6,9 +6,12 @@ import type * as E from './export';
 import type { ClassifyImportFn, ExtractImportTextFn } from './signatures45';
 import { looksLikeLegacyHindi } from './reading/pageText';
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, markPageNumbers, stripPageMarks } from './pageFieldText';
+import { numberer, withNumber, type Numberer } from './importNumbering';
 
 const BOM_CODE = 0xfeff;
 const DOCX_DOCUMENT_PART = 'word/document.xml';
+const DOCX_NUMBERING_PART = 'word/numbering.xml';
+const DOCX_STYLES_PART = 'word/styles.xml';
 // Held as a named constant: a long string literal written straight after a field named `messageKey` reads to the
 // privacy scan as an assigned secret, and a false positive there cannot be allow-listed.
 const notRead: E.ImportResult['messageKey'] = 'pdf_attached_not_read';
@@ -451,6 +454,12 @@ interface ParaFrame {
   after: string[]
   afterTab: boolean
   id: number
+  style: string | null
+  numId: string | null
+  level: string | null
+  markDeleted: boolean
+  number: string | null
+  propertiesRead: boolean
 }
 
 // The heading and page-column labels the app writes for its index. A page column the app filled by hand is found by
@@ -502,7 +511,8 @@ const markIndexPageColumns = (paragraphs: ReadParagraph[], tables: readonly Read
 const markPageText = (text: string): string => text.split('\n').map((part) =>
   part.trim() === '' ? part : `${PAGE_MARK_OPEN}${part}${PAGE_MARK_CLOSE}`).join('\n');
 
-const documentParagraphs = (xml: string, start: number, marked: boolean): ReadParagraph[] | string[] | null => {
+const documentParagraphs = (xml: string, start: number, marked: boolean,
+  numbers: Numberer | null): ReadParagraph[] | string[] | null => {
   const namespaces = new Map<string, string>([['xml', XML_NAMESPACE]]);
   const declared: NamespaceChange[][] = [];
   const open: string[] = [];               // every element still open, outermost first
@@ -642,10 +652,30 @@ const documentParagraphs = (xml: string, start: number, marked: boolean): ReadPa
     return null;
   };
 
+  // The local name of the element `up` places above the one just opened.
+  const above = (up: number): string => {
+    const name = open[open.length - 1 - up] ?? '';
+    return name.slice(name.indexOf(':') + 1);
+  };
+
+  // The style and list of the paragraph, from its own w:pPr only: a tracked change keeps the old ones deeper down.
+  const readParagraphProperty = (local: string, prefix: string): void => {
+    const frame = currentFrame();
+    if (frame === null || insideDeleted > 0 || insideSuppressed > 0) return;
+    if (local === 'pStyle' && above(1) === 'pPr' && above(2) === 'p') frame.style = attribute(prefix, 'val');
+    else if ((local === 'numId' || local === 'ilvl') && above(1) === 'numPr' && above(2) === 'pPr' && above(3) === 'p') {
+      if (local === 'numId') frame.numId = attribute(prefix, 'val');
+      else frame.level = attribute(prefix, 'val');
+    } else if ((local === T_DELETED || local === T_MOVED_AWAY) && above(1) === 'rPr' && above(2) === 'pPr') {
+      frame.markDeleted = true;
+    }
+  };
+
   // An opening tag, in order: the balanced elements are stacked, and an element that stands for a character or a
   // paragraph is acted on at once. A paragraph opens a frame of its own wherever it stands, even inside another
   // paragraph: the words of a boxed paragraph are its own, not the last words of the paragraph around it.
   const enter = (local: string, prefix: string): void => {
+    if (numbers !== null) readParagraphProperty(local, prefix);
     if (local === 'r') runFonts.push(null);
     if (local === 'rFonts' && runFonts.length > 0) {
       const named = fontAttribute(prefix);
@@ -657,7 +687,9 @@ const documentParagraphs = (xml: string, start: number, marked: boolean): ReadPa
       if (local === 'p') {
         const collects = insideDeleted === 0 && insideSuppressed === 0;
         openCollects.push(collects);
-        if (collects) paraFrames.push({ text: '', after: [], afterTab: false, id: marked ? nextFrame++ : 0 });
+        if (collects) paraFrames.push({ text: '', after: [], afterTab: false, id: marked ? nextFrame++ : 0,
+          style: null, numId: null, level: null, markDeleted: false, number: null,
+          propertiesRead: false });
       }
       if (local === 't') {
         const counted = insideDeleted === 0 && insideSuppressed === 0;
@@ -703,6 +735,14 @@ const documentParagraphs = (xml: string, start: number, marked: boolean): ReadPa
   // A closing tag must match the element that is open: anything else is damage, not a paragraph to guess at. A
   // paragraph that held another one gives its own words first, then the paragraphs of the block it held.
   const leave = (local: string): void => {
+    // Counted where the properties end, so the numbers run in the order the paragraphs stand.
+    if (numbers !== null && local === 'pPr' && above(0) === 'p') {
+      const frame = currentFrame();
+      if (frame !== null) frame.propertiesRead = true;
+      if (frame !== null && !frame.markDeleted && insideDeleted === 0 && insideSuppressed === 0) {
+        frame.number = numbers(frame.style, frame.numId, frame.level);
+      }
+    }
     if (local === 'r' && runFonts.length > 0) runFonts.pop();
     if (local === 'instrText' && insideInstr > 0) insideInstr -= 1;
     if (marked && local === 'fldSimple') fields.pop();
@@ -716,6 +756,11 @@ const documentParagraphs = (xml: string, start: number, marked: boolean): ReadPa
               for (const field of fields) {
                 if (field.kind === 'page' && field.startFrame === frame.id) field.stopped = true;
               }
+            }
+            if (numbers !== null) {
+              // A paragraph without w:pPr may still be numbered through the default style.
+              if (!frame.propertiesRead) frame.number = numbers(null, null, null);
+              if (frame.number !== null) frame.text = withNumber(frame.number, frame.text);
             }
             const written = frame.text.length > 0 || frame.after.length === 0 ? [frame.text, ...frame.after] : frame.after;
             const parent = currentFrame();
@@ -997,13 +1042,31 @@ const documentParagraphs = (xml: string, start: number, marked: boolean): ReadPa
   return paragraphs;
 };
 
-const docxText = (xml: string, encoding: PartText['encoding'], marked = false): string | null => {
+const docxText = (xml: string, encoding: PartText['encoding'], marked: boolean,
+  numbers: Numberer | null): string | null => {
   const start = declarationStart(xml, encoding);
   if (start < 0) return null;
-  const paragraphs = documentParagraphs(xml, start, marked);
+  const paragraphs = documentParagraphs(xml, start, marked, numbers);
   if (paragraphs === null) return null;
   if (!marked) return (paragraphs as string[]).join('\n');
   return (paragraphs as ReadParagraph[]).map((paragraph) => paragraph.text).join('\n');
+};
+
+// A part beside the document that only adds to it: absent, damaged or unreadable, it is as if it were not there.
+const sidePart = async (zip: Uint8Array, name: string, deps: { unzip: E.UnzipEntryFn }): Promise<string | null> => {
+  try {
+    const part = await deps.unzip(zip, name);
+    return part === null ? null : decodePart(part)?.text ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const numbersOf = async (zip: Uint8Array, document: string, deps: { unzip: E.UnzipEntryFn }): Promise<Numberer | null> => {
+  if (!/numPr|pStyle/.test(document)) return null;
+  const numbering = await sidePart(zip, DOCX_NUMBERING_PART, deps);
+  if (numbering === null) return null;
+  return numberer(numbering, await sidePart(zip, DOCX_STYLES_PART, deps));
 };
 
 const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn }, marked: boolean): Promise<E.ImportResult> => {
@@ -1019,7 +1082,8 @@ const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn
       if (part === null) return unreadable('docx');
       const decoded = decodePart(part);
       if (decoded === null) return unreadable('docx');
-      const text = docxText(decoded.text, decoded.encoding, marked);
+      const numbers = await numbersOf(zip, decoded.text, deps);
+      const text = docxText(decoded.text, decoded.encoding, marked, numbers);
       if (text === null) return unreadable('docx');
       return textOnly('docx', text, !marked);
     }
