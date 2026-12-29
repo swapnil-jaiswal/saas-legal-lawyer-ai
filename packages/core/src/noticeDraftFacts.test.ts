@@ -43,7 +43,7 @@ describe('the cheque dates and amount as facts for the drafting request', () => 
     });
     expect(withDateFacts(cleared, notice()).facts.some((f) => f.id === 'answer:cheque_amount')).toBe(false);
     const proposed = matter({
-      facts: [{ id: 'answer:cheque_amount', text: 'The amount of the cheque: 1,25,000.', source: 'model',
+      facts: [{ id: 'answer:cheque_amount', text: 'The amount of the cheque: 1,25,000.', source: 'advocate',
         status: 'proposed', quote: null, createdAt: '' }],
       docAnswers: { cheque_amount: '2,00,000' },
     });

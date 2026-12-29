@@ -209,7 +209,7 @@ describe('the export gate of another document type', () => {
     }
     // A notice prints its sender and addressee in its fixed opening and closing blocks, so a clean notice matter
     // names both sides; the gate blocks a notice that leaves either side empty.
-    const noticeParties: Pick<MatterBodyV1, 'parties'> = definition.family === 'notice' ? {
+    const noticeParties: Partial<Pick<MatterBodyV1, 'parties'>> = definition.family === 'notice' ? {
       parties: [
         { id: 'n-s1', role: 'petitioner', order: 1, name: 'Invented Sender', aliases: [], description: '' },
         { id: 'n-a1', role: 'respondent', order: 2, name: 'Invented Addressee', aliases: [], description: '' },
