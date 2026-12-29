@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -654,7 +654,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       revision.paragraphs.forEach((paragraph, at) => {
         if (!hasVisibleText(paragraph.text)) return;
         out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
-          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${paragraph.text}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${noticeSubjectTextFor(paragraph.text)}`,
           sectionId, itemId: paragraph.id, checked: true });
       });
       continue;

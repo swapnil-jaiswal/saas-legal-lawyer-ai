@@ -391,6 +391,10 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
   // translator: check
   printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
 
+/** The subject words with a typed leading Subject: or विषय: dropped, so the printed label is the only one. */
+const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
+export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
+
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -643,7 +647,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
     // The subject of a notice is one line, unnumbered and without a heading: "Subject: <the advocate's words>".
     if (definition.family === 'notice' && sectionId === 'notice_subject') {
-      const texts = revision.paragraphs.map((p) => referenced(p.text, p.id)).filter(hasVisibleText);
+      const texts = revision.paragraphs.map((p) => noticeSubjectTextFor(referenced(p.text, p.id))).filter(hasVisibleText);
       if (texts.length > 0) {
         blocks.push({
           kind: 'paragraph', id: i.newId(), label: null,
