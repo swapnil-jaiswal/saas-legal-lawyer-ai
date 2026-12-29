@@ -14,6 +14,16 @@ export const BLANK_PROVISION_TEXTS = [
   'नियम ...',
   'धारा ... ',
   'आदेश …',
+  'section ...',
+  'SECTION ...',
+  'Sections ...',
+  'Orders ...',
+  'Articles ...',
+  'Regulation ...',
+  'Clause ...',
+  'अनुच्छेद …',
+  'विनियम ...',
+  'खंड ...',
 ] as const
 
 export const TYPED_PROVISION_TEXTS = [
@@ -23,4 +33,5 @@ export const TYPED_PROVISION_TEXTS = [
   'An order ends etc... in a sentence',
   'Section 138 of the Negotiable Instruments Act, 1881',
   'Section 5.... Limitation Act',
+  'Section 5 ... Limitation Act',
 ] as const
