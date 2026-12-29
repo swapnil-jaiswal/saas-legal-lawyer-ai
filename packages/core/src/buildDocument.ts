@@ -876,11 +876,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const appealParticularsSection = (): DocSection | null => {
     const view = appealParticularsView(definition.id, m.fieldValues)
     if (view.lines.length === 0) return null
-    const blocks: DocBlock[] = view.lines.map((line) => ({
+    const labelOf = (row: { key: string; label: string }): string => {
+      const label = hindiDraft ? (catalogueHindi(`doctype.field.${row.key}`) ?? row.label) : row.label
+      return applyNumeralScript(label, numerals)
+    }
+    const blocks: DocBlock[] = view.rows.filter((row) => row.value !== '').map((row) => ({
       kind: 'paragraph',
       id: i.newId(),
       label: null,
-      runs: [runFor(referencesOf(line.text).text, null, null)],
+      runs: [runFor(referencesOf(`${labelOf(row)}: ${row.value}`).text, null, null)],
       align: t.body.alignment,
       keepWithNext: false,
       bookmark: null,
@@ -902,7 +906,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     const section = slotSection(slot);
     if (section !== null) body.push(section);
-    if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {
+    if (slot.kind === 'part' && slot.part === 'memo_of_parties') {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
     }

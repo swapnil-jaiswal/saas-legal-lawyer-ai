@@ -287,9 +287,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const linesHaveBody = (lines: readonly string[] | undefined): boolean => (lines ?? []).some(linePrints);
   const specHasBody = (spec: BlockSpec | undefined, extra = 0): boolean => extra > 0 || linesHaveBody(spec?.lines);
-  // The typed particulars of an appeal print under the memo of parties, only when that part of the filing order is
-  // produced; the gate reads the value exactly as printed.
-  if (holdsPart('memo_of_parties') && prints(template?.components?.memoOfParties)) {
+  // The typed particulars of an appeal print with the memo of parties, even when the template leaves out that
+  // component; the gate reads the value exactly as printed.
+  if (holdsPart('memo_of_parties')) {
     for (const row of appealParticularsView(document, m.fieldValues).rows) {
       if (row.value === '') continue;
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
