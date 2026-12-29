@@ -42,12 +42,12 @@ describe('a notice that came back unclaimed', () => {
     expect(step(values, 'complaint_by').day).toBe('2026-12-17')
   })
 
-  it('counts from the day it came back when a receipt date is also typed', () => {
+  it('counts the last day from the earlier received date when a return date is also typed', () => {
     const values = { notice_received_date: '2026-11-01', notice_return_date: '2026-11-20' }
     expect(step(values, 'pay')).toMatchObject({ day: '2026-12-05',
       counted: { fromKey: 'notice_return_date', from: '2026-11-20', leftOut: '2026-11-20', firstDay: '2026-11-21' } })
     expect(step(values, 'complaint_from').day).toBe('2026-12-06')
-    expect(step(values, 'complaint_by').day).toBe('2027-01-05')
+    expect(step(values, 'complaint_by').day).toBe('2026-12-17')
   })
 })
 
@@ -102,6 +102,22 @@ describe('a refused notice', () => {
     expect(step(values, 'complaint_from')).toMatchObject({ day: '2026-11-17', needs: null })
     expect(step(values, 'complaint_by')).toMatchObject({ day: '2026-12-17', needs: null })
     expect(chequeDates(values, TODAY).warnings).toEqual([])
+  })
+})
+
+describe('more than one receipt-side date', () => {
+  it('counts the complaint last day from the earliest and the first day from the latest', () => {
+    // Information 12 October 2026; notice sent 20 October, received 25 October, returned 20 November.
+    // Earliest (25 October): 15 days end 9 November, cause of action 10 November, last day 10 December 2026.
+    // Latest (20 November): 15 days end 5 December, first day to file 6 December 2026.
+    const values = { bank_information_date: '2026-10-12', notice_date: '2026-10-20',
+      notice_received_date: '2026-10-25', notice_return_date: '2026-11-20' }
+    const today = '2026-12-23'
+    expect(step(values, 'complaint_from', today).day).toBe('2026-12-06')
+    const by = step(values, 'complaint_by', today)
+    expect(by.day).toBe('2026-12-10')
+    expect(by.counted).toMatchObject({ fromKey: 'notice_received_date', from: '2026-10-25',
+      leftOut: '2026-11-10', firstDay: '2026-11-11' })
   })
 })
 
