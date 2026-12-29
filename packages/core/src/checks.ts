@@ -13,7 +13,7 @@ import { CITE_MARKER_SOURCE } from './citations';
 import { normalizeForQuote, sentenceSpanForMarker } from './quotation';
 import { sentenceEndsAt } from './sentences';
 import { addedQuotations } from './addedQuotations';
-import type { AddedQuotationScan } from './addedQuotations';
+import type { AddedQuotation, AddedQuotationScan } from './addedQuotations';
 import type { QuotationComparison } from './quotation';
 
 const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
@@ -1154,16 +1154,17 @@ export const evaluateAddedQuotations = (
 ): QuotationVerdict => {
   const added = addedQuotations(paragraphText, markerStart, scan)
   if (added.length === 0) return { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
-  if (passageText !== null) {
-    for (const quote of added) {
-      if (compareQuotedWords(compare, quote.inner, passageText).exact) {
-        return { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
-      }
-    }
+  let matched = false
+  const unmatched: AddedQuotation[] = []
+  for (const quote of added) {
+    if (passageText !== null && compareQuotedWords(compare, quote.inner, passageText).exact) matched = true
+    else if (!quote.angle) unmatched.push(quote)
   }
-  const doubtful = added.filter((quote) => !quote.angle)
-  if (doubtful.length === 0) return { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
-  const failed: DraftQuotation[] = doubtful.map((quote) => ({
+  if (unmatched.length === 0) {
+    return matched ? { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
+      : { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  }
+  const failed: DraftQuotation[] = unmatched.map((quote) => ({
     text: quote.text, inner: quote.inner, start: quote.start, end: quote.end, words: quote.words,
     single: false, unclosed: false,
   }))
