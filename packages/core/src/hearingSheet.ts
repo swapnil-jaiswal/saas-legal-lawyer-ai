@@ -22,6 +22,8 @@ export type HearingSheetCitationNote = '' | 'not_checked' | 'not_found' | 'detai
 /** The sheet, with the citation note on each judgment. */
 export type HearingSheetWithNotes = Omit<HearingSheet, 'authorities'> & {
   authorities: (HearingSheet['authorities'][number] & { citationNote: HearingSheetCitationNote })[]
+  /** How many dated rows of the draft are not on the sheet, named plainly when it holds more than the sheet shows. */
+  moreDates?: number
 }
 
 /** The translator of the sheet. The web app's T fits this type, so core needs no import from it. */
@@ -229,6 +231,9 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
       annexure: index === -1 ? null : labelAt(index),
     }
   })
+  // Dated rows the draft holds but the sheet does not show, named only as a count and never by which.
+  const shownIds = new Set(picked.map((row) => row.id))
+  const moreDates = candidates.filter((row) => rowDay(row) !== null && !shownIds.has(row.id)).length
 
   // The newest dated diary entry with an order note. Two entries of one day: the later updatedAt, then the smaller id,
   // as the diary ranks them, so the last order and the next date come from the one entry. An undated one never beats
@@ -393,6 +398,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
     lastOrder,
     impugned: hasImpugned ? impugned : null,
     dates,
+    ...(moreDates > 0 ? { moreDates } : {}),
     relief,
     reliefNote,
     interim,
@@ -432,6 +438,8 @@ export function hearingSheetText(sheet: HearingSheet, t: HearingSheetT): string 
     const when = one.dateText === '' ? '' : `${shownText(one.dateText, t)}: `
     return `${when}${shownText(one.event, t)}${one.annexure === null ? '' : ` (${shownText(one.annexure, t)})`}`
   }))
+  const moreDates = (sheet as { moreDates?: number }).moreDates ?? 0
+  if (moreDates > 0) add(t('hearing_sheet.more_dates', { count: moreDates }))
   part('hearing_sheet.annexures', sheet.annexures.map((one) => (one.description === ''
     ? shownText(one.label, t) : `${shownText(one.label, t)}: ${shownText(one.description, t)}`)))
   part('hearing_sheet.authorities', sheet.authorities.map((one) => {

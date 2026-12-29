@@ -198,6 +198,9 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
             </ul>
           </>
         )}
+        {sheet.moreDates !== undefined && sheet.moreDates > 0 && (
+          <p>{t('hearing_sheet.more_dates', { count: sheet.moreDates })}</p>
+        )}
         {sheet.missing.length > 0 && (
           <p>{t('hearing_sheet.missing', { items: sheet.missing.map((gap) => t(`hearing_sheet.${gap}`)).join(', ') })}</p>
         )}

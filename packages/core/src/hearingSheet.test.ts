@@ -84,6 +84,15 @@ describe('hearingSheet', () => {
     // Words with no full date and no picker date stay undated.
     expect(rowDay(row('u', null, { dateText: 'early January' }))).toBeNull()
   })
+  it('names plainly how many more dates the draft holds than the sheet shows', () => {
+    const six = [0, 1, 2, 3, 4, 5].map((n) => row(`c${n}`, '2030-01-01', { dateText: '01.01.2030' }))
+    const sheet = hearingSheet(input({ chronology: six }))
+    expect(sheet.dates.map((one) => one.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5'])
+    expect(sheet.moreDates).toBe(1)
+    expect(hearingSheetText(sheet, en)).toContain('1 more dates in this draft')
+    expect(hearingSheetText(sheet, hiT)).toContain('इस मसौदे में 1 और तारीखें')
+    expect(hearingSheet(input({ chronology: six.slice(0, 5) })).moreDates).toBeUndefined()
+  })
   it('names the sides, without a hidden word or a party whose role is not chosen', () => {
     const parties = [party('p1', 'respondent', 'Invented Board'), party('p2', 'petitioner', 'Meena Verma'), party('p3', 'petitioner', 'Hidden', { hidden: true }), party('p4', 'petitioner', 'Undecided', { roleChosen: false }), party('p5', 'petitioner', ' ')]
     expect(hearingSheet(input({ parties })).sides).toEqual({ first: ['Meena Verma'], second: ['Invented Board'] })
