@@ -21,14 +21,18 @@ const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'de
 // A number or a parent's name that is still missing ("Petitioner No. ____", "S/o ____"), and a sentence that begins with
 // "the", are no signing label: their blank is reported.
 const MISSING_DETAIL = /(?:^|\s)(?:no|number|s\/o|संख्या)[.:]*$/iu
-const isSigningChunk = (text: string): boolean => {
+// Words of a signing block in the last lines of the paper ("dated ____ Place ____", "Through: ____"); inside a paragraph
+// they are ordinary words and their blank is reported.
+const BLOCK_SIGNING_WORDS = new Set(['dated', 'through'])
+const isSigningChunk = (text: string, block = false): boolean => {
   const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
   if (tokens.length === 0 || tokens[0] === 'the' || MISSING_DETAIL.test(text)) return false
+  const known = (word: string): boolean => SIGNING_WORDS.has(word) || (block && BLOCK_SIGNING_WORDS.has(word))
   return tokens.every((token) => {
     const bare = token.replace(/[.:,]+$/u, '')
-    if (/^[0-9\u0966-\u096F]+$/u.test(bare) || SIGNING_WORDS.has(bare)) return true
+    if (/^[0-9\u0966-\u096F]+$/u.test(bare) || known(bare)) return true
     const parts = bare.split('/').filter((part) => part !== '')
-    return parts.length > 1 && parts.every((part) => SIGNING_WORDS.has(part))
+    return parts.length > 1 && parts.every((part) => known(part))
   })
 }
 // The label of a side as the court format prints it, behind an ellipsis on a line of its own ("…Petitioner(s)"): the
@@ -279,7 +283,7 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
 const isNumberedParagraph = (line: string): boolean => TYPED.test(line) || SUB_TYPED.test(line)
 
 // A line that is only signing labels and blanks: a number in its label ("Respondent No. 1") is not a value.
-const isSigningLineText = (line: string): boolean => {
+const isSigningLineText = (line: string, block = false): boolean => {
   if (isNumberedParagraph(line)) return false
   const hits = [...line.matchAll(BLANK)]
   if (hits.length === 0) return false
@@ -290,7 +294,7 @@ const isSigningLineText = (line: string): boolean => {
     const chunk = line.slice(prev, at).trim().replace(/[:.-]+$/u, '').trim()
     if (chunk === '') {
       if (prev === 0) return false
-    } else if (isSigningChunk(chunk)) {
+    } else if (isSigningChunk(chunk, block)) {
       labels += 1
     } else {
       return false
@@ -298,8 +302,24 @@ const isSigningLineText = (line: string): boolean => {
     prev = at + hit[0].length
   }
   const tail = line.slice(prev).trim().replace(/[:.-]+$/u, '').trim()
-  if (tail !== '' && !isSigningChunk(tail)) return false
+  if (tail !== '' && !isSigningChunk(tail, block)) return false
   return labels > 0
+}
+
+// The last lines of the paper, where the parties and the advocate sign, and how near a signing line a line must stand.
+const SIGNING_BLOCK_LINES = 8
+const SIGNING_ANCHOR_GAP = 4
+
+// True for a line in the signing block at the end of the paper: one of its last lines, near a line that is only signing
+// labels and blanks.
+const inSigningBlock = (lines: ReadLine[], at: number): boolean => {
+  const from = Math.max(0, lines.length - SIGNING_BLOCK_LINES)
+  if (at < from) return false
+  const to = Math.min(lines.length - 1, at + SIGNING_ANCHOR_GAP)
+  for (let other = Math.max(from, at - SIGNING_ANCHOR_GAP); other <= to; other += 1) {
+    if (isSigningLineText((lines[other] as ReadLine).display)) return true
+  }
+  return false
 }
 
 const readValues = (lines: ReadLine[]): Occurrence[] => {
@@ -530,7 +550,7 @@ const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = f
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
-const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
+const blanksIn = (line: string, quoteOpen = false, block = false): FinalWordFinding[] => {
   if ((SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) || SIDE_LEADER.test(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
@@ -544,7 +564,7 @@ const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
     if (text === '') return !leading
     // Digits alone are a paragraph or item number, not a signing label.
     if (/^[0-9\u0966-\u096F]+$/u.test(text)) return false
-    if (isSigningChunk(text)) { labelledLabels += 1; return true }
+    if (isSigningChunk(text, block)) { labelledLabels += 1; return true }
     return false
   }
   const labelledHit: boolean[] = []
@@ -889,10 +909,10 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
   let quoteOpen = false
-  for (const line of editedLines) {
-    findings.push(...blanksIn(line.display, quoteOpen))
+  editedLines.forEach((line, at) => {
+    findings.push(...blanksIn(line.display, quoteOpen, inSigningBlock(editedLines, at)))
     quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
-  }
+  })
   // References are checked only when the edited paragraphs carry typed numbers.
   const carried = new Set<number>()
   let numbered = 0
