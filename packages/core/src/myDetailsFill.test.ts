@@ -8,7 +8,7 @@ describe('withMyDetails', () => {
   it('fills the never-written fields of a new draft and names them', () => {
     const matter = withMyDetails(emptyMatter(), {
       court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather',
-      enrolment: 'UP/0001/2026', place: 'Zentapur', phone: '0000000000', address: '1 Invented Lane',
+      enrolment: 'UP/0001/2026', place: 'Zentapur',
     });
     expect(matter.caseDetails).toEqual({
       court: 'Allahabad High Court', bench: 'Lucknow Bench', advocateName: 'Zorvan Quillfeather',

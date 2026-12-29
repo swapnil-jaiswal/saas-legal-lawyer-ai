@@ -74,7 +74,7 @@ describe('the sides of a paper', () => {
   })
 
   it('never asks on a paper that needs no second side, when a definition has only one', () => {
-    const one = { ...definitionFor('petition')!, parties: [{ role: 'petitioner', label: 'Petitioner' }] }
+    const one = { ...definitionFor('petition')!, parties: [{ role: 'petitioner' as const, label: 'Petitioner' }] }
     expect(partySideReport(body([party('p1', 'other_person', 'Ram Prasad')]), one)).toEqual({ missing: [], asks: [] })
   })
 })
