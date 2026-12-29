@@ -23,7 +23,8 @@ const NOT_STARTED: StepStatus = { kind: 'not_started' };
 const filled = (text: string | undefined): boolean => typeof text === 'string' && asRead(text).trim() !== '';
 
 const mainOrder = (matter: MatterBodyV1): StepStatus =>
-  filled(matter.bareFacts) || filled(matter.impugnedOrder?.text) ? DONE : NOT_STARTED;
+  matter.facts.length > 0 ? DONE
+    : filled(matter.bareFacts) || filled(matter.impugnedOrder?.text) ? STARTED : NOT_STARTED;
 
 const interviewStatus = (matter: MatterBodyV1): StepStatus => {
   if (matter.interview.length === 0) return NOT_STARTED;

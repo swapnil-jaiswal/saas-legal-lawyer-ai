@@ -10,6 +10,10 @@ export const factsWords: UiCatalogue = {
   'facts.confirmed': { en: 'Confirmed', hi: 'पुष्ट' },
   'facts.delete': { en: 'Delete', hi: 'हटाएँ' },
   'facts.no_facts': { en: 'No facts yet', hi: 'अभी कोई तथ्य नहीं है।' },
+  'facts.no_facts_hint': {
+    en: 'Use "Check what will be sent" in The order and the facts to extract facts.',
+    hi: 'तथ्य निकालने के लिए "आदेश और तथ्य" में "जो भेजा जाएगा उसे जाँचें" पर जाएँ।',
+  },
   'facts.add_fact': { en: 'Add fact', hi: 'तथ्य जोड़ें' },
   'facts.dates_heading': { en: 'List of dates', hi: 'तारीखों की सूची' },
   'facts.date_as_written': { en: 'Date as written', hi: 'तिथि जैसी लिखी है' },
