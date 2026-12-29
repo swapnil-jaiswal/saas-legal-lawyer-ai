@@ -441,14 +441,47 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
     return true
   })
 
+// The days a quote names with one month, as a range or a list writes them: '3rd to 7th March 2031',
+// '3rd and 7th March 2031', '3, 5 and 7 March 2031'. Each named day is held, and no day between them.
+const QUOTED_DAY_LIST = new RegExp(
+  `\\b(\\d{1,2})(?:st|nd|rd|th)?((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?)*)`
+  + `\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_PATTERN})\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z])`, 'gi')
+
+// A quote holds every full date it states, every day it names in a range or list, and a day named without its year
+// where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
+const datesInQuote = (quote: string): ParsedDate[] => {
+  const found: ParsedDate[] = []
+  const add = (date: ParsedDate | null): void => { if (date !== null) found.push(date) }
+  for (const sentence of quote.split(/[.;!?\n]+/)) {
+    const stated = statedDates(sentence)
+    const years = new Set<number>()
+    for (const entry of stated) {
+      if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
+      if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
+      if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) found.push(entry.date)
+    }
+    for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
+      const name = match[3] ?? ''
+      const yearText = match[4]
+      if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
+      const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
+      if (month === 0) continue
+      for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
+        if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
+        else for (const year of years) add(CALENDAR(Number(dayText), month, year))
+      }
+    }
+  }
+  return found
+}
+
 // An extracted date row whose quote holds a full English date, while its dateText reads as none of those dates.
 // A quote without a date or with only a part date says too little to contradict the row, and a Hindi date keeps the
 // reading it had.
 const DEVANAGARI = /\p{Script=Devanagari}/u
 const dateOpposesQuote = (dateText: string, quote: string): boolean => {
   if (DEVANAGARI.test(dateText) || DEVANAGARI.test(quote)) return false
-  const quoted = statedDates(quote).flatMap((stated) =>
-    stated.date !== null && stated.date.day !== null && stated.date.year !== null ? [stated.date] : [])
+  const quoted = datesInQuote(quote).filter((date) => date.day !== null && date.year !== null)
   if (quoted.length === 0) return false
   const written = statedDates(dateText).flatMap((stated) => (stated.date === null ? [] : [stated.date]))
   if (written.length === 0) return false
