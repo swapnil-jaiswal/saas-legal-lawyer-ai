@@ -15,6 +15,24 @@ describe('questionGroups', () => {
     expect(questionKey('When did the notice come?')).toBe(questionKey('When did the notice come.'));
     expect(questionKey('When did  the notice come?')).toBe(questionKey('When did the notice come'));
     expect(questionKey('Was the sale deed registered?')).toBe(questionKey('WAS THE SALE DEED REGISTERED'));
+    expect(questionKey('“When did the notice come?”')).toBe(questionKey('"When did the notice come?"'));
+    expect(questionKey('When did the notice come — today?')).toBe(questionKey('When did the notice come – today?'));
+    expect(questionKey('When did the notice come - today?')).toBe(questionKey('When did the notice come — today?'));
+    expect(questionKey('क्या नोटिस दी गई थी।')).toBe(questionKey('क्या नोटिस दी गई थी?'));
+  });
+
+  it('never joins two texts that differ in any word, little word or inner punctuation', () => {
+    for (const [left, right] of [
+      ['When was the notice served?', 'Where was the notice served?'],
+      ['नोटिस कब मिला?', 'नोटिस कहाँ मिला?'],
+      ['Was the document marked annexure a?', 'Was the document marked annexure?'],
+      ['Was the document marked annexure a?', 'Was the document marked annexure b?'],
+      ['Was the amount paid?', 'Was amount paid?'],
+      ['Was an order passed?', 'Was order passed?'],
+      ['What is the date, of the order?', 'What is the date of the order?'],
+      ['Is the tenant in possession?', 'Was the tenant in possession?'],
+      ['क्या नोटिस 3 मार्च को मिला?', 'नोटिस 3 मार्च को मिला'],
+    ] as const) expect(questionKey(left), left).not.toBe(questionKey(right));
   });
 
   it('keeps the words that change what is asked: prepositions, this or that, a different party, date or document', () => {
@@ -27,16 +45,6 @@ describe('questionGroups', () => {
       ['When did the notice come to the tenant?', 'When did the notice come to the landlord?'],
       ['When did the notice come?', 'When did the order come?'],
     ] as const) expect(questionKey(left)).not.toBe(questionKey(right));
-  });
-
-  it('reads the same detail in other words alike: no case, stop words or punctuation, in both languages', () => {
-    expect(questionKey('Was the amount paid?')).toBe(questionKey('Was amount paid?'));
-    expect(questionKey('Was an order passed?')).toBe(questionKey('Was order passed?'));
-    expect(questionKey('When did the notice come?')).toBe(questionKey('When did notice come'));
-    expect(questionKey('Is the tenant in possession?')).toBe(questionKey('Was the tenant in possession?'));
-    expect(questionKey('What is the date, of the order?')).toBe(questionKey('What is the date of the order?'));
-    expect(questionKey('क्या नोटिस 3 मार्च को मिला?')).toBe(questionKey('नोटिस 3 मार्च को मिला'));
-    expect(questionKey('क्या नोटिस 3 मार्च को मिला?')).not.toBe(questionKey('क्या नोटिस 4 मार्च को मिला?'));
   });
 
   it('keeps Hindi vowel signs so two names that differ only by a mark stay apart', () => {
@@ -90,9 +98,18 @@ describe('questionGroups', () => {
     for (const [left, right] of DIFFERENT) expect(questionKey(left), left).not.toBe(questionKey(right));
   });
 
-  it('keeps the number one and the word also in Hindi', () => {
-    expect(questionKey('क्या एक नोटिस मिला?')).not.toBe(questionKey('क्या नोटिस मिला?'));
-    expect(questionKey('क्या नोटिस भी मिला?')).not.toBe(questionKey('क्या नोटिस मिला?'));
+  it('joins two questions only when their factKey is the same or both have none', () => {
+    expect(questionKey('Who is Ram Kumar?', 'clientName')).toBe(questionKey('Who is Ram Kumar?', 'clientName'));
+    expect(questionKey('Who is Ram Kumar?', 'clientName')).not.toBe(questionKey('Who is Ram Kumar?', null));
+    expect(questionKey('Who is Ram Kumar?', 'clientName')).not.toBe(questionKey('Who is Ram Kumar?', 'court'));
+    const groups = groupQuestions([
+      { ...q('q1', 'Who is Ram Kumar?'), factKey: 'clientName' },
+      { ...q('q2', 'Who is Ram Kumar?', 'grounds'), factKey: null },
+      { ...q('q3', 'who is ram kumar', 'prayer'), factKey: 'clientName' },
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.questions.map((row) => row.id)).toEqual(['q1', 'q3']);
+    expect(groups[1]?.questions.map((row) => row.id)).toEqual(['q2']);
   });
 
   it('answers only the question asked when the two differ by a preposition', () => {
@@ -149,10 +166,10 @@ describe('questionGroups', () => {
     expect(answerQuestionGroup(next, 'q1', 'Again', at, () => `new-${++n}`)).toBe(next);
   });
 
-  it('puts the same detail asked in other words together, and answering answers all of them', () => {
+  it('puts the same detail asked with another case or final stop together, and answering answers all of them', () => {
     const base = { ...emptyMatter(), questions: [
-      q('q1', 'What is the date, of the sale deed?', 'facts'),
-      q('q2', 'What is the date of the sale deed', 'grounds'),
+      q('q1', 'What is the date of the sale deed?', 'facts'),
+      q('q2', 'what is the date of the sale deed', 'grounds'),
       q('q3', 'What is the date of the sale agreement?', 'prayer'),
     ] };
     const groups = groupQuestions(base.questions);
@@ -176,6 +193,20 @@ describe('questionGroups', () => {
     expect(restGroups(groups).map((g) => g.question.id)).toEqual(['q1', 'q3']);
   });
 
+  it('shows a question that stops the paper first and unfolded whatever is known elsewhere', () => {
+    const base = { ...emptyMatter(), parties: [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Ram Kumar',
+        aliases: [], description: '' }],
+      questions: [
+        { ...q('q1', 'Who is Ram Kumar?', 'facts'), factKey: 'clientName' },
+        q('q2', 'Who signed the receipt?', 'grounds'),
+      ] };
+    const groups = visibleOpenGroups(base.questions, base);
+    expect(groups.map((g) => g.question.id)).toEqual(['q1', 'q2']);
+    expect(groups[0]?.seemsAnsweredIn).toEqual([]);
+    expect(firstGroups(groups).map((g) => g.question.id)).toEqual(['q1']);
+    expect(restGroups(groups).map((g) => g.question.id)).toEqual(['q2']);
+  });
+
   it('does not ask a question already answered in the party sheet, the dates, the case details or an answer', () => {
     const base = { ...emptyMatter(), caseDetails: { court: 'District Court, Meerut', caseNumber: 'OS 41 of 2031' },
       facts: [{ id: 'f1', text: 'The notice was served on 3 March 2031.', source: 'advocate' as const,
@@ -194,18 +225,29 @@ describe('questionGroups', () => {
     expect(groups.map((g) => g.seemsAnsweredIn)).toEqual([['caseDetails'], ['facts'], []]);
   });
 
-  it('leaves out only a question whose exact key was answered', () => {
-    const base = { ...emptyMatter(), caseDetails: { court: 'District Court, Meerut', caseNumber: 'OS 41 of 2031' },
-      questions: [
-        q('q1', 'What is the case number?', 'facts'),
-        q('q2', 'What is the case number', 'grounds', 'answered'),
-        q('q3', 'Who signed the receipt?', 'facts'),
-        q('q4', 'Who signed receipt?', 'grounds'),
-        q('q5', 'Was the court Meerut?', 'facts'),
-      ] };
+  it('says Seems answered in only where one entry of the place holds every meaningful word', () => {
+    const base = { ...emptyMatter(),
+      facts: [{ id: 'f1', text: 'The clerk signed the memo.', source: 'advocate' as const,
+        status: 'confirmed' as const, quote: null, createdAt: at }],
+      chronology: [{ id: 'c1', date: null, dateText: '', event: 'The receipt was issued.', factIds: [],
+        annexureId: null, quote: null, status: 'confirmed' as const }],
+      questions: [q('q1', 'Who signed the receipt?', 'facts')] };
     const groups = visibleOpenGroups(base.questions, base);
-    expect(groups.map((g) => g.question.id)).toEqual(['q3', 'q5']);
-    expect(groups.map((g) => g.seemsAnsweredIn)).toEqual([[], ['caseDetails']]);
+    expect(groups[0]?.seemsAnsweredIn).toEqual([]);
+    expect(restGroups(groups).map((g) => g.question.id)).toEqual(['q1']);
+  });
+
+  it('never drops an open question because the same text was answered; it folds beside the answer', () => {
+    const base = { ...emptyMatter(), questions: [
+      { ...q('a1', 'Was the notice served?', 'facts', 'answered'), answer: 'On 3 March', answeredAt: at },
+      { ...q('o1', 'Was the notice served?', 'facts'), origin: 'citation' as const },
+    ] };
+    const groups = visibleOpenGroups(base.questions, base);
+    expect(groups.map((g) => g.question.id)).toEqual(['o1']);
+    expect(groups[0]?.answeredBy?.id).toBe('a1');
+    expect(groups[0]?.answeredBy?.answer).toBe('On 3 March');
+    expect(firstGroups(groups)).toEqual([]);
+    expect(restGroups(groups).map((g) => g.question.id)).toEqual(['o1']);
   });
 
   it('never hides what seems answered: it folds under More questions and does not count', () => {

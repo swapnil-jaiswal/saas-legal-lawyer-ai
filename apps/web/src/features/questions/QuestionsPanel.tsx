@@ -4,7 +4,8 @@ import type { CSSProperties } from 'react';
 import type { Contradiction, MatterBodyV1, Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
 import { contradictionIn } from '../../i18n/contradictions';
-import { useT } from '../../i18n/language';
+import { useT, useUiLang } from '../../i18n/language';
+import { indiaDateText } from '../../i18n/indiaDate';
 import type { T } from '../../contractNext';
 import { answeredPlaceName, firstGroups, restGroups, sectionName, visibleOpenGroups } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
@@ -194,9 +195,13 @@ const OpenQuestion = ({
   onDismiss(id: string): void;
 }) => {
   const t = useT();
+  const lang = useUiLang();
   const edits = useContext(UnsavedEditsContext);
   const fieldId = useId();
   const key = pendingKey(group.question.id);
+  const answeredBy = group.answeredBy;
+  const answeredDay = answeredBy === null ? null
+    : indiaDateText(Date.parse(answeredBy.answeredAt ?? answeredBy.createdAt), lang);
   const answerRef = useRef<HTMLTextAreaElement | null>(null);
   const [answer, setAnswer] = useState(() => pendingAnswers.get(key) ?? '');
   // Typed and dictated words alike stay in the browser while the advocate visits another tab.
@@ -250,6 +255,31 @@ const OpenQuestion = ({
             places: group.seemsAnsweredIn.map((place) => answeredPlaceName(t, place)).join(', '),
           })}
         </p>
+      )}
+      {answeredBy === null ? null : (
+        <div>
+          {answeredDay === null ? null : (
+            <p className="muted" style={smallTextStyle}>{t('interview.you_answered_on', { date: answeredDay })}</p>
+          )}
+          {answeredBy.answer ? (
+            <button
+              type="button"
+              style={primaryButtonStyle}
+              aria-describedby={`${fieldId}-question`}
+              onClick={(event) => {
+                moveOn(event.currentTarget);
+                const same = answeredBy.answer ?? '';
+                for (const question of group.questions) onAnswer(question.id, same);
+                pendingAnswers.delete(key);
+                setAnswer('');
+                letGo();
+              }}
+            >
+              <Icon name="check" size={18} />
+              {t('interview.use_same_answer')}
+            </button>
+          ) : null}
+        </div>
       )}
       {sections === '' ? null : (
         <p className="muted" style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>

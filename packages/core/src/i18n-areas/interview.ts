@@ -61,6 +61,10 @@ export const interviewWords: UiCatalogue = {
   'interview.seems_answered_place_interview': { en: 'Your interview answers', hi: 'साक्षात्कार में आपके उत्तर' }, // translator: check
   'interview.seems_answered_place_doc_answers': { en: 'Answers to questions', hi: 'प्रश्नों के उत्तर' }, // translator: check
   'interview.seems_answered_place_answered_questions': { en: 'Answered questions', hi: 'उत्तर दिए गए प्रश्न' }, // translator: check
+  // An open question whose exact text was answered before: the day it was answered, and the button that uses that
+  // answer again.
+  'interview.you_answered_on': { en: 'You answered this on {date}', hi: 'आपने इसका उत्तर {date} को दिया था' }, // translator: check
+  'interview.use_same_answer': { en: 'Use the same answer', hi: 'वही उत्तर दें' }, // translator: check
   'interview.leave_the_rest': { en: 'Leave the rest', hi: 'बाकी छोड़ दें' }, // translator: check
   'interview.left_the_rest': { en: 'The rest are left out. Nothing is lost.', hi: 'बाकी प्रश्न छोड़ दिए गए। कुछ भी नहीं खोया।' }, // translator: check
   'interview.undo_leave_rest': { en: 'Undo', hi: 'वापस लें' }, // translator: check

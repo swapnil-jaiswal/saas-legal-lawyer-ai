@@ -81,6 +81,37 @@ describe('QuestionsPanel: the first questions, then the rest folded', () => {
     expect(more.getByText('Seems answered in: Parties')).toBeInTheDocument();
   });
 
+  it('shows a question that stops the paper first and unfolded whatever the party sheet holds', () => {
+    const matter = {
+      ...emptyMatter(),
+      parties: [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Ram Kumar', aliases: [], description: '' }],
+    };
+    setup([q('q1', 'Who is Ram Kumar?', { factKey: 'clientName' })], matter);
+    const open = within(screen.getByRole('list', { name: 'Open questions' }));
+    expect(open.getAllByRole('listitem')).toHaveLength(1);
+    expect(open.getByText('Who is Ram Kumar?')).toBeInTheDocument();
+    expect(screen.queryByText('Seems answered in: Parties')).toBeNull();
+    expect(screen.queryByRole('button', { name: /More questions/ })).toBeNull();
+  });
+
+  it('folds an open question whose text was answered, dates the answer and offers it again', async () => {
+    const matter = {
+      ...emptyMatter(),
+      questions: [
+        q('a1', 'Was the notice served?', { status: 'answered', answer: 'On 3 March', answeredAt: at }),
+        q('o1', 'Was the notice served?', { origin: 'citation' }),
+      ],
+    };
+    const { onAnswer } = setup(matter.questions, matter);
+    expect(within(screen.getByRole('list', { name: 'Open questions' })).queryAllByRole('listitem')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'More questions (1)' }));
+    const more = within(screen.getByRole('list', { name: 'More questions' }));
+    expect(more.getByText('Was the notice served?')).toBeInTheDocument();
+    expect(more.getByText('You answered this on 1 March 2026')).toBeInTheDocument();
+    await userEvent.click(more.getByRole('button', { name: 'Use the same answer' }));
+    expect(onAnswer.mock.calls).toEqual([['o1', 'On 3 March']]);
+  });
+
   it('still says no open questions when there are none at all', () => {
     setup([]);
     expect(screen.getByText('No open questions')).toBeInTheDocument();
