@@ -213,15 +213,13 @@ type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' 
 const NOT_ONE_MEANT = String.raw`(?:(?:कोई(?:\s{1,5}भी)?|या|अथवा|एवं)\s{1,5}अन्य|कोई(?:\s{1,5}भी)?|(?<!\p{M}|\p{L})(?:उचित|समुचित))(?:\s{1,5}(?:उचित|समुचित|उपयुक्त))?\s{1,5}(?:निर्देश\s{0,5}(?:या|अथवा|एवं|व|\/)\s{0,5})?`
 // "ऐसा आदेश पारित करे", "तथा अन्य आदेश प्रदान किया जाए": the order asked for, in a prayer.
 const ASKED_FOR = String.raw`(?<=(?:ऐसा|ऐसे|अन्य)\s{1,5})(?:आदेश|नोटिस)\s{1,5}(?:पारित|जारी|प्रदान)\s{1,5}(?:करें?|करने\s{1,5}की\s{1,5}कृपा|कि(?:या|ए|ये)\s{1,5}जा(?:एं|एँ|ए|यें|ये|वें|वे))(?!\p{L}|\p{M})`
-// A generic order asked for in a prayer ("आदेश दिया जाए", "आदेश पारित करने की कृपा करें"): no particular order is meant.
-const GENERIC_ORDER = String.raw`आदेश\s{0,5}(?:(?:पारित|जारी|प्रदान)\s{1,5})?(?:करने\s{1,5}की\s{1,5}कृपा|करें|किया\s{1,5}जा(?:एं|एँ|ए|यें|ये|वें|वे)|दिया\s{1,5}जा(?:एं|एँ|ए|यें|ये|वें|वे)|दे(?:ं)?|देने\s{1,5}की\s{1,5}कृपा|होने\s{1,5}दें)(?!\p{L}|\p{M})`
 const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[] = [
-  { what: 'order', word: /\borders?\b|(?<![\p{L}\p{M}])आदेश(?:ों)?(?![\p{L}\p{M}])/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश(?:ों)?|(?<![\p{L}\p{M}])(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})(?!${GENERIC_ORDER})आदेश(?:ों)?(?![\p{L}\p{M}])`, 'u') },
+  { what: 'order', word: /\borders?\b|आदेश/iu,
+    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})आदेश`, 'u') },
   { what: 'notice', word: /\bnotices?\b|नोटिस|सूचना/iu,
     phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})नोटिस`, 'iu') },
-  { what: 'judgment', word: /\bjudg?ments?\b|(?<![\p{L}\p{M}])(?:निर्णय|फैसला)(?![\p{L}\p{M}])/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|(?<![\p{L}\p{M}])निर्णय(?![\p{L}\p{M}])/iu },
+  { what: 'judgment', word: /\bjudg?ments?\b|निर्णय|फैसला/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|निर्णय/iu },
   { what: 'application', word: /\bapplications?\b|आवेदन|प्रार्थनापत्र/iu,
     phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
   { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
@@ -242,18 +240,6 @@ const ANOTHER_NOTICE = new RegExp([
   '(?:आपके|आपका|आपकी)\\s+(?:(?:विधिक|कानूनी)\\s+)?नोटिस',
 ].join('|'), 'iu')
 
-// On a paper that is itself an application, "the application" is this paper unless a word points away from it.
-const ANOTHER_APPLICATION = new RegExp([
-  String.raw`\b(?:impugned|(?:the|your)\s+(?:previous|earlier|first|former))\s+applications?\b`,
-  String.raw`\b(?:reply|response)\s+to\s+(?:the|your)\s+applications?\b`,
-  String.raw`\bthe\s+applications?\s+(?:under\s+reply|referred\s+to|(?:sent|issued|received|filed|moved)\s+by\s+(?:the\s+)?(?:opposite|other|respondent)|of\s+your\s+client)\b`,
-  // Words that point to an earlier application already dealt with, by the applicant or anyone else.
-  String.raw`\b(?:moved|rejected|dismissed)\b|\bfiled\b[^.!?]{0,80}\bbefore\b`,
-  '(?:पूर्व|पहले|पहला|पिछले|पिछला)\\s+(?:(?:विधिक|कानूनी)\\s+)?(?:आवेदन|प्रार्थनापत्र)',
-  '(?:प्रश्नगत|पूर्वोक्त|उपरोक्त|उपर्युक्त|उत्तराधीन|भेजा\\s+गया|भेजे\\s+गए)\\s+(?:आवेदन|प्रार्थनापत्र)',
-  'दायर|खारिज|निरस्त|अस्वीकार|रद्द',
-].join('|'), 'iu')
-
 // A sentence of a paper, cut at the same stops as every other reading of a sentence in the core (sentences.ts).
 const sentencesOf = (text: string): string[] => splitSentences(asciiDigits(text))
 
@@ -263,16 +249,11 @@ const ANY_DIGIT = /\d/u
 
 // True when a text dates or numbers a thing of this family anywhere in one of its sentences: 'the order dated 12
 // April 2021', 'notice No. 42', 'आदेश दिनांक 12 अप्रैल 2021'.
-const DECISION_WORD = /\b(?:orders?|judg?ments?|decrees?)\b|(?<![\p{L}\p{M}])(?:आदेश(?:ों)?|निर्णय|फैसला|डिक्री)(?![\p{L}\p{M}])/iu
 const identifies = (texts: readonly string[], what: ReferenceWhat): boolean => {
   const family = FAMILIES.find((one) => one.what === what)
   if (family === undefined) return false
-  const isDecision = what === 'order' || what === 'judgment'
-  const matcher = isDecision ? DECISION_WORD : family.word
   return texts.some((text) => sentencesOf(text).some((sentence) =>
-    matcher.test(sentence) && (isDecision
-      ? datesOf(sentence).length > 0
-      : ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
+    family.word.test(sentence) && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
 }
 
 // The words a party count is spoken in: one family for each side the document prints. The English plural and its
@@ -477,9 +458,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
-  const familyOfDocument = definitionFor(document)?.family
-  const isNotice = familyOfDocument === 'notice'
-  const isApplication = familyOfDocument === 'application'
+  const isNotice = definitionFor(document)?.family === 'notice'
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -491,8 +470,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
-        if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))
-          || (isApplication && family.what === 'application' && !ANOTHER_APPLICATION.test(plain))) continue
+        if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
@@ -682,11 +660,7 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
 
 // A place left to fill in the words of a drafted paragraph: a bracketed stand-in or a ruled blank. "XXX" is not read:
 // it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
-// A stand-in is a bracket whose whole text is a known placeholder phrase, never a case name, a described person
-// or a phrase like "name withheld".
-const STAND_IN_KEYWORD = String.raw`(?:insert|date|name|amount|place|address|age|father|husband|occupation|designation|village|district|state|police\s+station|birth|residence|order|signature|दिनांक|तिथि|तारीख|नाम|राशि|स्थान|पता|आयु|उम्र|पिता|पति|माता|व्यवसाय|पद|ग्राम|जिला|थाना|तहसील|राज्य|हस्ताक्षर)`
-const STAND_IN_WORD = String.raw`${STAND_IN_KEYWORD}|of|and|or|the|a|an|in|at|to|for|appellant|applicant|petitioner|respondent|plaintiff|defendant|deponent|party|officer|person|here|signed|no|number|full|complete|एवं|और|व|का|की|के|में|से|को`
-const STAND_IN_BLANK = new RegExp(String.raw`\[\s*(?:[●•]|(?:${STAND_IN_KEYWORD})(?:[\s,./-]+(?:${STAND_IN_WORD})){0,8})\s*\]`, 'iu')
+const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
 // Three inside a word are a file name or an email address, and a rule before a figure is a number hidden on purpose.
 const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{2,}|_{2,}(?=[\u0900-\u097F])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
 // Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
