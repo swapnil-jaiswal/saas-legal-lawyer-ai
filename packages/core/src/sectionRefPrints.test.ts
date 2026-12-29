@@ -68,7 +68,7 @@ describe('a section holding only a paragraph reference', () => {
     expect(printedTexts(m, 'counter_affidavit', tpl()).some((one) => one.itemId === 'pr1')).toBe(true)
     const printed = blocksOf(build(m, 'counter_affidavit')).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
       ? [`${b.label}:${textOf(b).replace(/\s+/g, '')}`] : []))
-    expect(printed).toContain('2:1')
+    expect(printed).toContain('2.:1')
   })
 
   it('a reference to a paragraph that is not there prints the blank of the file, not an empty section', () => {
@@ -81,7 +81,7 @@ describe('a section holding only a paragraph reference', () => {
     expect(gateItem(g, 'refs_missing')?.status).toBe('block')
     const printed = blocksOf(build(m, 'counter_affidavit')).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
       ? [`${b.label}:${textOf(b)}`] : []))
-    expect(printed).toContain(`2:${BLANK_DETAIL}`)
+    expect(printed).toContain(`2.:${BLANK_DETAIL}`)
   })
 
   it('agrees for every document type, in English and in Hindi', () => {
