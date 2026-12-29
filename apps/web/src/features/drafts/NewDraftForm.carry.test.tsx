@@ -154,6 +154,18 @@ describe('NewDraftForm with carry', () => {
     expect(screen.getByText(w('new_paper.allowance_note'))).toBeVisible();
   });
 
+  it('selects the prefilled title when the title field takes focus, while the heading keeps focus on open', () => {
+    const { carry } = makeCarry();
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
+    const title = screen.getByRole('textbox', { name: 'Case title' }) as HTMLInputElement;
+    expect(title).toHaveValue('Invented source case title');
+    // The heading keeps the first focus, so no phone keyboard opens on its own.
+    expect(screen.getByRole('heading', { name: w('new_paper.heading') })).toHaveFocus();
+    title.focus();
+    expect(title.selectionStart).toBe(0);
+    expect(title.selectionEnd).toBe('Invented source case title'.length);
+  });
+
   it('keeps the form exactly as today without the prop', () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} />);

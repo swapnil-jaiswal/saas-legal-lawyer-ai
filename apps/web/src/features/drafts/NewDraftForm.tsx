@@ -414,6 +414,13 @@ export const NewDraftForm = ({
           style={controlStyle}
           type="text"
           value={title}
+          onFocus={(event) => {
+            // The source title comes prefilled: select it whole so typing replaces it, without taking the first
+            // focus off the heading (that would open a phone keyboard on its own).
+            if (carry !== undefined && carry.sourceTitle !== '' && event.currentTarget.value === carry.sourceTitle) {
+              event.currentTarget.select();
+            }
+          }}
           onChange={(event) => {
             setTitle(event.target.value);
             if (error !== null) setError(null);
