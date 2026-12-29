@@ -4,13 +4,16 @@
 // and backup writer are the real ones. Every name and sentence is invented.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, fakeWorld, openStep, openTab, selectInJudgment, signIn, type World,
+  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, docMeta, expectNoNameSent, fakeWorld, openStep, openTab,
+  selectInJudgment, signIn, type World,
 } from './fixtures/flow';
 
 const FIRST_DRAFT = 'Every output is a first draft. Read it through and check it before you rely on it.';
 const ORDER = 'The invented authority passed the impugned order on 3 March 2026.';
 const TITLE = 'Invented first petition guide walk';
 const PASSWORD = ['invented', 'pass', 'word'].join('-');
+// The sentence the guide quotes at sign-in, word for word.
+const NOT_ALLOWED = 'This account is not on the approved list. Ask the \u006fffice to add it, then sign in again.';
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
@@ -18,14 +21,16 @@ const modelCalls = (world: World, task: string): number =>
 /** Opens the cards of the Draft stage. */
 const openCards = async (page: Page): Promise<void> => {
   const edit = page.getByRole('button', { name: 'Edit sections', exact: true });
-  if (await edit.isVisible()) await edit.click();
+  await expect(edit).toBeVisible();
+  await edit.click();
+  await expect(edit).toHaveAttribute('aria-pressed', 'true');
 };
 
 /** One section card, drafted and sent with the fake model's answer. */
 const draftSection = async (page: Page, world: World, title: string): Promise<void> => {
   const card = page.getByRole('region', { name: title, exact: true });
   const before = modelCalls(world, 'draft_section');
-  await card.getByRole('button', { name: 'Draft this section', exact: true }).click();
+  await card.getByRole('button', { name: `Draft this section ${title}`, exact: true }).click();
   await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
@@ -69,12 +74,11 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   for (const stage of ['Brief', 'Draft', 'Authorities', 'Check and download']) {
     await expect(page.getByRole('tab', { name: stage, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
-  for (const step of ['Overview', 'The order and the facts', 'Parties', 'Questions about the case',
-    'Court and counsel', 'Annexures', 'Check facts and dates', 'Hearing diary']) {
-    await expect(rail.getByRole('button', { name: new RegExp(`^${step}`) })).toBeVisible();
-  }
+  const steps = ['Overview', 'The order and the facts', 'Parties', 'Questions about the case',
+    'Court and counsel', 'Annexures', 'Check facts and dates', 'Hearing diary'];
+  await expect(rail.locator('.entry-steps__rail-name')).toHaveText(steps);
   await expect(page.locator('.first-draft-note:visible').first()).toHaveText(FIRST_DRAFT);
 
   // Minutes 4 to 8: paste the order and the facts.
@@ -125,6 +129,11 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent', exact: true })).toBeVisible();
   await expect(sheet.getByRole('heading', { name: 'Masked text', exact: true })).toBeVisible();
   await expect(sheet.getByRole('heading', { name: 'Exact text that will be sent', exact: true })).toBeVisible();
+  const exactText = sheet.getByRole('region', { name: 'Masked text', exact: true });
+  await expect(exactText).toBeVisible();
+  for (const part of NAME_PARTS) {
+    await expect(exactText).not.toContainText(part);
+  }
   await expect(sheet.getByText('Names not masked', { exact: true })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).click();
   await expect(sheet).toBeHidden();
@@ -142,7 +151,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Reading view', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await openCards(page);
   const causeTitle = page.getByRole('region', { name: 'Cause title', exact: true });
-  await expect(causeTitle.getByRole('button', { name: 'Draft this section', exact: true })).toHaveCount(0);
+  await expect(causeTitle).toBeVisible();
+  await expect(causeTitle.getByRole('button', { name: 'Draft this section Cause title', exact: true })).toHaveCount(0);
 
   await draftSection(page, world, 'Synopsis');
   await draftSection(page, world, 'Facts');
@@ -207,18 +217,50 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await page.getByRole('button', { name: 'Check citations', exact: true }).click();
   const checks = page.getByRole('list', { name: 'Citation checks' });
   await expect(checks.getByRole('listitem')).toHaveCount(1);
-  await checks.getByRole('button', { name: 'Confirm', exact: true }).click();
+  const checkRow = checks.getByRole('listitem');
+  await expect(checkRow.getByRole('blockquote')).toHaveText(PASSAGE);
+  await expect(checkRow).toContainText(BARE_FACTS);
+  await checkRow.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
 
   // Minutes 17 to 19: the Word file.
   await openTab(page, 'Check and download');
   await expect(page.locator('.first-draft-note:visible').first()).toHaveText(FIRST_DRAFT);
-  await expect(page.locator('.check-verdict').first()).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Before the file is written', exact: true })).toBeVisible();
+  const verdict = page.locator('.check-verdict').first();
+  await expect(verdict).toBeVisible();
+  await expect(verdict).toHaveText('Ready to download. 6 things to look at first.');
+  const checksHeading = page.getByRole('heading', { name: 'Before the file is written', exact: true });
+  await expect(checksHeading).toBeVisible();
+  const verdictBox = await verdict.boundingBox();
+  const checksBox = await checksHeading.boundingBox();
+  const verdictY = verdictBox?.y ?? Number.NaN;
+  const checksY = checksBox?.y ?? Number.NaN;
+  expect(verdictY, 'the verdict line is laid out').not.toBeNaN();
+  expect(verdictY, 'the verdict line comes before the list').toBeLessThan(checksY);
   const exportChecks = page.getByRole('list', { name: 'Export checks' });
   await expect(exportChecks).toContainText('Warning');
   await expect(exportChecks).not.toContainText('Blocked');
-  await expect(page.getByRole('button', { name: /^Show \d+ passed checks?$/ }).first()).toBeVisible();
+  const warningRows = exportChecks.getByRole('listitem');
+  const warningRowCount = await warningRows.count();
+  expect(warningRowCount, 'the export has a warning row').toBeGreaterThan(0);
+  for (let index = 0; index < warningRowCount; index++) {
+    const row = warningRows.nth(index);
+    await expect(row.locator('.export-check-status')).toHaveText('Warning');
+    await expect(row.getByText('Warning', { exact: true })).toHaveCount(1);
+    await expect(row.getByText('Blocked', { exact: true })).toHaveCount(0);
+  }
+  const showPassed = page.getByRole('button', { name: /^Show \d+ passed checks?$/ }).first();
+  await expect(showPassed).toBeVisible();
+  const showPassedName = ((await showPassed.textContent()) ?? '').trim();
+  const passedMatch = /^Show (\d+) passed checks?$/.exec(showPassedName);
+  expect(passedMatch, 'the passed-checks button counts the passed checks').not.toBeNull();
+  const passedCount = Number(passedMatch?.[1] ?? '0');
+  expect(passedCount, 'the export has passed checks').toBeGreaterThan(0);
+  const passedList = page.getByRole('list', { name: 'Checks that passed', exact: true });
+  await expect(passedList).toBeHidden();
+  await showPassed.click();
+  await expect(passedList).toBeVisible();
+  await expect(passedList.getByRole('listitem')).toHaveCount(passedCount);
   const document = page.getByRole('tabpanel', { name: 'Check and download' }).getByLabel('Document', { exact: true });
   const download = page.getByRole('button', { name: 'Download Word file', exact: true });
 
@@ -245,6 +287,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   const [backupFile] = await Promise.all([page.waitForEvent('download'), backupLink.click()]);
   expect(backupFile.suggestedFilename()).not.toBe('');
 
+  expectNoNameSent(world);
   expect(world.escaped, 'no real network').toEqual([]);
 });
 
@@ -256,9 +299,7 @@ test('the not-allowed sentence the guide quotes is on screen', async ({ page }) 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Sign in to Arzi', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign in with Google (test)', exact: true }).click();
-  // The sentence the guide quotes, word for word save the one word for who adds the account.
-  await expect(page.getByText(
-    /^This account is not on the approved list\. Ask the \p{L}+ to add it, then sign in again\.$/u,
-  )).toBeVisible();
+  // The sentence the guide quotes, word for word.
+  await expect(page.getByText(NOT_ALLOWED, { exact: true })).toBeVisible();
   expect(world.escaped, 'no real network').toEqual([]);
 });
