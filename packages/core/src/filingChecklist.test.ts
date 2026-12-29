@@ -2,7 +2,7 @@
 // proofs the brief asks for: the ticks never reach a printed file and never reach the relay or a model.
 import { describe, expect, it, vi } from 'vitest'
 import { ALL_DEFINITIONS } from './doctypes'
-import { filingChecklistFor, FILING_HEADING_KEY, FILING_NOTICE_KEY } from './filingChecklist'
+import { filingChecklistFor, filingHeadingKey, FILING_HEADING_KEY, FILING_NOTICE_KEY } from './filingChecklist'
 import { UI_CATALOGUE } from './i18n'
 import { emptyMatter, parseMatterBody } from './matterOps'
 import { buildSectionRequest } from './sections'
@@ -91,7 +91,7 @@ describe('filingChecklistFor', () => {
   })
 
   it('has words for every key, in both languages, with no count, fee, period or provision in them', () => {
-    const keys = new Set<string>([FILING_HEADING_KEY, FILING_NOTICE_KEY])
+    const keys = new Set<string>([FILING_HEADING_KEY, 'filing.heading_notice', FILING_NOTICE_KEY])
     for (const definition of ALL_DEFINITIONS) for (const item of filingChecklistFor(definition.id)) keys.add(item.labelKey)
     for (const key of keys) {
       expect(key.startsWith('filing.')).toBe(true)
@@ -106,6 +106,17 @@ describe('filingChecklistFor', () => {
     }
     expect(UI_CATALOGUE[FILING_NOTICE_KEY]?.en).toMatch(/reminder/i)
     expect(UI_CATALOGUE[FILING_NOTICE_KEY]?.en).toMatch(/not checked it yet/i)
+  })
+
+  it('heads a notice with the notice heading key, in both languages', () => {
+    const key = 'filing.heading_notice'
+    for (const definition of ALL_DEFINITIONS) {
+      expect(filingHeadingKey(definition.id)).toBe(definition.family === 'notice' ? key : FILING_HEADING_KEY)
+    }
+    const entry = UI_CATALOGUE[key]
+    expect(entry?.en).toBe('Before sending')
+    expect(entry?.hi.trim()).not.toBe('')
+    expect(entry?.hi).toMatch(/[\u0900-\u097F]/)
   })
 })
 

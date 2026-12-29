@@ -332,6 +332,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
   );
 
   const effectiveDocType = docType === 'petition' && document === 'stay' ? 'stay' : docType;
+  const mainIsPetition = docType === undefined || mainPartIsPetition(docType);
   // The main part follows the export document: the stay document is the stay application's own document.
   const mainApplicationIds = useMemo(() => applicationIdsFor(effectiveDocType), [effectiveDocType]);
   const defaultMainApplication = defaultApplicationFor(effectiveDocType);
@@ -507,7 +508,8 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
         : impugnedNeeded ? t('pdf_join.impugned_missing')
           : impugnedElsewhere ? t('pdf_join.impugned_elsewhere', { list: impugnedElsewhereNames })
             : impugnedUnattached ? t('pdf_join.make_missing')
-              : orphanAnnexures.length > 0 ? t('pdf_join.no_principal_paper', { list: orphanList })
+              : orphanAnnexures.length > 0 ? t(mainIsPetition
+                ? 'pdf_join.no_principal_paper' : 'pdf_join.no_principal_paper_main_paper', { list: orphanList })
                 : !everyPartChosen ? t('pdf_join.make_missing') : null;
 
   // A part whose file could not be opened at all (a password, a torn file, a picture renamed .pdf) has no page in the
@@ -1254,14 +1256,15 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
                   : { onePerApplication: false, oneFile: true }))}
               {current.onePerApplication && plan.unassigned.length > 0 && orphanAnnexures.length === 0 ? (
                 <p style={lineStyle} role="alert">
-                  {t('pdf_join.unassigned_warning', {
+                  {t(mainIsPetition
+                    ? 'pdf_join.unassigned_warning' : 'pdf_join.unassigned_warning_main_paper', {
                     list: plan.unassigned.map((id) => annexures.find((a) => a.id === id)?.label ?? id).join(', '),
                   })}
                 </p>
               ) : null}
               {current.onePerApplication && plan.withoutPaper.length > 0 ? (
                 <p style={lineStyle} role="alert">
-                  {t('pdf_join.without_paper', {
+                  {t(mainIsPetition ? 'pdf_join.without_paper' : 'pdf_join.without_paper_main_paper', {
                     list: plan.withoutPaper.map((application) => applicationLabel(application)).join(', '),
                   })}
                 </p>
