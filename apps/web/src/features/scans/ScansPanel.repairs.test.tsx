@@ -286,6 +286,22 @@ describe('making waits for the pictures', () => {
     await screen.findByRole('button', { name: en('scans.download') });
     expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
   });
+  it('offers a retry when a page’s grey picture fails, and does not tell the advocate to choose Grey', async () => {
+    let fails = true;
+    const picture: PagePicture = async (page, edits, colour) => {
+      if (colour === 'grey' && page.pageNumber === 2 && fails) throw new Error('no');
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    show({ picture });
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(screen.getByText(en('scans.make_picture_failed_grey', { n: 2 }))).toBeInTheDocument(); });
+    expect(screen.queryByText(en('scans.make_picture_failed', { n: 2 }))).toBeNull();
+    expect(screen.getByRole('button', { name: en('scans.make') })).toBeDisabled();
+    fails = false;
+    press(en('scans.on_page', { action: en('scans.retry_picture'), n: 2 }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
+    expect(screen.queryByText(en('scans.make_picture_failed_grey', { n: 2 }))).toBeNull();
+  });
   it('shows the loss warning beside All pages black and white', async () => {
     await withPages();
     expect(screen.getByText('Pale stamps and signatures can vanish in black and white. Look at each page.')).toBeInTheDocument();

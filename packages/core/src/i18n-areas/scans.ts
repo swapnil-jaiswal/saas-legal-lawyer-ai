@@ -75,6 +75,10 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.make_picture_failed': { en: 'Page {n} could not be shown. Choose Grey for that page or remove it, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। उस पृष्ठ के लिए धूसर चुनें या उसे हटाएँ, फिर पीडीएफ बनाएँ।' },
   // translator: check
+  'scans.make_picture_failed_grey': { en: 'Page {n} could not be shown. Try again or remove that page, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। फिर कोशिश करें या वह पृष्ठ हटाएँ, फिर पीडीएफ बनाएँ।' },
+  // translator: check
+  'scans.retry_picture': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  // translator: check
   'scans.turn_left': { en: 'Turn left', hi: 'बाएँ घुमाएँ' },
   // translator: check
   'scans.turn_right': { en: 'Turn right', hi: 'दाएँ घुमाएँ' },

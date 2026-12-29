@@ -71,7 +71,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const drawPicture = useCallback<PaperPicture>((page, edits, colour, chosen) => (
     picture === undefined ? pagePicture(page, edits, colour, chosen) : (picture as PaperPicture)(page, edits, colour, chosen)
   ), [picture]);
-  const views = usePagePictures(store.entries, BOTH, drawPicture, paper);
+  const { views, retry } = usePagePictures(store.entries, BOTH, drawPicture, paper);
 
   useEffect(() => {
     alive.current = true;
@@ -409,7 +409,9 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const pictureStatus = (entry: Entry): 'wait' | 'ready' | 'failed' => views[entry.page.id]?.[entry.colour]?.status ?? 'wait';
   const allPictured = hasPages && entries.every((e) => pictureStatus(e) === 'ready');
   const pendingPictures = entries.filter((e) => pictureStatus(e) !== 'ready').length;
-  const failedPictures = entries.map((e, i) => ({ n: i + 1, status: pictureStatus(e) })).filter((one) => one.status === 'failed');
+  const failedPictures = entries
+    .map((e, i) => ({ n: i + 1, id: e.page.id, colour: e.colour, status: pictureStatus(e) }))
+    .filter((one) => one.status === 'failed');
 
   return (
     <section className="scans" ref={rootRef} aria-labelledby={headingId}>
@@ -502,7 +504,19 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
               {!allPictured && (
                 <div id={makeWaitId} className="scans__help">
                   {failedPictures.length > 0
-                    ? failedPictures.map((one) => <p key={one.n} className="scans__help">{t('scans.make_picture_failed', { n: one.n })}</p>)
+                    ? failedPictures.map((one) => (
+                      <p key={one.n} className="scans__help">
+                        <span>{t(one.colour === 'grey' ? 'scans.make_picture_failed_grey' : 'scans.make_picture_failed', { n: one.n })}</span>{' '}
+                        <button
+                          type="button"
+                          className="scans__btn"
+                          aria-label={t('scans.on_page', { action: t('scans.retry_picture'), n: one.n })}
+                          onClick={() => { retry(one.id, one.colour); }}
+                        >
+                          {t('scans.retry_picture')}
+                        </button>
+                      </p>
+                    ))
                     : <p className="scans__help">{t('scans.make_picture_wait', { n: pendingPictures, total: entries.length })}</p>}
                 </div>
               )}

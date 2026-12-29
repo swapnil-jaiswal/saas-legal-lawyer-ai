@@ -1,7 +1,7 @@
 // The pictures of the pages, drawn one at a time so a phone never draws many at once. Both colours are drawn for
 // each page so the advocate can compare them before choosing. A change of edits or colour asks for a new picture; an
 // answer that came for older edits is dropped, and nothing is set once the panel is gone.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
 
 export type PictureView = { status: 'wait' } | { status: 'ready'; address: string } | { status: 'failed' };
@@ -22,10 +22,18 @@ export const pictureKey = (edits: PageEdits, colour: ScanColour, paper: ScanPape
 const slotOf = (id: string, colour: ScanColour): string => `${id}\u0000${colour}`;
 
 /** The pictures of each page, by page id, for each colour wanted, with the edits each was drawn from now. */
+export interface PagePictures {
+  views: Record<string, ColourPictures>;
+  /** Draws a page's picture again after it failed; the other pictures are left as they are. */
+  retry(id: string, colour: ScanColour): void;
+}
+
+/** The pictures of each page, and a way to retry one that failed. */
 export const usePagePictures = (
   jobs: readonly PictureJob[], colours: readonly ScanColour[], picture: PaperPicture, paper: ScanPaper,
-): Record<string, ColourPictures> => {
+): PagePictures => {
   const [shown, setShown] = useState<Record<string, { key: string; view: PictureView }>>({});
+  const [again, setAgain] = useState(0);
   const live = useRef(false);
   const wanted = useRef(new Map<string, Want>());
   const drawn = useRef(new Map<string, string>());
@@ -94,7 +102,18 @@ export const usePagePictures = (
       }
     };
     void drain();
-  }, [jobs, colours, picture, paper]);
+  }, [jobs, colours, picture, paper, again]);
+  const retry = useCallback((id: string, colour: ScanColour) => {
+    const slot = slotOf(id, colour);
+    drawn.current.delete(slot);
+    setShown((prev) => {
+      if (!(slot in prev)) return prev;
+      const next = { ...prev };
+      delete next[slot];
+      return next;
+    });
+    setAgain((n) => n + 1);
+  }, []);
 
   const views: Record<string, ColourPictures> = {};
   for (const job of jobs) {
@@ -107,5 +126,5 @@ export const usePagePictures = (
     }
     views[id] = both;
   }
-  return views;
+  return { views, retry };
 };
