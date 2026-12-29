@@ -37,6 +37,14 @@ describe('section 138 amount reading', () => {
   it('reads one whole figure, compares it when both sides are read, and otherwise gives one soft note', () => {
     const cases: readonly (readonly [string, string, Outcome, string])[] = [
       ['Rs. 5,00,000/-', '500000', 'pass', 'currency prefix and trailing slash'],
+      ['रुपये 5,00,000', '5,00,000', 'pass', 'the longer Hindi prefix is read'],
+      ['रुपये 5,00,000', 'रुपये 6,00,000', 'differ', 'two read figures with the longer Hindi prefix'],
+      ['5,00,000 (6,00,000)', '5,00,000', 'same-note', 'a bracket with a digit figure is not read'],
+      ['5,00,000 (50,000)', '5,00,000', 'same-note', 'a bracket with a shorter digit figure is not read'],
+      ['5,00,000 (₹ 1,00,000)', '5,00,000', 'same-note', 'a bracket with a currency mark and digits is not read'],
+      ['5,00,000 (५,००,०००)', '5,00,000', 'same-note', 'a bracket with Hindi digits is not read'],
+      ['9007199254740993', '9007199254740992', 'differ', 'two large figures that differ by one'],
+      ['Rs\n50,000', '60,000', 'same-note', 'a newline inside the prefix is not read'],
       ['₹5,00,000 (Rupees five lakh only)', '5,00,000', 'same-note', 'a bracket with words is not read'],
       ['Rs 50,000 (Rupees one lakh only)', '50,000', 'same-note', 'a bracket with words is not read'],
       ['Rs 50,000 (one lakh)', '50,000', 'same-note', 'a bracket with words is not read'],
@@ -76,6 +84,12 @@ describe('section 138 amount reading', () => {
     expect(readAmount('Rupees 500000 only')).toEqual({ value: 500000, complete: true })
     expect(readAmount('रु. 5,00,000 मात्र')).toEqual({ value: 500000, complete: true })
     expect(readAmount('5,00,000/- केवल')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('रुपये 5,00,000')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('5,00,000 (6,00,000)')).toEqual({ value: null, complete: false })
+    expect(readAmount('5,00,000 (50,000)')).toEqual({ value: null, complete: false })
+    expect(readAmount('5,00,000 (₹ 1,00,000)')).toEqual({ value: null, complete: false })
+    expect(readAmount('5,00,000 (५,००,०००)')).toEqual({ value: null, complete: false })
+    expect(readAmount('Rs\n50,000')).toEqual({ value: null, complete: false })
     expect(readAmount('₹5,00,000 (Rupees five lakh only)')).toEqual({ value: null, complete: false })
     expect(readAmount('Rs 50,000 (Rupees one lakh only)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 (पाँच लाख)')).toEqual({ value: null, complete: false })
