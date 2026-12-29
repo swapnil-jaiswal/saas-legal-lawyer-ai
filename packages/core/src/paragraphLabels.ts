@@ -6,7 +6,7 @@ import type { CourtTemplate } from './template'
 import { numberGroups, type NumberingGroup } from './numbering'
 import { numberingInput, revisionInForce } from './sections'
 import { definitionFor } from './buildDocument'
-import { hasVisibleText } from './visibleText'
+import { paragraphPrints } from './paragraphPrints'
 
 export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   numbering: Partial<CourtTemplate['numbering']> | null | undefined): ReadonlyMap<string, string> => {
@@ -16,7 +16,7 @@ export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
     // file read are exactly the ones the printed paragraphs carry.
     const visible: MatterBodyV1 = { ...m, sections: Object.fromEntries(Object.entries(m.sections).map(([key, draft]) =>
       draft === undefined ? [key, draft] : [key, { ...draft, revisions: draft.revisions.map((revision) => ({
-        ...revision, paragraphs: revision.paragraphs.filter((p) => hasVisibleText(p.text)),
+        ...revision, paragraphs: revision.paragraphs.filter(paragraphPrints),
       })) }])) }
     const groups = numberingInput(visible, document, { numbering: rules } as CourtTemplate)
     return new Map(numberGroups(groups).map((entry) => [entry.id, entry.label]))
@@ -26,7 +26,7 @@ export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   for (const section of definition?.sections ?? []) {
     const rule = rules[section.key as keyof typeof rules] ?? definition?.numbering[section.key]
     const revision = revisionInForce(m.sections[section.key])
-    const paragraphs = revision === null ? [] : revision.paragraphs.filter((p) => hasVisibleText(p.text))
+    const paragraphs = revision === null ? [] : revision.paragraphs.filter(paragraphPrints)
     if (rule === undefined || paragraphs.length === 0) continue
     const entry = { sectionId: section.key, paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text })) }
     const group = byGroup.get(rule.group)
