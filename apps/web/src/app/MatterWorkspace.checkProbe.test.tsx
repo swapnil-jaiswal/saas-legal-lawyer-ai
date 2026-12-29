@@ -102,26 +102,28 @@ const tick = async (ms = 0) => {
 };
 
 describe('Overview Continue check probes', () => {
-  it('offers Continue: Parties while parties are still empty', async () => {
+  it('names the petitioner while parties are still empty', async () => {
     atWide();
     renderDraft({ ...beforeFacts(), parties: [], interview: [], caseDetails: undefined });
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Continue: Parties' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next: name the petitioner' })).toBeInTheDocument();
   });
 
-  it('offers Continue: Draft when every needed step is done and an annexure exists', async () => {
+  it('offers the next section to draft when every needed step is done and an annexure exists, never the annexure', async () => {
     atWide();
     renderDraft({ ...withFacts(), annexures: [{ id: 'a1', label: 'Invented annexure', description: '', date: null,
       attached: false, scanned: false }] });
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Continue: Draft' })).toBeInTheDocument();
+    const next = document.querySelector('.next-line button');
+    expect(next?.textContent).toMatch(/^Next: draft the /);
+    expect(next?.textContent).not.toMatch(/Annexures|Hearing diary/);
   });
 
   it('does not say facts are drafted when there are no facts', async () => {
     atWide();
     renderDraft(beforeFacts());
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Continue: Check facts and dates' })).toBeInTheDocument();
+    expect(document.querySelector('.next-line button')?.textContent).toMatch(/^Next: /);
     expect(screen.queryByText(/Facts drafted/)).not.toBeInTheDocument();
   });
 
@@ -140,12 +142,12 @@ describe('Overview Continue check probes', () => {
     });
   });
 
-  it('offers Review Facts when a fact exists and is unconfirmed', async () => {
+  it('offers the unconfirmed fact for a check and the overview says facts await review', async () => {
     atWide();
     renderDraft({ ...beforeFacts(), facts: [{ id: 'f1', text: 'Invented fact', source: 'bare_facts',
       status: 'proposed', quote: null, createdAt: NOW }] });
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Review Facts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next: check 1 fact' })).toBeInTheDocument();
     expect(screen.getByText('Facts drafted · Awaiting review')).toBeInTheDocument();
   });
 });

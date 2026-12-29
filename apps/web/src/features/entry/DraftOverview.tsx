@@ -1,9 +1,7 @@
 // The first screen of every open draft (decision 6.2): what the draft is, where it stands, and one filled button
 // to the next step or stage. An empty draft shows the three start lines instead of the figures.
 import type { EntryStep, Stage } from '../../app/stages';
-import { STAGES } from '../../app/stages';
 import { dateInWords } from '@arzi/core/dateWords';
-import { labelKeyOf } from './EntrySteps';
 import { useT, useUiLang } from '../../i18n/language';
 import './overview.css';
 
@@ -24,7 +22,6 @@ export interface DraftOverviewProps {
   /** True when the draft already holds at least one fact; absent means it may (keeps older callers). */
   factsExist?: boolean;
   continueTo: ContinueTarget;
-  onContinue(target: ContinueTarget): void;
   /** Open questions waiting in the draft now; when any are open, a smaller second choice offers them. */
   openQuestions?: number;
   onQuestions?(): void;
@@ -41,7 +38,6 @@ export function DraftOverview({
   empty,
   factsExist = true,
   continueTo,
-  onContinue,
   openQuestions = 0,
   onQuestions,
 }: DraftOverviewProps) {
@@ -49,19 +45,9 @@ export function DraftOverview({
   // The date reads in words in the interface language; a value that is not a real date shows no line, as DateWords does.
   const uiLang = useUiLang();
   const nextDateWords = nextDate === null ? null : dateInWords(nextDate, uiLang);
-  const targetLabel = (target: ContinueTarget): string => {
-    if (target.kind === 'step') return t(labelKeyOf(target.step));
-    const entry = STAGES.find((stage) => stage.id === target.stage);
-    return entry === undefined ? '' : t(entry.labelKey);
-  };
-  // One decision (final polish): the button names what comes next. A draft with no order goes to "Add order and
-  // facts"; facts drafted but not all checked say so and offer "Review Facts".
+  // The one next step lives in the header's next line now (gf77 point 3); the overview only says when facts wait
+  // to be checked.
   const factsWaiting = !empty && factsExist && continueTo.kind === 'step' && continueTo.step === 'facts';
-  const buttonText = continueTo.kind === 'step' && continueTo.step === 'order'
-    ? t('polish_entry.overview.add_order')
-    : factsWaiting
-      ? t('polish_entry.overview.review_facts')
-      : t('stagesix_brief.overview.continue', { target: targetLabel(continueTo) });
   const typeAndCourt = [typeName.trim(), court.trim()].filter((part) => part !== '').join(' · ');
 
   return (
@@ -88,9 +74,6 @@ export function DraftOverview({
         </>
       )}
       <div className="draft-overview__actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <button type="button" className="btn-primary" onClick={() => onContinue(continueTo)}>
-          {buttonText}
-        </button>
         {openQuestions > 0 && onQuestions !== undefined && continueTo.kind === 'stage' ? (
           <button type="button" onClick={onQuestions}>{t('stagesix_brief.step.questions')}</button>
         ) : null}

@@ -54,23 +54,29 @@ const ready = (status: 'proposed' | 'confirmed'): MatterBodyV1 => matter({
   facts: [{ id: 'f1', text: 'The order was passed.', source: 'bare_facts', status, quote: null, createdAt: NOW }],
 });
 
-const overviewButton = async (body: MatterBodyV1): Promise<HTMLElement> => {
+const nextLineButton = async (body: MatterBodyV1): Promise<HTMLElement> => {
   mount(body);
   await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
-  return document.querySelector('.draft-overview .btn-primary') as HTMLElement;
+  return document.querySelector('.next-line button') as HTMLElement;
 };
 
-describe('Overview next step, with no annexure and no hearing', () => {
+describe('The one next step, with no annexure and no hearing', () => {
   it('offers the facts that wait for a check, not the optional Annexures', async () => {
-    expect((await overviewButton(ready('proposed'))).textContent).toBe('Review Facts');
+    const button = await nextLineButton(ready('proposed'));
+    expect(button.textContent).toBe('Next: check 1 fact');
+    expect(document.querySelector('.draft-overview .btn-primary')).toBeNull();
   });
 
-  it('offers the Draft stage once every needed step is done', async () => {
-    expect((await overviewButton(ready('confirmed'))).textContent).toBe('Continue: Draft');
+  it('offers the next section to draft once every needed step is done', async () => {
+    const button = await nextLineButton(ready('confirmed'));
+    expect(button.textContent).toMatch(/^Next: draft the /);
+    expect(button.textContent).not.toMatch(/Annexures|Hearing diary/);
   });
 
   it('does not say facts were drafted when the draft holds none', async () => {
-    expect((await overviewButton({ ...ready('confirmed'), facts: [] })).textContent).toBe('Continue: Check facts and dates');
+    const button = await nextLineButton({ ...ready('confirmed'), facts: [] });
+    expect(button.textContent).toMatch(/^Next: /);
+    expect(button.textContent).not.toMatch(/Annexures|Hearing diary/);
     expect(screen.queryByText('Facts drafted · Awaiting review')).toBeNull();
   });
 });

@@ -25,9 +25,6 @@ export interface EntryStepsProps {
   onStep(next: EntryStep): void;
   /** True from 1024 px (useWide): rail and one pane. False: stacked folds, all open at first. */
   wide: boolean;
-  /** The foot button of the last step: "Next: Draft". */
-  onFinish(): void;
-  finishLabel: string;
   /**
    * Bumped to ask for `step` to be revealed even when it did not change (a repair link to the step already shown).
    * A new nonce opens the step on a phone and focuses it, wide or narrow.
@@ -148,7 +145,7 @@ function firstVisibleControl(body: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, revealNonce = 0,
+export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   revealFocus = 'target', revealField = null, openNonce }: EntryStepsProps) {
   const t = useT();
   // The phone rules apply below 640 px only: a tablet or a laptop keeps every fold open and its own foot bar.
@@ -162,20 +159,9 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
   // stacked folds, or the laptop's rail) keeps every fold open at first as before.
   const isOpen = (id: EntryStep): boolean =>
     open[id] ?? (phone ? (id === 'overview' || id === firstNeeded) : true);
-  // The step a phone shows "Next: Draft" after: the last step a draft cannot be written without.
-  const lastNeededId = lastStepNeedingDraft(steps);
-  // A press on a phone's "Next: <step>" opens the next fold with its head button focused and the keyboard down; a
-  // repair link or any other reveal still puts the focus on the step's own field.
+  // A reveal still puts the focus on the step's own field (the one next step lives in the header's next line now).
   const headNext = useRef<EntryStep | null>(null);
-  // Every press of Next is its own reveal request: the nonce changes on each press, so a second press of
-  // "Next: Parties" after Parties was closed by hand opens it and focuses its head again, even though the step
-  // asked for is already the one selected.
-  const [nextPress, setNextPress] = useState(0);
-  const revealNext = (id: EntryStep): void => {
-    headNext.current = id;
-    setNextPress((count) => count + 1);
-    onStep(id);
-  };
+  const [nextPress] = useState(0);
   // The stacked folds show every step at once, so `step` says nothing about the one in use there. The step last
   // touched is kept, and turning a tablet to the wide layout shows that step, with the focus and any open sheet as
   // they were, instead of the step chosen long before.
@@ -266,7 +252,6 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
   // the same body element around its content, so crossing the breakpoint never remounts a pane. Only the chrome
   // around the body changes: the rail and a plain heading on a wide screen, a fold head on a phone. The fold head
   // copies the markup of ui/Fold (section.fold, button.fold__button, .fold__body), which tests and links rely on.
-  const lastId = steps[steps.length - 1]?.id;
   return (
     <div className="entry-steps" data-wide={wide ? 'true' : 'false'}>
       {wide ? (
@@ -284,7 +269,6 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
         {steps.map((pane, index) => {
           const current = pane.id === step;
           const previous = steps[index - 1];
-          const next = steps[index + 1];
           const title = t(labelKeyOf(pane.id));
           if (wide) {
             return (
@@ -303,20 +287,6 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                     <div className="entry-steps__foot">
                       {previous === undefined ? null : (
                         <button type="button" onClick={() => onStep(previous.id)}>{t('stagesix_brief.back')}</button>
-                      )}
-                      {next === undefined || pane.id === lastNeededId ? (
-                        // The last step a draft needs ends with Draft; the optional diary never is a next step.
-                        <button type="button" className="btn-primary" onClick={onFinish}>{finishLabel}</button>
-                      ) : pane.id === 'order' ? (
-                        // On the order step the filled button is the one that checks what will be sent; moving on
-                        // without sending is the outlined one beside it.
-                        <button type="button" onClick={() => onStep(next.id)}>
-                          {t('polish_entry.continue_to', { step: t(labelKeyOf(next.id)) })}
-                        </button>
-                      ) : (
-                        <button type="button" className="btn-primary" onClick={() => onStep(next.id)}>
-                          {t('stagesix_brief.next', { step: t(labelKeyOf(next.id)) })}
-                        </button>
                       )}
                     </div>
                   ) : null}
@@ -361,34 +331,10 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
               {/* The body stays mounted while closed, hidden with the `hidden` attribute: typed text survives a fold. */}
               <div id={`step-${pane.id}`} role="region" aria-labelledby={buttonId} className="entry-steps__body fold__body"
                 hidden={!expanded} style={{ padding: '12px 16px 16px', minWidth: 0 }}>
+                {/* A second child expression keeps React on the same node when the wide view folds: the fold
+                    body and the wide body have the same child shape (gf77 point 3 removed the foot button). */}
                 {pane.content}
-                {phone && pane.id !== 'overview' ? (() => {
-                  // On a phone each open step ends with "Next: <step>"; the last step a draft needs ends with
-                  // "Next: Draft" (onFinish). The optional diary after it has no next step and carries no finish.
-                  const finish = pane.id === lastNeededId;
-                  const next = steps[index + 1];
-                  if (!finish && next === undefined) return null;
-                  return (
-                    <div className="entry-steps__foot entry-steps__foot--narrow">
-                      {finish ? (
-                        <button type="button" className="btn-primary" onClick={onFinish}>{finishLabel}</button>
-                      ) : (
-                        // The order step's filled button is the one that checks what will be sent: moving on
-                        // without sending is outlined beside it, as it is on a laptop.
-                        <button type="button" className={pane.id === 'order' ? undefined : 'btn-primary'}
-                          onClick={() => revealNext(next!.id)}>
-                          {t('stagesix_brief.next', { step: t(labelKeyOf(next!.id)) })}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })() : null}
-                {/* A tablet's stacked folds (640 to 1023 px) keep their one finish at the last step as before. */}
-                {!phone && pane.id === lastId ? (
-                  <div className="entry-steps__foot entry-steps__foot--narrow">
-                    <button type="button" className="btn-primary" onClick={onFinish}>{finishLabel}</button>
-                  </div>
-                ) : null}
+                {null}
               </div>
             </section>
           );

@@ -106,18 +106,22 @@ const tick = async (ms = 0) => {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 };
 
-describe('Overview Continue skips the optional steps', () => {
-  it('offers Review Facts when order, parties, questions and court are done and annexures are empty', async () => {
+describe('The one next step skips the optional steps', () => {
+  it('offers the facts that wait for a check, not the optional annexures', async () => {
     atWide();
     renderDraft(matterBeforeFacts());
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Review Facts' })).toBeInTheDocument();
+    // The one next step is the header's next line (gf77 point 3): the overview has no Continue button of its own.
+    expect(screen.getByRole('button', { name: 'Next: check 1 fact' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Continue|Next:.*(Annexures|Hearing diary))/ })).not.toBeInTheDocument();
   });
 
-  it('offers Continue: Draft when every needed step is done and annexures are still empty', async () => {
+  it('offers the next section to draft when every needed step is done, never the optional annexures', async () => {
     atWide();
     renderDraft(matterWithFacts());
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Continue: Draft' })).toBeInTheDocument();
+    const next = document.querySelector('.next-line button');
+    expect(next?.textContent).toMatch(/^Next: draft the /);
+    expect(next?.textContent).not.toMatch(/Annexures|Hearing diary/);
   });
 });

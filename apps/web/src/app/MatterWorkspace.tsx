@@ -205,16 +205,15 @@ import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
-import { EntrySteps, NEEDED } from '../features/entry/EntrySteps';
+import { EntrySteps } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
 import { DraftOverview } from '../features/entry/DraftOverview';
-import type { ContinueTarget } from '../features/entry/DraftOverview';
 import { firstUnconfirmedFact } from '../features/entry/factFocus';
 import { hasNamedParty as hasNamedPartyRule } from '../features/matter/partyNames';
 import { QuestionsInDraft } from '../features/questions/QuestionsInDraft';
 import { titleInLang, PaperSheet, DraftViewSwitch, paperListOfDates, citedAt } from '../features/sections/PaperSheet';
 import type { DraftView, EntryStep, LegacyTab, Stage } from './stages';
-import { ENTRY_STEPS, STAGES, stageOfTab } from './stages';
+import { STAGES, stageOfTab } from './stages';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { saveFile } from '../export/download';
 import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
@@ -3315,19 +3314,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [briefDone, draftDone, authoritiesDone]);
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
-  const continueTo = useMemo<ContinueTarget>(() => {
-    // Only the steps a draft cannot be written without hold up the next action: the optional steps (annexures,
-    // diary) and the questions never do.
-    const nextStepId = ENTRY_STEPS.find((entry) => NEEDED.includes(entry.id)
-      && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
-    return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
-  }, [matter, extraStatus]);
-  const onContinueOverview = useCallback((target: ContinueTarget): void => {
-    if (target.kind === 'step') {
-      setStep(target.step);
-      requestReveal('head');
-    } else goStage(target.stage);
-  }, [goStage, requestReveal]);
+  // The overview's own next-step button is gone (gf77 point 3): only the quiet questions shortcut stays.
+  const onOpenQuestions = useCallback((): void => {
+    setStep('questions');
+    requestReveal('head');
+  }, [requestReveal]);
   // One question asked for several sections is one card in the panel, so it counts once.
   const openQuestionCount = groupQuestions(matter.questions.filter((question) => question.status === 'open')).length
     + matterContradictions.length;
@@ -3366,10 +3357,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           sectionsTotal={docSections.length}
           empty={emptyDraft}
           factsExist={matter.facts.length > 0}
-          continueTo={continueTo}
-          onContinue={onContinueOverview}
+          continueTo={{ kind: 'step', step: 'order' }}
           openQuestions={openQuestionCount}
-          onQuestions={() => onContinueOverview({ kind: 'step', step: 'questions' })}
+          onQuestions={onOpenQuestions}
         />
       ),
     },
@@ -3950,9 +3940,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
       <StagePanel id="brief" shown={stage === 'brief'}>
         <EntrySteps steps={stepPanes} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
-          revealFocus={revealFocus} revealField={revealField} openNonce={p.openNonce}
-          onFinish={() => goStage('draft')}
-          finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
+          revealFocus={revealFocus} revealField={revealField} openNonce={p.openNonce} />
         {papersDrawn ? (
           <div id="reference-papers" hidden={!papersOn}>
             <PapersPanel t={t} view={{ ...papers, remove: removePaper }} />
