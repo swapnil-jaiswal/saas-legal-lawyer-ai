@@ -18,7 +18,7 @@ const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as Co
 const section = (sectionId: SectionId, text: string): SectionDraft => ({
   sectionId, status: 'approved', currentRev: 1, staleBecause: null,
   revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
-    paragraphs: [{ id: `${sectionId}-p1`, text, factIds: [], basis: { kind: 'record', recordIds: ['r1'] } } as Paragraph] }],
+    paragraphs: [{ id: `${sectionId}-p1`, text, factIds: [], basis: 'records' } as Paragraph] }],
 })
 
 const matter = (): MatterBodyV1 => ({
@@ -35,7 +35,7 @@ const matter = (): MatterBodyV1 => ({
   caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented Writ 2026',
     advocateName: 'Invented Mira Counsel', advocateEnrolment: 'UP 0000/2020',
     counselFor: 'Counsel for the Invented Respondent', place: 'Invented Town', date: '2030-01-10',
-    deponent: '', filing_date: '2030-01-11' },
+    deponent: '' },
   sections: {
     preliminary_submissions: section('preliminary_submissions', 'Invented preliminary reply.'),
     para_wise_reply: section('para_wise_reply', 'Invented para-wise reply.'),
