@@ -42,7 +42,15 @@ export const mergeCalendarDiary = (
     const l = localMap.get(id);
     const s = storedMap.get(id);
     if (l !== undefined && b === undefined) {
-      out.push(l);
+      // The entry is not in the base: this editor added it, or took up another tab's entry and the stored record
+      // has moved on since. When the stored record holds the same id, the later stamp settles it like any change.
+      if (s === undefined) {
+        out.push(l);
+        continue;
+      }
+      const localAt = Date.parse(l.updatedAt);
+      const storedAt = Date.parse(s.updatedAt);
+      out.push(Number.isFinite(storedAt) && (!Number.isFinite(localAt) || storedAt > localAt) ? s : l);
       continue;
     }
     if (l === undefined) {

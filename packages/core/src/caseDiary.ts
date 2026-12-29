@@ -93,6 +93,7 @@ export const LEGACY_ROW_ID = 'legacy'
 
 /** A stamp as an instant, because two stamps of one instant may be written differently. An odd stamp reads as 0. */
 const timeOf = (value: IsoDateTime): number => {
+  if (!isIsoDateTime(value)) return 0
   const ms = Date.parse(value)
   return Number.isNaN(ms) ? 0 : ms
 }
