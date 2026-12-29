@@ -106,20 +106,33 @@ const DIGIT = /\p{Nd}/u
 const YEAR_AT_END = /(?<!\p{Nd})(?:1[89]|20|१[८९]|२०)\p{Nd}{2}$/u
 const AMOUNT_AT_END = /(?:(?:rs|inr|₹|रु|रुपये)[.\s]*\p{Nd}{1,3}|(?<!\p{Nd})\p{Nd}{1,3}(?:,\p{Nd}{2,3})+)$/iu
 // A money marker and its amount right before the cut: the dot of a decimal here is not a footnote gap.
-const MONEY_AT_END = /(?<![\p{L}])(?:rs|inr|₹|रु|रुपये)[.\s]*\p{Nd}[\p{Nd},]*$/iu
+const MONEY_AT_END = /(?<![\p{L}])(?:rs|re|inr|₹|रु|रुपये)[.\s]*\p{Nd}[\p{Nd},]*$/iu
 // A note number glued after a sentence's stop or a closing quote or bracket is not part of the next word:
 // 'house.3He has not left'.
 const NOTE_AFTER_STOP = /[.!?।"')\]}»]\p{Nd}{1,3}$/u
-// A sentence stop after a number with a glued note mark: one to three digits, a space and a capital letter.
-const SENTENCE_NOTE_AT = /^\p{Nd}{1,3} [\p{Lu}\p{Lt}]/u
+// Unit words after a decimal that DECIMAL_AHEAD knows, shared with the sentence-note rule.
+const UNIT_WORD = '%|per\\s?cent|acres?|hectares?|lakhs?|crores?|प्रतिशत|एकड़|हेक्टेयर|लाख|करोड़'
+// A sentence stop after a number with a glued note mark: one to three digits, a space and a letter (any case or
+// script), unless the word is a unit of a decimal.
+const SENTENCE_NOTE_AT = new RegExp(`^\\p{Nd}{1,3} (?!${UNIT_WORD})\\p{L}`, 'iu')
+// A year-like number with two or three digits after the dot is a decimal, not a glued note mark.
+const YEAR_DECIMAL_AT = /^\p{Nd}{2,3} /u
 const GROUP_AHEAD = /^,\p{Nd}{2,3}(?!\p{Nd})/u
 const GROUP_AT_START = /^\p{Nd}{2,3},\p{Nd}{2,3}(?!\p{Nd})/u
 const DATE_CUT = /(?<!\p{Nd})\p{Nd}{1,2}(?:\.\p{Nd}{1,2})?$/u
 const DATE_AHEAD = /^\.(?:\p{Nd}{1,2}\.)?(?:1[89]|20|१[८९]|२०)\p{Nd}{2}(?!\p{Nd})/u
 const DATE_AT_START = /^\p{Nd}{1,2}\.(?:1[89]|20|१[८९]|२०)\p{Nd}{2}(?!\p{Nd})/u
-const DECIMAL_AHEAD = /^\.\p{Nd}{1,2}\s?(?:%|per\s?cent|acres?|hectares?|lakhs?|crores?|प्रतिशत|एकड़|हेक्टेयर|लाख|करोड़)/iu
+const DECIMAL_AHEAD = new RegExp(`^\\.\\p{Nd}{1,2}\\s?(?:${UNIT_WORD})`, 'iu')
 // A bracket that is part of a number token holds digits or one letter: '(1)', '(a)' in '125(1)(a)'.
 const BRACKET_TOKEN = /^\((?:\p{Nd}+|\p{L})\)/u
+
+// One rule for a number, a dot, one to three digits, a space and a word: a sentence stop with a glued note mark,
+// unless a money mark stands right before the number, the word is a unit, or the number is a year with a fractional
+// amount.
+const isSentenceNote = (tail: string, beforeNumber: string): boolean =>
+  SENTENCE_NOTE_AT.test(tail)
+  && !MONEY_AT_END.test(beforeNumber)
+  && !(YEAR_AT_END.test(beforeNumber) && YEAR_DECIMAL_AT.test(tail))
 
 const cutsBefore = (text: string, cased: string, at: number): boolean => {
   const before = text.charAt(at - 1)
@@ -144,7 +157,7 @@ const cutsBefore = (text: string, cased: string, at: number): boolean => {
     const beforeDot = text.slice(Math.max(0, at - 25), at - 1)
     if (DATE_AT_START.test(ahead) || !YEAR_AT_END.test(beforeDot) || MONEY_AT_END.test(beforeDot)) return true
     // The year exemption holds only when the digits after the dot begin a note mark before a new sentence.
-    return !SENTENCE_NOTE_AT.test(cased.slice(at, at + 6))
+    return !isSentenceNote(cased.slice(at, at + 24), beforeDot)
   }
   return before === ',' && GROUP_AT_START.test(ahead)
 }
@@ -154,9 +167,11 @@ const cutsAfter = (text: string, cased: string, end: number): boolean => {
   const next = text.charAt(end)
   if (WORD_CHAR.test(last) && WORD_CHAR.test(next)) return true
   // A quote ending on a dot inside a decimal or a money amount is a cut: 'He paid Rs. 5.' in 'Rs. 5.50'. A
-  // sentence stop after a number with a glued note mark ('1000.2 The', 'May 2020.3 He') is not.
+  // sentence stop after a number with a glued note mark ('1000.2 The', 'May 2020.3 He') is not, unless a
+  // money mark stands right before the number or the word after the note digits is a unit.
   if (last === '.' && DIGIT.test(next) && DIGIT.test(text.charAt(end - 2))) {
-    return !SENTENCE_NOTE_AT.test(cased.slice(end, end + 6))
+    const beforeDot = text.slice(Math.max(0, end - 25), end - 1)
+    return !isSentenceNote(cased.slice(end, end + 24), beforeDot)
   }
   // A closing bracket followed by an opening bracket stays inside one bracketed number token: '125(1)(a)'.
   if (last === ')' && next === '(' && BRACKET_TOKEN.test(text.slice(end))) return true
@@ -177,7 +192,7 @@ const cutsAfter = (text: string, cased: string, end: number): boolean => {
   const dotDigit = next === '.' && DIGIT.test(text.charAt(end + 1))
   const footnoteDot = !MONEY_AT_END.test(here)
     && (YEAR_AT_END.test(here)
-      ? SENTENCE_NOTE_AT.test(cased.slice(end + 1, end + 7))
+      ? isSentenceNote(cased.slice(end + 1, end + 25), here)
       : /^\p{Nd}{2}(?![\p{Nd}\p{L}])/u.test(text.slice(end + 1, end + 4)))
   return (next === ',' && AMOUNT_AT_END.test(here) && GROUP_AHEAD.test(ahead))
     || (next === '.' && (DECIMAL_AHEAD.test(ahead) || (DATE_CUT.test(here) && DATE_AHEAD.test(ahead))

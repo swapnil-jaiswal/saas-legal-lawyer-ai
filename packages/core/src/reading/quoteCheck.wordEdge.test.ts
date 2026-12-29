@@ -29,6 +29,12 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['He paid रु. 2021.50 to him.', 'He paid रु. 2021.'],
     ['The amount was 2020.50 and he paid.', 'The amount was 2020.'],
     ['The rate was 2019.75 percent per annum.', 'The rate was 2019.'],
+    ['The rate was 5.50 Percent per annum.', 'The rate was 5.'],
+    ['The suit land measures 1.25 Acres in area.', 'The suit land measures 1.'],
+    ['The amount was 1.25 Lakhs in total.', 'The amount was 1.'],
+    ['He paid Rs. 5.50 He was given a receipt.', 'He paid Rs. 5.'],
+    ['He paid Rs. 500.30 He signed it.', 'He paid Rs. 500.'],
+    ['He paid Rs. 500.3 He signed.', 'He paid Rs. 500.'],
   ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
 
   it.each([
@@ -82,6 +88,12 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['The suit was decreed for 1000.2 The defendant appealed.', 'The suit was decreed for 1000.'],
     ['The amount was 500.3 He paid it.', 'The amount was 500.'],
     ['The fine was 250.13 He paid.', 'The fine was 250.'],
-    ['He paid Rs. 500.3 He signed.', 'He paid Rs. 500.'],
+    ['The suit was decreed for 1000.25 He appealed.', 'The suit was decreed for 1000.'],
+    ['The suit was decreed for 1000.2 वादी ने अपील की।', 'The suit was decreed for 1000.'],
+    ['वादी को 1000.2 वादी ने अपील की।', 'वादी को 1000.'],
+    ['The notice was served in May 2020.3 वादी ने उत्तर नहीं दिया।', 'served in May 2020.'],
+    ['The notice was served in May 2020.3 he did not reply.', 'served in May 2020.'],
+    ['The suit was decreed for 1000.2 the defendant appealed.', 'The suit was decreed for 1000.'],
+    ['İzmir The suit was decreed for 1000.2 The defendant appealed.', 'The suit was decreed for 1000.'],
   ])('%s holds "%s"', (text, quote) => expect(on(text, quote)).toBe(true))
 })
