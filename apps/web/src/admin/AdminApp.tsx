@@ -329,10 +329,11 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [moreBusyEmail, setMoreBusyEmail] = useState<string | null>(null);
   const [moreGone, setMoreGone] = useState(false);
   const moreSeq = useRef(0);
-  // A renewal error is newer than any list read already on its way: bump the list sequence so a slow answer
-  // cannot clear it (its setMoreError(null) is behind the seq check).
+  // A failure stamp: a list read started before a failure must not clear its message, but the read still lands
+  // (a failed act on another advocate must not discard the list refresh a success started).
+  const moreFailSeq = useRef(0);
   const setMoreFailure = useCallback((msg: string): void => {
-    moreSeq.current += 1;
+    moreFailSeq.current += 1;
     setMoreError(msg);
   }, []);
   // After the last request is renewed or declined, the section disappears: focus goes to this status line, never
@@ -350,6 +351,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     if (laterClient?.moreRequests === undefined) return false;
     moreSeq.current += 1;
     const seq = moreSeq.current;
+    const failSeq = moreFailSeq.current;
     const reqAnswer = await laterClient.moreRequests();
     if (seq !== moreSeq.current || goneRef.current) return false;
     if (!reqAnswer.ok) {
@@ -362,7 +364,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       return false;
     }
     setMoreGone(false);
-    setMoreError(null);
+    if (failSeq === moreFailSeq.current) setMoreError(null);
     const unreadableNow = unreadableEmailsOf(reqAnswer.value);
     moreUnreadableRef.current = unreadableNow;
     setMoreUnreadable(unreadableNow);

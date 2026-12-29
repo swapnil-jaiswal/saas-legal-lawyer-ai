@@ -66,6 +66,51 @@ describe('AdminApp: requests for more error after Refresh', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The change did not go through. Try again.');
   });
 
+  it('a failed act on one advocate keeps the list refresh a success on another started', async () => {
+    const A = `one${String.fromCharCode(64)}example.com`;
+    const B = `two${String.fromCharCode(64)}example.com`;
+    const ROW_A = { email: A, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' };
+    const ROW_B = { email: B, askedMs: NOW - 30_000, limit: null, note: 'Need more days' };
+    const SPEND = {
+      month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false },
+      notSplitMicroUsd: 0, days: [], periods: [],
+    };
+    let resolveRefresh: (value: AdminCall<{ rows: (typeof ROW_A)[] }>) => void = () => undefined;
+    const slow = new Promise<AdminCall<{ rows: (typeof ROW_A)[] }>>((done) => { resolveRefresh = done; });
+    const moreRequests = vi.fn()
+      .mockReturnValueOnce(ok({ rows: [ROW_A, ROW_B] }))
+      .mockReturnValueOnce(slow);
+    const renewPeriod = vi.fn((req: { email: string }) => req.email === A
+      ? Promise.resolve({ ok: true as const, value: { result: 'renewed' as const, before: null, after: null } } as unknown as AdminCall<never>)
+      : Promise.resolve({ ok: false as const, kind: 'refused' as const, status: 500, code: 'internal' }));
+    const later: AdminLaterClient = {
+      refusals: vi.fn(), errors: vi.fn(() => ok(ERRORS)), setOverride: vi.fn(), announce: vi.fn(),
+      moreRequests, renewPeriod: renewPeriod as unknown as AdminLaterClient['renewPeriod'],
+    } as AdminLaterClient;
+    (later as unknown as { spend: unknown }).spend = vi.fn(() => ok(SPEND));
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (2)' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${A}` }));
+    let dialog = screen.getByRole('dialog', { name: `Confirm renew for ${A}` });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    await waitFor(() => expect(moreRequests).toHaveBeenCalledTimes(2));
+
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${B}` }));
+    dialog = screen.getByRole('dialog', { name: `Confirm renew for ${B}` });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change did not go through. Try again.');
+
+    await act(async () => {
+      resolveRefresh({ ok: true as const, value: { rows: [ROW_B] } });
+      await slow;
+    });
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `Renew for ${A}` })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Renew for ${B}` })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The change did not go through. Try again.');
+  });
+
   it('clears a failed list read once a later Refresh reads the list successfully', async () => {
     let good = false;
     const moreRequests = vi.fn(async (): Promise<AdminCall<{ rows: never[] }>> => (
