@@ -138,6 +138,18 @@ describe('the notice sender label question', () => {
     expect(printed(m, 'notice_tpa_106')).toContain('दिसंबर')
   })
 
+  it('prints the addressee and the address the notice goes to', () => {
+    const m = { ...matterFor('notice_tpa_106', { notice_address: '12 Invented Lane, Example Town' }),
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ] } as unknown as MatterBodyV1
+    const text = printed(m, 'notice_tpa_106')
+    expect(text).toContain('To: Mirel Tandakar')
+    expect(text).toContain('12 Invented Lane, Example Town')
+    expect(text).not.toContain('To: Zorvan Quillfeather')
+  })
+
   it('keeps the fixed definition parties as Sender and Addressee', () => {
     for (const definition of NOTICE_DEFINITIONS) {
       expect(definitionFor(definition.id)?.parties).toEqual(definition.parties)

@@ -26,6 +26,8 @@ export const SENDER_LABEL_DEFAULT = 'Sender'
 // prints (date, addressees, opening, signature) to the builder and writes only the section's own text.
 export const NOTICE_SECTION_NOTE = 'The notice prints its date line, addressee block, opening sentence and signature block itself. Do not write those lines again in this section.'
 
+// The address the notice goes to, asked on the section 106 notice and printed under the addressee's name.
+export const NOTICE_ADDRESS_KEY = 'notice_address'
 const senderLabelQuestion = (examples: string): DocQuestion => ({
   key: SENDER_LABEL_KEY,
   label: "The sender's label",
@@ -65,7 +67,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       filedUnderQuestion(TPA_106_FILED_UNDER),
       senderLabelQuestion('Landlord or Lessor'),
       TPA_NOTICE_MODE,
-      { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
+      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null },
     ],
     dateFields: [
       { key: 'tenancy_start_date', label: 'Date the tenancy began', required: false },
