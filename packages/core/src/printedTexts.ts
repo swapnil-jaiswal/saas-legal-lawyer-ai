@@ -185,7 +185,7 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
   const dayNumber = String(day);
   const monthNumber = String(month);
-  const monthWord = `(?:${[...MONTH_NAMES[month - 1] ?? [], ...MONTH_NAMES_HI[month - 1] ?? []].join('|')})\\.?`;
+  const monthWord = `(?:${[...MONTH_NAMES[month - 1] ?? [], ...MONTH_NAMES_HI[month - 1] ?? []].map((name) => name.normalize('NFD')).join('|')})\\.?`;
   // One or two digits, with the ordinary ordinal marks after the day: '13', '3rd', '03'.
   const dayPart = `0?${dayNumber}(?:st|nd|rd|th)?`;
   const forms = [
@@ -197,7 +197,7 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
     `${year}-0?${monthNumber}-0?${dayNumber}`,            // 2026-10-13
   ];
   // A digit on either side would make a longer number: '113 October 2026' states no thirteenth of October.
-  return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text));
+  return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text).normalize('NFD'));
 };
 
 

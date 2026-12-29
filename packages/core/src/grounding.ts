@@ -241,6 +241,8 @@ const HINDI_GAP = '(?:\\s*,)?\\s*'
 // there or goes on with को, का or की. Anything else may be an hour, another day or a count ("१३ अक्टूबर १० बजे",
 // "१३ अक्टूबर, १४ अक्टूबर", "१३ अक्टूबर २० में से १५"), and the date is read with no year.
 const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,:](?!\\s*\\d)|(?:को|का|की)(?![\\p{L}\\p{M}\\p{N}]))))`
+const HINDI_DATE_SEP = '(?:\\s*-\\s*|\\s+|-)'
+const HINDI_DATE_GAP = '(?:\\s*,)?\\s*(?:-\\s*)?'
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
@@ -350,10 +352,10 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
-  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}(?:${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}|${HINDI_GAP}${HINDI_ERA_WORD}(\\d{2})${HINDI_EDGE_AFTER}|${HINDI_SHORT_YEAR})`, 'gu'),
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})${HINDI_DATE_SEP}${HINDI_MONTH}(?:${HINDI_DATE_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}|${HINDI_DATE_GAP}${HINDI_ERA_WORD}(\\d{2})${HINDI_EDGE_AFTER}|${HINDI_SHORT_YEAR})`, 'gu'),
     read: (m) => CALENDAR(Number(m[1]), hindiMonth(m[2]), fullYear(m[3] ?? m[4] ?? m[5] ?? '')) },
   // 13 अक्टूबर / १३ अक्टूबर, with no year.
-  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}${HINDI_EDGE_AFTER}`, 'gu'),
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})${HINDI_DATE_SEP}${HINDI_MONTH}${HINDI_EDGE_AFTER}`, 'gu'),
     read: (m) => CALENDAR(Number(m[1]), hindiMonth(m[2]), null) },
   // अक्टूबर 2026 / अक्टूबर, 2026, with no day.
   { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
