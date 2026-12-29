@@ -1,0 +1,256 @@
+// Draft all: one plan of the sections still without words, sent one at a time, with a Stop and a Go on. Hidden names
+// are checked again on the final body of every request, and a new one pauses the run. Invented names only.
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { CasePerson } from '@arzi/core/caseTypes';
+import { matterOf, personOf } from '@arzi/core/caseFixtures';
+import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { revisionInForce } from '@arzi/core/sections';
+import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '../contract';
+import type { DraftingOptions } from './useDrafting';
+import { useDrafting } from './useDrafting';
+import { draftAllActions, getDraftAll, resetDraftAllStore } from './draftAllStore';
+
+const AT = '2026-12-29T10:00:00.000Z';
+const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 };
+const VISIBLE = 'Zorvan Quillfeather';
+const FULL_NAME = 'Mirel Tandakar';
+const WORD = 'Tandakar';
+
+const baseMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'A bare fact.', reliefSought: '',
+  stay: { sought: false, interimRelief: '' },
+  parties: [{ id: 'pa', role: 'petitioner', order: 1, name: VISIBLE, aliases: [], description: '' }],
+  facts: [{ id: 'base', text: 'A confirmed fact for this draft.', source: 'bare_facts', status: 'confirmed', quote: null,
+    createdAt: AT }],
+  chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
+  authorities: [], confirmations: [], ...over,
+});
+
+const linkedMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matterOf({
+  docTypeId: 'petition',
+  parties: [{ id: 'pa', role: 'petitioner', order: 1, name: VISIBLE, aliases: [], description: '' }],
+  facts: [{ id: 'base', text: 'A confirmed fact for this draft.', source: 'bare_facts', status: 'confirmed', quote: null,
+    createdAt: AT }],
+  caseLink: { root: 'c1', sourceDraftId: 'c1' },
+  caseRegister: { version: 1, state: 'in', links: [] },
+  ...over,
+} as unknown as Partial<MatterBodyV1>);
+
+const coreWith = (textOf: (m: MatterBodyV1) => string[] = (m) => [m.bareFacts]): DraftingCore => ({
+  buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
+  buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+    instruction: string | null }) => ({
+    matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+    parties: i.m.parties.map((party) => party.name),
+    // The context entries an earlier section's answer adds to a later body.
+    context: textOf(i.m).map((text, index) => ({ id: `c-${index}`, text })),
+  }),
+} as unknown as DraftingCore);
+
+// The real masking map for the linked-paper test.
+const realMasking = async (): Promise<Pick<DraftingCore, 'buildMaskMapFromParties'>> => {
+  const K = await import('@arzi/core/masking');
+  return { buildMaskMapFromParties: (parties) => K.buildMaskMapFromParties([...parties]) };
+};
+
+const build: BuildOutgoing = (op, req) =>
+  ({ ok: true, body: { op, json: JSON.stringify(req) } as unknown as OutgoingBody<typeof op> });
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+};
+
+interface Setup {
+  matter?: MatterBodyV1;
+  core?: DraftingCore;
+  people?: readonly CasePerson[] | null;
+  gate?: DraftingOptions['nameGate'];
+  signal?: AbortSignal;
+}
+
+const setup = (o: Setup = {}) => {
+  const pending: ReturnType<typeof deferred<DraftingResult>>[] = [];
+  const runSectionFn = vi.fn(() => {
+    const d = deferred<DraftingResult>();
+    pending.push(d);
+    return d.promise;
+  });
+  const runExtractFn = vi.fn();
+  let current = o.matter ?? baseMatter();
+  let n = 0;
+  const editLine = async (_line: string, change: (m: MatterBodyV1) => MatterBodyV1) => {
+    current = change(current);
+    return 'here' as const;
+  };
+  const options = (matter: MatterBodyV1): DraftingOptions => ({
+    matterId: 'd1', matter, docType: 'petition', template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn,
+    core: o.core ?? coreWith(), client: { call: vi.fn() },
+    deps: { build, now: () => AT, newId: () => `id-${++n}` }, passageText: () => null, signal: o.signal,
+    currentLine: () => 'line-1', editLine, people: o.people ?? null, nameGate: o.gate,
+  });
+  const view = renderHook(({ matter }: { matter: MatterBodyV1 }) => useDrafting(options(matter)),
+    { initialProps: { matter: o.matter ?? baseMatter() } });
+  const answerFor = (sectionId: ModelSectionId, text = 'Answer words.'): DraftingResult => {
+    const next: MatterBodyV1 = {
+      ...current,
+      sections: {
+        ...current.sections,
+        [sectionId]: { sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+            paragraphs: [{ id: `p-${sectionId}`, text, factIds: [], basis: null }] }] },
+      },
+    };
+    return { ok: true, matter: next, usage, addedQuestions: 0 };
+  };
+  return { ...view, runSectionFn, pending, current: () => current, answerFor };
+};
+
+afterEach(() => { resetDraftAllStore(); });
+
+describe('useDrafting: Draft all', () => {
+  it('shows one preview per undrafted section in order, with a note where context will be added, and sends nothing', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    const view = getDraftAll();
+    expect(view.phase).toBe('preview');
+    expect(view.items.map((item) => item.sectionId))
+      .toEqual(['facts', 'grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+    expect(view.total).toBe(6);
+    expect(view.items[0]?.json).toContain('"sectionId":"facts"');
+    expect(view.items[1]?.note).toMatch(/Facts/);
+    expect(view.items[0]?.note).toBeNull();
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+  });
+
+  it('sends one request at a time after confirm, drafting every section in dependency order', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    act(() => { draftAllActions.start(); });
+    // Confirm the previewed plan.
+    const confirm = async () => {
+      // The panel's confirm is the same plan confirm; tested through the screen later, here through the store control.
+      const btn = getDraftAll();
+      if (btn.phase === 'preview') {
+        // No hook method exposed; the screen's confirm goes through this store action.
+        await act(async () => { confirmDraftAllForTest(t); });
+      }
+    };
+    await confirm();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds stand.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    await act(async () => { t.pending[2]!.resolve(t.answerFor('prayer', 'The prayer is made.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(4));
+    await act(async () => { t.pending[3]!.resolve(t.answerFor('affidavit', 'The affidavit says.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(5));
+    await act(async () => { t.pending[4]!.resolve(t.answerFor('verification', 'Verified.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(6));
+    await act(async () => { t.pending[5]!.resolve(t.answerFor('synopsis', 'The synopsis.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('done'));
+    const order = (t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][])
+      .map((call) => call[0].sectionId);
+    expect(order).toEqual(['facts', 'grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+    // Nothing is approved automatically.
+    for (const section of Object.values(t.current().sections)) {
+      expect(section?.status).not.toBe('approved');
+    }
+  });
+
+  it('checks hidden names on the final body after an earlier answer, pauses and shows the preview without sending', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]), ...masking } as DraftingCore;
+    const people: CasePerson[] = [personOf('p1', FULL_NAME)];
+    const asked: string[] = [];
+    const gate: DraftingOptions['nameGate'] = {
+      names: () => ({ choices: null, leaves: {} }),
+      ask: (open, retry) => { for (const row of open as { word: string }[]) asked.push(row.word); return true; },
+    };
+    const t = setup({ matter: linkedMatter(), core, people, gate });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    // The first answer's text carries a hidden word, which the next body will hold for the first time.
+    await act(async () => {
+      t.pending[0]!.resolve(t.answerFor('facts', `Notice to ${WORD} was served.`));
+    });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(asked).toContain('tandakar');
+    // The name question holds the section; the usual preview is not built and nothing is sent.
+    expect(t.result.current.preview).toBeNull();
+    expect(t.result.current.error).toBeTruthy();
+    expect(getDraftAll().canGoOn).toBe(true);
+  });
+
+  it('stops cleanly on Stop, keeps finished sections, and Go on never sends a section twice', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    act(() => { draftAllActions.stop(); });
+    // The in-flight answer still lands.
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(getDraftAll().done).toBe(1);
+    expect(revisionInForce(t.current().sections.facts)).not.toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(getDraftAll().canGoOn).toBe(true);
+
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId))
+      .toEqual(['grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+    // Go on sends nothing by itself.
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    const second = (t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][])[1]?.[0];
+    expect(second?.sectionId).toBe('grounds');
+  });
+
+  it('a limit stops the run cleanly and finished text stays', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      t.pending[1]!.resolve({ ok: false, code: 'limit_reached', message: 'limit', limit: 'daily', untilMs: AT } as never);
+    });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(revisionInForce(t.current().sections.facts)).not.toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    expect(getDraftAll().canGoOn).toBe(true);
+  });
+
+  it('keeps words the advocate types during the run', async () => {
+    const t = setup();
+    act(() => { t.result.current.setInstruction('grounds', 'typed by the advocate'); });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    expect(t.result.current.instructions.grounds).toBe('typed by the advocate');
+  });
+});
+
+// The plan confirm is wired to the store's own control in the screen; for the hook tests the same press goes through
+// the store action.
+function confirmDraftAllForTest(_t: unknown): void {
+  draftAllActions.confirm();
+}
