@@ -44,12 +44,16 @@ const SIDE_KEYS: readonly (readonly [string, string])[] = [
   ['Applicant', 'doctype.side.criminal_application.applicant'],
   ['Opposite party', 'doctype.side.criminal_application.opposite_party'],
   ['Revisionist', 'parties.shown.revisionist'],
+  ['Person to be added', 'doctype.side.other_person'],
 ];
 const sideKeyFor = (word: string): string | undefined =>
   SIDE_KEYS.find(([english]) => sameEnglishLabel(word, english))?.[1];
 
 // The side word the paper itself prints for this role, before it is turned into a catalogue key.
-const printedSideWord = (definition: DocTypeDefinition, role: 'petitioner' | 'respondent'): string | undefined => {
+const printedSideWord = (definition: DocTypeDefinition,
+  role: 'petitioner' | 'respondent' | 'other_person'): string | undefined => {
+  // An impleadment application's third side is the proposed party, printed under the definition's own label.
+  if (role === 'other_person') return definition.parties.find((side) => side.role === 'other_person')?.label;
   const cause = causeSideLabelsFor(definition);
   if (cause !== undefined) return role === 'petitioner' ? cause.petitioner : cause.respondent;
   // A type with its own cause-title questions (a suit's injunction) or a notice prints its definition's labels.
@@ -75,7 +79,7 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
   }
   if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
   if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
-  if (definition !== undefined && (role === 'petitioner' || role === 'respondent')) {
+  if (definition !== undefined && (role === 'petitioner' || role === 'respondent' || role === 'other_person')) {
     const word = printedSideWord(definition, role);
     const key = word === undefined ? undefined : sideKeyFor(word);
     if (key !== undefined) return key;

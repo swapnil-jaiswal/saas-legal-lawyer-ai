@@ -1,13 +1,13 @@
 // Screens name an appeal's sides Appellant and Respondent and a suit paper's sides Plaintiff and Defendant, in
 // English and in Hindi, as the built paper prints them. Invented names only.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { translate } from '@arzi/core/i18n'
 import type { DocTypeDefinition } from '@arzi/core/doctype'
 import type { Party } from '@arzi/core/matter'
 import type { MaskPreview as Preview } from '@arzi/core/masking'
 import { UiLangProvider } from '../../i18n/language'
-import { roleLabelKeyFor } from './PartySheet'
+import { PartySheet, roleLabelKeyFor } from './PartySheet'
 import { tokenLabels, MaskPreview } from './MaskPreview'
 import { PartyRegister } from './PartyRegister'
 
@@ -78,6 +78,34 @@ describe('side words on the screens', () => {
     expect(en(roleLabelKeyFor('respondent', revision))).toBe('Opposite party')
     expect(hi(roleLabelKeyFor('petitioner', revision))).toBe('पुनरीक्षणकर्ता')
     expect(hi(roleLabelKeyFor('respondent', revision))).toBe('प्रत्यर्थी')
+  })
+
+  it('names the impleadment third side Person to be added in the role picker and party screens, in English and Hindi', () => {
+    expect(en(roleLabelKeyFor('other_person', 'other_party_application'))).toBe('Person to be added')
+    expect(hi(roleLabelKeyFor('other_person', 'other_party_application'))).toBe('जोड़ा जाने वाला व्यक्ति')
+    expect(en(roleLabelKeyFor('other_person', 'petition'))).toBe('Other person')
+    expect(hi(roleLabelKeyFor('other_person', 'petition'))).toBe('अन्य व्यक्ति')
+
+    const added: Party = { id: 'n1', role: 'other_person', order: 3, name: 'Invented Trust', aliases: [], description: '' }
+    const record = render(<PartyRegister parties={[added]} onChange={() => undefined} paper="other_party_application" />)
+    expect(screen.getByText('Person to be added 1')).toBeInTheDocument()
+    record.unmount()
+    render(
+      <UiLangProvider value="hi">
+        <PartyRegister parties={[added]} onChange={() => undefined} paper="other_party_application" />
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('जोड़ा जाने वाला व्यक्ति 1')).toBeInTheDocument()
+    cleanup()
+    render(<PartySheet open paper="other_party_application" party={PARTIES[0]!} onPatch={() => undefined} onClose={() => undefined} />)
+    const picker = screen.getByLabelText('Choose the role')
+    const options = within(picker).getAllByRole('option') as HTMLOptionElement[]
+    expect(options.find((option) => option.value === 'other_person')?.textContent).toBe('Person to be added')
+    cleanup()
+    const chips = tokenLabels([added], en, 'other_party_application')
+    expect(chips.get('[[PARTY_1]]')).toBe('Person to be added 1')
+    const chipsHi = tokenLabels([added], hi, 'other_party_application')
+    expect(chipsHi.get('[[PARTY_1]]')).toBe('जोड़ा जाने वाला व्यक्ति 1')
   })
 
   it('labels a masked party chip of an appeal as its own side', () => {
