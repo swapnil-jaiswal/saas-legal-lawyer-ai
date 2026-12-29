@@ -120,23 +120,15 @@ describe('the injunction application definition', () => {
     expect(d.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' })
     expect(d.questions.find((q) => q.key === 'ex_parte_ad_interim')?.kind).toBe('yes_no')
     expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
-    // The injunction application's filed_under, each notice's filed_under (the section it is issued under), the
-    // impleadment's filed_under and the two notices' sender_label carry a defaultAnswer: the notices' optional
-    // sender label (decision notice-sender-label) defaults to Sender, the lawyer asked for an editable Order I
-    // suggestion on the impleadment, and the notices pre-fill their own section.
+    // The injunction application's filed_under, the impleadment's filed_under and the two notices' sender_label
+    // carry a defaultAnswer: the notices' optional sender label (decision notice-sender-label) defaults to Sender,
+    // and the lawyer asked for an editable Order I suggestion on the impleadment. Each notice's filed_under carries
+    // a screenDefault instead, offered in the box and saved when a new draft is created.
     for (const definition of ALL_DEFINITIONS) {
       for (const q of definition.questions) {
         if (definition.id === ID) continue
         if (definition.family === 'notice' && q.key === 'sender_label') {
           expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Sender')
-          continue
-        }
-        if (definition.id === 'notice_tpa_106' && q.key === 'filed_under') {
-          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Section 106 of the Transfer of Property Act, 1882')
-          continue
-        }
-        if (definition.id === 'notice_ni_138' && q.key === 'filed_under') {
-          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Section 138 of the Negotiable Instruments Act, 1881')
           continue
         }
         if (definition.id === 'other_party_application' && q.key === 'filed_under') {
@@ -669,11 +661,11 @@ describe('the forum and High Court leftovers', () => {
       amendment_application: 'af4aef3b8b23f45bca07932829c8da71ccf38cad60038d735ea9ae2aef359848',
       substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
       interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
-      // The two notices changed again in n-notice-flow: each notice's filed_under pre-fills the section it is
-      // issued under (section 106 of the Transfer of Property Act, 1882; section 138 of the Negotiable
-      // Instruments Act, 1881).
-      notice_tpa_106: 'db466821479efbbec03ed871a68c931000576f54c90a99854e13e8d6736849c3',
-      notice_ni_138: '30a6b4f1f4ccf92b6404313736e7f9254ffeb1800a6e1c45778489de51f4c9b7',
+      // The two notices changed again in n-notice-flow: each notice's filed_under offers the section it is issued
+      // under as its screen default (section 106 of the Transfer of Property Act, 1882; section 138 of the
+      // Negotiable Instruments Act, 1881).
+      notice_tpa_106: '17765f73a6e31df368ac2d870ce09d066c0202a1a62fd31983b9d516ee4aba0b',
+      notice_ni_138: '675cabce3d7601e24f7aba56af3f7506ab43adbf00a066b11143f54f784b6526',
       replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',

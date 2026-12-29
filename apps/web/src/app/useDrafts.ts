@@ -8,6 +8,7 @@ import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@
 import { bumpVersion, goodDate } from '@arzi/core/drafts';
 import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
@@ -470,6 +471,31 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     void reload();
   }, [reload]);
 
+  // A new draft starts with the screen-only defaults of its type saved as its own answers, so a later print, gate
+  // or request reads the draft and not the definition. An old draft, created before this rule, holds no such answer.
+  const withSavedScreenDefaults = (body: Record<string, unknown>, docType: DocTypeId | undefined): Record<string, unknown> => {
+    if (docType === undefined) return body;
+    const definition = definitionFor(docType);
+    if (definition === null) return body;
+    const defaults = definition.questions.filter((question) => question.screenDefault !== undefined);
+    if (defaults.length === 0) return body;
+    const held = body.docAnswers;
+    const answers: Record<string, unknown> = held !== null && typeof held === 'object' && !Array.isArray(held)
+      ? { ...(held as Record<string, unknown>) } : {};
+    let changed = false;
+    for (const question of defaults) {
+      if (answers[question.key] !== undefined) continue;
+      answers[question.key] = question.screenDefault;
+      changed = true;
+    }
+    if (!changed) return body;
+    // A new draft stored as an empty body has no kind yet; the saved answer makes it a matter so it reads back.
+    const base = body.kind === undefined
+      ? { ...emptyMatter(), ...(docType === undefined ? {} : { docTypeId: docType }), ...body }
+      : body;
+    return { ...base, docAnswers: answers };
+  };
+
   const createDraft = useCallback(
     async (input: NewDraftInput): Promise<string | null> => {
       const current = accountRef.current;
@@ -551,6 +577,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           body = input.pageSettings === undefined ? copy
             : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         }
+        body = withSavedScreenDefaults(body, input.docType);
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
