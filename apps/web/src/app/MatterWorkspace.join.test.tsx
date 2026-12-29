@@ -73,6 +73,9 @@ const goExport = async () => {
   const tabs = screen.getAllByRole('tab');
   fireEvent.click(tabs[tabs.length - 1]!);
   await tick(20);
+  // The file tools of the check screen sit in its one closed fold: open it to reach them.
+  fireEvent.click(screen.getByRole('button', { name: /More checks and settings|और जाँचें और सेटिंग/ }));
+  await tick(5);
 };
 
 const openPanel = async (lang: UiLang = 'en') => {

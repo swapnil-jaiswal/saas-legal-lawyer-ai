@@ -612,7 +612,8 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks?: () => void;
-  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, onChecks, onRepair }) => {
+  gateText?(id: ExportGateItemId): string;
+  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -655,18 +656,46 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
           const repair = repairOf(item);
+          const rich = onChecks !== undefined;
+          const sentence = rich && gateText !== undefined ? gateText(item.id) : '';
+          const placesKey = PLACES[item.id];
+          const repairButton = repair === undefined || onRepair === undefined ? null : (
+            <button
+              type="button"
+              style={repairButtonStyle}
+              onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
+            >
+              {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
+            </button>
+          );
+          if (!rich) {
+            return (
+              <li key={item.id} style={blockerItemStyle}>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                {repairButton}
+              </li>
+            );
+          }
           return (
-            <li key={item.id} style={blockerItemStyle}>
-              <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
-              {repair === undefined || onRepair === undefined ? null : (
-                <button
-                  type="button"
-                  style={repairButtonStyle}
-                  onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
-                >
-                  {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
-                </button>
+            <li key={item.id} className="callout callout--danger" style={blockerItemStyle}>
+              <div style={headStyle}>
+                <span style={{ display: 'inline-flex', color: 'var(--danger)' }}>
+                  <Icon name="circle-x" size={18} />
+                </span>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                <span className="export-check-status" style={{ ...statusStyle, color: 'var(--danger)' }}>
+                  {t(STATUS_KEY.block)}
+                </span>
+              </div>
+              {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
+              {placesKey === undefined || item.detail.length === 0 ? null : (
+                <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
+                  {item.detail.map((label) => (
+                    <li style={pathStyle} key={label}>{shownLabel(lang, t, label)}</li>
+                  ))}
+                </ul>
               )}
+              {repairButton}
             </li>
           );
         })}
@@ -691,6 +720,8 @@ export const ExportChecks: FC<{
   selfChecked?: boolean;
   onRepair?(target: string, fold?: string, fieldId?: string): void;
   hideVerdict?: boolean;
+  /** Leave the blocked rows out of the list, where the screen above already names each of them once. */
+  hideBlocked?: boolean;
   notesCount?: number;
 }> = ({
   gate,
@@ -698,6 +729,7 @@ export const ExportChecks: FC<{
   selfChecked,
   onRepair,
   hideVerdict,
+  hideBlocked,
   notesCount,
 }) => {
   const t = useT();
@@ -707,7 +739,7 @@ export const ExportChecks: FC<{
   const blocked = of('block');
   const warnings = of('warn');
   const passed = of('pass');
-  const needing = [...blocked, ...warnings];
+  const needing = [...(hideBlocked === true ? [] : blocked), ...warnings];
   // The line belongs to a warning on the citations: a blocked row already says what holds the file back.
   const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
   const selfCheckNote = selfChecked === true && citationsWarns ? t2('s2cite.export.self_checked') : undefined;
@@ -715,7 +747,7 @@ export const ExportChecks: FC<{
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} />}
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (

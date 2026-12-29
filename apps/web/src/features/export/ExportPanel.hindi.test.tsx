@@ -86,10 +86,9 @@ const Switching = ({ initial }: { initial: UiLang }) => {
 }
 
 const rowOf = (id: ExportGateItemId): HTMLElement => {
-  // The red panel names a blocked check too; the row read here is the one in the checks list, never the verdict.
-  const hit = screen.getAllByText(nameOf(id)).find((node) => node.closest('.check-verdict') === null)
-  const row = hit?.closest('li')
-  if (row === null || row === undefined) throw new Error(`no check row for ${id}`)
+  const row = screen.getAllByText(nameOf(id)).map((node) => node.closest('li'))
+    .find((one) => one !== null) ?? null
+  if (row === null) throw new Error(`no check row for ${id}`)
   return row as HTMLElement
 }
 /** The quiet button that unfolds the rows that passed, read in Hindi. */
@@ -122,18 +121,17 @@ describe('ExportPanel in Hindi', () => {
     expect(screen.getByText('डाउनलोड से पहले 1 बात ठीक करनी है')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'बैकअप लें' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Word फ़ाइल डाउनलोड करें' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'पुष्ट नहीं' })).toBeInTheDocument()
-    // Everything else is folded under a plain Hindi heading with its count; opening a fold reads it in Hindi too.
+    // Everything else is folded under one plain Hindi heading; opening it reads the rest in Hindi too.
     await openFold('2 चेतावनियाँ')
     expect(screen.getByRole('status')).toHaveTextContent('फ़ाइल लिख दी गई।')
-    await openFold('7 जाँचें')
+    await openFold('और जाँचें और सेटिंग')
+    expect(screen.getByRole('heading', { name: 'पुष्ट नहीं' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'फ़ाइल लिखने से पहले' })).toBeInTheDocument()
     expect(within(rowOf('citations')).getByText('रुका हुआ')).toBeInTheDocument()
     expect(within(rowOf('annexures')).getByText('चेतावनी')).toBeInTheDocument()
     // Every check that passed is counted in Hindi, and its row is read in Hindi once it is unfolded.
     await unfoldPassed()
     expect(within(rowOf('import_pending')).getByText('ठीक')).toBeInTheDocument()
-    await openFold('फ़ाइल का नाम और अनुक्रमणिका')
     expect(screen.getByRole('heading', { name: 'अनुक्रमणिका' })).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Made-up failure text.')
   })
@@ -167,7 +165,7 @@ describe('ExportPanel in Hindi', () => {
     const { container } = renderHindi(<ExportPanel {...p} />)
 
     expect(screen.getByText(/फ़ाइल नहीं लिखी जा सकती/)).toBeInTheDocument()
-    await openFold('3 जाँचें')
+    await openFold('और जाँचें और सेटिंग')
     // Each list of places is named in Hindi, so it can be read aloud.
     expect(screen.getByRole('list', { name: 'हर हवाले की स्थिति' })).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'जहाँ संदर्भ की जगह खाली पंक्ति छपेगी' })).toBeInTheDocument()
@@ -183,13 +181,12 @@ describe('ExportPanel in Hindi', () => {
     const document = screen.getByRole('combobox', { name: 'दस्तावेज़' })
     expect(within(document).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['याचिका', 'स्थगन आवेदन'])
-    await openFold('पृष्ठ सेटिंग')
+    await openFold('और जाँचें और सेटिंग')
     const paper = screen.getByRole('combobox', { name: 'पेपर का आकार' })
     expect(within(paper).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['Sheet Alpha', 'Sheet Beta'])
-    // Two checks need something, so two rows stand open; the other six are counted in Hindi and folded.
-    await openFold('7 जाँचें')
-    expect(screen.getByRole('list', { name: 'निर्यात की जाँचें' }).children.length).toBe(2)
+    // The blocked check stands at the top; the warning stands open in the fold and the other six are counted.
+    expect(screen.getByRole('list', { name: 'निर्यात की जाँचें' }).children.length).toBe(1)
     expect(screen.getByRole('button', { name: '6 पूरी हुई जाँचें दिखाएँ' })).toBeInTheDocument()
   })
 
@@ -228,7 +225,7 @@ describe('ExportPanel in Hindi', () => {
     const hindi = props()
     const view = renderHindi(<ExportPanel {...hindi} />)
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'दस्तावेज़' }), 'स्थगन आवेदन')
-    await openFold('पृष्ठ सेटिंग')
+    await openFold('और जाँचें और सेटिंग')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'पेपर का आकार' }), 'Sheet Beta')
     await userEvent.click(screen.getByRole('button', { name: 'Word फ़ाइल डाउनलोड करें' }))
     await userEvent.click(screen.getByRole('button', { name: 'बैकअप लें' }))
@@ -237,7 +234,7 @@ describe('ExportPanel in Hindi', () => {
     const english = props()
     render(<ExportPanel {...english} />)
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Document' }), 'Stay application')
-    await userEvent.click(screen.getByRole('button', { name: 'Page settings' }))
+    await openFold('More checks and settings')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Paper size' }), 'Sheet Beta')
     await userEvent.click(screen.getByRole('button', { name: 'Download Word file' }))
     await userEvent.click(screen.getByRole('button', { name: 'Back up' }))
@@ -256,6 +253,7 @@ describe('ExportPanel in Hindi', () => {
   it('says the layout is not confirmed and folds its settings, in Hindi', async () => {
     const p = props({ unconfirmed: ['margins.topMm', 'body.fontFamily'] })
     const { container } = renderHindi(<ExportPanel {...p} />)
+    await openFold('और जाँचें और सेटिंग')
     expect(screen.getByRole('heading', { name: 'पुष्ट नहीं' })).toBeInTheDocument()
     expect(screen.getByText(/को अभी तक किसी अधिवक्ता ने पुष्ट नहीं किया है।/)).toBeInTheDocument()
     expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
@@ -269,7 +267,7 @@ describe('ExportPanel in Hindi', () => {
   it('shows the size of the draft own paper and says why Download is off, in Hindi', async () => {
     const p = props({ gate: mixedGate(), customPaper: { widthMm: 203, heightMm: 330 } })
     const { container } = renderHindi(<ExportPanel {...p} />)
-    await openFold('पृष्ठ सेटिंग')
+    await openFold('और जाँचें और सेटिंग')
     const select = screen.getByRole('combobox', { name: 'पेपर का आकार' }) as HTMLSelectElement
     expect(within(select).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['अपना आकार: 203 x 330 mm', 'Sheet Alpha', 'Sheet Beta'])
@@ -283,13 +281,13 @@ describe('ExportPanel in Hindi', () => {
   it('keeps the document and the paper it was given when the language changes while it is open', async () => {
     render(<Switching initial="hi" />)
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'दस्तावेज़' }), 'स्थगन आवेदन')
-    await openFold('पृष्ठ सेटिंग')
+    await openFold('और जाँचें और सेटिंग')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'पेपर का आकार' }), 'Sheet Beta')
 
     await userEvent.click(screen.getByRole('button', { name: 'change language' }))
 
     expect(screen.getByRole('combobox', { name: 'Document' })).toHaveValue('stay')
-    expect(screen.getByRole('button', { name: 'Page settings' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'More checks and settings' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('combobox', { name: 'Paper size' })).toHaveValue('legal')
     expect(screen.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
 
@@ -310,7 +308,7 @@ describe('the check and download layout in Hindi', () => {
     const verdict = screen.getByRole('button', { name: 'डाउनलोड से पहले 1 बात ठीक करनी है' })
     expect(verdict).not.toHaveClass('btn-primary')
     const hash = window.location.hash
-    const fold = screen.getByRole('button', { name: '7 जाँचें' })
+    const fold = screen.getByRole('button', { name: 'और जाँचें और सेटिंग' })
     await userEvent.click(verdict)
     expect(fold).toHaveAttribute('aria-expanded', 'true')
     expect(fold).toHaveFocus()

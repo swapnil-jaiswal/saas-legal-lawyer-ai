@@ -98,6 +98,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   onRepair?(target: string): void
   /** Links to the switched-on draft tools, drawn in the receipt beside Download started. */
   afterDownload?: ReactNode
+  /** The annexure boxes of the workspace, drawn inside the one closed fold of the screen. */
+  moreChecks?: ReactNode
   /** The notes open before the download, counted in the verdict line. */
   notesCount?: number
   /** The notes panel, drawn directly under the verdict line. */
@@ -138,6 +140,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   checklist,
   onRepair,
   afterDownload,
+  moreChecks,
   notesCount,
   notes,
   fileTools,
@@ -161,6 +164,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   /** The PDF and page settings links, drawn as text links under the download. */
   fileTools?: ReactNode
   afterDownload?: ReactNode
+  moreChecks?: ReactNode
   /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
   driveSynced?: boolean
   margins?: MarginOverride | null
@@ -189,17 +193,16 @@ export const ExportPanel: FC<ExportPanelProps & {
   };
   const fold = (name: string): { open: boolean; onToggle(open: boolean): void } =>
     ({ open: folds[name] === true, onToggle: (open) => { onFold(name, open); } });
-  // The verdict's way to the checks: the report fold opens first, and the keyboard lands on its own button, which
-  // names the checks and says, through aria-expanded, that the row below it is now open.
+  // The verdict's way to the checks: the one fold opens first, and the keyboard lands on its own button, which names
+  // the checks and settings and says, through aria-expanded, that the part below it is now open.
   const openChecks = (): void => {
-    onFold('report', true);
+    onFold('more', true);
     const button = globalThis.document.querySelector<HTMLElement>(`button[aria-controls="${ids.checks}"]`);
     if (button === null) return;
     if (typeof button.scrollIntoView === 'function') button.scrollIntoView({ block: 'start' });
     button.focus({ preventScroll: true });
   };
   const noteCount = notesCount ?? 0;
-  const reportCount = gate.items.filter((item) => item.status !== 'block').length;
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
   const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
   const previousExport = useRef(lastExportAt);
@@ -221,55 +224,8 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* The name of the screen for a reader who cannot see the stage tab beside it; not a line to read on screen. */}
       <h2 className="visually-hidden" style={{ margin: 0 }} id={ids.heading}>{t('export_panel.heading')}</h2>
       {/* The short screen: the verdict in one line, then only what stops the download with its button, then the
-          download. Everything else is folded under a heading with its count, closed until asked for. */}
-      <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} onRepair={onRepair} />
-
-      {/* The one filled button of the screen, with the receipt of the download just made. */}
-      <div className="check-foot" style={pageStyle}>
-        {severalPapers === true ? (
-          <p className="check-foot__paper" style={{ ...lineStyle, fontWeight: 600 }}>
-            {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
-          </p>
-        ) : null}
-        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
-        {fileTools}
-        <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
-          {/* The panel has no word from the sync of this revision, so neither line claims a Drive save. */}
-          {t(synced ? 'design_u.backup_line_drive_granted' : 'polish_q2.backup_line')}{' '}
-          <button type="button" className="btn-quiet" style={linkButtonStyle} onClick={onBackup}>
-            {t('polish_q2.backup_action')}
-          </button>
-        </p>
-        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} after={afterDownload} />}
-        {lastExportAt !== null ? (
-          <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
-        ) : null}
-        {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
-      </div>
-
-      {/* The picker sits by Download, so the right document is chosen before the file is made. */}
-      <div style={{ ...fieldStyle, marginTop: 12 }}>
-        <label style={labelStyle} htmlFor={ids.document}>
-          {t('export_panel.document_label')}
-        </label>
-        <select
-          id={ids.document}
-          style={controlStyle}
-          value={documentId}
-          disabled={busy}
-          onChange={(event) => {
-            onDocument(event.target.value as DocumentId);
-          }}
-        >
-          {/* A "Stay application only" draft holds no petition: its Petition choice wrote an empty one. */}
-          {DOCUMENT_OPTIONS.filter((option) => severalPapers !== false || option.value === 'stay'
-            || option.value === documentId).map((option) => (
-            <option key={option.value} value={option.value}>
-              {t(option.key)}
-            </option>
-          ))}
-        </select>
-      </div>
+          items to review, then the download. Everything else is in one fold, closed until asked for. */}
+      <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} gateText={gateText} onRepair={onRepair} />
 
       {exportWarnings.length > 0 ? (
         <Fold
@@ -314,25 +270,55 @@ export const ExportPanel: FC<ExportPanelProps & {
         </NotesFramingContext.Provider>
       )}
 
-      <Fold
-        title={t(reportCount === 1 ? 'export_panel.fold_report_one' : 'export_panel.fold_report_many',
-          { count: String(reportCount) })}
-        {...fold('report')}
-        level={2}
-        id={ids.checks}
-      >
-        <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
-          {t('export_panel.checks_heading')}
-        </h2>
-        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
-          hideVerdict notesCount={noteCount} />
-        {!gate.canExport ? (
-          <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
+      {/* The one filled button of the screen, with the receipt of the download just made. */}
+      <div className="check-foot" style={pageStyle}>
+        {severalPapers === true ? (
+          <p className="check-foot__paper" style={{ ...lineStyle, fontWeight: 600 }}>
+            {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
+          </p>
         ) : null}
-        {checklist}
-      </Fold>
+        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
+        <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
+          {/* The panel has no word from the sync of this revision, so neither line claims a Drive save. */}
+          {t(synced ? 'design_u.backup_line_drive_granted' : 'polish_q2.backup_line')}{' '}
+          <button type="button" className="btn-quiet" style={linkButtonStyle} onClick={onBackup}>
+            {t('polish_q2.backup_action')}
+          </button>
+        </p>
+        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} after={afterDownload} />}
+        {lastExportAt !== null ? (
+          <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
+        ) : null}
+        {error !== null ? <p style={lineStyle} role="alert">{error}</p> : null}
+      </div>
 
-      <Fold title={t('export_panel.fold_page')} {...fold('page')} level={2}>
+      {/* The picker sits by Download, so the right document is chosen before the file is made. */}
+      <div style={{ ...fieldStyle, marginTop: 12 }}>
+        <label style={labelStyle} htmlFor={ids.document}>
+          {t('export_panel.document_label')}
+        </label>
+        <select
+          id={ids.document}
+          style={controlStyle}
+          value={documentId}
+          disabled={busy}
+          onChange={(event) => {
+            onDocument(event.target.value as DocumentId);
+          }}
+        >
+          {/* A "Stay application only" draft holds no petition: its Petition choice wrote an empty one. */}
+          {DOCUMENT_OPTIONS.filter((option) => severalPapers !== false || option.value === 'stay'
+            || option.value === documentId).map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(option.key)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Everything else of the check screen, under one closed fold. Nothing in it stops the download. */}
+      <Fold title={t('export_panel.fold_more')} {...fold('more')} level={2} id={ids.checks}>
+        <h2 className="section-title" style={headingStyle}>{t('export_panel.more_settings')}</h2>
         <PaperField
           id={ids.paper}
           label={t('export_panel.paper_size')}
@@ -354,22 +340,31 @@ export const ExportPanel: FC<ExportPanelProps & {
           />
         )}
         {marginError === true ? <p role="alert" style={lineStyle}>{t('export_panel.margin_not_saved')}</p> : null}
-      </Fold>
+        {fileTools}
 
-      {unconfirmed.length > 0 ? (
-        <section className="card" style={{ ...pageStyle, marginBottom: 16, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
-          <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
-            {t('export_panel.unconfirmed_heading')}
-          </h2>
-          <ExportLayoutNote
-            unconfirmed={unconfirmed}
-            templateName={templateName}
-            templateRevision={templateRevision}
-          />
-        </section>
-      ) : null}
+        <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
+          {t('export_panel.checks_heading')}
+        </h2>
+        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
+          hideVerdict hideBlocked notesCount={noteCount} />
+        {!gate.canExport ? (
+          <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
+        ) : null}
+        {checklist}
 
-      <Fold title={t('export_panel.fold_file')} {...fold('file')} level={2}>
+        {unconfirmed.length > 0 ? (
+          <section className="card" style={{ ...pageStyle, marginBottom: 16, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
+            <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
+              {t('export_panel.unconfirmed_heading')}
+            </h2>
+            <ExportLayoutNote
+              unconfirmed={unconfirmed}
+              templateName={templateName}
+              templateRevision={templateRevision}
+            />
+          </section>
+        ) : null}
+
         <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
           {t('export_panel.index_heading')}
         </h2>
@@ -378,6 +373,7 @@ export const ExportPanel: FC<ExportPanelProps & {
           {t('export_panel.file_name_label')}{' '}
           <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
         </p>
+        {moreChecks}
       </Fold>
     </section>
     </>

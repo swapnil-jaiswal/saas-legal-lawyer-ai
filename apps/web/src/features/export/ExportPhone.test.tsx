@@ -81,9 +81,9 @@ describe('the check and download screen on a phone (390 px)', () => {
     expect(panel).toHaveClass('check-verdict', 'callout', 'callout--danger');
     const list = within(panel).getByRole('list', { name: 'To fix before Download' });
     const rows = [...list.children] as HTMLElement[];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      `${nameOf('citations')}Repair in Authorities`,
-      `${nameOf('details_missing')}Repair in Brief`,
+    expect(rows.map((row) => row.querySelector('.check-verdict__blocker')?.textContent)).toEqual([
+      nameOf('citations'),
+      nameOf('details_missing'),
       nameOf('template_invalid'),
     ]);
     const citations = within(rows[0]!).getByRole('button', { name: 'Repair in Authorities' });
@@ -110,12 +110,12 @@ describe('the check and download screen on a phone (390 px)', () => {
     await userEvent.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'true');
     expect(notes).toBeVisible();
-    // The one line of notes stands after the red panel and after Download: it never pushes the next step down.
+    // The one line of notes stands after the red panel and before Download: the items to review come before the next step.
     const panel = screen.getByText('3 things to fix before download').closest('.check-verdict') as HTMLElement;
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(before(panel, download)).toBe(true);
-    expect(before(download, fold)).toBe(true);
+    expect(before(panel, fold)).toBe(true);
+    expect(before(fold, download)).toBe(true);
     expect(before(fold, notes)).toBe(true);
   });
 
@@ -148,17 +148,19 @@ describe('the check and download screen on a phone (390 px)', () => {
     const notes = screen.getByRole('region', { name: 'Notes handed in', hidden: true });
     expect(fold).toHaveAttribute('aria-expanded', 'false');
     expect(notes).not.toBeVisible();
-    // Only the one verdict line stands before Download; every fold, the notes folded into one line, comes after it,
-    // so a 375 px screen shows the button without scrolling past anything.
+    // The verdict, then the one line of notes, then Download, then the document and the one fold: a 375 px screen
+    // shows the button without scrolling past anything.
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(before(verdict, download)).toBe(true);
-    expect(verdict.nextElementSibling).toHaveClass('check-foot');
-    expect(before(download, fold)).toBe(true);
-    const folds = [...document.querySelectorAll<HTMLElement>('.export-pane button.fold__button')];
+    expect(before(verdict, fold)).toBe(true);
+    expect(before(fold, download)).toBe(true);
+    const more = screen.getByRole('button', { name: 'More checks and settings' });
+    expect(before(download, more)).toBe(true);
+    expect(before(download, screen.getByRole('combobox', { name: 'Document' }))).toBe(true);
+    const folds = [...document.querySelectorAll<HTMLElement>('.export-pane button.fold__button')]
+      .filter((one) => one !== fold);
     expect(folds.length).toBeGreaterThan(0);
     for (const one of folds) expect(before(download, one)).toBe(true);
-    expect(before(download, screen.getByRole('combobox', { name: 'Document' }))).toBe(true);
   });
 
   it('reads the red panel and the folded notes in Hindi, with no English left', () => {
@@ -184,11 +186,12 @@ describe('the check and download screen on a laptop', () => {
     expect(panel).toHaveClass('check-verdict', 'callout', 'callout--danger');
     const list = within(panel).getByRole('list', { name: 'To fix before Download' });
     const rows = [...list.children] as HTMLElement[];
-    expect(rows.map((row) => row.textContent)).toEqual([
-      `${nameOf('citations')}Repair in Authorities`,
-      `${nameOf('details_missing')}Repair in Brief`,
+    expect(rows.map((row) => row.querySelector('.check-verdict__blocker')?.textContent)).toEqual([
+      nameOf('citations'),
+      nameOf('details_missing'),
       nameOf('template_invalid'),
     ]);
+    expect(rows[0]).toHaveTextContent(gateText('citations'));
     const citations = within(rows[0]!).getByRole('button', { name: 'Repair in Authorities' });
     const details = within(rows[1]!).getByRole('button', { name: 'Repair in Brief' });
     expect(citations.style.minHeight).toBe('48px');

@@ -215,24 +215,22 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
 
     const download = screen.getByRole('button', { name: 'Download Word file' });
     const picker = screen.getByRole('combobox', { name: 'Document' });
-    const checks = foldButton(/^\d+ checks?$/);
-    const page = foldButton(/^Page settings$/);
+    const more = foldButton(/^More checks and settings$/);
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // The shorter screen: Download comes first, then the document picker, then the folds; the checks fold, closed at
-    // first, holds the checks and the Before filing checklist.
+    // The shorter screen: Download comes first, then the document picker, then the one fold; the fold, closed at
+    // first, holds the checks, the settings and the Before filing checklist.
     expect(before(download, picker)).toBe(true);
-    expect(before(picker, checks)).toBe(true);
-    expect(before(checks, page)).toBe(true);
+    expect(before(picker, more)).toBe(true);
     expect((download as HTMLButtonElement).disabled).toBe(true);
-    expect(checks).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(checks);
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
     const checklist = screen.getByRole('region', { name: 'Before filing' });
-    expect(before(checks, checklist)).toBe(true);
+    expect(before(more, checklist)).toBe(true);
 
     // The unsworn affidavit blocks twice (sworn_basis and verification_missing) and both name the Draft screen as
-    // their repair, so one link stands on each of those two rows.
-    const sectionsRepairs = screen.getAllByRole('button', { name: 'Fix this in Draft' });
+    // their repair, so one link stands on each of those two rows in the verdict above.
+    const sectionsRepairs = screen.getAllByRole('button', { name: 'Repair in Draft' });
     expect(sectionsRepairs.length).toBeGreaterThan(0);
     fireEvent.click(sectionsRepairs[0]!);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
@@ -245,8 +243,8 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     await tick(20);
     // The block is named in the red verdict above; the row link stands in the checks fold.
     expect(screen.getAllByRole('button', { name: 'Repair in Draft' }).length).toBeGreaterThan(0);
-    fireEvent.click(foldButton(/^\d+ checks?$/));
-    expect(screen.getAllByRole('button', { name: 'Fix this in Draft' }).length).toBeGreaterThan(0);
+    fireEvent.click(foldButton(/^More checks and settings$/));
+    expect(screen.getByRole('heading', { name: 'Before the file is written' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
     cleanup();
 
@@ -269,7 +267,7 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     await tick(20);
 
     // The repair button of the red verdict is in sight with the checks fold still closed.
-    expect(foldButton(/^\d+ checks?$/)).toHaveAttribute('aria-expanded', 'false');
+    expect(foldButton(/^More checks and settings$/)).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(screen.getAllByRole('button', { name: 'Repair in Draft' })[0]!);
     await tick(20);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');

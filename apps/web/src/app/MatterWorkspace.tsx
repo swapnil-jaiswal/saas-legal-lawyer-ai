@@ -3708,6 +3708,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       ))}
     </p>
   );
+  const annexureBoxes = (
+    <>
+      <AnnexureWarningsPanel
+        annexures={labelledAnnexures.map((annexure) => ({ id: annexure.id, label: annexure.label }))}
+        records={annexureChecks.records}
+        warnings={annexureChecks.warnings}
+        dismissedKeys={annexureChecks.dismissedKeys}
+        settings={annexureChecks.settings}
+        t={t}
+        onDismiss={annexureChecks.dismiss}
+        onRestore={annexureChecks.restore}
+        onRecord={annexureChecks.record}
+        onOpenSettings={() => { p.onOpenSettings?.() }}
+      />
+      <AnnexureCheckPanel
+        report={exporter.report}
+        statusText={message}
+        defects={exporter.defects}
+        onOpenAnnexures={() => { guard(() => { setStage('brief'); setStep('annexures'); requestReveal(); }); }}
+      />
+    </>
+  );
   const notesPanel = (
     <NotesBeforeDownloadPanel
       notes={openNotes}
@@ -4224,6 +4246,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               notes={notesPanel}
               fileTools={exportFileTools}
               afterDownload={afterDownload}
+              moreChecks={annexureBoxes}
             />
           ) : (
             <>
@@ -4245,25 +4268,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
 
-          <AnnexureWarningsPanel
-            annexures={labelledAnnexures.map((annexure) => ({ id: annexure.id, label: annexure.label }))}
-            records={annexureChecks.records}
-            warnings={annexureChecks.warnings}
-            dismissedKeys={annexureChecks.dismissedKeys}
-            settings={annexureChecks.settings}
-            t={t}
-            onDismiss={annexureChecks.dismiss}
-            onRestore={annexureChecks.restore}
-            onRecord={annexureChecks.record}
-            onOpenSettings={() => { p.onOpenSettings?.() }}
-          />
-
-          <AnnexureCheckPanel
-            report={exporter.report}
-            statusText={message}
-            defects={exporter.defects}
-            onOpenAnnexures={() => { guard(() => { setStage('brief'); setStep('annexures'); requestReveal(); }); }}
-          />
+          {document === 'petition' || document === 'stay' ? null : annexureBoxes}
 
           {exporter.usedFallback ? <p role="status">{message('template_fallback')}</p> : null}
           {backupNote ? <p role="status">{t('workspace.export.backup_note')}</p> : null}

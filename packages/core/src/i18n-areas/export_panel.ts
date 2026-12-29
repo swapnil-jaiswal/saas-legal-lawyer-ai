@@ -267,4 +267,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.fold_report_many': { en: '{count} checks', hi: '{count} जाँचें' },
   'export_panel.fold_page': { en: 'Page settings', hi: 'पृष्ठ सेटिंग' },
   'export_panel.fold_file': { en: 'File name and index', hi: 'फ़ाइल का नाम और अनुक्रमणिका' },
+  // translator: check
+  // The one closed fold of the shorter Check and download: everything that is not the next step, under one heading.
+  'export_panel.fold_more': { en: 'More checks and settings', hi: 'और जाँचें और सेटिंग' },
+  'export_panel.more_settings': { en: 'Export settings', hi: 'निर्यात सेटिंग' },
 }
