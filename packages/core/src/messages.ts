@@ -51,6 +51,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   section_missing: 'A section of the draft is empty. Write it, or remove it, before you export.',
   earlier_petition_unset: 'Choose whether an earlier petition on this cause was filed. Until you do, the file prints the cases you recorded and declares nothing else.',
   earlier_petition_conflict: 'Your answer on an earlier petition does not match the earlier cases recorded, so the file states nothing about it.',
+  earlier_petition: 'Choose whether an earlier petition on this cause was filed, and match it to the earlier cases recorded.',
   verification_empty: 'Nothing sworn is held for the verification of this file, so no verification prints. Add one before you file if the court needs it.',
   annexures_not_listed: 'This file has no index, so it does not list the annexures you entered. Name them in the text, or attach a list yourself.',
   section_not_printed: 'Part of the draft has no place in this file. Move it into a section this file prints, or remove it.',
