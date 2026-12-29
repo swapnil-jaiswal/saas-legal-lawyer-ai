@@ -102,8 +102,8 @@ const BASE_WORDS: UiCatalogue = {
   'settings.my_details': { en: 'My details', hi: 'मेरे विवरण' },
   // translator: check
   'settings.my_details.note': {
-    en: 'Your own name, enrolment number, address for service and place. Kept in this browser only and never sent.',
-    hi: 'आपका अपना नाम, नामांकन संख्या, तामील का पता और स्थान। केवल इसी ब्राउज़र में रखा जाता है और कभी नहीं भेजा जाता।',
+    en: 'Your own name, enrolment number, address for service, place, phone, usual court and bench. Kept in this browser only and never sent.',
+    hi: 'आपका अपना नाम, नामांकन संख्या, तामील का पता, स्थान, फ़ोन, सामान्य न्यायालय और सामान्य पीठ। केवल इसी ब्राउज़र में रखा जाता है और कभी नहीं भेजा जाता।',
   },
   // translator: check
   'settings.my_details.name': { en: "Advocate's name", hi: 'अधिवक्ता का नाम' },
@@ -113,6 +113,23 @@ const BASE_WORDS: UiCatalogue = {
   'settings.my_details.address': { en: 'Address for service', hi: 'तामील का पता' },
   // translator: check
   'settings.my_details.place': { en: 'Place', hi: 'स्थान' },
+  // translator: check
+  'settings.my_details.phone': { en: 'Phone', hi: 'फ़ोन' },
+  // translator: check
+  'settings.my_details.court': { en: 'Usual court', hi: 'सामान्य न्यायालय' },
+  // translator: check
+  'settings.my_details.bench': { en: 'Usual bench', hi: 'सामान्य पीठ' },
+
+  // A new draft takes its court, bench and advocate's details from My details; the form says so once and offers to
+  // keep what was typed for the next draft without ever keeping it unasked.
+  // translator: check
+  'my_details.from': { en: 'From My details', hi: 'मेरे विवरण से' },
+  // translator: check
+  'my_details.offer': { en: 'Keep these for your next draft', hi: 'इन्हें अपने अगले मसौदे के लिए रखें' },
+  // translator: check
+  'my_details.keep': { en: 'Keep', hi: 'रखें' },
+  // translator: check
+  'my_details.not_now': { en: 'Not now', hi: 'अभी नहीं' },
 
   // The tab bar.
   'nav.drafts': { en: 'Drafts', hi: 'मसौदे' },

@@ -72,6 +72,7 @@ import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStor
 import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
 import { MyDetailsSettings } from '../features/settings/MyDetailsSettings';
 import { clearMyDetails } from '../features/settings/myDetails';
+import { hasMyDetails, loadMyDetails } from '../features/settings/myDetails';
 import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
@@ -807,6 +808,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const settings = copy === undefined || input.ownPaper === undefined
       ? copy
       : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+    // A new draft takes court, bench and the advocate's own details from My details, kept in this browser for the
+    // signed-in account only; the details themselves never leave the browser except into the draft the advocate asked
+    // for, exactly as if typed there. Nothing is kept without Keep.
+    const mine = loadMyDetails(sessionSub);
     return {
       title: input.title,
       paperSize: input.paperSize,
@@ -816,8 +821,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
       ...(settings === undefined ? {} : { pageSettings: settings }),
       ...(startBody === undefined ? {} : { startBody }),
+      ...(hasMyDetails(mine) ? { myDetails: { court: mine.court, bench: mine.bench, name: mine.name,
+        enrolment: mine.enrolment, place: mine.place } } : {}),
     };
-  }, [draftLanguage, devanagariNumerals, pageLibrary]);
+  }, [draftLanguage, devanagariNumerals, pageLibrary, sessionSub]);
 
   // One local day for the whole screen, read again at local midnight and on every return to the window. The tracker,
   // the week, the due list and the draft list all take their day from here, so no two of them can say different days.

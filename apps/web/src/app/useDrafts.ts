@@ -13,6 +13,8 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
+import { withMyDetails } from '@arzi/core/myDetailsFill';
+import type { MyDetailsFill } from '@arzi/core/myDetailsFill';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DraftStore, UnreadableDraft, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
@@ -75,7 +77,9 @@ export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: 
   pageSettings?: DraftPageSettings;
   /** "New paper from this case": the body the draft starts with (buildPaperFromCase). The type, the template, the
    *  language and the page values above always win over what it holds. Not read yet: useDrafts.startBody.test.ts. */
-  startBody?: MatterBodyV1 }
+  startBody?: MatterBodyV1;
+  /** The advocate's own details from My details, kept in this browser only; a never-written field takes them. */
+  myDetails?: MyDetailsFill }
 
 /** A change that could not be saved, written out so the advocate can copy it. */
 export interface UnsavedChange {
@@ -542,6 +546,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           if (romanGrounds && bodyHasTypedWords(copy)) copy.groundsNumbering = 'roman';
           body = input.pageSettings === undefined ? copy
             : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
+        }
+        if (input.myDetails !== undefined) {
+          body = withMyDetails(body as unknown as MatterBodyV1, input.myDetails) as unknown as Record<string, unknown>;
         }
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {

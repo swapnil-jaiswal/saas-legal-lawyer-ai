@@ -3543,7 +3543,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('court', matter, extraStatus),
       content: (
         <div>
-          <CaseDetails docType={docType} details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          <CaseDetails docType={docType} details={matter.caseDetails ?? {}} accountKey={accountKey}
+            fromMyDetails={matter.myDetailsFields}
+            onChange={(caseDetails) => {
+              // A field the advocate changes stops being one that came from My details, so its note goes with it.
+              const before = matter.caseDetails ?? {};
+              const still = (matter.myDetailsFields ?? []).filter((field) => {
+                const key = field as keyof typeof before;
+                return caseDetails[key] === before[key];
+              });
+              const next: MatterBodyV1 = { ...matter, caseDetails };
+              if (still.length === 0) delete next.myDetailsFields;
+              else next.myDetailsFields = still;
+              edit(next);
+            }} />
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>

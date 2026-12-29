@@ -105,6 +105,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // numbered past it. Absent: nothing was removed yet, and the list itself says which numbers are used.
   annexureNumberUsed?: number;
   caseDetails?: CaseDetails;   // optional, so a matter saved before stage 4 opens unchanged and CONTRACT_VERSION stays
+  // The caseDetails fields of a new draft that came from "My details" (kept in this browser only), so the form can
+  // say so once. Absent on a draft that took none, so every older matter opens and saves exactly as it was.
+  myDetailsFields?: string[];
   // After version 1, all optional, so a matter saved before them opens and saves back exactly as it was. No
   // key means the version 1 petition, no date values and an English draft. docTypeId may name a document type this
   // build has no definition for: the matter still opens, and the export gate refuses the file with a plain message.

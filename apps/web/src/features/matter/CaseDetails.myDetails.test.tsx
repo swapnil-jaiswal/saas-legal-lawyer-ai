@@ -1,0 +1,59 @@
+// "My details" in the Case details form: a field prefilled from them says so once, small; after the advocate types
+// details in a draft a single quiet line offers to keep them for the next draft, and nothing is kept without Keep.
+import { useState } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
+import { CaseDetails } from './CaseDetails';
+import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+const Controlled = ({ initial, accountKey, fromMyDetails }: {
+  initial: CaseDetailsValue; accountKey?: string | null; fromMyDetails?: readonly string[];
+}) => {
+  const [details, setDetails] = useState<CaseDetailsValue>(initial);
+  return <CaseDetails details={details} onChange={setDetails} accountKey={accountKey} fromMyDetails={fromMyDetails} />;
+};
+
+describe('Case details and My details', () => {
+  it('marks a field prefilled from My details once, small', () => {
+    render(<Controlled initial={{ court: 'Allahabad High Court', advocateName: 'Zorvan Quillfeather', place: 'Zentapur' }}
+      accountKey="sub-a" fromMyDetails={['court', 'advocateName']} />);
+    const tags = screen.getAllByText('From My details');
+    expect(tags).toHaveLength(2);
+    expect(screen.getByText('Place: Zentapur').closest('div')?.textContent).not.toContain('From My details');
+  });
+
+  it('offers one quiet line after the advocate types, keeps nothing until Keep, and keeps on Keep', () => {
+    render(<Controlled initial={{}} accountKey="sub-a" />);
+    expect(screen.queryByText('Keep these for your next draft')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Advocate name' }), { target: { value: 'Zorvan Quillfeather' } });
+    expect(screen.getByText('Keep these for your next draft')).toBeInTheDocument();
+    expect(screen.getAllByText('Keep these for your next draft')).toHaveLength(1);
+    expect(loadMyDetails('sub-a').name).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(loadMyDetails('sub-a').name).toBe('Zorvan Quillfeather');
+    expect(loadMyDetails('sub-b').name).toBe('');
+    expect(screen.queryByText('Keep these for your next draft')).toBeNull();
+  });
+
+  it('Not now keeps nothing and dismisses the line', () => {
+    render(<Controlled initial={{}} accountKey="sub-a" />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Place' }), { target: { value: 'Zentapura' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText('Keep these for your next draft')).toBeNull();
+    expect(loadMyDetails('sub-a').place).toBe('');
+    expect(window.localStorage.length).toBe(0);
+  });
+
+  it('shows no offer for another account or with nothing saved for it', () => {
+    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
+    render(<Controlled initial={{}} accountKey="sub-b" />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Advocate name' }), { target: { value: 'Zorvan Quillfeather' } });
+    expect(screen.getByText('Keep these for your next draft')).toBeInTheDocument();
+    expect(loadMyDetails('sub-b').name).toBe('');
+  });
+});

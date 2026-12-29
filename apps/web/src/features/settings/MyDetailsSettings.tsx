@@ -26,6 +26,9 @@ const FIELDS: readonly { field: keyof MyDetails; labelKey: string; type: 'text' 
   { field: 'enrolment', labelKey: 'settings.my_details.enrolment', type: 'text' },
   { field: 'address', labelKey: 'settings.my_details.address', type: 'textarea' },
   { field: 'place', labelKey: 'settings.my_details.place', type: 'text' },
+  { field: 'phone', labelKey: 'settings.my_details.phone', type: 'text' },
+  { field: 'court', labelKey: 'settings.my_details.court', type: 'text' },
+  { field: 'bench', labelKey: 'settings.my_details.bench', type: 'text' },
 ];
 
 export const MyDetailsSettings: FC<MyDetailsSettingsProps> = ({ t, accountKey }) => {

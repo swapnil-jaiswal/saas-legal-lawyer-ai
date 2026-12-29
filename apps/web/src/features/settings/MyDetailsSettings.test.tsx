@@ -20,16 +20,20 @@ describe('My details', () => {
     fireEvent.change(screen.getByLabelText('Enrolment number'), { target: { value: 'UP/0001/2026' } });
     fireEvent.change(screen.getByLabelText('Address for service'), { target: { value: '1 Invented Lane' } });
     fireEvent.change(screen.getByLabelText('Place'), { target: { value: 'Zentapur' } });
-    expect(loadMyDetails('sub-a')).toEqual({ name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', address: '1 Invented Lane', place: 'Zentapur' });
-    expect(loadMyDetails('sub-b')).toEqual({ name: '', enrolment: '', address: '', place: '' });
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '0000000000' } });
+    fireEvent.change(screen.getByLabelText('Usual court'), { target: { value: 'Allahabad High Court' } });
+    fireEvent.change(screen.getByLabelText('Usual bench'), { target: { value: 'Lucknow Bench' } });
+    expect(loadMyDetails('sub-a')).toEqual({ name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', address: '1 Invented Lane',
+      place: 'Zentapur', phone: '0000000000', court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    expect(loadMyDetails('sub-b')).toEqual({ name: '', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
   });
 
   it('stores nothing when every field is blank, and forgets one account on clear', () => {
-    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '' });
+    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
     expect(window.localStorage.getItem(myDetailsKey('sub-a'))).not.toBeNull();
-    saveMyDetails('sub-a', { name: '  ', enrolment: '', address: '', place: '' });
+    saveMyDetails('sub-a', { name: '  ', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
     expect(window.localStorage.getItem(myDetailsKey('sub-a'))).toBeNull();
-    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '' });
+    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
     clearMyDetails('sub-a');
     expect(loadMyDetails('sub-a').name).toBe('');
   });
