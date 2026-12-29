@@ -27,6 +27,7 @@ import './checkDownload.css';
 export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   citations: 'export_panel.places.citations',
   details_missing: 'export_panel.places.details_missing',
+  filed_under_blank: 'export_panel.places.filed_under_blank',
   party_role_missing: 'design_k3.party_roles_places',
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
@@ -168,6 +169,7 @@ const PLACE_RULES: readonly { re: RegExp; catalog: string;
   { re: /^Cause title, court line$/, catalog: 'export_panel.place.cause_title_court', params: () => ({}) },
   { re: /^Cause title, suit number$/, catalog: 'export_panel.place.cause_title_suit', params: () => ({}) },
   { re: /^Filed under, provision$/, catalog: 'export_panel.place.filed_under_provision', params: () => ({}) },
+  { re: /^Filed under, rule number$/, catalog: 'export_panel.place.filed_under_rule_number', params: () => ({}) },
   { re: /^Bare facts, typed text$/, catalog: 'export_panel.place.bare_facts', params: () => ({}) },
   { re: /^Impugned order, typed text$/, catalog: 'export_panel.place.impugned_order', params: () => ({}) },
   { re: /^Relief sought, typed text$/, catalog: 'export_panel.place.relief_sought', params: () => ({}) },

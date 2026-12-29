@@ -52,6 +52,12 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
+  // translator: check
+  'export_panel.check.filed_under_blank': { en: 'Filed under rule number', hi: 'किसके अंतर्गत दायर, नियम का नंबर' },
+  // translator: check
+  'export_panel.places.filed_under_blank': { en: 'The blank rule number still to fill in', hi: 'जो रिक्त नियम नंबर अभी भरना है' },
+  // translator: check
+  'export_panel.place.filed_under_rule_number': { en: 'Filed under, rule number', hi: 'किसके अंतर्गत दायर, नियम का नंबर' },
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },

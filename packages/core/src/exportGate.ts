@@ -26,7 +26,7 @@ import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 import { docAnswerOf } from './docAnswers';
-import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
+import { asksFiledUnder, filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
@@ -34,7 +34,7 @@ import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'filed_under_blank', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
@@ -611,8 +611,12 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const unknownType = definition === null;
   // An application, appeal or notice must say which provision it is filed under: the builder prints the same answer
   // as a centred UNDER line, and an empty one leaves a blank line in the filed document. Petitions do not ask it.
-  const filedUnderMissing = definition !== null && filedUnderRequired(definition)
-    && filedUnderAnswer(input.matter, definition) === '';
+  const filedUnderText = definition !== null && asksFiledUnder(definition)
+    ? filedUnderAnswer(input.matter, definition) : '';
+  const filedUnderMissing = definition !== null && filedUnderRequired(definition) && filedUnderText === '';
+  // A suggested provision can carry a blank rule number ("Order I Rule __"): the file is written and the blank is
+  // named before the download, never a stop. The detail is a fixed phrase, never the provision itself.
+  const filedUnderBlank = filedUnderText !== '' && /_{2,}/.test(filedUnderText);
   // A nonempty affidavit that prints no closing verification is held with the sworn texts: the file would swear to it unsigned.
   const sworn = [...new Set([...swornWithoutBasis(input.matter, document),
     ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
@@ -680,6 +684,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
       detail: filedUnderMissing ? [FILED_UNDER_DETAIL] : [] },
+    filed_under_blank: { status: filedUnderBlank ? 'warn' : 'pass',
+      detail: filedUnderBlank ? ['Filed under, rule number'] : [] },
     // A required answer of this document type is empty: the file would carry a blank where the advocate must state
     // it. The detail names the questions by their own labels, never matter text.
     required_answer_missing: { status: requiredAnswers.length > 0 ? 'block' : 'pass', detail: requiredAnswers },
