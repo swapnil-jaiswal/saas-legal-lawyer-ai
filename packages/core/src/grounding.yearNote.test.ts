@@ -24,8 +24,7 @@ describe('a bracket about where the year came from is taken out when the answer 
     'The order was passed (year read from the document)',
     'The order was passed (year 2031 stated in the order)',
     'The order was passed (year: 2031, taken from the record)',
-    'The order was passed (taken from the order)',
-    'The order was passed (as stated in the material).',
+    'The order was passed (2031, taken from the order)',
     'आदेश पारित हुआ (वर्ष २०३१ सामग्री में बताया गया है)',
     'आदेश पारित हुआ (वर्ष आदेश से लिया गया)',
     'आदेश पारित हुआ (वर्ष आदेश में उल्लिखित)',
@@ -68,6 +67,11 @@ describe('a bracket that belongs to the event stays as written', () => {
     'The matter was listed (matter of 2031)',
     'The session was held (2031-2032 session)',
     'The batch was trained (year 2031)',
+    'The order was passed (taken from the order)',
+    'The order was passed (as stated in the material).',
+    'The cheque amount (stated in the notice) was fifty thousand rupees.',
+    'The cheque amount was fifty thousand rupees (amount noted in the order).',
+    'The notice was served (as stated in the notice).',
   ]
   it.each(stay)('keeps "%s"', (event) => {
     expect(read(event)).toBe(event)

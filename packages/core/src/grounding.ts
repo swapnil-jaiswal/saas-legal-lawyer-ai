@@ -93,7 +93,10 @@ const readRawQuestions = (raw: unknown): { text: string }[] | null => {
 // from the order)', '(वर्ष आदेश से लिया गया)' — is no part of the event. It is taken out when the answer is read in so
 // it can never print, while a bracket that tells the event ('(Annexure 2)', '(in 2031 the post was abolished)',
 // '(year 2031 batch)') stays.
-const YEAR_NOTE_WORD = /\byear\b|वर्ष|साल/u
+// A bracket is a year note only when it names the year itself — 'year', 'वर्ष', 'सन्' or a four-digit year — and says
+// where it came from; a bracket about the event or the amount holds no year word and stays.
+const YEAR_NOTE_YEAR = /\byear\b|वर्ष|सन्/u
+const YEAR_NOTE_NUMBER = /(?<![\d./-])\d{4}(?![\d./-])/u
 const YEAR_NOTE_SOURCE = /\b(?:material|order|orders|quote|quotation|text|record|records|document|documents|notice|paper|papers|pleading|pleadings|judg?ments?|annexure|file|source|reply|petition|affidavit|statement|plaint)\b|सामग्री|आदेश|उद्धरण|पाठ|रिकॉर्ड|दस्तावेज़|दस्तावेज|नोटिस|कागज़|कागज|अभिलेख|याचिका|शपथपत्र/u
 const YEAR_NOTE_PHRASE = new RegExp([
   String.raw`\b(?:stated|taken|derived|borrowed|inferred|read|sourced|drawn|given|added|supplied|mentioned|found|shown|noted)\b[^()]{0,28}\b(?:in|from|as per|according to|of)\b[^()]{0,20}\b(?:material|order|quote|quotation|text|record|document|notice|paper|pleading|judg?ments?|annexure|file|source)\b`,
@@ -101,7 +104,8 @@ const YEAR_NOTE_PHRASE = new RegExp([
 ].join('|'), 'u')
 
 const isYearNote = (inner: string): boolean =>
-  YEAR_NOTE_PHRASE.test(inner) || (YEAR_NOTE_WORD.test(inner) && YEAR_NOTE_SOURCE.test(inner))
+  ((YEAR_NOTE_YEAR.test(inner) || YEAR_NOTE_NUMBER.test(inner)) && YEAR_NOTE_PHRASE.test(inner))
+  || (YEAR_NOTE_YEAR.test(inner) && YEAR_NOTE_SOURCE.test(inner))
 
 /** The text with any note in brackets about where a year came from taken out; any other words are left as they stand. */
 export const withoutYearNote = (text: string): string => {
