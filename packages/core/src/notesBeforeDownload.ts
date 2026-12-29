@@ -33,6 +33,7 @@ import { hindiSideLabel } from './hindiPrint'
 import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
+import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -47,6 +48,7 @@ export type NoteKind =
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
+  | 'section_party'         // a drafted section that still names a party as the register no longer does
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -725,9 +727,14 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
     const draft = m.sections[section.key]
     if (draft?.status !== 'stale'
       || registerStops.includes(section.key) || !sectionHasText(m, section.key)) return []
-    const reason = draft.staleBecause ?? ''
     const text = revisionInForce(draft)?.paragraphs.map((paragraph) => paragraph.text).join('\n') ?? ''
-    return [noteOf(document, 'section_stale', section.title, section.key, null, reason, `${reason}\n${text}`)]
+    const note = (kind: NoteKind, detail: string): Draft =>
+      noteOf(document, kind, section.title, section.key, null, detail, `${detail}\n${text}`)
+    // A party name mark has a note of its own; any other reason is still said.
+    const party = namesParty(draft.staleBecause)
+    const other = reasonsOf(draft.staleBecause).find((reason) => reason !== PARTY_NAME_REASON)
+    return [...(party ? [note('section_party', 'party_name')] : []),
+      ...(!party || other !== undefined ? [note('section_stale', other ?? '')] : [])]
   })
 
 /** Every note this paper gives, before the advocate's own records are taken into account. */

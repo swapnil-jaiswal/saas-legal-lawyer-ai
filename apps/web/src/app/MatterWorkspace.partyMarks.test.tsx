@@ -5,10 +5,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
-import { exportGate, PARTY_NAME_REASON } from '@arzi/core/exportGate';
+import { PARTY_NAME_REASON } from '@arzi/core/staleReasons';
 import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
-import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 import { markForParties, type HeldNames } from './partyMarks';
@@ -84,11 +83,12 @@ describe('markForParties', () => {
     expect(markForParties(marked, later, { ...later, parties: base.parties }).left.sections.facts?.status).toBe('stale');
   });
 
-  it.each([['a fact changed'], [null]])('gives a section already out of date the reason that holds the file (%s)', (reason) => {
+  it.each([['a fact changed'], [null]])('adds the party reason to a section already out of date (%s)', (reason) => {
     const base = draft([party('a', 'Ilvar')], 'Ilvar came.');
     base.sections.facts = { ...base.sections.facts!, status: 'stale', staleBecause: reason };
     const marked = markForParties(null, base, { ...base, parties: [party('a', 'Ilva')] });
-    expect(marked.left.sections.facts).toMatchObject({ status: 'stale', staleBecause: PARTY_NAME_REASON });
+    expect(marked.left.sections.facts).toMatchObject({ status: 'stale',
+      staleBecause: reason === null ? PARTY_NAME_REASON : `${reason} | ${PARTY_NAME_REASON}` });
     // The name put back: the older mark stands again, with its own reason.
     expect(markForParties(marked, marked.left, { ...marked.left, parties: base.parties }).left.sections).toEqual(base.sections);
   });
@@ -150,19 +150,6 @@ describe('markForParties', () => {
     expect(run('The order is bad.', ...[[], [party('n', '')], [party('n', 'The')], [party('n', 'Theresa')]])
       .status).toBe('approved');
   });
-});
-
-const MADE_UP = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1;
-describe('the file is held back', () => {
-  it.each([['facts', 'petition'], ['stay_application', 'stay'], ['affidavit', 'petition']] as const)(
-    'for a %s section marked for a name (%s)', (id, document) => {
-      const marked: SectionDraft = { ...section(id, 'Invented.'), status: 'stale', staleBecause: PARTY_NAME_REASON };
-      const gate = (sections: MatterBodyV1['sections']) => exportGate({ matter: { ...emptyMatter(), sections },
-        template: MADE_UP, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-        annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: document });
-      expect(gate({ [id]: marked }).blockedBy).toContain('party_name_changed');
-      expect(gate({ [id]: section(id, 'Invented.') }).items.map((item) => item.id)).not.toContain('party_name_changed');
-    });
 });
 
 const open = async (parties: Party[], text: string) => {

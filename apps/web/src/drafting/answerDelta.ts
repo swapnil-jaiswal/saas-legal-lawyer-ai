@@ -4,7 +4,7 @@
 // snapshot plus the new part. Copying it back would drop everything the advocate typed while the call ran. These
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
-import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
+import { withParty } from '@arzi/core/staleReasons';
 import { oldNamesFor, saysAny, wrongNames } from './partyNames';
 import type { Party, ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
@@ -272,13 +272,14 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   // side changed before the request is in the request, so the opening register is read for names alone.
   const named = saysAny(incoming.paragraphs,
     [...wrongNames(sent.parties, current.parties), ...oldNamesFor(opened, current.parties, existing, false)]);
-  const draft: SectionDraft = {
+  const landed: SectionDraft = {
     sectionId,
-    status: named || stale ? 'stale' : 'drafted',
+    status: stale ? 'stale' : 'drafted',
     currentRev: rev,
-    staleBecause: named ? PARTY_NAME_REASON : stale ? reason : null,
+    staleBecause: stale ? reason : null,
     revisions: capRevisions([...(existing?.revisions ?? []), { ...incoming, rev }], inForce),
   };
+  const draft = named ? withParty(landed) : landed;
   return {
     ...current,
     sections: { ...current.sections, [sectionId as SectionId]: draft },

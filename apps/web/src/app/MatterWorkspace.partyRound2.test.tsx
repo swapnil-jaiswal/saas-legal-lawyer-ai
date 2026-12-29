@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { MatterBodyV1, Party, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
-import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
+import { PARTY_NAME_REASON } from '@arzi/core/staleReasons';
 import { editParagraph, snapshotOf, undoEdit } from '@arzi/core/paragraphEdit';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
@@ -68,7 +68,7 @@ describe('a draft that lands', () => {
   const NEW = [party('a', 'Mirel')];
 
   it('takes the party reason for a name changed while it was drafted', () => {
-    expect(land(NEW, OLD, 'Ilvar came.')).toMatchObject(HELD);
+    expect(land(NEW, OLD, 'Ilvar came.')).toMatchObject({ status: 'stale', staleBecause: `moved | ${PARTY_NAME_REASON}` });
     expect(land(NEW, OLD, 'The order is bad.')).toMatchObject({ status: 'stale', staleBecause: 'moved' });
   });
 

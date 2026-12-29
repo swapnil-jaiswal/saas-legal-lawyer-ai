@@ -5,9 +5,9 @@
 import { useRef, useState } from 'react';
 import type { MatterBodyV1, Party, SectionDraft, SectionId } from '@arzi/core/matter';
 import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
-import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
 import { realParties } from '@arzi/core/hiddenWords';
 import { revisionInForce } from '@arzi/core/sections';
+import { namesParty, withParty } from '@arzi/core/staleReasons';
 import { saysAny, wrongNames } from '../drafting/partyNames';
 
 /**
@@ -25,8 +25,8 @@ const changed = (was: SectionDraft | undefined, is: SectionDraft): boolean =>
 
 /**
  * The changed draft `to` with its marks in line with the register. Every section with a text is read, the model's and
- * the advocate's own alike, because the file prints both. A section already out of date takes this reason too, because
- * this one holds the file back; the case register's own reason does so itself and stays. A mark made here comes off, and
+ * the advocate's own alike, because the file prints both. A section already out of date takes this reason beside its
+ * own; the case register's reason stays alone, as its block on the download reads it exactly. A mark made here comes off, and
  * an older one stands again, when the name is back and nothing else has changed since; in any doubt it stays.
  */
 export const markForParties = (held: HeldNames | null, from: MatterBodyV1, to: MatterBodyV1): HeldNames => {
@@ -51,13 +51,13 @@ export const markForParties = (held: HeldNames | null, from: MatterBodyV1, to: M
     const hit = saysAny(revisionInForce(section)?.paragraphs ?? [],
       wrong.filter((name) => !passed.includes(name.key)));
     const was = before[id];
-    const holding = section.staleBecause === PARTY_NAME_REASON || section.staleBecause === CASE_STALE_REASON;
+    const holding = namesParty(section.staleBecause) || section.staleBecause === CASE_STALE_REASON;
     if (hit && !(section.status === 'stale' && holding)) {
       before[id] = section;
-      sections[id] = { ...section, status: 'stale', staleBecause: PARTY_NAME_REASON };
+      sections[id] = withParty(section);
       touched = true;
     } else if (!hit && was !== undefined
-      && same(section, { ...was, status: 'stale', staleBecause: PARTY_NAME_REASON })) {
+      && same(section, withParty(was))) {
       sections[id] = was;
       delete before[id];
       touched = true;
@@ -68,13 +68,17 @@ export const markForParties = (held: HeldNames | null, from: MatterBodyV1, to: M
 
 export const usePartyMarks = () => {
   const held = useRef<HeldNames | null>(null);
+  const seen = useRef<Party[]>([]);
   return useState(() => ({
     /** The draft to store for a register changed from `from` to `to`. */
     mark: (from: MatterBodyV1, to: MatterBodyV1): MatterBodyV1 => {
+      if (held.current === null) seen.current.push(...realParties(from.parties));
       held.current = markForParties(held.current, from, to);
       return held.current.left;
     },
     /** The party sheet has closed: the next edit takes the names afresh. */
     close: (): void => { held.current = null; },
+    /** Every party as each opening of the sheet found it, for the names a text may still say. */
+    seen: (): readonly Party[] => seen.current,
   }))[0];
 };

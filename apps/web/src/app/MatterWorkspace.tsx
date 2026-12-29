@@ -183,7 +183,8 @@ import { undoneFactDelete } from './undoFactDelete';
 import type { FactDelete } from './undoFactDelete';
 import { useAnswerMarks } from './answerMarks';
 import { usePartyMarks } from './partyMarks';
-import { withOldNamesHeld } from '../drafting/partyNames';
+import { withOldNamesHeld, withPartyMarkEnded } from '../drafting/partyNames';
+import { namesParty } from '@arzi/core/staleReasons';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -1763,6 +1764,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const keptInstructionStore = useMemo(() => createKeptInstructionStore(accountKey, safeStorage('local')), [accountKey]);
   // The register as this draft was opened. A reload forgets it; nothing of it is stored.
   const [openedParties] = useState(() => realParties(matter.parties));
+  // Sections already marked for a name when the draft was opened: what they were marked for is not known any more.
+  const [heldAtOpen] = useState(() => new Set(Object.entries(matter.sections)
+    .filter(([, section]) => section?.status === 'stale' && namesParty(section.staleBecause)).map(([id]) => id)));
   const drafting = useDrafting({
     openedParties,
     matterId: draftId,
@@ -2495,6 +2499,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // changes nothing. Without this the words would stay held for a paragraph no longer on screen, and Back to drafts
   // would ask about them with no way to save them. The change is made on the newest matter, so a Save just made is
   // kept in the revision it was typed in.
+  // After a hand change or a chosen version: an old name brought in is marked, and a mark whose old names are all gone
+  // ends, where this page still knows them.
+  const afterTextChange = useCallback((next: MatterBodyV1, sectionId: SectionId, was: SectionDraft | undefined,
+    sides: boolean): MatterBodyV1 => {
+    const known = [...openedParties, ...partyMarks.seen()];
+    const marked = withOldNamesHeld(next, sectionId, known, was, sides);
+    return heldAtOpen.has(sectionId) ? marked : withPartyMarkEnded(marked, sectionId, known);
+  }, [openedParties, heldAtOpen, partyMarks]);
+
   const onSelectRevision = useCallback((sectionId: SectionId, rev: number): void => {
     guard(() => {
       autosave.editWith((current) => {
@@ -2505,10 +2518,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         const status: SectionDraft['status'] = draft.status === 'stale' ? 'stale' : 'drafted';
         const chosen = { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
         // An earlier version may bring back a name changed since the draft was opened.
-        return withOldNamesHeld(chosen, sectionId, openedParties, draft);
+        return afterTextChange(chosen, sectionId, draft, true);
       });
     }, undefined, sectionEdits(sectionId));
-  }, [guard, autosave, openedParties]);
+  }, [guard, autosave, afterTextChange]);
 
   // A paragraph of a conflict copy, added to the section as a new revision: one more revision, nothing removed.
   // Asked about first in the same way. The panel is told when the paragraph is taken: at once (true), or later, after
@@ -2554,26 +2567,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       rev = revisionInForce(current.sections[sectionId])?.rev ?? 0;
       after = revisionInForce(outcome.matter.sections[sectionId])?.paragraphs
         .find((one) => one.id === paragraphId)?.text ?? '';
-      return outcome.matter;
+      return afterTextChange(outcome.matter, sectionId, current.sections[sectionId], false);
     });
     const kept: ParagraphSnapshot | null = changed ? before : null;
     if (kept !== null) {
       setUndos((map) => new Map(map).set(paragraphKey(sectionId, paragraphId), { before: kept, rev, after }));
     }
     return kept;
-  }, [autosave, now]);
+  }, [autosave, now, afterTextChange]);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
     // Undo may bring back a name that was corrected and approved meanwhile.
-    autosave.editWith((current) => withOldNamesHeld(undoEdit(current, sectionId, paragraphId, before), sectionId,
-      openedParties, current.sections[sectionId], false));
+    autosave.editWith((current) => afterTextChange(undoEdit(current, sectionId, paragraphId, before), sectionId,
+      current.sections[sectionId], false));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [autosave, openedParties]);
+  }, [autosave, afterTextChange]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));

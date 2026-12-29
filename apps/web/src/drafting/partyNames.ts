@@ -2,9 +2,9 @@
 // normal form, so that one name written two ways is one name.
 import type { MatterBodyV1, Paragraph, Party, PartyRole, SectionDraft, SectionId } from '@arzi/core/matter';
 import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
-import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
 import { realParties } from '@arzi/core/hiddenWords';
 import { revisionInForce } from '@arzi/core/sections';
+import { namesParty, PARTY_NAME_REASON, reasonsOf, withParty } from '@arzi/core/staleReasons';
 
 // Composed and decomposed letters, apostrophes, hyphens, spaces, line breaks and the stops of initials read alike;
 // soft hyphens, joiners, bold marks and bracket markers are read past.
@@ -12,9 +12,9 @@ const plain = (text: string): string => text.normalize('NFC')
   .replace(/[\u00ad\u200b-\u200d\ufeff]|\*\*|\[\[[^\]]*\]\]/g, '').replace(/[\u2018\u2019\u02bc\u2032`\u00b4]/g, "'")
   .replace(/(?<![\p{L}\p{M}\p{N}])(\p{L})\.(?!\p{N})/gu, '$1 ').replace(/[\s\u2010-\u2015\u2212-]+/g, ' ').trim();
 
-const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|mr|mrs|ms|dr|km|prof|messrs|m\/s|late|श्रीमती|श्रीमति|श्री|सुश्री|कुमारी|डॉ|डा|स्व|मेसर्स)(?:\. ?| ))+/iu;
+const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|sh|mr|mrs|ms|miss|kumari|km|dr|prof|adv|advocate|capt|col|maj|lt|justice|er|ca|the|messrs|m\/s|late|श्रीमान|श्रीमती|श्रीमति|श्री|सुश्री|कुमारी|अधिवक्ता|डॉ|डा|स्व|मेसर्स)(?:\. ?| ))+/iu;
 // What follows the name itself: parentage, another name, who stands for it, age or place.
-const RELATION = /(?:,|@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक)(?![\p{L}\p{M}])).*$/iu;
+const RELATION = /(?:,|@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक|(?:&(?:amp;)?|and) ?(?:ors|anr|others|another)|(?:व|और|एवं) अन्य|आयु|aged (?:about )?\p{N}+|c ?\/ ?o|\(minor\)|minor\)?$)(?![\p{L}\p{M}])).*$/iu;
 // A party's name and other spellings as they are searched for: no honorific, nothing after the name, no closing stop.
 const namesOf = (party: Party): string[] => [party.name, ...party.aliases]
   .map((name) => plain(name).replace(HONORIFIC, '').replace(RELATION, '').replace(/[.,;: ]+$/, ''))
@@ -94,7 +94,7 @@ export const oldNamesFor = (opened: readonly Party[], now: readonly Party[], was
   sides: boolean): WrongName[] => {
   const gone = wrongNames(opened, now, false);
   const free = was !== undefined && !(was.status === 'stale'
-    && (was.staleBecause === PARTY_NAME_REASON || was.staleBecause === CASE_STALE_REASON));
+    && (namesParty(was.staleBecause) || was.staleBecause === CASE_STALE_REASON));
   const text = free ? revisionInForce(was)?.paragraphs ?? [] : [];
   const asked = gone.filter((name) => !saysAny(text, [name]));
   if (!sides) return asked;
@@ -108,5 +108,18 @@ export const withOldNamesHeld = (m: MatterBodyV1, sectionId: SectionId, opened: 
   const section = m.sections[sectionId];
   if (section === undefined || (section.status === 'stale' && section.staleBecause === CASE_STALE_REASON)
     || !saysAny(revisionInForce(section)?.paragraphs ?? [], oldNamesFor(opened, m.parties, was, sides))) return m;
-  return { ...m, sections: { ...m.sections, [sectionId]: { ...section, status: 'stale', staleBecause: PARTY_NAME_REASON } } };
+  return { ...m, sections: { ...m.sections, [sectionId]: withParty(section) } };
+};
+
+/**
+ * The draft with the party mark ended when its text in force says none of the names `known` had and the register now has
+ * not. Another reason left beside it stays; alone, the section is a drafted one again.
+ */
+export const withPartyMarkEnded = (m: MatterBodyV1, sectionId: SectionId, known: readonly Party[]): MatterBodyV1 => {
+  const section = m.sections[sectionId];
+  if (section === undefined || !namesParty(section.staleBecause) || section.status !== 'stale'
+    || saysAny(revisionInForce(section)?.paragraphs ?? [], wrongNames(known, m.parties))) return m;
+  const older = reasonsOf(section.staleBecause).find((reason) => reason !== PARTY_NAME_REASON) ?? null;
+  return { ...m, sections: { ...m.sections,
+    [sectionId]: { ...section, status: older === null ? 'drafted' : 'stale', staleBecause: older } } };
 };
