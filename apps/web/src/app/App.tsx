@@ -2,7 +2,7 @@
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
 import { clearFactDetailCache } from '@arzi/core/factDetails';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
@@ -1936,6 +1936,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [newVersionLater, setNewVersionLater] = useState(false);
   const [newVersionUnsaved, setNewVersionUnsaved] = useState(false);
   const [newVersionTypedAsk, setNewVersionTypedAsk] = useState(false);
+  const typedAskId = useId();
+  const typedAskStayRef = useRef<HTMLButtonElement | null>(null);
+  const reloadButtonRef = useRef<HTMLButtonElement | null>(null);
+  // The typed new-draft question is read aloud once and takes the focus on Stay here, the answer that loses nothing,
+  // as the unsaved-words and leave-while-drafting choices do. Stay here gives the focus back to Reload.
+  useEffect(() => {
+    if (!newVersionTypedAsk) return;
+    announce(t('frame.new_version.typed'));
+    typedAskStayRef.current?.focus();
+  }, [newVersionTypedAsk, t]);
+  const stayOnTypedAsk = useCallback((): void => {
+    setNewVersionTypedAsk(false);
+    reloadButtonRef.current?.focus();
+  }, []);
   const formTypedRef = useRef(false);
   const reportFormTyped = useCallback((typed: boolean): void => { formTypedRef.current = typed; }, []);
   const versionBusy = useCallback((): boolean =>
@@ -3453,7 +3467,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <>
         <div className="app-banner app-banner--info">
           <p role="status" style={{ margin: 0 }}>{t('frame.new_version.ready')}</p>
-          <button type="button" className="btn-primary" onClick={reloadForNewVersion}>
+          <button type="button" className="btn-primary" ref={reloadButtonRef} onClick={reloadForNewVersion}>
             {t('frame.new_version.reload')}
           </button>
           <button type="button" className="btn-quiet" onClick={() => setNewVersionLater(true)}>
@@ -3462,9 +3476,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           {newVersionUnsaved ? <p role="alert" style={{ margin: 0 }}>{t('frame.new_version.unsaved')}</p> : null}
         </div>
         {newVersionTypedAsk ? (
-          <div className="app-banner app-banner--info" role="group" aria-label={t('frame.new_version.typed_heading')}>
-            <p style={{ margin: 0 }}>{t('frame.new_version.typed')}</p>
-            <button type="button" className="btn-primary" onClick={() => setNewVersionTypedAsk(false)}>
+          <div
+            className="app-banner app-banner--info" role="group" aria-labelledby={typedAskId}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              stayOnTypedAsk();
+            }}
+          >
+            <p id={typedAskId} style={{ margin: 0 }}>{t('frame.new_version.typed')}</p>
+            <button type="button" className="btn-primary" ref={typedAskStayRef} onClick={stayOnTypedAsk}>
               {t('stagesix_unsaved.stay')}
             </button>
             <button type="button" className="btn-quiet" onClick={() => {
