@@ -86,8 +86,8 @@ describe('choosing files', () => {
   });
   it('shows a picture of each page, and says so when one can’t be drawn', async () => {
     let first = '';
-    await withPages({ picture: async (page) => { if (first === '' || first === page.id) { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } });
-    expect(await screen.findByRole('img', { name: en('scans.picture_alt', { n: 2 }) })).toHaveAttribute('src', 'data:image/png;base64,ok');
+    await withPages({ picture: async (page) => { if (first === '') { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } });
+    expect(await screen.findByRole('img', { name: en('scans.picture_grey_alt', { n: 2 }) })).toHaveAttribute('src', 'data:image/png;base64,ok');
     expect(screen.getByText(en('scans.picture_failed'))).toBeInTheDocument();
   });
 });
@@ -131,11 +131,11 @@ describe('the pages', () => {
     const drawn: string[] = [];
     const picture: PagePicture = async (page) => { drawn.push(page.id); return `data:image/png;base64,${page.id}-${drawn.length}`; };
     await withPages({ picture });
-    await waitFor(() => { expect(drawn).toHaveLength(2); });
+    await waitFor(() => { expect(drawn).toHaveLength(4); });
     press(onPage('remove', 1));
     press(en('scans.put_back'));
-    await waitFor(() => { expect(drawn).toHaveLength(3); });
-    expect(drawn[2]).toBe(drawn[0]);
+    await waitFor(() => { expect(drawn).toHaveLength(6); });
+    expect(drawn[4]).toBe(drawn[0]);
   });
   it('stops saying that a file is being read once it is added', async () => {
     await withPages();
@@ -155,10 +155,43 @@ describe('the pages', () => {
   });
 });
 
+describe('colour by page', () => {
+  it('shows both versions of each page with the warning before a choice is made', async () => {
+    expect(en('scans.colour_compare')).toBe('Black and white can lose pencil, stamps and light ink. Compare before you choose.');
+    expect(hi('scans.colour_compare')).toMatch(/[\u0900-\u097F]/);
+    const seen: string[] = [];
+    await withPages({ picture: async (page, _edits, colour) => { seen.push(colour); return `data:image/png;base64,${page.id}-${colour}`; } });
+    expect(await screen.findByAltText(en('scans.picture_grey_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('-grey'));
+    expect(await screen.findByAltText(en('scans.picture_bw_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('-black_white'));
+    expect(seen).toContain('grey');
+    expect(seen).toContain('black_white');
+    expect(screen.getAllByText(en('scans.colour_compare'))).toHaveLength(2);
+    expect(screen.getAllByLabelText(en('scans.colour_bw'))).toHaveLength(2);
+  });
+  it('starts every page grey and makes only the page chosen black and white', async () => {
+    const all = await withPages();
+    const card = screen.getAllByTestId('scan-page')[1]!;
+    fireEvent.click(within(card).getByLabelText(en('scans.colour_bw')));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'black_white']);
+  });
+  it('has one button for all pages that asks nothing and can be undone', async () => {
+    const all = await withPages();
+    press(en('scans.all_bw'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['black_white', 'black_white']);
+    press(en('scans.undo'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls.at(-1)![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
+});
+
 describe('the finished PDF', () => {
   it('makes it with the chosen settings, shows the list and downloads it', async () => {
     const all = await withPages();
-    fireEvent.click(screen.getByLabelText(en('scans.colour_grey')));
     fireEvent.click(screen.getByLabelText(en('scans.paper_a4')));
     fireEvent.change(screen.getByLabelText(en('scans.limit')), { target: { value: '20' } });
     press(en('scans.make'));

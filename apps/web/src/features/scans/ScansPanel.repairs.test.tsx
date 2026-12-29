@@ -200,9 +200,10 @@ describe('putting a removed page back', () => {
 });
 
 describe('the words that were missing', () => {
-  it('ties the colour help to the colour choices', async () => {
+  it('ties the warning line to each page’s colour choices', async () => {
     await withPages();
-    expect(screen.getByRole('group', { name: en('scans.colour') })).toHaveAccessibleDescription(en('scans.colour_help'));
+    expect(screen.getAllByRole('group', { name: en('scans.colour_page', { n: 1 }) })[0])
+      .toHaveAccessibleDescription(en('scans.colour_compare'));
   });
   it('reads Hindi digits in the size box as the same numbers', () => {
     expect(readLimit('२०')).toBe(20);

@@ -14,16 +14,17 @@ import { pagePicture } from '../../scans/pagePicture';
 import { ScanPageCard } from './ScanPageCard';
 import { ScanSettings, readLimit } from './ScanSettings';
 import { usePagePictures } from './usePagePictures';
-import type { PictureView } from './usePagePictures';
+import type { ColourPictures } from './usePagePictures';
 import { FileButton } from '../../ui/FileButton';
 import './scans.css';
 
 const ACCEPT = '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
-const WAITING: PictureView = { status: 'wait' };
+const WAITING: ColourPictures = { grey: { status: 'wait' }, black_white: { status: 'wait' } };
+const BOTH: readonly ScanColour[] = ['grey', 'black_white'];
 
 /** A file that still counts: it has pages on the list, or its last removed page can still be put back. */
 interface Held { id: number; name: string; bytes: number; close(): void }
-interface Entry { page: ScanPage; edits: PageEdits; fileId: number }
+interface Entry { page: ScanPage; edits: PageEdits; colour: ScanColour; fileId: number }
 /** The one page that was removed last, and the place it had, so that it can be put back. */
 interface Removed { entry: Entry; index: number }
 interface Store { files: Held[]; entries: Entry[]; removed: Removed | null }
@@ -58,11 +59,12 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const [notice, setNotice] = useState({ text: '', quiet: false });
   const [trimOpen, setTrimOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [colour, setColour] = useState<ScanColour>(DEFAULT_OPTIONS.colour);
   const [paper, setPaper] = useState<ScanPaper>(DEFAULT_OPTIONS.paper);
   const [limit, setLimit] = useState('');
   const [limitBad, setLimitBad] = useState(false);
-  const views = usePagePictures(store.entries, colour, picture);
+  // The colours each page had before "All pages black and white" was pressed, so it can be undone.
+  const [colourUndo, setColourUndo] = useState<Record<string, ScanColour> | null>(null);
+  const views = usePagePictures(store.entries, BOTH, picture);
 
   useEffect(() => {
     alive.current = true;
@@ -181,7 +183,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
       apply((s) => ({
         ...s,
         files: [...s.files, { id, name: file.name, bytes: file.size, close }],
-        entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, fileId: id }))],
+        entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, colour: DEFAULT_OPTIONS.colour, fileId: id }))],
       }));
     } finally {
       // Whether the file was added or refused, the screen no longer says that it is being read.
@@ -260,9 +262,20 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     focusNext.current = [`${removed.entry.page.id}:remove`];
   };
 
-  const changeColour = (next: ScanColour) => {
-    setColour(next);
-    touch();
+  const changeColour = (id: string, next: ScanColour) => {
+    apply((s) => ({ ...s, entries: s.entries.map((e) => (e.page.id === id ? { ...e, colour: next } : e)) }));
+  };
+  const allBlackWhite = () => {
+    const before: Record<string, ScanColour> = {};
+    for (const e of storeRef.current.entries) before[e.page.id] = e.colour;
+    setColourUndo(before);
+    apply((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, colour: 'black_white' as const })) }));
+  };
+  const undoColours = () => {
+    const before = colourUndo;
+    if (before === null) return;
+    setColourUndo(null);
+    apply((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, colour: before[e.page.id] ?? e.colour })) }));
   };
   const changePaper = (next: ScanPaper) => {
     setPaper(next);
@@ -284,8 +297,8 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     }
     working.current = true;
     setLimitBad(false);
-    const options: ScanOptions = { colour, paper, sizeLimitMb: parsed };
-    const chosen: ChosenPage[] = storeRef.current.entries.map((e) => ({ page: e.page, edits: e.edits }));
+    const options: ScanOptions = { colour: DEFAULT_OPTIONS.colour, paper, sizeLimitMb: parsed };
+    const chosen: ChosenPage[] = storeRef.current.entries.map((e) => ({ page: e.page, edits: e.edits, colour: e.colour }));
     stop.current = false;
     say('');
     setOutcome(null);
@@ -401,9 +414,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
                   n={i + 1}
                   first={i === 0}
                   last={i === entries.length - 1}
-                  view={views[id] ?? WAITING}
+                  pictures={views[id] ?? WAITING}
+                  colour={entry.colour}
                   trimOpen={trimOpen === id}
                   disabled={busy}
+                  onColour={(next) => { changeColour(id, next); }}
                   onTurn={(by) => { turnPage(id, by); }}
                   onMove={(step) => { movePage(id, step); }}
                   onRemove={() => { removePage(id); }}
@@ -414,6 +429,13 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
               );
             })}
           </ol>
+          <div className="scans__all-colour">
+            {colourUndo === null ? (
+              <button type="button" className="scans__btn" disabled={busy} onClick={allBlackWhite}>{t('scans.all_bw')}</button>
+            ) : (
+              <button type="button" className="scans__btn" disabled={busy} onClick={undoColours}>{t('scans.undo')}</button>
+            )}
+          </div>
         </>
       )}
 
@@ -421,13 +443,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
         <>
           <ScanSettings
             t={t}
-            colour={colour}
             paper={paper}
             limit={limit}
             limitBad={limitBad}
             disabled={busy}
             limitRef={limitInput}
-            onColour={changeColour}
             onPaper={changePaper}
             onLimit={changeLimit}
           />

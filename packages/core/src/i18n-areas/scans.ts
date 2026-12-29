@@ -37,6 +37,18 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.picture_alt': { en: 'Page {n} with your changes', hi: 'आपके बदलावों के साथ पृष्ठ {n}' },
   // translator: check
+  'scans.picture_grey_alt': { en: 'Page {n} in grey with your changes', hi: 'धूसर में पृष्ठ {n}, आपके बदलावों के साथ' },
+  // translator: check
+  'scans.picture_bw_alt': { en: 'Page {n} in black and white with your changes', hi: 'काले और सफ़ेद में पृष्ठ {n}, आपके बदलावों के साथ' },
+  // translator: check
+  'scans.colour_page': { en: 'Colour: page {n}', hi: 'रंग: पृष्ठ {n}' },
+  // translator: check
+  'scans.colour_compare': { en: 'Black and white can lose pencil, stamps and light ink. Compare before you choose.', hi: 'काले और सफ़ेद में पेंसिल, मुहर और हल्की स्याही छूट सकती है। चुनने से पहले दोनों की तुलना करें।' },
+  // translator: check
+  'scans.all_bw': { en: 'All pages black and white', hi: 'सभी पृष्ठ काले और सफ़ेद करें' },
+  // translator: check
+  'scans.undo': { en: 'Undo', hi: 'वापस लें' },
+  // translator: check
   'scans.picture_wait': { en: 'Drawing the page', hi: 'पृष्ठ बनाया जा रहा है' },
   // translator: check
   'scans.picture_failed': { en: 'This page could not be shown.', hi: 'यह पृष्ठ दिखाया नहीं जा सका।' },
@@ -82,8 +94,6 @@ export const scansWords: UiCatalogue = {
   'scans.colour_bw': { en: 'Black and white', hi: 'काला और सफ़ेद' },
   // translator: check
   'scans.colour_grey': { en: 'Grey', hi: 'धूसर' },
-  // translator: check
-  'scans.colour_help': { en: 'Faint writing, stamps and signatures can vanish in black and white. Look at each page and choose grey if anything is missing.', hi: 'हल्की लिखावट, मुहर और हस्ताक्षर काले और सफ़ेद में ग़ायब हो सकते हैं। हर पृष्ठ देखें और कुछ छूट जाए तो धूसर चुनें।' },
   // translator: check
   'scans.paper': { en: 'Paper', hi: 'काग़ज़' },
   // translator: check
@@ -169,15 +179,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.field_pages': { en: 'Pages {pages} have filled form fields with no stored appearance, so their values are not drawn in the PDF. Open the original file to see them.', hi: 'पृष्ठ {pages} पर भरे हुए फ़ॉर्म खाने हैं जिनका कोई संग्रहीत रूप नहीं है, इसलिए उनके मान पीडीएफ में नहीं छपते। उन्हें देखने के लिए मूल फ़ाइल खोलें।' },
   // translator: check
-  'scans.report.photo_page': { en: 'Page {pages} was kept in grey because black and white would lose something on it, such as faint writing, a stamp, a signature or shading.', hi: 'पृष्ठ {pages} धूसर रखा गया, क्योंकि काले और सफ़ेद में उस पर कुछ छूट जाता, जैसे हल्की लिखावट, मुहर, हस्ताक्षर या छायांकन।' },
-  // translator: check
-  'scans.report.photo_pages': { en: 'Pages {pages} were kept in grey because black and white would lose something on them, such as faint writing, a stamp, a signature or shading.', hi: 'पृष्ठ {pages} धूसर रखे गए, क्योंकि काले और सफ़ेद में उन पर कुछ छूट जाता, जैसे हल्की लिखावट, मुहर, हस्ताक्षर या छायांकन।' },
-  // translator: check
-  'scans.report.colour_mixed': { en: 'The other pages are black and white. Some courts ask for black and white throughout.', hi: 'बाक़ी पृष्ठ काले और सफ़ेद हैं। कुछ न्यायालय सभी पृष्ठ काले और सफ़ेद माँगते हैं।' },
-  // translator: check
-  'scans.report.lost_page': { en: 'Page {pages} may have lost pale writing or a pale stamp in black and white. Choose Grey to keep it.', hi: 'पृष्ठ {pages} में हल्की लिखावट या हल्की मुहर काले और सफ़ेद में छूट सकती है। उसे रखने के लिए धूसर चुनें।' },
-  // translator: check
-  'scans.report.lost_pages': { en: 'Pages {pages} may have lost pale writing or a pale stamp in black and white. Choose Grey to keep them.', hi: 'पृष्ठ {pages} में हल्की लिखावट या हल्की मुहरें काले और सफ़ेद में छूट सकती हैं। उन्हें रखने के लिए धूसर चुनें।' },
+  'scans.report.colour_mixed': { en: 'Some pages are grey and some are black and white. Some courts ask for black and white throughout.', hi: 'कुछ पृष्ठ धूसर हैं और कुछ काले और सफ़ेद। कुछ न्यायालय सभी पृष्ठ काले और सफ़ेद माँगते हैं।' },
   // translator: check
   'scans.report.not_searchable': { en: 'This PDF is made of pictures. Its text can’t be searched and it is not a PDF/A file.', hi: 'यह पीडीएफ चित्रों से बनी है। इसका पाठ खोजा नहीं जा सकता और यह PDF/A फ़ाइल नहीं है।' },
   // translator: check

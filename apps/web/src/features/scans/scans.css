@@ -89,6 +89,35 @@
   margin: 2px 0 8px;
 }
 
+.scans__compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+  margin-bottom: 8px;
+}
+
+.scans__compare-item {
+  min-width: 0;
+  margin: 0;
+}
+
+.scans__compare-label {
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--muted, #5a5448);
+}
+
+.scans__colour-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+.scans__all-colour {
+  margin: 12px 0 0;
+}
+
 .scans__picture {
   box-sizing: border-box;
   max-width: 100%;
@@ -99,10 +128,17 @@
 .scans__img {
   display: block;
   box-sizing: border-box;
+  width: 100%;
   max-width: 100%;
   max-height: 320px;
   height: auto;
   border: 1px solid var(--line, #e2dcd0);
+}
+
+@media (max-width: 600px) {
+  .scans__compare {
+    grid-template-columns: 1fr;
+  }
 }
 
 .scans__buttons {
