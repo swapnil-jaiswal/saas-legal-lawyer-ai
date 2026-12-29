@@ -154,23 +154,24 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const received = dates.notice_received_date
   const returned = dates.notice_return_date
   const refusedDay = dates.notice_refusal_date
-  const receiptDay = received ?? returned
-  const receiptKey: ChequeDateKey = received !== undefined ? 'notice_received_date' : 'notice_return_date'
+  const receiptDay = returned ?? received
+  const receiptKey: ChequeDateKey = returned !== undefined ? 'notice_return_date' : 'notice_received_date'
   const receiptNeeds: ChequeDateKey | null = receiptDay === undefined ? 'notice_received_date' : null
   const payEnd = receiptDay === undefined ? null : addDays(receiptDay, payDays)
   const cause = payEnd === null ? null : addDays(payEnd, 1)
   // Complaint: the cause of action is the day after the 15 days end; the last day is the earlier of 30 days and
   // one calendar month from it (s.142(1)(b)). No day is added for a court vacation. A refused notice counts the
   // last day from the refusal instead.
-  const complaintBase = refusedDay ?? cause
+  const refusedBase = refusedDay !== undefined && cause !== null ? refusedDay : null
+  const complaintBase = refusedBase ?? cause
   const month = complaintBase === null ? null : addMonths(complaintBase, complaintMonths)
   const thirty = complaintBase === null ? null : addDays(complaintBase, complaintDays)
   const complaint = month === null || thirty === null ? null
     : thirty < month.date ? { date: thirty, monthEnd: false } : month
   const complaintUntil = complaint === null || complaintBase === null || complaint.date !== month?.date
     ? null : laterReading(complaintBase, month)
-  const complaintKey: ChequeDateKey = refusedDay !== undefined ? 'notice_refusal_date' : receiptKey
-  const complaintLeftOut = refusedDay !== undefined ? refusedDay : cause
+  const complaintKey: ChequeDateKey = refusedBase !== null ? 'notice_refusal_date' : receiptKey
+  const complaintLeftOut = refusedBase !== null ? refusedBase : cause
   steps.push(row('pay', payEnd, receiptNeeds,
     receiptDay === undefined ? null : counted(receiptKey, receiptDay, receiptDay, addDays(receiptDay, 1)), null))
   steps.push(row('complaint_from', cause, receiptNeeds,

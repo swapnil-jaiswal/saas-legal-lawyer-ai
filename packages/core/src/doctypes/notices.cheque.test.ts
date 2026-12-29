@@ -1,5 +1,6 @@
 // The section 138 notice demands the cheque amount: two amount questions and the gate check before download.
 import { describe, expect, it } from 'vitest'
+import { translate } from '../i18n'
 import { NOTICE_DEFINITIONS } from './notices'
 import { exportGate } from '../exportGate'
 import { COURT_TEMPLATE_DATA } from '../templateData'
@@ -44,5 +45,36 @@ describe('the section 138 notice amount', () => {
     const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,30,000' }))
     expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('block')
     expect(result.blockedBy).toContain('cheque_demand_amount')
+  })
+
+  it('reads the usual Indian amount forms for the cheque and the demand alike', () => {
+    const forms: readonly [string, string, string][] = [
+      ['1,25,000/-', '1,25,000/-', '1,30,000/-'],
+      ['Rs 1,25,000', 'Rs 1,25,000', 'Rs 1,30,000'],
+      ['Rs. 1,25,000', 'Rs. 1,25,000', 'Rs. 1,30,000'],
+      ['INR 1,25,000', 'INR 1,25,000', 'INR 1,30,000'],
+      ['₹ 1,25,000', '₹ 1,25,000', '₹ 1,30,000'],
+      ['1,25,000/-', '1,25,000/-', 'Rs 1,30,000'],
+    ]
+    for (const [cheque, same, other] of forms) {
+      const equal = gate(notice({ cheque_amount: cheque, demand_amount: same }))
+      expect(equal.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
+      expect(equal.blockedBy, cheque).not.toContain('cheque_demand_amount')
+      const differs = gate(notice({ cheque_amount: cheque, demand_amount: other }))
+      expect(differs.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('block')
+      expect(differs.blockedBy, cheque).toContain('cheque_demand_amount')
+    }
+  })
+
+  it('names the guidance of both amount questions in Hindi as well as English', () => {
+    const definition = NOTICE_DEFINITIONS.find((d) => d.id === 'notice_ni_138')
+    for (const key of ['cheque_amount', 'demand_amount']) {
+      const question = definition?.questions.find((q) => q.key === key)
+      const guide = `doctype.guidance.notice_ni_138.${key}`
+      expect(question?.guidance, key).toBeDefined()
+      expect(translate('en', guide), guide).toBe(question?.guidance)
+      expect(translate('hi', guide), guide).toMatch(/[\u0900-\u097F]/)
+      expect(translate('hi', guide), guide).not.toBe(translate('en', guide))
+    }
   })
 })

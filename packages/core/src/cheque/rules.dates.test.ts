@@ -41,6 +41,14 @@ describe('a notice that came back unclaimed', () => {
     expect(step(values, 'complaint_from').day).toBe('2026-11-17')
     expect(step(values, 'complaint_by').day).toBe('2026-12-17')
   })
+
+  it('counts from the day it came back when a receipt date is also typed', () => {
+    const values = { notice_received_date: '2026-11-01', notice_return_date: '2026-11-20' }
+    expect(step(values, 'pay')).toMatchObject({ day: '2026-12-05',
+      counted: { fromKey: 'notice_return_date', from: '2026-11-20', leftOut: '2026-11-20', firstDay: '2026-11-21' } })
+    expect(step(values, 'complaint_from').day).toBe('2026-12-06')
+    expect(step(values, 'complaint_by').day).toBe('2027-01-05')
+  })
 })
 
 describe('a refused notice', () => {
@@ -66,5 +74,13 @@ describe('a refused notice', () => {
     // refusal ends 19 November, leaving two days.
     const view = chequeDates({ notice_return_date: '2026-11-01', notice_refusal_date: '2026-10-20' }, TODAY)
     expect(view.warnings).toContain('notice_refusal_few_days')
+  })
+
+  it('shows no complaint last day until the 15-day wait has a return or receipt day to count from', () => {
+    const values = { notice_refusal_date: '2026-11-01' }
+    expect(step(values, 'pay').day).toBeNull()
+    expect(step(values, 'complaint_from').day).toBeNull()
+    expect(step(values, 'complaint_by')).toMatchObject({ day: null, needs: 'notice_received_date' })
+    expect(chequeDates(values, TODAY).warnings).toEqual([])
   })
 })

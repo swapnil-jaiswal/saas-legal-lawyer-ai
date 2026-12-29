@@ -18,6 +18,24 @@ describe('a notice that came back unclaimed or was refused', () => {
     expect(screen.getByLabelText(en('cheque.label.notice_refusal_date'))).toHaveAttribute('type', 'date');
   });
 
+  it('describes the received, return and refusal inputs with the same note', () => {
+    render(<UiLangProvider value="en"><ChequeDatesBox t={en} lang="en" values={{}} today="2026-12-23"
+      stamp="2026-12-23T08:00:00Z" draftId="draft-1" rules={chequeDates} onChange={vi.fn()} /></UiLangProvider>);
+    const note = screen.getByText(en('cheque.refused_note'));
+    expect(note.id).not.toBe('');
+    for (const key of ['notice_received_date', 'notice_return_date', 'notice_refusal_date']) {
+      expect(screen.getByLabelText(en(`cheque.label.${key}`))).toHaveAttribute('aria-describedby',
+        expect.stringContaining(note.id));
+    }
+  });
+
+  it('holds the pay and complaint rows when a return date is typed without the earlier dates', () => {
+    const { container } = render(<UiLangProvider value="en"><ChequeDatesBox t={en} lang="en"
+      values={{ notice_return_date: '2026-11-01' }} today="2026-12-23" stamp="2026-12-23T08:00:00Z"
+      draftId="draft-1" rules={chequeDates} onChange={vi.fn()} /></UiLangProvider>);
+    expect(container.textContent).toContain(en('cheque.missing_earlier'));
+  });
+
   it('says plainly, in English and Hindi, when a refusal leaves no day to complain', () => {
     const values = { notice_return_date: '2026-11-20', notice_refusal_date: '2026-11-01' };
     const { container, unmount } = render(<UiLangProvider value="en"><ChequeDatesBox t={en} lang="en" values={values}
