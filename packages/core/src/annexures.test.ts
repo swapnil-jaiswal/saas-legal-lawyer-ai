@@ -356,6 +356,15 @@ describe('annexuresToRead: the screen and the file show the stored numbers', () 
   })
 })
 
+// STOP: making one label of these spellings would renumber a begun draft.
+// Exact input: labelOf(n) = `Annexure No. ${n}`; annexures = [row('a1', 'Annexure 1'), row('a2', 'Annexure No. 1')];
+// sections.facts paragraph f1 = 'See Annexure No. 1.'.
+// Today annexuresToRead and numberAnnexures keep ['Annexure 1', 'Annexure No. 1'], and checkAnnexures gives two items
+// ('Annexure 1' listed_not_referenced, 'Annexure No. 1' attached). With one identity they give
+// ['Annexure 1', 'Annexure No. 2'] and one item ('Annexure 1' attached): a2's printed number changes 1 -> 2 and the
+// number in the sentence moves from a2 to a1.
+it.todo('a begun draft keeps its printed numbers: [Annexure 1, Annexure No. 1] with "See Annexure No. 1."')
+
 // The reviewers' finding, from both reports: the only text that named a number was a row of the list of dates, so a
 // move changed the annexure behind that number and the same row printed one number in its sentence and another in its
 // annexure column. Everything below is invented data.
