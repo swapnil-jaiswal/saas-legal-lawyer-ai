@@ -99,4 +99,16 @@ describe('a replication whose plaintiff is printed above DEPONENT', () => {
     expect(details).not.toContain('deponent')
   })
 
+
+  it('prints the named plaintiff above DEPONENT when a blank petitioner row comes first', () => {
+    const m = matter()
+    m.parties = [
+      { id: 'p0', role: 'petitioner', order: 1, name: '', aliases: [], description: '' },
+      { id: 'p1', role: 'petitioner', order: 2, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ]
+    const doc = build(m)
+    const verification = doc.sections.find((s) => s.part === 'verification_block')
+    expect(textsOf(verification!.blocks).slice(-2)).toEqual(['Zorvan Quillfeather', 'DEPONENT'])
+  })
 })
