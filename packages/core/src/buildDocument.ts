@@ -22,7 +22,7 @@ import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
-import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
+import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { showsText } from './printedText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
@@ -349,13 +349,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // is ever invented here. The gate reads the same answer and blocks until it is filled in.
   const filedUnderAsked = asksFiledUnder(definition);
   const filedUnderMust = filedUnderRequired(definition);
+  const filedUnderBlank = asksFiledUnder(definition) && filedUnderHasBlank(m, definition);
   const filedUnder = filedUnderAnswer(m, definition);
   // A required answer left empty still prints the app's blank and warns (the gate blocks it); a stay application's
-  // optional answer left empty prints no UNDER line at all (lawyer, 21 Dec).
-  if (filedUnderAsked && filedUnder === '' && filedUnderMust) {
+  // optional answer left empty prints no UNDER line at all (lawyer, 21 Dec). A provision holding a blank to fill in
+  // blocks the download and prints the blank line with a warning, never vanishing from the paper.
+  if (filedUnderAsked && filedUnder === '' && (filedUnderMust || filedUnderBlank)) {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
-  const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
+  const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust || filedUnderBlank)
     // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
     // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
     ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, '')}` : undefined;

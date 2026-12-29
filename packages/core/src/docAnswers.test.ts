@@ -14,6 +14,7 @@ import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
+import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS } from '../test-support/provisionBlanks'
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
@@ -93,6 +94,17 @@ describe('docAnswerLines', () => {
       .some((line) => line.question === label)).toBe(false);
     expect(docAnswerLines(impleadment, { filed_under: 'Order I Rule 10 of the Code of Civil Procedure, 1908' }))
       .toContainEqual({ question: label, answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908' });
+  });
+
+  it('leaves out every blank provision form and keeps every typed provision in docAnswerLines', () => {
+    for (const blank of BLANK_PROVISION_TEXTS) {
+      expect(docAnswerLines(definition, { filed_under: blank }).some((line) => line.question.startsWith('Filed under')),
+        blank).toBe(false);
+    }
+    for (const typed of TYPED_PROVISION_TEXTS) {
+      expect(docAnswerLines(definition, { filed_under: typed }), typed)
+        .toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: typed });
+    }
   });
 });
 

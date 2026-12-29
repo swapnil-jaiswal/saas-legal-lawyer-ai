@@ -83,7 +83,7 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
 // A blank left inside the provision ("Order I Rule __ ...") is no answer: the paper must never print the blank, and
 // the gate asks for the provision exactly as when the field is empty. One rule, shared with the gate and the builder
 // in filedUnder.ts.
-const PROVISION_BLANK = /(^|[^\p{L}\p{N}_])_+(?=$|[^\p{L}\p{N}_])/u
+const PROVISION_BLANK = /_{2,}|(^|[^\p{L}\p{N}_])_(?=$|[^\p{L}\p{N}_])|\.{4,}|\[\s*(?:_+\s*)*\]/u
 export const provisionWithoutBlank = (value: string): string => (PROVISION_BLANK.test(value) ? '' : value)
 
 /**
