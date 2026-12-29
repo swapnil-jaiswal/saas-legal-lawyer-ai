@@ -165,7 +165,7 @@ type PassageText = (authorityId: string, passageId: string) => string | null;
 /**
  * The interview, stay and document-type answers one section's drafting request carries, as one comparable text. The
  * interview and the stay travel with every section; a document type's answers go where its request builder puts them.
- * The order of the interview entries and an empty entry say nothing, so neither counts.
+ * The order of the interview entries, an empty entry and the space around an answer say nothing, so none of them counts.
  */
 export const answersSentTo = (m: MatterBodyV1, sectionId: SectionId,
   docType: DocTypeId | undefined = m.docTypeId): string => {
@@ -173,8 +173,9 @@ export const answersSentTo = (m: MatterBodyV1, sectionId: SectionId,
   const definition = docType !== undefined && !V1_DOC_TYPES.includes(docType)
     ? definitionFor(docType) : v1DefinitionOf(sectionId);
   return JSON.stringify([
-    view.interview.filter((entry) => entry.answer.trim() !== '').sort((a, b) => a.key.localeCompare(b.key)),
-    view.stay,
+    view.interview.map((entry) => ({ ...entry, answer: entry.answer.trim() })).filter((entry) => entry.answer !== '')
+      .sort((a, b) => a.key.localeCompare(b.key)),
+    { ...view.stay, interimRelief: view.stay.interimRelief.trim() },
     definition === null ? [] : docAnswerLines(definition, m.docAnswers),
   ]);
 };

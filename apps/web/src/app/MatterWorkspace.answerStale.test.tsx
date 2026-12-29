@@ -98,6 +98,28 @@ describe('a changed answer and the sections drafted with it', () => {
     expect(stored().sections).toEqual(DRAFTED);
   });
 
+  it('leaves no mark for a space or a new line after an answer', async () => {
+    const matter: Partial<MatterBodyV1> = { sections: DRAFTED, interview: [{ key: 'territorial_jurisdiction', answer: 'In an invented town.',
+      notApplicable: false, answeredAt: NOW }] };
+    const { stored } = await open(matter);
+    type(await box(), 'In an invented town. \n');
+    await settle();
+    expect(stored().interview[0]?.answer).toBe('In an invented town. \n');
+    expect(stored().sections).toEqual(DRAFTED);
+  });
+
+  it('still marks every change of the words of an answer', () => {
+    const from = (answer: string, interimRelief: string): MatterBodyV1 => ({ ...emptyMatter(), sections: DRAFTED,
+      interview: [{ key: 'territorial_jurisdiction', answer, notApplicable: false, answeredAt: NOW }], stay: { sought: true, interimRelief } });
+    const base = from('शहर में order 12', 'Stay it.');
+    for (const to of ['शहर में order 13', 'शहर मे order 12', 'शहर में Order 12', 'शहर में order 12.', 'शहरमें order 12',
+      'शहर में\norder 12', 'शहर में  order 12', 'में order 12', ''].map((answer) => from(answer, 'Stay it.'))
+      .concat(from('शहर में order 12', 'Stay it all.'))) {
+      expect(statuses(markForAnswers(null, base, to, 'petition').left)).toEqual(MARKED);
+    }
+    expect(markForAnswers(null, base, from(' शहर में order 12\n', 'Stay it. '), 'petition').left.sections).toEqual(DRAFTED);
+  });
+
   it('marks for a yes/no question', async () => {
     const { stored } = await open({ sections: { [SUBSTITUTION]: section(SUBSTITUTION as SectionId) } }, SUBSTITUTION);
     const field = (await screen.findAllByText(QUESTION)).find((node) => node.closest('fieldset') !== null)!.closest('fieldset')!;
