@@ -6,8 +6,13 @@ import { docAnswerOf } from '../docAnswers'
 import type { DocAnswers } from '../docAnswers'
 import { hasVisibleText } from '../visibleText'
 
-// The provision each notice is issued under, asked on every notice and printed under the opening heading.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+// The provision each notice is issued under, asked on every notice, prefilled as an editable default and printed
+// under the opening heading.
+const FILED_UNDER_LABEL = 'Filed under (section, order or rule, and the Act)'
+const filedUnderQuestion = (defaultAnswer: string): DocQuestion =>
+  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, defaultAnswer })
+const TPA_106_FILED_UNDER = 'Section 106 of the Transfer of Property Act, 1882'
+const NI_138_FILED_UNDER = 'Section 138 of the Negotiable Instruments Act, 1881'
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
 const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null,
   guidance: 'Check which tenancy law applies to this property before you send the notice.' }
@@ -53,7 +58,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
-      FILED_UNDER,
+      filedUnderQuestion(TPA_106_FILED_UNDER),
       senderLabelQuestion('Landlord or Lessor'),
       TPA_NOTICE_MODE,
       { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
@@ -87,7 +92,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
-      FILED_UNDER,
+      filedUnderQuestion(NI_138_FILED_UNDER),
       senderLabelQuestion('Payee or Holder in due course'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
