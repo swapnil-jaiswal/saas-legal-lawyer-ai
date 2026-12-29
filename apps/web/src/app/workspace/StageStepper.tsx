@@ -47,7 +47,9 @@ export function StageStepper({ stage, done, onStage }: StageStepperProps) {
     if (target === undefined) return;
     event.preventDefault();
     onStage(target.id);
-    document.getElementById(`tab-${target.id}`)?.focus();
+    // The tab is pinned at the top of the screen on a phone and in the sticky header on a laptop, so it is already in
+    // view: focus moves without the browser scrolling the page under it.
+    document.getElementById(`tab-${target.id}`)?.focus({ preventScroll: true });
   };
   return (
     <div ref={stripRef} role="tablist" aria-label={t('workspace.label')} className="stage-stepper" onKeyDown={onKeyDown}>
