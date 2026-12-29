@@ -14,7 +14,7 @@ import type { T } from '../../contractNext';
 import { MAIN_PART_KEY } from '@arzi/core/pdfJoinFormat';
 import { requiresImpugnedAnnexure } from '@arzi/core/indexPlan';
 import {
-  applicationIdsFor, defaultApplicationFor, withAnnexureApplication,
+  applicationIdsFor, defaultApplicationFor, mainPartIsPetition, withAnnexureApplication,
 } from '@arzi/core/filingApplications';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -93,8 +93,9 @@ const place = (t: T, reference: AnnexureReference): string =>
     : t('annexures.list.place_named', { label: reference.label, place: reference.place });
 
 // The application label from the annexures catalogue, with the shared doctype name for a type this area has no key for.
-const applicationLabel = (t: T, id: string): string => {
-  if (id === MAIN_PART_KEY) return t('annexures.list.main_petition');
+// The main part is named for its paper: Main petition for a petition, the draft's own paper for a notice or an appeal.
+const applicationLabel = (t: T, id: string, mainPart: string): string => {
+  if (id === MAIN_PART_KEY) return mainPart;
   const own = `annexures.list.application.${id}`;
   const text = t(own);
   return text === own ? t(`doctype.title.${id}`) : text;
@@ -106,6 +107,7 @@ interface AnnexureRowProps {
   canMoveDown: boolean;
   applicationIds: readonly string[];
   defaultApplication: string;
+  mainPart: string;
   askImpugned: boolean;
   onPatch(patch: Partial<Annexure>): void;
   onApplication(application: string): void;
@@ -114,7 +116,7 @@ interface AnnexureRowProps {
   onRemove(button: HTMLButtonElement): void;
 }
 
-const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, defaultApplication, askImpugned,
+const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, defaultApplication, mainPart, askImpugned,
   onPatch, onApplication, onImpugned, onMove, onRemove }: AnnexureRowProps) => {
   const fieldId = useId();
   const dateId = `${fieldId}-date`;
@@ -163,7 +165,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, applicationIds, default
           onChange={(event) => onApplication(event.target.value)}
         >
           {applicationIds.map((id) => (
-            <option key={id} value={id}>{applicationLabel(t, id)}</option>
+            <option key={id} value={id}>{applicationLabel(t, id, mainPart)}</option>
           ))}
         </select>
       </div>
@@ -279,6 +281,9 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   const t = useT();
   const applicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
   const defaultApplication = defaultApplicationFor(docType);
+  const mainPart = docType === undefined || mainPartIsPetition(docType)
+    ? t('annexures.list.main_petition')
+    : t(`doctype.title.${docType}`);
   // Only an appeal asks which annexure is the impugned order or decree.
   const askImpugned = requiresImpugnedAnnexure(docType ?? 'petition');
   // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
@@ -415,6 +420,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
               canMoveDown={index < annexures.length - 1}
               applicationIds={applicationIds}
               defaultApplication={defaultApplication}
+              mainPart={mainPart}
               askImpugned={askImpugned}
               onImpugned={(ticked) => setImpugned(annexure.id, ticked)}
               onPatch={(change) => patch(annexure.id, change)}
