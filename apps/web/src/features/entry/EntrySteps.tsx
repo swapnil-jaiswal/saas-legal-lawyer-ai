@@ -55,7 +55,9 @@ export const labelKeyOf = (id: EntryStep): string =>
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
 const NEEDED: readonly EntryStep[] = ['parties', 'order', 'facts'];
 /** Steps a draft does without; until done the rail says "Optional". */
-export const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
+export const OPTIONAL: readonly EntryStep[] = ['questions', 'annexures', 'diary'];
+/** Steps the Word file needs; until done the rail says "Needed for the Word file". */
+const WORD_FILE: readonly EntryStep[] = ['court'];
 
 /**
  * The first step a phone opens beside Overview: the first of the steps a draft cannot be written without whose
@@ -82,13 +84,15 @@ export const lastStepNeedingDraft = (steps: readonly EntryStepPane[]): EntryStep
 
 /**
  * What the rail says of a step (final polish): Done with a tick, a word that asks for attention, "Needed for
- * drafting" or "Optional". Nothing at all for a step merely started or not started, and nothing for Overview.
+ * drafting", "Optional" or "Needed for the Word file". Nothing at all for a step merely started or not started that
+ * is in none of the lists, and nothing for Overview.
  */
 export const railStatusOf = (id: EntryStep, status: StepStatus): StepStatus | null => {
   if (id === 'overview') return null;
   if (status.kind === 'done' || status.kind === 'attention') return status;
   if (NEEDED.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
   if (OPTIONAL.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.optional' };
+  if (WORD_FILE.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.word_file' };
   return null;
 };
 
@@ -106,8 +110,9 @@ function StatusMark({ id, status }: { id: EntryStep; status: StepStatus }) {
   const word = shown.messageKey === undefined ? t(`stagesix_brief.status.${shown.kind}`) : t(shown.messageKey);
   const needed = shown.messageKey === 'polish_entry.status.needed';
   const optional = shown.messageKey === 'polish_entry.status.optional';
-  const icon = needed || optional ? null : iconOf(shown.kind);
-  const modifier = needed ? 'needed' : optional ? 'optional' : shown.kind;
+  const wordFile = shown.messageKey === 'polish_entry.status.word_file';
+  const icon = needed || optional || wordFile ? null : iconOf(shown.kind);
+  const modifier = needed ? 'needed' : optional ? 'optional' : wordFile ? 'word-file' : shown.kind;
   return (
     <span className={`entry-steps__status entry-steps__status--${modifier}`}>
       {needed ? <span className="entry-steps__dot" aria-hidden="true" /> : null}
@@ -295,6 +300,9 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                 <h2 id={`step-${pane.id}-heading`} tabIndex={-1}
                   className={pane.id === 'overview' ? 'entry-steps__heading visually-hidden' : 'entry-steps__heading'}>
                   {title}
+                  {/* The heading carries the same status word the rail row shows, so the eye and the reader meet it here. */}
+                  {' '}
+                  <StatusMark id={pane.id} status={pane.status} />
                 </h2>
                 <div className="entry-steps__body">
                   {pane.content}

@@ -220,7 +220,7 @@ describe('EntrySteps on a wide screen', () => {
     expect(within(rail).getByRole('button', { name: /The order and the facts/ })).toHaveAccessibleName(/Needed for drafting/);
     expect(within(rail).getByRole('button', { name: /Parties/ })).toHaveAccessibleName(/Needed for drafting/);
     expect(within(rail).getByRole('button', { name: /Questions about the case/ })).toHaveAccessibleName(/Done/);
-    expect(within(rail).getByRole('button', { name: 'Court and counsel' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: /Court and counsel/ })).toHaveAccessibleName(/Needed for the Word file/);
     expect(within(rail).getByRole('button', { name: /Annexures/ })).toHaveAccessibleName(/Optional/);
     expect(within(rail).getByRole('button', { name: /Hearing diary/ })).toHaveAccessibleName(/Optional/);
     expect(within(rail).getByRole('button', { name: /Check facts and dates/ })).toHaveAccessibleName(/Facts need checking/);
@@ -242,6 +242,17 @@ describe('EntrySteps on a wide screen', () => {
     rerender(<Harness wide={false} onFinish={vi.fn()} />);
     const folds = [...document.querySelectorAll('section.fold .fold__body')].map((element) => element.id);
     expect(folds).toEqual(ENTRY_STEPS.map((entry) => `step-${entry.id}`));
+  });
+
+  it('marks Questions about the case Optional and Court and counsel Needed for the Word file, on the heading too', () => {
+    render(<Harness wide onFinish={vi.fn()} initial="questions" />);
+    const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ })).toHaveAccessibleName(/Optional/);
+    expect(within(rail).getByRole('button', { name: /Court and counsel/ })).toHaveAccessibleName(/Needed for the Word file/);
+    // The heading over each pane carries the same word, so a reader hears it where the eyes see it.
+    expect(document.getElementById('step-questions-heading')).toHaveTextContent('Questions about the case');
+    expect(document.getElementById('step-questions-heading')).toHaveTextContent('Optional');
+    expect(document.getElementById('step-court-heading')).toHaveTextContent('Needed for the Word file');
   });
 
   it('has no Back on the first step and goes back with an outline button on a later one', async () => {
