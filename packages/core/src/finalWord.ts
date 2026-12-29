@@ -610,7 +610,7 @@ const blanksIn = (line: string, quoteOpen = false, block = false): FinalWordFind
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length, quoteOpen))
-    .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
+    .map(({ hit }): FinalWordFinding => ({ kind: 'blank', words: hit[0], line }))
     .slice(0, 1)
 }
 
