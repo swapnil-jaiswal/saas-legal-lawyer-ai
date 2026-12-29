@@ -1120,8 +1120,9 @@ describe('exportGate: the dates the document type asks for', () => {
 
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
     const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
+    // The notice date prints in the fixed Dated line, so only the cheque date is not held by the printed text.
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque', 'Date of the notice'] })
+      detail: ['Date on the cheque'] })
     expect(g.blockedBy).toEqual([])
     expect(g.canExport).toBe(true)
   })
@@ -1139,8 +1140,8 @@ describe('exportGate: the dates the document type asks for', () => {
   })
 
   it('names only the fields the advocate filled in', () => {
-    const m = notice({ dateValues: { cheque_date: '', notice_date: '2026-12-01' } })
-    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date of the notice'])
+    const m = notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '' } })
+    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date on the cheque'])
   })
 
   it('does not look for an entered date in a case detail the document never prints', () => {
