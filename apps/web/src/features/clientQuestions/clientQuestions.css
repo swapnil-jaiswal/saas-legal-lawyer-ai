@@ -92,3 +92,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+@media print {
+  /* The client question list and its buttons are a tool of the screen, never part of the printed page. */
+  .client-questions {
+    display: none !important;
+  }
+}
