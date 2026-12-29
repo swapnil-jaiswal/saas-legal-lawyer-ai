@@ -48,8 +48,30 @@ describe('the signing capacity controls on the party sheet', () => {
     expect(onPatch).not.toHaveBeenCalled();
   });
 
+  it.each(['first_appeal', 'notice_ni_138'])(
+    '%s: a deponent does not offer Signs as or Signs for and keeps the stored capacity',
+    async (paper) => {
+      const onPatch = vi.fn();
+      const stored: Party = { ...deponent, id: 'p2', order: 2, signingAs: 'guardian', signingFor: 'Zorvan Minor' };
+      render(<PartySheet open party={stored} paper={paper} onPatch={onPatch} onClose={() => {}} />);
+      await openDetails();
+      expect(screen.queryByLabelText(translate('en', 'parties.register.signing_as'))).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(translate('en', 'parties.register.signing_for'))).not.toBeInTheDocument();
+      expect(onPatch).not.toHaveBeenCalled();
+    });
+
+  it.each(['misc_application', 'petition', 'counter_affidavit'])(
+    '%s: a deponent is offered Signs as and Signs for and shows the stored capacity',
+    async (paper) => {
+      const stored: Party = { ...deponent, id: 'p2', order: 2, signingAs: 'guardian', signingFor: 'Zorvan Minor' };
+      render(<PartySheet open party={stored} paper={paper} onPatch={() => {}} onClose={() => {}} />);
+      await openDetails();
+      expect(screen.getByLabelText(translate('en', 'parties.register.signing_as'))).toHaveValue('guardian');
+      expect(screen.getByLabelText(translate('en', 'parties.register.signing_for'))).toHaveValue('Zorvan Minor');
+    });
+
   it('names a person of unsound mind in the Hindi hint with the legal word', async () => {
-    renderHindi(<PartySheet open party={deponent} onPatch={() => {}} onClose={() => {}} />);
+    renderHindi(<PartySheet open party={deponent} paper="misc_application" onPatch={() => {}} onClose={() => {}} />);
     await openDetails('hi');
     expect(document.body.textContent).toContain('विकृतचित्त व्यक्ति');
     expect(document.body.textContent).not.toContain('विकलांग');

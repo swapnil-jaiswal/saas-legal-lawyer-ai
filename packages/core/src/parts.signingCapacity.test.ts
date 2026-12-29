@@ -3,6 +3,7 @@
 // signingFor fields. An ordinary signatory prints exactly as before. Invented words only.
 import { describe, expect, it } from 'vitest'
 import { buildPart } from './parts'
+import { definitionFor, printsDeponentSignature } from './buildDocument'
 import { parseMatterBody } from './matterOps'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
@@ -153,4 +154,20 @@ describe('a signatory who acts in a capacity', () => {
     expect(opening[0]).toContain('I, Ram Prakash')
     expect(opening[0]).not.toContain('duly authorised')
   })
+})
+
+describe('the papers whose layout prints a deponent signature', () => {
+  const prints = (id: string): boolean => {
+    const definition = definitionFor(id)
+    return definition !== null && printsDeponentSignature(definition)
+  }
+
+  it.each(['misc_application', 'petition', 'counter_affidavit'])('%s prints one', (id) => {
+    expect(prints(id)).toBe(true)
+  })
+
+  it.each(['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'notice_tpa_106', 'notice_ni_138'])(
+    '%s prints none', (id) => {
+      expect(prints(id)).toBe(false)
+    })
 })
