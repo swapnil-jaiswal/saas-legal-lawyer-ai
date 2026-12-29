@@ -1,6 +1,7 @@
 // A record file in Drive whose body is missing or is not an object is damaged: it never empties words on a device,
 // never counts as a deletion, and a device with a good copy puts a sound file back. Real store, made-up words only.
 import { describe, expect, it } from 'vitest';
+import { openDB } from 'idb';
 import type { DraftRecord } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import type { DriveApi, RemoteDraftFile } from '../contract';
@@ -51,8 +52,11 @@ const sharedDrive = (initial: DraftRecord[]) => {
 };
 
 const device = async (drive: DriveApi, deviceId: string, local: DraftRecord[] = []) => {
-  const store = await openDraftStore(`damaged-body-${Date.now()}-${keys++}`);
-  for (const record of local) await store.put(record);
+  const key = `damaged-body-${Date.now()}-${keys++}`;
+  const store = await openDraftStore(key);
+  // Written straight into the database: put() would repair a missing or null body before sync ever saw it.
+  const db = await openDB(`arzi-${key}`, 1);
+  for (const record of local) await db.put('drafts', record, record.meta.id);
   let copies = 0;
   const sync = () => syncDrafts(store, drive, mergeDrafts, () => NOW, () => `${deviceId}-copy-${copies++}`, { deviceId });
   return { store, sync };
@@ -67,7 +71,11 @@ describe.each(DAMAGE)('a Drive record with %s', (_name, body) => {
     await b.sync();
     expect(await b.store.get('d1')).toEqual(draft('d1'));
     expect((await b.store.all()).length).toBe(1);
-    expect([...shared.files.values()]).toEqual([draft('d1')]);
+    const left = [...shared.files.values()];
+    const broken = JSON.parse(JSON.stringify(draft('d1', stamp, body))) as DraftRecord;
+    expect(left).toEqual(_when === 'older' && body !== 7 ? [draft('d1')] : [broken, draft('d1')]);
+    await b.sync();
+    expect([...shared.files.values()]).toEqual(left);
     const a = await device(shared.drive, 'devA');
     await a.sync();
     expect(await a.store.get('d1')).toEqual(draft('d1'));
@@ -115,5 +123,100 @@ describe('what is not damage', () => {
     const b = await device(shared.drive, 'devB', [draft('d1')]);
     await b.sync();
     expect((await b.store.get('d1'))?.body).toEqual({});
+  });
+});
+
+const words = (record: DraftRecord | null | undefined): unknown => record?.body;
+const others = async (store: Awaited<ReturnType<typeof device>>['store']) =>
+  (await store.all()).filter((record) => record.meta.id !== 'd1');
+
+const LOCAL_DAMAGE: Array<[string, unknown, boolean]> = [
+  ['no body', NONE, false], ['a null body', null, false], ['text', 'words kept as text', true],
+  ['a number', 45000, true], ['a list', [{ amount: 45000 }], true],
+];
+
+describe.each(LOCAL_DAMAGE)("this device's own record with %s", (_name, body, readableContent) => {
+  it.each(Object.entries(STAMPS))('takes the sound words from Drive and uploads nothing damaged, Drive stamp %s', async (_when, stamp) => {
+    const sound = draft('d1', stamp);
+    const shared = sharedDrive([sound]);
+    const a = await device(shared.drive, 'devA', [draft('d1', {}, body)]);
+    await a.sync();
+    await a.sync();
+    await a.sync();
+    expect(words(await a.store.get('d1'))).toEqual({ text: 'good words' });
+    expect(shared.files.get('f0')).toEqual(sound);
+    expect(shared.files.size).toBe(readableContent ? 2 : 1);
+    const copies = await others(a.store);
+    expect(copies.map(words)).toEqual(readableContent ? [{ damagedBody: body }] : []);
+  });
+
+  it('is not uploaded when Drive holds no sound copy', async () => {
+    const shared = sharedDrive([]);
+    const a = await device(shared.drive, 'devA', [draft('d1', {}, body)]);
+    await expect(a.sync()).rejects.toThrow('1 skipped draft(s): d1');
+    expect(shared.files.size).toBe(0);
+  });
+});
+
+describe('an empty body an older version made from a damaged file', () => {
+  const broken = () => draft('d1', STAMPS.newer, NONE);
+  const hollow = () => draft('d1', STAMPS.newer, {});
+
+  it.each(['C first', 'B first'])('never empties the good words: %s', async (order) => {
+    const shared = sharedDrive([broken()]);
+    const c = await device(shared.drive, 'devC', [hollow()]);
+    const b = await device(shared.drive, 'devB', [draft('d1')]);
+    const turns = order === 'C first' ? [c, b, c, b] : [b, c, b, c];
+    for (const turn of turns) await turn.sync().catch(() => undefined);
+    expect(words(await b.store.get('d1'))).toEqual({ text: 'good words' });
+    expect(words(await c.store.get('d1'))).toEqual({ text: 'good words' });
+    expect([...shared.files.values()].map(words).filter((body) => body !== undefined)).toEqual([{ text: 'good words' }]);
+  });
+
+  it('is not taken from a Drive file beside the damaged one either', async () => {
+    const shared = sharedDrive([broken(), hollow()]);
+    const b = await device(shared.drive, 'devB', [draft('d1')]);
+    await b.sync();
+    expect(words(await b.store.get('d1'))).toEqual({ text: 'good words' });
+  });
+
+  it('a new, still empty draft syncs as before', async () => {
+    const fresh = draft('d1', STAMPS.older, {});
+    const shared = sharedDrive([]);
+    const a = await device(shared.drive, 'devA', [fresh]);
+    await a.sync();
+    const b = await device(shared.drive, 'devB');
+    await b.sync();
+    expect(await b.store.get('d1')).toEqual(fresh);
+    expect([...shared.files.values()]).toEqual([fresh]);
+  });
+});
+
+describe('beside other files', () => {
+  it('a record that cannot be read here is recovered when a damaged file is kept beside a sound one', async () => {
+    const shared = sharedDrive([draft('d1', STAMPS.newer, 'kept as text'), draft('d1')]);
+    const unread = { schemaVersion: 2, meta: { ...draft('d1').meta }, body: { text: 'x' } } as unknown as DraftRecord;
+    const a = await device(shared.drive, 'devA', [unread]);
+    await a.sync();
+    expect(words(await a.store.get('d1'))).toEqual({ text: 'good words' });
+  });
+
+  it.each([['a list of numbers', [{ amount: 45000 }]], ['a number', 45000]])('keeps a damaged file holding %s', async (_name, body) => {
+    const shared = sharedDrive([draft('d1', STAMPS.older, body)]);
+    const b = await device(shared.drive, 'devB', [draft('d1')]);
+    await b.sync();
+    expect(shared.files.get('f0')).toEqual(draft('d1', STAMPS.older, body));
+  });
+
+  it('removes an empty damaged file behind a deletion, also without the newer meta fields', async () => {
+    const bare = (over: Record<string, unknown>, body: unknown) => {
+      const record = draft('d1', over, body);
+      const { dueDate: _due, nextDate: _next, paperSize: _paper, ...meta } = record.meta;
+      return { ...record, meta } as unknown as DraftRecord;
+    };
+    const shared = sharedDrive([bare({}, null)]);
+    const b = await device(shared.drive, 'devB', [bare({ ...STAMPS.newer, deleted: true }, { text: 'good words' })]);
+    await b.sync();
+    expect([...shared.files.values()].map((record) => record.meta.deleted)).toEqual([true]);
   });
 });
