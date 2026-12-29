@@ -294,13 +294,19 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     const key = `${id}:${createdAt}:${results.length}`
     if (results.length === 0 || isAnnounced(key)) return
     const at = Date.parse(createdAt)
-    if (!Number.isFinite(at) || Date.now() - at > NEW_RESULT_WINDOW_MS) return
+    // Only a time inside the last window counts as a fresh arrival: a future time (clock skew or a damaged value)
+    // is not a just-arrived result and must not take the focus when a draft is opened.
+    const inWindow = (): boolean => {
+      const elapsed = Date.now() - at
+      return elapsed >= 0 && elapsed <= NEW_RESULT_WINDOW_MS
+    }
+    if (!Number.isFinite(at) || !inWindow()) return
     let stopped = false
     let observer: MutationObserver | null = null
     const move = (): boolean => {
       if (stopped) return true
       // The arrival window can pass while the move waits; a result that waited that long is left where it is.
-      if (Date.now() - at > NEW_RESULT_WINDOW_MS) return true
+      if (!inWindow()) return true
       const heading = headingRef.current
       if (heading === null) {
         rememberAnnounced(key)
