@@ -181,7 +181,7 @@ const WRITTEN_HYPHENS: readonly (readonly [string, string])[] = [
   ['vis', '[a\u00e0]-vis(?![\\p{L}])'],
   ['counter', 'affidavits?(?![\\p{L}])'],
   ['court', 'fees?(?![\\p{L}])'],
-  ['e', '(?:filings?|sign(?:ed|ing)?|stamp(?:ed|s)?)(?![\\p{L}])'],
+  ['e', '(?:filings?|sign(?:ature|ed|ing)?|stamp(?:ed|s)?)(?![\\p{L}])'],
   ['well', 'settled(?![\\p{L}])'],
   ['above', '(?:named|mentioned)(?![\\p{L}])'],
   ['para', 'wise(?![\\p{L}])'],
@@ -198,7 +198,7 @@ const WRITTEN_BREAK = new RegExp(WRITTEN_HYPHENS
     const first = before.replace(/^([a-z])/, (c) => `[${c}${c.toUpperCase()}]`)
     return `(?<=${whole}${first}-)\\n(?=${after})`
   })
-  .join('|'), 'gu')
+  .join('|'), 'giu')
 
 /**
  * Lines of one block as text. A hyphen at a line end before a lower case letter is one word broken in two, save in a
