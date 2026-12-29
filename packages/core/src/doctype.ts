@@ -75,6 +75,8 @@ export interface DocQuestion {
   required?: boolean
   /** True: not shown on the Questions step; a stored answer is kept and still sent for an old draft. */
   hidden?: true
+  /** True: a hidden question still shown when an old draft holds an answer for it. */
+  showStored?: true
 }
 
 /** The two answers that print as the cause title's court line and suit number line in place of the template's. */

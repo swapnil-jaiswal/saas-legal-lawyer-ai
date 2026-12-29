@@ -5,7 +5,7 @@ import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
 import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
-import { docQuestionAnswerOf } from '@arzi/core/docAnswers';
+import { docAnswerOf, docQuestionAnswerOf } from '@arzi/core/docAnswers';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
@@ -96,7 +96,9 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
   const firstChoices = useRef(new Map<string, HTMLInputElement>());
   // Questions whose court choice is the free typed line before any text is saved for them.
   const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
-  const questions = definition.questions.filter((question) => question.interviewKey === null && question.hidden !== true);
+  const questions = definition.questions.filter((question) => question.interviewKey === null
+    && (question.hidden !== true
+      || (question.showStored === true && docAnswerOf(answers, question.key) !== undefined)));
   if (questions.length === 0) return null;
 
   const guidanceText = (_docTypeId: string, question: DocQuestion): string | null => {
