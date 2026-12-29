@@ -518,6 +518,7 @@ describe('a late answer after another tab saved', () => {
     ['readings', { readings: [{ id: 'r1' }] }],
     ['referencePapers', { referencePapers: [{ name: 'invented.pdf' }] }],
     ['caseLink', { caseLink: { root: 'd1', sourceDraftId: 'd0' } }],
+    ['groundsNumbering', { groundsNumbering: 'roman' }],
     ['annexureNumberUsed', { annexureNumberUsed: 3 }],
     ['annexureRecords', { annexureRecords: { kind: 'arzi-annexure-records', version: 1, byId: {} } }],
     ['annexureDismissed', { annexureDismissed: { kind: 'arzi-annexure-dismissed', version: 1, ids: ['a1'] } }],
