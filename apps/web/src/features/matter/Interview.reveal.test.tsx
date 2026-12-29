@@ -64,6 +64,16 @@ const mount = (mode: InterviewProps['mode']) => {
   return { apiRef, props };
 };
 
+const PHONE_QUESTIONS = [
+  'Where did the events in this case take place?',
+  'Is any other remedy open to the petitioner, and why is this petition proper?',
+  'Why is the petition being filed now and not earlier?',
+  'Has the order been challenged in any earlier proceeding?',
+  'Is any person who should be a party left out of this case?',
+  "Is there any urgency that needs the court's early attention?",
+  'How does the deponent know the facts stated in the affidavit?',
+];
+
 const answerBox = (name: string) => screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
 
 // The harness's Show press, not the Interview's own "Show full form" switch.
@@ -79,10 +89,10 @@ const revealShowButton = (): HTMLElement => {
 describe('Interview Show revealer', () => {
   it('switches the one-at-a-time interview back to the topic holding the box and focuses it', () => {
     const { apiRef } = mount('interview');
-    expect(screen.queryByRole('textbox', { name: 'Urgency' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: PHONE_QUESTIONS[5] })).toBeNull();
     // Walk to Urgency (the sixth topic, index 5), focus its answer: that box is the dictation target.
     for (let step = 0; step < 5; step += 1) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    const urgency = answerBox('Urgency');
+    const urgency = answerBox(PHONE_QUESTIONS[5]!);
     fireEvent.focus(urgency);
     expect(apiRef.current?.targetKey).toBe('interview:urgency:answer');
     expect(urgency).toHaveValue('Listing is at risk.');
@@ -90,13 +100,13 @@ describe('Interview Show revealer', () => {
 
     // Switch to another topic: the Urgency box unmounts.
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-    expect(screen.queryByRole('textbox', { name: 'Urgency' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Necessary parties' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: PHONE_QUESTIONS[5] })).toBeNull();
+    expect(screen.getByRole('textbox', { name: PHONE_QUESTIONS[4]! })).toBeInTheDocument();
 
     fireEvent.click(revealShowButton());
     return waitFor(() => {
-      expect(answerBox('Urgency')).toBeInTheDocument();
-      expect(answerBox('Urgency')).toHaveFocus();
+      expect(answerBox(PHONE_QUESTIONS[5]!)).toBeInTheDocument();
+      expect(answerBox(PHONE_QUESTIONS[5]!)).toHaveFocus();
     });
   });
 
@@ -128,7 +138,7 @@ describe('Interview Show revealer', () => {
       shown = await apiRef.current?.showFor('interview:not_a_topic:answer');
     });
     expect(shown).toBe(false);
-    expect(screen.getByRole('textbox', { name: 'Territorial jurisdiction' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Urgency' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: PHONE_QUESTIONS[0]! })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: PHONE_QUESTIONS[5]! })).toBeNull();
   });
 });
