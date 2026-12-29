@@ -123,3 +123,20 @@ describe('home.css: the Continue card title', () => {
     expect(container.querySelector('p.continue-card__title')?.textContent).toBe(LAST.title);
   });
 });
+// gf57 point 6: one line under the title with the last saved time and the next thing, from nextStep's own words.
+describe('ContinueCard saved line', () => {
+  it('shows the saved time joined to the stored next step, and no party name', () => {
+    render(<ContinueCard
+      last={{ ...LAST, updatedAt: '2026-12-12T15:01:00.000Z',
+        nextSummary: { docKind: 'petition', count: 3, place: 'dates', key: 'next_step.dates_many', params: { n: 3 } } }}
+      today="2026-12-12" onContinue={vi.fn()} onNew={vi.fn()} />);
+    const line = screen.getByText(/Saved today, .*Next: check 3 dates/);
+    expect(line).toBeVisible();
+    expect(line.textContent).not.toMatch(/Invented bail plea/);
+  });
+
+  it('draws no saved line when the draft carries no stored next step', () => {
+    render(<ContinueCard last={LAST} onContinue={vi.fn()} onNew={vi.fn()} />);
+    expect(document.querySelector('.continue-card__next')).toBeNull();
+  });
+});

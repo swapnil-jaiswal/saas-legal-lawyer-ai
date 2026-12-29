@@ -3,7 +3,9 @@
 // opens on, and the card names the draft, review 20). One filled button is the next thing to do; the outline button
 // beside it starts a new draft. Both wrap onto their own line on a phone.
 import { useId, type CSSProperties } from 'react';
-import { useT } from '../../i18n/language';
+import { useT, useUiLang } from '../../i18n/language';
+import type { NextSummary } from '@arzi/core/nextStep';
+import { savedWordsFor } from '../next/savedWords';
 import { STAGES, type Stage } from '../../app/stages';
 import './home.css';
 
@@ -11,7 +13,11 @@ export interface ContinueCardProps {
   // The stage the draft opens on, when the shell hands it. Its dates and Urgent mark are not said on the card (phone
   // round, item 9; final design check, item 5(a)): the draft's row under Due says them once; the fields stay in the
   // type so a caller that hands them still builds. A draft with no stored stage opens on Brief.
-  last: { id: string; title: string; stage?: Stage; dueDate?: string | null; nextDate?: string | null; urgent?: boolean } | null;
+  last: { id: string; title: string; stage?: Stage; dueDate?: string | null; nextDate?: string | null; urgent?: boolean;
+    /** The draft's last saved stamp and the small next-step answer stored with it (gf57 point 6). */
+    updatedAt?: string; nextSummary?: NextSummary } | null;
+  /** The app's Indian day, for "Saved today". Absent: no saved-time line is drawn. */
+  today?: string;
   onContinue(id: string): void;
   onNew(): void;
   /** While a limit stops drafting, "Start your first draft" stays plain, never the page's filled button. */
@@ -46,8 +52,9 @@ const titleLineStyle: CSSProperties = {
 const stageLabelKey = (stage: Stage | undefined): string =>
   (STAGES.find((entry) => entry.id === stage) ?? STAGES[0])?.labelKey ?? 'stagesix_header.stage.brief';
 
-export function ContinueCard({ last, onContinue, onNew, plainStart = false }: ContinueCardProps) {
+export function ContinueCard({ last, onContinue, onNew, plainStart = false, today }: ContinueCardProps) {
   const t = useT();
+  const lang = useUiLang();
   const titleId = useId();
   if (last === null) {
     return (
@@ -64,6 +71,7 @@ export function ContinueCard({ last, onContinue, onNew, plainStart = false }: Co
     );
   }
   const stageName = t(stageLabelKey(last.stage));
+  const saved = last.updatedAt === undefined || today === undefined ? null : savedWordsFor(last.updatedAt, today, lang);
   return (
     <div className="continue-card">
       {/* The title is the advocate's own words: shown as they came. It also describes the Continue button, so a
@@ -71,6 +79,11 @@ export function ContinueCard({ last, onContinue, onNew, plainStart = false }: Co
       <p className="continue-card__title" id={titleId} style={titleLineStyle} data-continue-title={last.id}>
         {last.title}
       </p>
+      {saved !== null && last.nextSummary !== undefined ? (
+        <p className="continue-card__next" style={titleLineStyle}>
+          {t(saved.key, saved.params)} {t(last.nextSummary.key, last.nextSummary.params)}
+        </p>
+      ) : null}
       <button
         type="button"
         className="btn-primary continue-card__primary"

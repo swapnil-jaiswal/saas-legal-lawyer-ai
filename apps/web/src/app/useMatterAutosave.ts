@@ -330,6 +330,8 @@ export interface AutosaveOptions {
   retryMs?: number;
   /** Called after every successful write with the record now stored. */
   onSaved?(record: DraftRecord): void;
+  /** Adds the small card answer to the meta of the record about to be written. Absent: meta is written as it is. */
+  onSaveMeta?(meta: DraftRecord['meta'], body: MatterBodyV1): DraftRecord['meta'];
 }
 
 export interface Autosave {
@@ -385,7 +387,7 @@ export interface Autosave {
 }
 
 export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
-  const { store, deviceId, draftId, initial, now, newId, onSaved, retryMs = RETRY_MS } = o;
+  const { store, deviceId, draftId, initial, now, newId, onSaved, onSaveMeta, retryMs = RETRY_MS } = o;
 
   // False once the hook has unmounted, so setState is not called on a hook that has no screen. It starts true: an
   // edit that arrives between the first render and the mount effect (a press right as a draft finishes opening) is
@@ -644,7 +646,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // A change back to what is already stored needs no write.
         if (sameBody(snapshot, base.body)) continue;
 
-        const next = markDiarySave(base, { ...base, meta: bumpVersion(base.meta, deviceId, now()), body: snapshot }, deviceId);
+        const bumped = bumpVersion(base.meta, deviceId, now());
+        const next = markDiarySave(base, { ...base, meta: onSaveMeta === undefined ? bumped : onSaveMeta(bumped, snapshot), body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
         // second tab sharing this device id. replaceIf compares the counts alone, so a write on these counts would
         // put this editor's words over that one in silence. It is met as another editor's change instead, below.

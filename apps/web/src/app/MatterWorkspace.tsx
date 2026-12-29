@@ -126,7 +126,7 @@ import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { NextLine } from '../features/next/NextLine';
-import { buildNextState, useNextGo } from '../features/next/useNextState';
+import { buildNextState, nextSummaryOf, useNextGo } from '../features/next/useNextState';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
@@ -1240,7 +1240,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
   }, [patchMeta]);
-  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
+  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved,
+    onSaveMeta: (meta, body) => ({ ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body) }) });
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;

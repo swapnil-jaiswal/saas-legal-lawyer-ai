@@ -2,11 +2,11 @@
 // A pure reader so it can be tested without the app; the press hook below only moves the screen and the focus.
 import { useCallback } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { definitionFor, type DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { sectionAsksBasis } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
-import type { NextDocKind, NextState, NextStep } from '@arzi/core/nextStep';
+import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';
 
 export interface NextStateInputs {
@@ -77,6 +77,11 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     downloaded: lastDownloaded !== null,
     lastDownloaded,
   };
+}
+
+/** The small answer stored with a saved draft: kind and count only, never a party's name (gf57 point 6). */
+export function nextSummaryOf(docType: string, matter: MatterBodyV1): NextSummary {
+  return nextSummary(buildNextState({ docType, matter, definition: definitionFor(docType), blockingCount: 0, lastDownloaded: null }));
 }
 
 const BRIEF_STEP: Partial<Record<NextStep['place'], EntryStep>> = {
