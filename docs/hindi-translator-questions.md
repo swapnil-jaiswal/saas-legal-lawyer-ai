@@ -119,3 +119,16 @@ In a Hindi send preview the question labels of document-type answers still print
 - `apps/web/src/features/sections/SentContent.tsx:130` shows those `m.answers` question labels as stored.
 
 Left unchanged in this piece; it is listed for a follow-up.
+
+## Notice opening and closing lines (n-notice-parties)
+
+New printed Hindi lines, built from the words the repo already holds; a translator should check each:
+
+- Way of sending: `भेजने का तरीका: {mode}`
+- Date line: `दिनांक: {date}` (the empty rule line reads `दिनांक: ________`)
+- Addressee line: `प्रति,`
+- Missing address line: `पता: ________`
+- Salutation: `महोदय/महोदया,`
+- Opening with an advocate: `मेरे मुवक्किल {name, relation, address} के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ:`
+- Opening without an advocate: `मैं, {name, relation, address}, आपको निम्नलिखित सूचना की सेवा देता हूँ:`
+- Signature line when an advocate is given stays `Advocate for the Sender` in English on a Hindi draft for now (the sender label follows the answer); the sender's own block is the register's name, parentage and address.

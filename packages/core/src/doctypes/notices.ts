@@ -17,6 +17,10 @@ const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notic
 // document-type answers and travels with the matter in docAnswers.
 export const SENDER_LABEL_KEY = 'sender_label'
 export const SENDER_LABEL_DEFAULT = 'Sender'
+// Neutral words the drafting request carries for both notice sections, so the model leaves the lines the builder
+// prints (date, addressees, opening, signature) to the builder and writes only the section's own text.
+export const NOTICE_SECTION_NOTE = 'The notice prints its date line, addressee block, opening sentence and signature block itself. Do not write those lines again in this section.'
+
 const senderLabelQuestion = (examples: string): DocQuestion => ({
   key: SENDER_LABEL_KEY,
   label: "The sender's label",

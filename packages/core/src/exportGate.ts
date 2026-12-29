@@ -586,13 +586,15 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
   // names it, or the check speaks of another paper's party.
   const sideWord = (role: 'petitioner' | 'respondent'): string => {
+    if (definition?.family === 'notice') return role === 'petitioner' ? 'sender' : 'addressee';
     const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!, m);
     if (sides === undefined) return role;
     const raw = role === 'petitioner' ? sides.petitioner : sides.respondent;
     return raw.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
   };
-  if (titled && !named('petitioner')) detail.push(sideWord('petitioner'));
-  if (titled && !named('respondent')) detail.push(sideWord('respondent'));
+  const notice = definition?.family === 'notice';
+  if ((titled || notice) && !named('petitioner')) detail.push(sideWord('petitioner'));
+  if ((titled || notice) && !named('respondent')) detail.push(sideWord('respondent'));
   const printedRoles = printedRolesFor(document);
   const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
@@ -688,7 +690,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // The court fee on a memo of appeal is required: missing it stops the download.
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
-    details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
+    details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee') ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',

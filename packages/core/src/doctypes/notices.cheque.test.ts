@@ -13,6 +13,10 @@ const notice = (docAnswers: Record<string, string | boolean>): MatterBodyV1 => (
   ...emptyMatter(),
   docTypeId: 'notice_ni_138',
   docAnswers,
+  parties: [
+    { id: 's1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'a1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ],
   interview: [{ key: 'filed_under', answer: 'Section 138 of the Negotiable Instruments Act',
     notApplicable: false, answeredAt: '2031-01-01T00:00:00.000Z' }],
   sections: {
