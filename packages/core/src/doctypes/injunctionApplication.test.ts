@@ -577,6 +577,37 @@ describe('continuous numbering through all headings, and the verification refere
     expect(gateItem(gateOf(no), 'required_answer_missing')?.status).toBe('pass')
   })
 
+  it('names the sole plaintiff as the deponent when no deponent is recorded, and takes the particulars from that row', () => {
+    const m = matter({
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '',
+          age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
+        advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
+        deponent: '', place: 'Lucknow', date: '05-04-2031' },
+    })
+    expect(texts(build(m))).toContain('I, Zorvan Quillfeather, aged about 44 years, son of Invented Father, '
+      + 'resident of 9 Invented Lane, the deponent, do hereby solemnly affirm and state as under:')
+    expect(gateItem(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+  })
+
+  it('prints the sole plaintiff name with blank particulars rather than a blank name', () => {
+    const m = matter({
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
+        advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
+        deponent: '', place: 'Lucknow', date: '05-04-2031' },
+    })
+    const opening = texts(build(m)).find((line) => line.startsWith('I, '))
+    expect(opening).toContain('I, Zorvan Quillfeather, aged about')
+    expect(opening).not.toContain('I, __________')
+  })
+
   it('prints the affidavit verification against the affidavit paragraphs, not the body numbers', () => {
     const two = sec('application_affidavit', [
       para('application_affidavit-1', 'Invented first affidavit paragraph.'),

@@ -23,6 +23,21 @@ const sheet = (paper: string, lang: 'en' | 'hi') => {
 afterEach(cleanup);
 
 describe('the party sheet role choice of the five general applications', () => {
+  it('shows the deponent particulars on the first screen of an injunction plaintiff, not behind the fold', () => {
+    render(<PartySheet open paper="injunction_application" party={zorvan} onPatch={() => {}} onClose={() => {}} />);
+    expect(screen.getByRole('textbox', { name: 'Age' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: /Parentage/ })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Address' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Address and other details' })).toBeInTheDocument();
+  });
+
+  it('shows the deponent particulars on the first screen in Hindi', () => {
+    render(<UiLangProvider value="hi"><PartySheet open paper="injunction_application" party={zorvan}
+      onPatch={() => {}} onClose={() => {}} /></UiLangProvider>);
+    expect(screen.getByRole('textbox', { name: 'आयु' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'पता' })).toBeVisible();
+  });
+
   it.each(FIVE)('%s offers Applicant, Opposite party and Deponent in English', (paper) => {
     sheet(paper, 'en');
     const options = within(screen.getByLabelText('Choose the role')).getAllByRole('option');

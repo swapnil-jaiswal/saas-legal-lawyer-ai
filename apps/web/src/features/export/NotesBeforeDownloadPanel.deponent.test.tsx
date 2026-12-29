@@ -6,7 +6,7 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
 import { UiLangProvider } from '../../i18n/language'
 import { NotesBeforeDownloadPanel } from './NotesBeforeDownloadPanel'
 
-const note = (detail: 'age' | 'parentage' | 'address'): DownloadNote => ({
+const note = (detail: 'name' | 'age' | 'parentage' | 'address'): DownloadNote => ({
   key: ['deponent_particulars', 'party_register', 'd-1', detail].join('|'),
   kind: 'deponent_particulars', place: 'Party register, row 3', sectionId: 'party_register', itemId: 'd-1',
   detail, fingerprint: '0123456789abcdef', document: 'petition',
@@ -31,6 +31,21 @@ describe('the notes before a download: a blank deponent particular', () => {
     expect(text).toContain("The deponent's parentage is blank in the affidavit's opening line.")
     expect(text).toContain("The deponent's address is blank in the affidavit's opening line.")
     expect(text).toContain('Party register, row 3')
+  })
+
+  it('says the deponent name is blank in English and in Hindi', () => {
+    const text = (lang: 'en' | 'hi'): string => {
+      const { unmount } = render(
+        <UiLangProvider value={lang}>
+          <NotesBeforeDownloadPanel notes={[note('name')]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+        </UiLangProvider>,
+      )
+      const out = screen.getByRole('list', { name: lang === 'hi' ? 'बातें' : 'Notes' }).textContent ?? ''
+      unmount()
+      return out
+    }
+    expect(text('en')).toContain("The deponent's name is blank in the affidavit's opening line.")
+    expect(text('hi')).toContain('शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का नाम खाली है।')
   })
 
   it('says each missing particular in Hindi, with the row named in Hindi as well', () => {
