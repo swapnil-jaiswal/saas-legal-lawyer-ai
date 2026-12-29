@@ -173,10 +173,11 @@ function deponentSigners(m: MatterBodyV1): Party[] {
     .filter((p) => p.role === 'deponent' && p.signingAs !== undefined)
     .slice().sort(byRegisterOrder);
 }
-function deponentCapacity(m: MatterBodyV1): { phrase(lang: 'en' | 'hi'): string } | null {
+function deponentCapacity(m: MatterBodyV1, printedName: string | null | undefined): { phrase(lang: 'en' | 'hi'): string } | null {
   const signers = deponentSigners(m);
   const entry = signers[0];
   if (signers.length !== 1 || entry === undefined) return null;
+  if (typeof printedName !== 'string' || entry.name.trim() !== printedName.trim()) return null;
   const capacity = entry.signingAs as SigningCapacity;
   const word = (lang: 'en' | 'hi'): string => translate(lang, CAPACITY_KEY[capacity]);
   const forName = capacity === 'guardian' ? (entry.signingFor ?? '').trim() : '';
@@ -508,7 +509,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.affidavitOpening;
       if (spec === undefined) return done([]);
       const deponentName = values.deponent ?? null;
-      const capacity = deponentCapacity(ctx.matter);
+      const capacity = deponentCapacity(ctx.matter, deponentName);
       const extra = capacity === null ? [] : [paragraph(
         translate(hindiDraft ? 'hi' : 'en', 'parties.capacity.authority',
           { deponent: deponentName ?? BLANK_DETAIL, capacity: capacity.phrase(hindiDraft ? 'hi' : 'en') }),
@@ -520,7 +521,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.deponentSignature;
       if (spec === undefined) return done([]);
       const deponentName = values.deponent ?? null;
-      const capacity = deponentCapacity(ctx.matter);
+      const capacity = deponentCapacity(ctx.matter, deponentName);
       if (capacity !== null) {
         const name = deponentName === null || !hasVisibleText(deponentName) ? BLANK_DETAIL : deponentName.trim();
         const line = `${name} (${capacity.phrase(hindiDraft ? 'hi' : 'en')})`;
