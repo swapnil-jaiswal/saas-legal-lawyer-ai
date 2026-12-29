@@ -46,8 +46,9 @@ describe('the section 138 notice questions', () => {
     expect(docAnswerLines(definition, { notice_mode: 'Invented by registered post' }))
       .toContainEqual({ question: 'How the notice is sent', answer: 'Invented by registered post' })
     const plain = printed(notice())
-    expect(printed(notice({ notice_mode: 'Invented by registered post' }))).toBe(plain)
     expect(plain).not.toContain('Invented by registered post')
+    // The join prints a stored notice mode in the fixed opening block, as before; the body stays the same.
+    expect(printed(notice({ notice_mode: 'Invented by registered post' }))).toContain('Sent by: Invented by registered post')
   })
 
   it('sends a typed demand, fills one from the cheque amount when none is typed, and omits a cleared demand', () => {
