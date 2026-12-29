@@ -207,7 +207,7 @@ describe('the place words of a check line in Hindi and English', () => {
       expect(shownLabel('en', en, `Appeal particulars, ${row}`)).toBe(`Appeal particulars, ${row}`)
     })
 
-  it.each([['reply', 'sections.title.reply'], ['index', 'sections.title.index']])(
+  it.each([['reply', 'export_panel.section_id.reply'], ['index', 'export_panel.section_id.index']])(
     'names the section heading of %s in Hindi and keeps English word for word', (section, key) => {
       expect(shownLabel('hi', hi, `Section heading, ${section}`)).toBe(hi('export_panel.place.section_heading',
         { section: hi(key) }))
@@ -215,7 +215,7 @@ describe('the place words of a check line in Hindi and English', () => {
       expect(shownLabel('en', en, `Section heading, ${section}`)).toBe(`Section heading, ${section}`)
     })
 
-  it.each([['reply', 'sections.title.reply'], ['index', 'sections.title.index']])(
+  it.each([['reply', 'export_panel.section_id.reply'], ['index', 'export_panel.section_id.index']])(
     'names the section heading of %s inside the placeholder line too', (section, key) => {
       const line = `Section heading, ${section}: a placeholder is still in the text here. Write the words out, or remove it.`
       expect(shownLabel('hi', hi, line)).toBe(hi('export_panel.detail.marker_left',

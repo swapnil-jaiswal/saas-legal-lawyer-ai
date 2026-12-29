@@ -40,4 +40,9 @@ describe('paragraph references in a para-wise reply', () => {
     expect(checkFinalWord(paper(25), paper(24)).findings.filter((one) => one.kind === 'reference').map((one) => one.words)).toEqual(['para 24'])
     expect(checkFinalWord(paper(25), paper(25)).findings).toEqual([])
   })
+  it.each(['Counter affidavit', 'Counter affidavit of the respondent in the earlier petition', 'Written statement of the defendant in O.S. No. 4 of 2028'])(
+    'keep a petition a petition beside the line "%s"', (line) => {
+      expect(references('WRIT PETITION NO. 5 OF 2030', 'INDEX', line, '1. The shop is open.', '2. The fee was paid.',
+        '3. That the contents of para 9 are wrong and denied.')).toEqual(['para 9'])
+    })
 })

@@ -68,7 +68,7 @@ const ABOVE_PAPER_HI = /(?:(?:ऊपर|उपर्युक्त|पूर्
 // A reply names the paper it answers in its cause title ("WRIT PETITION NO. 5 OF 2030") before its own title, so a short
 // line that is a reply's title settles the kind first.
 // The whole line must be the title: "Counter affidavit filed in the earlier petition" in an index is not one.
-const TITLE_TAIL = '(?:\\s+(?:on\\s+behalf\\s+of|of\\s+the|by\\s+the|in\\s+reply\\s+to|to\\s+the)\\s.+)?\\s*[.:]?$'
+const TITLE_TAIL = '(?:\\s+(?:on\\s+behalf\\s+of|in\\s+reply\\s+to)\\s.+)?\\s*[.:]?$'
 const REPLY_TITLES: [RegExp, string][] = [
   [new RegExp(`^(?:(?:short|supplementary)\\s+)?counter[\\s-]+affidavit${TITLE_TAIL}`, 'i'), 'counter_affidavit'],
   [new RegExp(`^(?:supplementary\\s+)?rejoinder(?:\\s+affidavit)?${TITLE_TAIL}`, 'i'), 'rejoinder'],
@@ -79,10 +79,13 @@ const REPLY_TITLES: [RegExp, string][] = [
   [/^प्रत्युत्तर(?:\s+शपथ\s?-?पत्र)?$/u, 'rejoinder'],
   [/^(?:लिखित\s+कथन|जवाबदावा|जवाब\s?-?दावा)$/u, 'written_statement'],
 ]
+// Parts only a petition, plaint or appeal has: with one of them a reply's title in the opening lines is an index entry.
+const PETITION_PART = /^(?:index|grounds|synopsis|(?:synopsis\s+and\s+)?list\s+of\s+dates(?:\s+and\s+events)?|plaint|आधार|संक्षिप्त\s+विवरण|वाद\s?पत्र)\s*[.:]?$|\bpetition\s+under\s+(?:article|section)\b/iu
 const REPLY_KINDS = new Set(['counter_affidavit', 'rejoinder', 'written_statement', 'reply', 'replication'])
 const draftKindOf = (lines: ReadLine[]): string | null => {
   const heads = lines.slice(0, 40).map((line) => line.display.trim()).filter((text) => text.length <= 120 && !TYPED.test(text))
-  for (const text of heads) {
+  const petition = lines.some((line) => PETITION_PART.test(line.display.trim()))
+  for (const text of petition ? [] : heads) {
     for (const [title, kind] of REPLY_TITLES) if (title.test(text)) return kind
   }
   for (const line of lines) {
@@ -711,7 +714,7 @@ const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|here
 const REPLY_TO = /\b(?:reply|response|answer)\s+to\s+(?:the\s+(?:contents?|averments?|allegations?)\s+(?:of|in)\s+)?(?:the\s+)?$/iu
 const CONTENTS_OF = /\b(?:contents?|averments?|allegations?)\s+(?:(?:made|contained|set\s+out)\s+)?(?:of|in)\s+(?:the\s+)?$/iu
 const DENIED = /^\s*(?:is|are)\s+(?:\S+\s+){0,3}?(?:denied|admitted|disputed|wrong|false|incorrect)\b/iu
-const DENIED_HI = /^\s*(?:के|में)\s+(?:\S+\s+){0,2}?(?:कथन|कथनों|तथ्य|अभिकथन)\s+(?:\S+\s+){0,3}?(?:असत्य|अस्वीकार|स्वीकार|गलत|ग़लत|इनकार|इंकार)(?![\p{L}\p{M}])/u
+const DENIED_HI = /^\s*के\s+(?:\S+\s+){0,2}?(?:कथन|कथनों|तथ्य|अभिकथन)\s+(?:\S+\s+){0,3}?(?:असत्य|अस्वीकार|स्वीकार|गलत|ग़लत|इनकार|इंकार)(?![\p{L}\p{M}])/u
 const POINTS_HERE = /\b(?:hereinabove|hereinbefore|hereof|herein|supra|above|aforesaid|aforementioned|preceding|foregoing)\b|(?:पूर्व|उपरोक्त|उपर्युक्त|ऊपर)(?![\p{L}\p{M}])/iu
 const isAnswered = (safe: string, at: number, end: number, draftKind: string | null): boolean => {
   if (draftKind === null || !REPLY_KINDS.has(draftKind)) return false
