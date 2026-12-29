@@ -108,3 +108,59 @@ describe('the two applications build from their own definitions', () => {
     })
   }
 })
+
+const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'
+const allTexts = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks)
+  .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.runs.map((r) => r.text).join('')]))
+const underLines = (doc: CaseDocument): string[] => allTexts(doc).filter((t) => t.startsWith('UNDER '))
+
+// The provision each of the two applications is filed under: the impleadment suggests its provision in an editable
+// box, and the stay vacation starts empty and prints a provision line only when one is typed.
+describe('the provision line of the two applications', () => {
+  it('the impleadment suggests Order I with the rule number left blank, editable', () => {
+    const definition = def('other_party_application')
+    const question = definition.questions.find((q) => q.key === 'filed_under')
+    expect(question?.defaultAnswer).toBe(IMPLEADMENT_PROVISION)
+    // No answer saved: the suggested provision prints as a centred UNDER line and the gate passes.
+    const m = filled(definition, { interview: [], docAnswers: {} })
+    const doc = build({ m, document: 'other_party_application' })
+    expect(underLines(doc)).toEqual([`UNDER ${IMPLEADMENT_PROVISION}`])
+    const line = doc.sections.flatMap((s) => s.blocks).find((b) =>
+      b.kind === 'paragraph' && b.runs.map((r) => r.text).join('') === `UNDER ${IMPLEADMENT_PROVISION}`)
+    expect(line?.kind === 'paragraph' ? line.align : null).toBe('center')
+    expect(gate('other_party_application', m).blockedBy).not.toContain('filed_under_missing')
+    // Edited by the advocate: the typed provision prints instead of the suggestion.
+    const edited = 'Section 9 of the Invented Act'
+    const editedM = filled(definition, { interview: [], docAnswers: { filed_under: edited } })
+    expect(underLines(build({ m: editedM, document: 'other_party_application' }))).toEqual([`UNDER ${edited}`])
+    expect(gate('other_party_application', editedM).blockedBy).not.toContain('filed_under_missing')
+    // Cleared by the advocate: the suggestion is not put back and the gate asks for the provision.
+    const cleared = filled(definition, { interview: [], docAnswers: { filed_under: '' } })
+    expect(underLines(build({ m: cleared, document: 'other_party_application' }))).toEqual(['UNDER __________'])
+    expect(gate('other_party_application', cleared).blockedBy).toContain('filed_under_missing')
+  })
+
+  it('the stay vacation starts with no provision, prints no line and passes the gate; a typed one prints', () => {
+    const definition = def('interim_order_application')
+    expect(definition.questions.find((q) => q.key === 'filed_under')?.defaultAnswer).toBeUndefined()
+    const m = filled(definition, { interview: [], docAnswers: {} })
+    const doc = build({ m, document: 'interim_order_application' })
+    expect(underLines(doc)).toEqual([])
+    expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(false)
+    expect(gate('interim_order_application', m).blockedBy).not.toContain('filed_under_missing')
+    // A typed provision prints as a centred UNDER line.
+    const typed = 'Section 9 of the Invented Act'
+    for (const over of [
+      { docAnswers: { filed_under: typed } },
+      { interview: [{ key: 'filed_under' as const, answer: typed, notApplicable: false, answeredAt: NOW }] },
+    ]) {
+      const typedM = filled(definition, { ...over, ...(over.docAnswers === undefined ? { docAnswers: {} } : {}) })
+      const typedDoc = build({ m: typedM, document: 'interim_order_application' })
+      expect(underLines(typedDoc)).toEqual([`UNDER ${typed}`])
+      const found = typedDoc.sections.flatMap((s) => s.blocks).find((b) =>
+        b.kind === 'paragraph' && b.runs.map((r) => r.text).join('') === `UNDER ${typed}`)
+      expect(found?.kind === 'paragraph' ? found.align : null).toBe('center')
+      expect(gate('interim_order_application', typedM).blockedBy).not.toContain('filed_under_missing')
+    }
+  })
+})
