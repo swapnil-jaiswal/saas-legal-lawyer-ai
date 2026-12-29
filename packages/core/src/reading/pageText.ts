@@ -229,11 +229,6 @@ const LATIN = /[A-Za-z]/g
 
 const countOf = (text: string, re: RegExp): number => (text.match(re) ?? []).length
 
-/**
- * Old non Unicode Hindi fonts (Kruti Dev, Chanakya and the like) type Devanagari as Latin letters. The text then holds
- * ';', '{', '¼' and '½' inside words, capitals in the middle of a word and stray k and f. A page is flagged only when
- * that pattern is the rule and not the exception, so English with semicolons, citations and numbers stays read.
- */
 // English legal abbreviations and unit forms that old font Hindi must not read as capitals typed in a word. A closed
 // list: each entry is compared as a whole token after the edge punctuation is gone, and a listed token says nothing
 // either way (it is left out of the score and out of the count the score is divided by).
@@ -260,22 +255,30 @@ const stripEdges = (raw: string): string => {
 }
 const LISTED: ReadonlySet<string> = new Set([...ENGLISH_ABBREVIATIONS].map(stripEdges))
 
+/**
+ * Old non Unicode Hindi fonts (Kruti Dev, Chanakya and the like) type Devanagari as Latin letters. The text then holds
+ * ';', '{', '¼' and '½' inside words, capitals in the middle of a word and stray k and f. A page is flagged only when
+ * that pattern is the rule and not the exception, so English with semicolons, citations and numbers stays read.
+ */
 export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   if (typeof text !== 'string' || text === '') return false
   // Unicode Hindi is readable. A little of it beside a page of Latin letters (a stamp, a page number) says nothing
   // about the rest, so it counts only from one Devanagari sign to four Latin letters.
   if (countOf(text, DEVANAGARI) * 4 >= Math.max(1, countOf(text, LATIN))) return false
   const tokens: string[] = []
+  let words = 0
   for (const raw of text.split(/\s+/)) {
     if (raw === '') continue
     // English punctuation at the edges goes; ';' at the end of a word is an English semicolon, not a typed य
     const token = stripEdges(raw)
     if (!/[A-Za-z]/.test(token)) continue          // numbers, dates and dots say nothing either way
+    words += 1
     if (LISTED.has(token)) continue                 // a listed English abbreviation says nothing either way
     tokens.push(token)
   }
-  // Too few other tokens left to judge: as at cd074a75 for that small rest, false for none.
-  if (tokens.length < 5) return false
+  // A page of fewer than five words is too short to judge. The listed ones count here, so a short page in the old font
+  // stays recognised when most of it is citations; a page of nothing but listed ones is English.
+  if (words < 5 || tokens.length === 0) return false
   let score = 0
   for (const token of tokens) {
     const hasLower = /[a-z]/.test(token)

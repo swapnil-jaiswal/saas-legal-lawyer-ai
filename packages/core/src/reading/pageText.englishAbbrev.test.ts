@@ -85,3 +85,12 @@ describe('old font Hindi is still found', () => {
     for (const text of OLD_FONT_PAGES) expect(pageStatus(text)).toBe('unreadable')
   })
 })
+
+describe('a short page that is mostly citations', () => {
+  it('is judged by the few other words on it', () => {
+    expect(looksLikeLegacyHindi('Cr.P.C. I.P.C. PWs FIRs dqekj dsUnzh; ikyu')).toBe(true)
+    expect(looksLikeLegacyHindi('Cr.P.C. I.P.C. PWs FIRs under section')).toBe(false)
+    expect(looksLikeLegacyHindi('Cr.P.C. I.P.C. PWs FIRs SLP(C) DWs')).toBe(false)
+    expect(looksLikeLegacyHindi('dqekj dsUnzh; ikyu')).toBe(false)
+  })
+})
