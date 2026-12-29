@@ -386,6 +386,7 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   impugned_order_missing: 'annexures',
   appeal_particulars: 'case',
   cheque_demand_amount: 'questions',
+  required_date_missing: 'case',
 };
 
 /** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */
@@ -460,18 +461,19 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: stri
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
     : item.id === 'required_answer_missing' || isDate
-      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
+      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.flatMap((label) => {
+        const shown = shownLabel(lang, t, label);
+        return shown === label ? [label] : [label, shown];
+      }))
       : null;
   // A date field lives on the Court step of Brief, the answers of a document type on the Questions step.
   const pane = find === null ? null : globalThis.document.getElementById(isDate ? 'step-court' : 'step-questions');
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
-  if (repair.fold === undefined) {
-    // An answer or a date whose box cannot be found still opens its step.
-    if (fieldId === undefined && find !== null) onRepair(repair.target, isDate ? 'case' : 'questions');
-    else if (fieldId === undefined) onRepair(repair.target);
-    else onRepair(repair.target, isDate ? 'case' : undefined, fieldId);
-  } else onRepair(repair.target, repair.fold);
+  if (fieldId !== undefined) onRepair(repair.target, repair.fold, fieldId);
+  else if (find !== null) onRepair(repair.target, repair.fold ?? (isDate ? 'case' : 'questions'));
+  else if (repair.fold === undefined) onRepair(repair.target);
+  else onRepair(repair.target, repair.fold);
   if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
     if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
     field.focus();
