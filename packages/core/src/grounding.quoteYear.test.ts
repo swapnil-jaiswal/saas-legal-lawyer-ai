@@ -16,10 +16,10 @@ describe('an extracted date row takes its year from the same quote', () => {
     expect(r.chronology[0]).toMatchObject({ dateText: '3 March 2031', date: '2031-03-03' })
   })
 
-  it('rewrites a date whose year stands before the day and month in a clear order', () => {
+  it('leaves the year out when it stands before the day and month, not after them', () => {
     const r = run('In 2031, on 17 June the post was abolished', 'In 2031, on 17 June')
     expect(r.chronology).toHaveLength(1)
-    expect(r.chronology[0]).toMatchObject({ dateText: '17 June 2031', date: '2031-06-17' })
+    expect(r.chronology[0]).toMatchObject({ dateText: 'In 2031, on 17 June', date: null })
   })
 
   it('lends the one year a range in the quote gives', () => {

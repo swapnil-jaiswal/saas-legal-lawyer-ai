@@ -538,24 +538,32 @@ const writtenFullDate = (day: number, month: number, year: number, like: string)
 }
 
 const YEARS_STANDING_ALONE = /(?<![\d./-])(\d{4})(?![\d./-])/gu
-// A year is plausible between these, as cheque/rules.ts holds, and stands in a date context only when a word that
-// introduces a year comes right before it. 'and 5000 posts', 'and 2031 posts' and 'In 5000' state no year.
+// A year is plausible between these, as cheque/rules.ts holds.
 const FIRST_PLAUSIBLE_YEAR = 1900
 const LAST_PLAUSIBLE_YEAR = 2200
-const YEAR_INTRODUCING = new Set(['in', 'year', 'years', 'dated', 'date', 'since', 'during', 'by', 'from', 'to',
-  'till', 'until', 'before', 'after', 'of', 'on', 'around', 'early', 'late',
-  'वर्ष', 'साल', 'सन्', 'सन', 'ईस्वी', 'दिनांक', 'तारीख'])
-const introducesYear = (before: string): boolean => {
-  const word = /([\p{L}\p{M}.]+)\s*$/u.exec(before)?.[1]?.toLowerCase().replace(/\.$/, '') ?? ''
-  return YEAR_INTRODUCING.has(word)
+// A year belongs to a date only as it is written with it: right after the same day and month ('3 March 2031',
+// '3 March, 2031', '3 मार्च 2031'), or right after 'the year', 'वर्ष' or 'सन्'. A number that merely follows an
+// ordinary word ('to 2031 applicants', 'of 2031 rupees', 'by 2031 officers', 'and 2031 posts') is a count, not a
+// year of the date, and is never lent to it.
+const YEAR_MARKER_BEFORE = /(?:^|[^\p{L}\p{M}])(?:the\s+year|वर्ष|सन्)\s*$/iu
+const dayMonthBefore = (before: string, day: number, month: number): boolean => {
+  const names = [
+    ...Object.keys(MONTH_NUMBER).filter((name) => MONTH_NUMBER[name] === month),
+    ...Object.keys(HINDI_MONTH_NUMBER).filter((name) => HINDI_MONTH_NUMBER[name] === month),
+  ].sort((a, b) => b.length - a.length).join('|')
+  if (names === '') return false
+  return new RegExp(`(?<![\\p{L}\\p{N}])${day}(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(?:${names})\\.?\\s*,?\\s*$`, 'iu')
+    .test(before)
 }
-const yearsStatedIn = (text: string): number[] => {
+const yearsStatedIn = (text: string, day: number | null = null, month: number | null = null): number[] => {
   const years = new Set<number>()
   const plain = plainForReading(text)
   for (const match of plain.matchAll(YEARS_STANDING_ALONE)) {
     const year = Number(match[1])
     if (year < FIRST_PLAUSIBLE_YEAR || year > LAST_PLAUSIBLE_YEAR) continue
-    if (!introducesYear(plain.slice(0, match.index))) continue
+    const before = plain.slice(0, match.index)
+    const afterDayMonth = day !== null && month !== null && dayMonthBefore(before, day, month)
+    if (!afterDayMonth && !YEAR_MARKER_BEFORE.test(before)) continue
     years.add(year)
   }
   return [...years]
@@ -578,10 +586,10 @@ export const extractedDate = (dateText: string, quote: string): { dateText: stri
   }
   const quoteDates = datesInQuote(quote).filter((date) => date.day !== null && date.year !== null)
   const years = new Set<number>(quoteDates.map((date) => date.year as number))
-  const quoteYears = years.size > 0 ? years : new Set<number>(yearsStatedIn(quote))
+  const quoteYears = years.size > 0 ? years : new Set<number>(yearsStatedIn(quote, found.day, found.month))
   if (quoteYears.size !== 1) return { dateText, date: null }
   const year = [...quoteYears][0] as number
-  if (yearsStatedIn(dateText).some((one) => one !== year)) return { dateText, date: null }
+  if (yearsStatedIn(dateText, found.day, found.month).some((one) => one !== year)) return { dateText, date: null }
   const namesThatDay = quoteDates.some((date) => date.day === found.day && date.month === found.month)
     || statedDates(quote).some((entry) => entry.date !== null && entry.date.day === found.day && entry.date.month === found.month)
   if (!namesThatDay) return { dateText, date: null }

@@ -26,9 +26,9 @@ describe('a standalone number is the quote year only in a date context', () => {
     expect(r.chronology[0]).toMatchObject({ dateText: '5 January', date: null })
   })
 
-  it('still lends a plausible year the quote gives in a date context', () => {
+  it('does not lend a year that merely stands before the day and month', () => {
     const r = run('In 1999, on 17 June the post was abolished', 'In 1999, on 17 June')
-    expect(r.chronology[0]).toMatchObject({ dateText: '17 June 1999', date: '1999-06-17' })
+    expect(r.chronology[0]).toMatchObject({ dateText: 'In 1999, on 17 June', date: null })
   })
 
   it('still lends a plausible year written after a Hindi year word', () => {
