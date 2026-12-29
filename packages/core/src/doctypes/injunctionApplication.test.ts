@@ -64,7 +64,8 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
     deponent: 'Zorvan Quillfeather', place: 'Lucknow', date: '05-04-2031' },
   docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
-    suit_number: 'Original Suit No. 17 of 2031' },
+    suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+    act_restrained: 'Invented demolition of the boundary wall' },
   ...over,
 } as MatterBodyV1)
 
@@ -154,7 +155,8 @@ describe('the injunction application definition', () => {
   it('passes the gate and prints the provision without Section 151', () => {
     const alone = 'Order XXXIX Rules 1 and 2 of the Code of Civil Procedure, 1908'
     const m = matter({ docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
-      suit_number: 'Original Suit No. 17 of 2031', filed_under: alone } })
+      suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition of the boundary wall', filed_under: alone } })
     expect(filedUnderAnswer(m, def(ID))).toBe(alone)
     expect(gateItem(gateOf(m), 'filed_under_missing')?.status).toBe('pass')
     expect(texts(build(m))).toContain(`UNDER ${alone}`)
@@ -471,9 +473,10 @@ describe('the three necessary conditions and the court heading', () => {
     const court = 'In the Court of the Civil Judge (Senior Division), Lucknow'
     const suit = 'Original Suit No. 17 of 2031'
     for (const [answers, missing] of [
-      [{ court: '   ', suit_number: suit }, 'Court'],
-      [{ court, suit_number: '' }, 'Suit number and date of filing'],
-      [{ court: '', suit_number: '   ' }, ['Court', 'Suit number and date of filing']],
+      [{ court: '   ', suit_number: suit, subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' }, 'Court'],
+      [{ court, suit_number: '', subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' }, 'Suit number and date of filing'],
+      [{ court: '', suit_number: '   ', subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' },
+        ['Court', 'Suit number and date of filing']],
     ] as const) {
       const g = gateOf(matter({ docAnswers: answers }))
       expect(g.canExport).toBe(false)
@@ -547,9 +550,23 @@ describe('continuous numbering through all headings, and the verification refere
     expect(sectionLabels('application_affidavit')).toEqual(['1.'])
   })
 
-  it('asks the advocate for the reasons for not giving notice when an ex parte order is sought', () => {
+  it('blocks the download until the property or subject matter and the act restrained are stated', () => {
     const base = { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
       suit_number: 'Original Suit No. 17 of 2031' }
+    const g = gateOf(matter({ docAnswers: base }))
+    expect(g.canExport).toBe(false)
+    expect(gateItem(g, 'required_answer_missing')?.status).toBe('block')
+    expect(gateItem(g, 'required_answer_missing')?.detail).toEqual([
+      'What is the property or subject matter?', 'What act is to be restrained?'])
+    const answered = matter({ docAnswers: { ...base, subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition of the boundary wall' } })
+    expect(gateItem(gateOf(answered), 'required_answer_missing')?.status).toBe('pass')
+  })
+
+  it('asks the advocate for the reasons for not giving notice when an ex parte order is sought', () => {
+    const base = { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+      suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition of the boundary wall' }
     const label = 'Reasons for not giving notice before seeking an ex parte order'
     const missing = matter({ docAnswers: { ...base, ex_parte_ad_interim: true } })
     expect(gateItem(gateOf(missing), 'required_answer_missing')?.status).toBe('block')
@@ -583,7 +600,8 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
     ]
     for (const draft of drafts) {
       const m = matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
-        suit_number: 'Original Suit No. 17 of 2031', ex_parte_ad_interim: true },
+        suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+        act_restrained: 'Invented demolition', ex_parte_ad_interim: true },
       sections: fullSections({ urgency_and_ex_parte_relief: draft }) })
       const g = gateOf(m)
       expect(g.canExport).toBe(false)
@@ -612,12 +630,13 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
 
   it('blocks when court, suit number or a condition holds only invisible characters', () => {
     for (const bad of INVISIBLE) {
-      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031' } }))
+      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031',
+        subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forCourt.canExport).toBe(false)
       expect(gateItem(forCourt, 'required_answer_missing')?.status).toBe('block')
       expect(gateItem(forCourt, 'required_answer_missing')?.detail).toEqual(['Court'])
       const forSuit = gateOf(matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
-        suit_number: bad } }))
+        suit_number: bad, subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forSuit.canExport).toBe(false)
       expect(gateItem(forSuit, 'required_answer_missing')?.detail).toEqual(['Suit number and date of filing'])
     }
@@ -634,11 +653,12 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
 describe('boolean answers never satisfy a text question, and a heading prints only with content', () => {
   it('blocks a boolean answer to the required court and suit number questions', () => {
     for (const bad of [true, false]) {
-      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031' } }))
+      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031',
+        subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forCourt.canExport).toBe(false)
       expect(gateItem(forCourt, 'required_answer_missing')?.detail).toEqual(['Court'])
       const forSuit = gateOf(matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
-        suit_number: bad } }))
+        suit_number: bad, subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forSuit.canExport).toBe(false)
       expect(gateItem(forSuit, 'required_answer_missing')?.detail).toEqual(['Suit number and date of filing'])
     }

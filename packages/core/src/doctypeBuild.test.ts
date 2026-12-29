@@ -197,7 +197,8 @@ describe('the export gate of another document type', () => {
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
       return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues,
         docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
-          suit_number: 'Original Suit No. 17 of 2031' } }
+          suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+          act_restrained: 'Invented demolition of the boundary wall' } }
     }
     // A required question must be answered before the download, so a clean matter answers each one it asks.
     const answers = Object.fromEntries(definition.questions.filter((q) => q.required === true)

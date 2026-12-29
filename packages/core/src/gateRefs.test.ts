@@ -102,7 +102,8 @@ describe('headings of empty sections that do not print', () => {
     t.sectionTitles = { ...t.sectionTitles,
       urgency_and_ex_parte_relief: '{{ court }} URGENCY' } as CourtTemplateV1['sectionTitles']
     const m = baseMatter({ docTypeId: 'injunction_application',
-      docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2', court: 'Invented Court', suit_number: 'Invented Suit' },
+      docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2', court: 'Invented Court', suit_number: 'Invented Suit',
+        subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' },
       sections: {
         brief_facts: sec('brief_facts', [para('bf1', 'Invented brief facts.')]),
         prima_facie_case: sec('prima_facie_case', [para('pf1', 'Invented prima facie case.')]),
