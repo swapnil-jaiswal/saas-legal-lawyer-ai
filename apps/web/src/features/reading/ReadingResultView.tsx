@@ -144,6 +144,19 @@ const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
   return Math.max(0, limit - used)
 }
 
+// A reading result that has just arrived is brought into view once, with the focus on its heading, so the advocate
+// lands on the result after Confirm and send. A result already on the draft is never scrolled to again, and nothing
+// moves while an input, a textarea or an editable box has the focus (the advocate is typing somewhere).
+const NEW_RESULT_WINDOW_MS = 30_000
+const announced = new Set<string>()
+const typingNow = (): boolean => {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return false
+  if (active.isContentEditable) return true
+  if (active.closest('[contenteditable]:not([contenteditable="false"])') !== null) return true
+  return active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+}
+
 const pageStyle = { boxSizing: 'border-box' as const, maxWidth: '100%', minWidth: 0 }
 const sectionStyle = { ...pageStyle, marginBottom: 20 }
 const headingStyle = { fontSize: 16, margin: '0 0 6px' }
@@ -237,6 +250,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   moreSentOn = null }) => {
   const questionId = useId()
   const noteId = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const lang = useUiLang()
   const [question, setQuestion] = useState('')
   // The question that was taken last, until its answer is there.
@@ -250,6 +264,31 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
       setNote('')
     }
   }, [moreRequest])
+  // A result that has just arrived is shown once: its heading is scrolled into view and takes the focus. A result
+  // already on the draft, a re-render of one, and one that arrives while the advocate is typing leave the view and the
+  // focus where they are.
+  useEffect(() => {
+    const { id, createdAt, results } = record
+    if (results.length === 0 || announced.has(id)) return
+    const at = Date.parse(createdAt)
+    if (!Number.isFinite(at) || Date.now() - at > NEW_RESULT_WINDOW_MS) return
+    announced.add(id)
+    if (typingNow()) return
+    const heading = headingRef.current
+    if (heading === null) return
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' })
+    heading.focus()
+    // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
+    // of a pixel past the top edge, and its first line is cut by that fraction. It goes back down to the pixel above.
+    const top = typeof heading.getBoundingClientRect === 'function' ? heading.getBoundingClientRect().top : 0
+    if (top < 0 && top > -1) {
+      try {
+        window.scrollTo(0, Math.floor(window.scrollY + top))
+      } catch {
+        // A browser that will not scroll keeps the heading where scrollIntoView put it.
+      }
+    }
+  }, [record])
   // The one question that waits for the advocate's choice, and the text of the last one as it went out. Both belong
   // to this reading by its id, so a second reading of the same draft never shows them.
   const flow = useSyncExternalStore(askFlow.subscribe, askFlow.get)
@@ -329,7 +368,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   return (
     <div className="reading-result" style={pageStyle}>
       <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${questionId}-heading`}>
-        <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`}>
+        <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`} ref={headingRef} tabIndex={-1}>
           <Icon name="file-text" size={18} />
           {t('reading_result.heading')}
         </h2>
