@@ -1,5 +1,6 @@
-// One page in the list: its name, its picture, the buttons that move it and the straighten and cut panel.
-import { useId } from 'react';
+// One page in the list: its name, its pictures, the buttons that move it and the straighten and cut panel. A press on a
+// picture opens it large; Esc closes it and the focus comes back to the picture that was pressed.
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
 import type { PageEdits, ScanColour, ScanPage } from '@arzi/core/scans/contract';
 import type { T } from '../../contractNext';
@@ -17,6 +18,8 @@ export interface ScanPageCardProps {
   pictures: ColourPictures;
   /** The colour the advocate chose for this page; grey unless they chose black and white. */
   colour: ScanColour;
+  /** True only once both pictures are drawn: until then the colour choices are off and say why. */
+  colourReady: boolean;
   trimOpen: boolean;
   disabled: boolean;
   onColour(colour: ScanColour): void;
@@ -60,16 +63,52 @@ const Slider: FC<SliderProps> = ({ label, min, max, step, value, disabled, onCha
 };
 
 export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
-  const { t, page, edits, n, first, last, pictures, colour, trimOpen, disabled } = props;
+  const { t, page, edits, n, first, last, pictures, colour, colourReady, trimOpen, disabled } = props;
   const trimId = useId();
   const colourId = useId();
+  const waitId = useId();
+  const [large, setLarge] = useState<ScanColour | null>(null);
+  const largeClose = useRef<HTMLButtonElement>(null);
+  const triggers = useRef<Partial<Record<ScanColour, HTMLButtonElement | null>>>({});
   const word = (action: string): string => t(`scans.${action}`);
-  const shown = (view: PictureView, alt: string) => (view.status === 'ready'
-    ? <img className="scans__img" src={view.address} alt={alt} />
+
+  useEffect(() => {
+    if (large === null) return;
+    largeClose.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        const back = large;
+        setLarge(null);
+        triggers.current[back]?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [large]);
+
+  const closeLarge = () => {
+    const back = large;
+    setLarge(null);
+    if (back !== null) triggers.current[back]?.focus();
+  };
+
+  const shown = (view: PictureView, alt: string, one: ScanColour) => (view.status === 'ready'
+    ? (
+      <button
+        type="button"
+        className="scans__zoom"
+        ref={(node) => { triggers.current[one] = node; }}
+        aria-label={t('scans.enlarge', { n, colour: t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') })}
+        onClick={() => { setLarge(one); }}
+      >
+        <img className="scans__img" src={view.address} alt={alt} />
+      </button>
+    )
     : <p className="scans__wait">{view.status === 'failed' ? t('scans.picture_failed') : t('scans.picture_wait')}</p>);
   const compare = (['grey', 'black_white'] as const).map((one) => (
     <figure key={one} className="scans__compare-item">
-      <div className="scans__picture">{shown(pictures[one], t(one === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n }))}</div>
+      <div className="scans__picture">{shown(pictures[one], t(one === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n }), one)}</div>
       <figcaption className="scans__compare-label">{t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw')}</figcaption>
     </figure>
   ));
@@ -105,19 +144,25 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
         {t('scans.page_from', { name: page.fileName, n: page.pageNumber, total: page.pagesInFile })}
       </p>
       <div className="scans__compare">{compare}</div>
-      <div className="scans__colour" role="group" aria-labelledby={`${colourId}-label`} aria-describedby={`${colourId}-help`}>
+      <div
+        className="scans__colour"
+        role="group"
+        aria-labelledby={`${colourId}-label`}
+        aria-describedby={colourReady ? `${colourId}-help` : `${colourId}-help ${waitId}`}
+      >
         <span id={`${colourId}-label`} className="scans__label">{t('scans.colour_page', { n })}</span>
         <div className="scans__colour-choices">
           <label className="scans__choice">
-            <input type="radio" name={`${colourId}-colour`} value="grey" disabled={disabled} checked={colour === 'grey'} onChange={() => { props.onColour('grey'); }} />
+            <input type="radio" name={`${colourId}-colour`} value="grey" disabled={disabled || !colourReady} checked={colour === 'grey'} onChange={() => { props.onColour('grey'); }} />
             <span>{t('scans.colour_grey')}</span>
           </label>
           <label className="scans__choice">
-            <input type="radio" name={`${colourId}-colour`} value="black_white" disabled={disabled} checked={colour === 'black_white'} onChange={() => { props.onColour('black_white'); }} />
+            <input type="radio" name={`${colourId}-colour`} value="black_white" disabled={disabled || !colourReady} checked={colour === 'black_white'} onChange={() => { props.onColour('black_white'); }} />
             <span>{t('scans.colour_bw')}</span>
           </label>
         </div>
         <p id={`${colourId}-help`} className="scans__help">{t('scans.colour_compare')}</p>
+        {!colourReady && <p id={waitId} className="scans__help">{t('scans.colour_wait')}</p>}
       </div>
       <div className="scans__buttons">
         {button('turn_left', false, () => { props.onTurn(270); })}
@@ -153,6 +198,18 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
           <button type="button" className="scans__btn" disabled={disabled} onClick={props.onReset}>
             {t('scans.trim_reset')}
           </button>
+        </div>
+      )}
+      {large !== null && pictures[large].status === 'ready' && (
+        <div className="scans__overlay" role="dialog" aria-modal="true" aria-label={t('scans.enlarge', { n, colour: t(large === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') })}>
+          <div className="scans__large">
+            <img
+              className="scans__large-img"
+              src={(pictures[large] as { status: 'ready'; address: string }).address}
+              alt={t(large === 'grey' ? 'scans.picture_grey_alt' : 'scans.picture_bw_alt', { n })}
+            />
+            <button type="button" ref={largeClose} className="scans__btn" onClick={closeLarge}>{t('scans.close')}</button>
+          </div>
         </div>
       )}
     </li>

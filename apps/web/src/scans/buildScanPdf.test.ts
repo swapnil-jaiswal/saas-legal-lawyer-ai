@@ -216,6 +216,13 @@ describe('after the join of the fixes', () => {
     expect(result).toEqual({ ok: false, reason: 'cancelled' });
   });
 
+  it('marks in the facts the pages whose grey picture the size limit made lower in quality', async () => {
+    const pages = Array.from({ length: 20 }, () => chosen())
+    const lowered = await made(pages, { colour: 'grey', sizeLimitMb: 1.5 })
+    expect(lowered.facts.pages.every((one) => one.loweredQuality === true)).toBe(true)
+    const fits = await made([chosen()], { colour: 'grey', sizeLimitMb: 20 })
+    expect(fits.facts.pages.some((one) => one.loweredQuality === true)).toBe(false)
+  })
   it('stops when Stop is pressed during the last page of a lower quality pass, and reports that pass', async () => {
     const places: number[] = []
     let presses = 0

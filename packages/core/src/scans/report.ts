@@ -28,7 +28,10 @@ const sizeLine = ({ bytes, pages, options }: ScanPdfFacts): ReportLine => {
   // Met is judged on the bytes, before any rounding.
   if (bytes > limit * MB) {
     const anyGrey = pages.some((page) => (page.colour ?? options.colour) === 'grey')
-    return { key: anyGrey ? 'scans.report.size_over' : 'scans.report.size_over_bw', params: { size: String(size), limit: String(limit) }, met: false }
+    const lowered = pages.some((page) => page.loweredQuality === true)
+    // When quality was already lowered to try to fit, the advice for black and white carries the warning that it can lose ink.
+    const key = anyGrey ? (lowered ? 'scans.report.size_over_lowered' : 'scans.report.size_over') : 'scans.report.size_over_bw'
+    return { key, params: { size: String(size), limit: String(limit) }, met: false }
   }
   // Rounding up must not show a number above the limit, so a file just under 18.05 MB shows 18.05.
   return { key: 'scans.report.size_under', params: { size: String(Math.min(size, limit)), limit: String(limit) }, met: true }
@@ -42,6 +45,11 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const low = judged.filter((one) => one.page.dpi !== null && one.page.dpi < LOW_DPI).map((one) => one.number)
   const unknown = judged.filter((one) => one.page.dpi === null).map((one) => one.number)
   const lines: ReportLine[] = [sizeLine(facts)]
+  // Pages whose grey picture was saved at a lower quality to fit the limit are named, so the advocate can look at them.
+  const lowered = numbered.filter((one) => one.page.loweredQuality === true).map((one) => one.number)
+  if (lowered.length > 0) {
+    lines.push({ key: lowered.length === 1 ? 'scans.report.quality_page' : 'scans.report.quality_pages', params: { pages: pageRuns(lowered) }, met: false })
+  }
 
   if (low.length > 0) lines.push({ key: low.length === 1 ? 'scans.report.low_page' : 'scans.report.low_pages', params: { pages: pageRuns(low) }, met: false })
   else if (judged.length > 0 && unknown.length === 0) lines.push({ key: 'scans.report.dpi_ok', params: {}, met: true })

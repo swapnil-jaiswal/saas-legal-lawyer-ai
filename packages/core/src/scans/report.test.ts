@@ -120,6 +120,26 @@ describe('the colour of the pages', () => {
   })
 })
 
+describe('a file pressed lower to fit the limit', () => {
+  it('names the pages saved at lower quality, one or several', () => {
+    const one = line(facts([page(300), page(300, false, { loweredQuality: true })], { sizeLimitMb: 20 }), 'scans.report.quality_page')
+    expect(one).toEqual({ key: 'scans.report.quality_page', params: { pages: '2' }, met: false })
+    expect(line(facts([page(300, false, { loweredQuality: true }), page(300, false, { loweredQuality: true })]), 'scans.report.quality_pages')?.params).toEqual({ pages: '1-2' })
+    expect(scanReport(facts([page(300)])).some((one0) => one0.key.includes('quality'))).toBe(false)
+  })
+  it('over the limit still, the advice for black and white carries its warning, and has English and Hindi words', () => {
+    const over = facts([page(300, false, { loweredQuality: true, colour: 'grey' })], { sizeLimitMb: 5 })
+    const saidOver = line(over, 'scans.report.size_over_lowered')
+    expect(saidOver?.met).toBe(false)
+    for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, saidOver!.key, saidOver!.params)
+      expect(words).not.toContain(saidOver!.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+    expect(translate('en', saidOver!.key, saidOver!.params)).toMatch(/black and white can lose/i)
+  })
+})
+
 describe('the file name', () => {
   it('comes from the name of the draft', () => {
     expect(scanFileName('Invented Writ: Asha / State')).toBe('invented-writ-asha-state-scans.pdf')

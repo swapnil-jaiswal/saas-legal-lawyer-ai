@@ -36,6 +36,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const headingId = useId();
   const inputId = useId();
   const askId = useId();
+  const allWaitId = useId();
   const rootRef = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const limitInput = useRef<HTMLInputElement>(null);
@@ -62,8 +63,9 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const [paper, setPaper] = useState<ScanPaper>(DEFAULT_OPTIONS.paper);
   const [limit, setLimit] = useState('');
   const [limitBad, setLimitBad] = useState(false);
-  // The colours each page had before "All pages black and white" was pressed, so it can be undone.
-  const [colourUndo, setColourUndo] = useState<Record<string, ScanColour> | null>(null);
+  // The colours each page had before "All pages black and white" was pressed, the pages the advocate touched since,
+  // so that Undo changes only the pages whose colour All changed and nobody chose again.
+  const [colourUndo, setColourUndo] = useState<{ before: Record<string, ScanColour>; touched: Record<string, true> } | null>(null);
   const views = usePagePictures(store.entries, BOTH, picture);
 
   useEffect(() => {
@@ -263,19 +265,39 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   };
 
   const changeColour = (id: string, next: ScanColour) => {
+    const n = storeRef.current.entries.findIndex((e) => e.page.id === id) + 1;
+    const taken = outcomeRef.current?.kind === 'ready';
     apply((s) => ({ ...s, entries: s.entries.map((e) => (e.page.id === id ? { ...e, colour: next } : e)) }));
+    setColourUndo((undo) => (undo === null || undo.touched[id] ? undo : { ...undo, touched: { ...undo.touched, [id]: true } }));
+    const said = t('scans.colour_changed', { n, colour: t(next === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') });
+    if (taken) say(`${said} ${t('scans.changed')}`);
+    else say(said);
   };
   const allBlackWhite = () => {
     const before: Record<string, ScanColour> = {};
     for (const e of storeRef.current.entries) before[e.page.id] = e.colour;
-    setColourUndo(before);
+    setColourUndo({ before, touched: {} });
+    const taken = outcomeRef.current?.kind === 'ready';
     apply((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, colour: 'black_white' as const })) }));
+    say(taken ? `${t('scans.all_bw_done')} ${t('scans.changed')}` : t('scans.all_bw_done'));
   };
   const undoColours = () => {
-    const before = colourUndo;
-    if (before === null) return;
+    const undo = colourUndo;
+    if (undo === null) return;
     setColourUndo(null);
-    apply((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, colour: before[e.page.id] ?? e.colour })) }));
+    // Only pages whose choice All made and nobody touched since; a page taken out meanwhile is restored too.
+    const restore = (e: Entry): Entry => {
+      const was = undo.before[e.page.id];
+      if (was === undefined || undo.touched[e.page.id] || e.colour !== 'black_white') return e;
+      return { ...e, colour: was };
+    };
+    const taken = outcomeRef.current?.kind === 'ready';
+    apply((s) => ({
+      ...s,
+      entries: s.entries.map(restore),
+      removed: s.removed === null ? null : { ...s.removed, entry: restore(s.removed.entry) },
+    }));
+    say(taken ? `${t('scans.undo_done')} ${t('scans.changed')}` : t('scans.undo_done'));
   };
   const changePaper = (next: ScanPaper) => {
     setPaper(next);
@@ -371,6 +393,9 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const { entries } = store;
   const hasPages = entries.length > 0;
   const ready = outcome?.kind === 'ready' ? outcome : null;
+  // A page's colour may be chosen only once both its pictures are drawn; All waits for every page.
+  const drawn = (id: string): boolean => views[id]?.grey.status === 'ready' && views[id]?.black_white.status === 'ready';
+  const allDrawn = hasPages && entries.every((e) => drawn(e.page.id));
 
   return (
     <section className="scans" ref={rootRef} aria-labelledby={headingId}>
@@ -416,6 +441,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
                   last={i === entries.length - 1}
                   pictures={views[id] ?? WAITING}
                   colour={entry.colour}
+                  colourReady={drawn(id)}
                   trimOpen={trimOpen === id}
                   disabled={busy}
                   onColour={(next) => { changeColour(id, next); }}
@@ -431,10 +457,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
           </ol>
           <div className="scans__all-colour">
             {colourUndo === null ? (
-              <button type="button" className="scans__btn" disabled={busy} onClick={allBlackWhite}>{t('scans.all_bw')}</button>
+              <button type="button" className="scans__btn" disabled={busy || !allDrawn} aria-describedby={!allDrawn ? allWaitId : undefined} onClick={allBlackWhite}>{t('scans.all_bw')}</button>
             ) : (
               <button type="button" className="scans__btn" disabled={busy} onClick={undoColours}>{t('scans.undo')}</button>
             )}
+            {colourUndo === null && !allDrawn && <p id={allWaitId} className="scans__help">{t('scans.all_colour_wait')}</p>}
           </div>
         </>
       )}

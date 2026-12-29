@@ -85,6 +85,8 @@ export interface PageFacts {
   undrawnField?: boolean
   /** The colour this page was saved in. */
   colour?: ScanColour
+  /** True when the size limit made this page's grey picture lower in quality. */
+  loweredQuality?: boolean
 }
 
 export interface ScanPdfFacts { bytes: number; pages: readonly PageFacts[]; options: ScanOptions }

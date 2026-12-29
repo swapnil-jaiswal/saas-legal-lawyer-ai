@@ -49,6 +49,18 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.undo': { en: 'Undo', hi: 'वापस लें' },
   // translator: check
+  'scans.colour_wait': { en: 'Wait until both pictures of the page are drawn, then choose.', hi: 'पृष्ठ के दोनों चित्र बन जाने तक रुकें, फिर चुनें।' },
+  // translator: check
+  'scans.all_colour_wait': { en: 'Wait until both pictures of every page are drawn, then choose for all.', hi: 'हर पृष्ठ के दोनों चित्र बन जाने तक रुकें, फिर सभी के लिए चुनें।' },
+  // translator: check
+  'scans.colour_changed': { en: 'Page {n} is now {colour}.', hi: 'पृष्ठ {n} अब {colour} है।' },
+  // translator: check
+  'scans.all_bw_done': { en: 'Every page is now black and white.', hi: 'अब हर पृष्ठ काला और सफ़ेद है।' },
+  // translator: check
+  'scans.undo_done': { en: 'Undo done: the colours you chose before are back.', hi: 'वापस लिया गया: पहले चुने हुए रंग फिर से हैं।' },
+  // translator: check
+  'scans.enlarge': { en: 'See page {n} larger ({colour})', hi: 'पृष्ठ {n} बड़ा देखें ({colour})' },
+  // translator: check
   'scans.picture_wait': { en: 'Drawing the page', hi: 'पृष्ठ बनाया जा रहा है' },
   // translator: check
   'scans.picture_failed': { en: 'This page could not be shown.', hi: 'यह पृष्ठ दिखाया नहीं जा सका।' },
@@ -146,6 +158,12 @@ export const scansWords: UiCatalogue = {
   'scans.report.size_over': { en: '{size} MB, over your {limit} MB limit. Choose black and white or make two PDFs with fewer pages in each.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। काला और सफ़ेद चुनें या कम पृष्ठों वाली दो पीडीएफ बनाएँ।' },
   // translator: check
   'scans.report.size_over_bw': { en: '{size} MB, over your {limit} MB limit. Make two PDFs with fewer pages in each.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। कम पृष्ठों वाली दो पीडीएफ बनाएँ।' },
+  // translator: check
+  'scans.report.size_over_lowered': { en: '{size} MB, over your {limit} MB limit. To try to fit, the pictures were already saved at lower quality. Choose black and white or make two PDFs with fewer pages in each. Black and white can lose pencil, stamps and light ink, so compare each page first.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। सीमा में लाने के लिए चित्र पहले ही कम गुणवत्ता में सहेजे जा चुके हैं। काला और सफ़ेद चुनें या कम पृष्ठों वाली दो पीडीएफ बनाएँ। काले और सफ़ेद में पेंसिल, मुहर और हल्की स्याही छूट सकती है, इसलिए पहले हर पृष्ठ की तुलना करें।' },
+  // translator: check
+  'scans.report.quality_page': { en: 'To fit your size limit, the picture of page {pages} was saved at lower quality. Look at it in the PDF before filing.', hi: 'आकार की सीमा में लाने के लिए पृष्ठ {pages} का चित्र कम गुणवत्ता में सहेजा गया। दाख़िल करने से पहले उसे पीडीएफ में देख लें।' },
+  // translator: check
+  'scans.report.quality_pages': { en: 'To fit your size limit, the pictures of pages {pages} were saved at lower quality. Look at them in the PDF before filing.', hi: 'आकार की सीमा में लाने के लिए पृष्ठों {pages} के चित्र कम गुणवत्ता में सहेजे गए। दाख़िल करने से पहले उन्हें पीडीएफ में देख लें।' },
   // translator: check
   'scans.report.size_no_limit': { en: '{size} MB. You gave no size limit, so this was not checked.', hi: '{size} एमबी। आपने आकार की सीमा नहीं दी, इसलिए इसकी जाँच नहीं हुई।' },
   // translator: check

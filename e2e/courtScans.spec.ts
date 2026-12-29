@@ -202,7 +202,7 @@ const addFiles = async (page: Page, say = en, waitForPictures = true): Promise<v
     { name: 'scanned-bundle.pdf', mimeType: 'application/pdf', buffer: await bundle() },
   ]);
   await expect(page.getByTestId('scan-page')).toHaveCount(5);
-  if (waitForPictures) await expect(panelOf(page).getByRole('img')).toHaveCount(5);
+  if (waitForPictures) await expect(panelOf(page).getByRole('img')).toHaveCount(10);
 };
 const download = async (page: Page): Promise<Uint8Array> => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: en('scans.download') }).click()]);
@@ -222,6 +222,9 @@ test.describe('prepare scans for filing', () => {
     const asked: string[] = [];
     page.on('request', (one) => { if (!/^(data|blob):/.test(one.url())) asked.push(`${one.method()} ${new URL(one.url()).pathname}`); });
     await addFiles(page);
+    // Grey is every page's default. The clean scans are chosen black and white; the photo stays grey.
+    await page.getByRole('button', { name: en('scans.all_bw') }).click();
+    await page.getByTestId('scan-page').first().getByLabel(en('scans.colour_grey')).check();
     await check(page, 1280, 'the pages', 'laptop-2-pages');
     await page.getByLabel(en('scans.limit')).fill('20');
     await page.getByRole('button', { name: en('scans.make') }).click();
@@ -232,9 +235,8 @@ test.describe('prepare scans for filing', () => {
     const made = await pagesOf(await download(page));
     expect(made).toHaveLength(5);
     expect([made[0]!.width, made[0]!.height]).toEqual([2550, 4200]);
-    // The photo has a shadow, so it stays grey and the report names it. The clean scans are black and white.
+    // The photo was chosen grey and the clean scans black and white.
     expect(made.map((one) => one.grey)).toEqual([true, false, false, false, false]);
-    await expect(page.getByText(en('scans.report.photo_page', { pages: '1' }))).toBeVisible();
     await expect(page.getByText(en('scans.report.colour_mixed'))).toBeVisible();
     // A small scan is not blown up.
     for (const [at, what] of [[1, 'JPEG 2000'], [2, 'fax G4'], [3, 'JBIG2']] as const) {
@@ -259,8 +261,9 @@ test.describe('prepare scans for filing', () => {
     await press('trim', 3);
     await page.getByLabel(en('scans.cut_top')).fill('40');
     await page.getByLabel(en('scans.tilt')).fill('3');
-    await expect(panelOf(page).getByRole('img')).toHaveCount(3);
+    await expect(panelOf(page).getByRole('img')).toHaveCount(6);
     await check(page, 1280, 'straighten and cut', 'laptop-4-cut');
+    await page.getByRole('button', { name: en('scans.all_bw') }).click();
     await page.getByRole('button', { name: en('scans.make') }).click();
     const made = await pagesOf(await download(page));
     expect(made.map((one) => [one.width, one.height])).toEqual([[2550, 4200], [700, 425], [425, 420]]);
@@ -273,9 +276,8 @@ test.describe('prepare scans for filing', () => {
   test('a grey PDF keeps to the size limit', async ({ page }) => {
     await setUp(page, 1280, 800);
     await openTool(page);
-    // Make is pressed while the small pictures are still being drawn.
+    // Make is pressed while the small pictures are still being drawn; every page is grey by default.
     await addFiles(page, en, false);
-    await page.getByLabel(en('scans.colour_grey')).check();
     await page.getByRole('button', { name: en('scans.make') }).click();
     const open = await download(page);
     await page.getByLabel(en('scans.limit')).fill('1');
