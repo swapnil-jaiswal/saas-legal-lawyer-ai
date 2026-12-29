@@ -171,7 +171,7 @@ import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
 import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
-import { STOP_WAITING_AFTER_MS, useDrafting } from './useDrafting';
+import { LOOKUP_WAIT_MS, STOP_WAITING_AFTER_MS, useDrafting } from './useDrafting';
 import { messageIn } from '@arzi/core/messages';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
@@ -1047,10 +1047,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       retryable: true };
   }, []);
 
-  // A lookup or a citation check whose answer never comes is given up after the same wait as a section: only that
+  // A citation check whose answer never comes is given up after the same wait as a section, a lookup sooner: only that
   // request is aborted, what arrives later is dropped, and the screen says the service took too long. Nothing is sent
   // again by itself.
-  const within = useCallback(async <T,>(send: (own: typeof fetch) => Promise<CallResult<T>>): Promise<CallResult<T>> => {
+  const within = useCallback(async <T,>(send: (own: typeof fetch) => Promise<CallResult<T>>,
+    waitMs: number): Promise<CallResult<T>> => {
     const own = new AbortController();
     const close = (): void => { own.abort(); };
     signal.addEventListener('abort', close);
@@ -1061,7 +1062,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         own.abort();
         resolve({ ok: false, status: 0, code: 'upstream_timeout', retryable: true,
           message: messageIn(langRef.current, 'upstream_timeout') });
-      }, STOP_WAITING_AFTER_MS);
+      }, waitMs);
     });
     try {
       return await Promise.race([send((input, init) => fetchImpl(input, { ...init, signal: own.signal })), late]);
@@ -1075,7 +1076,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const inner = (own: typeof fetch) =>
       createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: own });
     return { call: (body: Parameters<ModelClient['call']>[0]) =>
-      ifCurrent(body, () => within((own) => inner(own).call(body))) };
+      ifCurrent(body, () => within((own) => inner(own).call(body), STOP_WAITING_AFTER_MS)) };
   }, [relayBaseUrl, within, binding, ifCurrent]);
 
   // The drafting calls have an abort of their own, so "Stop waiting" stops that request and no other. The signal is
@@ -1102,10 +1103,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return result;
     });
     return {
-      search: (body: Parameters<Ik['search']>[0]) => ifCurrent(body, () => within((own) => inner(own).search(body))),
-      meta: (body: Parameters<Ik['meta']>[0]) => wrap(() => within((own) => inner(own).meta(body))),
-      doc: (body: Parameters<Ik['doc']>[0]) => wrap(() => within((own) => inner(own).doc(body))),
-      fragment: (body: Parameters<Ik['fragment']>[0]) => ifCurrent(body, () => within((own) => inner(own).fragment(body))),
+      search: (body: Parameters<Ik['search']>[0]) => ifCurrent(body, () => within((own) => inner(own).search(body), LOOKUP_WAIT_MS)),
+      meta: (body: Parameters<Ik['meta']>[0]) => wrap(() => within((own) => inner(own).meta(body), LOOKUP_WAIT_MS)),
+      doc: (body: Parameters<Ik['doc']>[0]) => wrap(() => within((own) => inner(own).doc(body), LOOKUP_WAIT_MS)),
+      fragment: (body: Parameters<Ik['fragment']>[0]) => ifCurrent(body, () => within((own) => inner(own).fragment(body), LOOKUP_WAIT_MS)),
     };
   }, [relayBaseUrl, within, binding, ifCurrent]);
 

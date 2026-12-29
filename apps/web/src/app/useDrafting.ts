@@ -378,9 +378,13 @@ export interface Drafting {
 }
 
 // "Stop waiting" is offered only this long after a section request or an extraction goes out. The relay gives up on the
-// model after its timeoutMs, 120 seconds in wrangler.toml, so a slow good answer is still on its way until then; the
-// rest is room for the upload, the relay's own steps and the download.
-export const STOP_WAITING_AFTER_MS = 150_000;
+// model after its timeoutMs. That is a setting of the deployment and may be just under five minutes, longer than the
+// sample in wrangler.toml, so a slow good answer is still on its way until then; the rest is room for the upload, the
+// relay's own steps and the download.
+export const STOP_WAITING_AFTER_MS = 310_000;
+// A judgment search or lookup has no "Stop waiting": it is given up by itself, and sooner, since the relay's own limit
+// for one is about half a minute.
+export const LOOKUP_WAIT_MS = 75_000;
 
 /**
  * The marked passages a request leaves out of itself, as a reason and a count for each: nothing the model was not
