@@ -48,7 +48,7 @@ const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVis
 const amountNumber = (raw: unknown): number | null => {
   if (typeof raw !== 'string') return null
   const cleaned = raw.trim().replace(/^(?:rs\.?|inr)\s*/i, '').replace(/^₹\s*/, '')
-  const match = /^([0-9][0-9,\s]*(?:\.[0-9]+)?)\s*\/?(?![0-9])/.exec(cleaned)
+  const match = /^([0-9]+(?:\s*,\s*[0-9]+)*(?:\.[0-9]+)?)\s*\/?(?![0-9,])/.exec(cleaned)
   if (match === null) return null
   const digits = match[1]
   if (digits === undefined) return null
@@ -63,8 +63,9 @@ const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 
   const demandAmount = amountNumber(demandRaw)
   if (chequeAmount !== null && demandAmount !== null) return chequeAmount !== demandAmount ? 'block' : 'pass'
   const typed = (raw: unknown): boolean => typeof raw === 'string' && raw.trim() !== ''
-  // One figure read and the other typed in words: the two cannot be compared, so warn rather than pass silently.
-  return (chequeAmount !== null && typed(demandRaw)) || (demandAmount !== null && typed(chequeRaw)) ? 'warn' : 'pass'
+  // When at least one typed amount could not be read as a figure, the two cannot be compared or do not both parse:
+  // warn rather than pass silently whenever both questions were answered.
+  return typed(chequeRaw) && typed(demandRaw) ? 'warn' : 'pass'
 };
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in

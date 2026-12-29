@@ -17,9 +17,10 @@ export interface ChequeDateSettings {
   withoutInformationDate: 'return_memo' | 'ask'
 }
 
-// Unclaimed notice: the 15 days start on the day it came back (notice_return_date). Refused notice: both counts
-// start on the refusal for their 15 days; the earliest day to file is still waited out from the day it came back
-// (notice_return_date), and the last day comes from the cause of action on the refusal view (notice_refusal_date).
+// Unclaimed notice: the 15 days start on the day it came back (notice_return_date). Refused notice: the earliest day
+// to file is waited out from the day it came back (notice_return_date), and the last day comes from the cause of
+// action on the refusal view (notice_refusal_date): leave out the refusal day, 15 days, cause the next day, then
+// the earlier of 30 days and one calendar month.
 export const CHEQUE_DATE_SETTINGS: ChequeDateSettings = {
   countInformationDay: false,
   noticeMustBe: 'sent',
@@ -30,7 +31,8 @@ export const CHEQUE_DATE_SETTINGS: ChequeDateSettings = {
 /**
  * The periods. Present: proviso (a) to s.138 with the RBI circular of 4 November 2011. Notice: proviso (b).
  * A cheque dated before NEW_VALIDITY_FROM keeps the six months of proviso (a) itself (presentMonthsBefore).
- * Pay: proviso (c). Complaint: s.142(1)(b), one month from the day the cause of action arises.
+ * Pay: proviso (c). Complaint: s.142(1)(b), the earlier of 30 days and one calendar month from the day the cause
+ * of action arises.
  */
 export const NEW_VALIDITY_FROM: IsoDate = '2012-04-01'
 // The complaint last day is the earlier of 30 days and one calendar month from the cause of action. No day is added
