@@ -35,4 +35,15 @@ describe('the fact suggestion cache', () => {
     }
     clearFactDetailCache();
   });
+
+  it('keeps every fact of a draft with more than 64, so none is read again, and gives the same answer', () => {
+    clearFactDetailCache();
+    const facts = Array.from({ length: 200 }, (_, i) => fact(`f${i}`, `Shri Zorvan Quill${i} lives in village Exampur ${i}.`));
+    const input = { facts, draft: 'The petitioner lives nearby.' };
+    const first = detailGaps(input);
+    expect(factDetailCacheSize()).toBe(200);
+    expect(detailGaps(input)).toEqual(first);
+    expect(factDetailCacheSize()).toBe(200);
+    clearFactDetailCache();
+  });
 });

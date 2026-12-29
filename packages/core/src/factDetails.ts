@@ -264,7 +264,8 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
 
 // The masker's readers scan a whole text each time they run. The same confirmed fact is read again on every key typed
 // in the notes, though its text did not change, so the suggestions for one text are kept; a text is never rewritten,
-// so a text string is its own key. Bounded, so a long sitting cannot hold every draft ever typed.
+// so a text string is its own key. Bounded, so a long sitting cannot hold every draft ever typed. The bound follows
+// the size of the draft being read: a bound below its number of facts would forget every one before it is met again.
 const suggestionCache = new Map<string, { places: string[]; names: string[] }>()
 /** Forgets every kept text and its suggestions: on sign-out and when another draft opens, so no fact outlives it. */
 export const clearFactDetailCache = (): void => {
@@ -272,17 +273,17 @@ export const clearFactDetailCache = (): void => {
 }
 /** How many texts are kept now; for tests only. */
 export const factDetailCacheSize = (): number => suggestionCache.size
-const suggestionsOf = (text: string): { places: string[]; names: string[] } => {
+const suggestionsOf = (text: string, room: number): { places: string[]; names: string[] } => {
   const cached = suggestionCache.get(text)
   if (cached !== undefined) return cached
   const made = { places: suggestPlaces(text), names: suggestNames(text) }
-  if (suggestionCache.size >= 64) suggestionCache.clear()
+  if (suggestionCache.size >= room) suggestionCache.clear()
   suggestionCache.set(text, made)
   return made
 }
 
-const namesIn = (text: string, heldKeys: ReadonlySet<string>): Found[] => {
-  const suggested = suggestionsOf(text)
+const namesIn = (text: string, heldKeys: ReadonlySet<string>, room: number): Found[] => {
+  const suggested = suggestionsOf(text, room)
   const found: Found[] = [];
   const seen = new Set<string>();
   const push = (kind: DetailKind, name: string, at: number): void => {
@@ -692,7 +693,7 @@ const gapsOf = (source: Source, drawn: Drawn): Found[] => {
     push('number', `${number.label} ${number.value}`.trim(), `number|${key}`, number.at);
   }
 
-  for (const name of namesIn(source.text, drawn.heldKeys)) {
+  for (const name of namesIn(source.text, drawn.heldKeys, drawn.room)) {
     if (heldName(drawn, name.detail)) continue;
     push(name.kind, name.detail, name.key, name.at);
   }
@@ -708,9 +709,11 @@ interface Drawn {
   nameHeld: Map<string, boolean>;
   heldKeys: ReadonlySet<string>;
   numberChecks: Map<string, boolean>;
+  /** How many read texts may be kept. */
+  room: number;
 }
 
-const drawnFrom = (input: DetailCheckInput): Drawn => {
+const drawnFrom = (input: DetailCheckInput): Omit<Drawn, 'room'> => {
   const parts = [input.draft ?? '', ...(input.listOfDates ?? [])].filter((part) => typeof part === 'string');
   const sums = new Set<number>();
   const dates: ParsedDate[] = [];
@@ -741,7 +744,7 @@ export const detailGaps = (input: DetailCheckInput): DetailGap[] => {
   if ((input.leftOut ?? []).length > 0) {
     hidden = new Set((input.leftOut ?? []).map((entry) => `${entry.key}@${entry.fingerprint}`));
   }
-  const drawn = drawnFrom(input);
+  const read = drawnFrom(input);
   const sources: Source[] = [];
   for (const fact of input.facts) {
     // An unconfirmed fact is never sent to a draft (toPromptMatter), so a detail of it can be no line here.
@@ -750,6 +753,9 @@ export const detailGaps = (input: DetailCheckInput): DetailGap[] => {
   }
   const notes = typeof input.notes === 'string' ? input.notes.trim() : '';
   if (notes !== '') sources.push(sourceOf(null, notes));
+
+  // Twice the texts read, so that the letters typed into one of them have room before all are read again.
+  const drawn: Drawn = { ...read, room: Math.max(64, sources.length * 2) };
 
   const gaps: DetailGap[] = [];
   const taken = new Set<string>();
