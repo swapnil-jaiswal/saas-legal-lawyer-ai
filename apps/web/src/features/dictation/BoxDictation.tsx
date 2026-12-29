@@ -554,27 +554,14 @@ const wantsSpaceAfter = (insert: string, after: string): boolean =>
   ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/iu.test(after)
 // A dictated sentence or clause ending in a sign of punctuation is followed by one space before the next word.
 const ENDS_SIGN = /[.,:;?!।॥]$/u
-// A dictated piece joins typed text without a space only inside one number: digits + "." or "," + digits, where
-// nothing but digits stands before the sign and no reference word (Section, Sec., No., para, Rule, Article, Order,
-// धारा, नियम, सं.) stands before the number when the sign is a full stop. Every other sign or word gets normal spacing.
+// A dictated piece joins typed text without a space only while a number is clearly unfinished: digits after a
+// typed digit and comma ("1," with "50" is "1,50"), or inside a number that was typed ("3.5" with "2" is "3.25").
+// After a full stop at the end of a number a new spoken number always starts a new number ("500." with "25" is
+// "500. 25"). Every other piece gets normal spacing.
 const NUMBER_PIECE = /^(?:[.,]|[.,]?\p{N}+(?:[.,]\p{N}*)?)$/u
-const REFERENCE_WORD = /(?:^|[^\p{L}\p{M}])(?:section|sec\.?|no\.?|para|rule|article|order|धारा|नियम|सं\.?)\s*$/iu
-const joinsInsideNumber = (left: string, right: string, dictated: string): boolean => {
-  if (!NUMBER_PIECE.test(dictated)) return false
-  let sign: string
-  let beforeDigits: string
-  if (/\p{N}[.,]$/u.test(left) && /^\p{N}/u.test(right)) {
-    sign = left[left.length - 1] ?? ''
-    beforeDigits = left.slice(0, -1).replace(/\p{N}+$/u, '')
-  } else if (/\p{N}$/u.test(left) && /^[.,]\p{N}/u.test(right)) {
-    sign = right[0] ?? ''
-    beforeDigits = left.replace(/\p{N}+$/u, '')
-  } else {
-    return false
-  }
-  if (/[\p{L}\p{M}]$/u.test(beforeDigits)) return false
-  return sign !== '.' || !REFERENCE_WORD.test(beforeDigits)
-}
+const OPEN_NUMBER = /\p{N}[.,]?$/u
+const TAKES_DIGIT = /^[.,]?\p{N}/u
+const COMMA_BETWEEN = /\p{N},$/u
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
@@ -591,11 +578,19 @@ export const insertDictatedText = (
   if (insert === '') return { value, caret: e }
   const prevChar = before.length > 0 ? before[before.length - 1] : undefined
   const nextChar = after.length > 0 ? after[0] : undefined
+  // "Section 138." with ".5" keeps one stop and a space, never a doubled stop.
+  if (prevChar === '.' && insert[0] === '.') {
+    insert = insert.slice(1)
+    if (insert === '') return { value, caret: e }
+  }
   // A straight quotation mark looks the same at both ends of a phrase, so its other neighbour says which end it is.
   // An even number of double marks before the words means that the last one closes.
   const prevCloses = /[^\s([{/“‘:=–—"'-]["']$/.test(before) && (prevChar !== '"' || (before.split('"').length - 1) % 2 === 0)
   const nextOpens = nextChar === '"' && isWordChar(after[1])
-  const againstPrev = joinsInsideNumber(before, insert, text)
+  const numberPiece = NUMBER_PIECE.test(insert)
+  const insideTypedNumber = OPEN_NUMBER.test(before) && TAKES_DIGIT.test(after)
+  const againstPrev = numberPiece
+    && (insideTypedNumber || (COMMA_BETWEEN.test(before) && /^\p{N}/u.test(insert)))
   if (prevChar !== undefined && !isSpace(prevChar) && !againstPrev
     && (!OPENS.test(prevChar) || prevCloses) && (isWordChar(insert[0]) || (AFTER_WORD.test(prevChar) && STARTS_APART.test(insert)))) {
     insert = ` ${insert}`
@@ -603,7 +598,7 @@ export const insertDictatedText = (
   // "No. |/2024", "Rs |/-" and "@ |%": the figure dictated into the blank stays against its stroke or percent sign.
   // A number join on the far side is decided by the same rule as on the near side.
   const againstNext = (nextChar === '/' && /^\/\S/u.test(after)) || (nextChar === '%' && /\p{N}$/u.test(insert))
-    || joinsInsideNumber(`${before}${insert}`, after, text)
+    || (numberPiece && (insideTypedNumber || (COMMA_BETWEEN.test(`${before}${insert}`) && /^\p{N}/u.test(after))))
   if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || ENDS_SIGN.test(insert) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }

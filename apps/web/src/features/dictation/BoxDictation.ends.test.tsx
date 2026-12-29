@@ -11,7 +11,7 @@ describe('dictated words that end in a sign', () => {
 
   it('keeps a sign against a digit when a digit stands before the sign', () => {
     expect(insertDictatedText('35', 1, 1, '.').value).toBe('3.5')
-    expect(insertDictatedText('3.', 2, 2, '5').value).toBe('3.5')
+    expect(insertDictatedText('3.', 2, 2, '5').value).toBe('3. 5')
     expect(insertDictatedText('section 3', 9, 9, '.5').value).toBe('section 3.5')
     expect(insertDictatedText('section 3', 9, 9, '. next').value).toBe('section 3. next')
   })
@@ -37,7 +37,7 @@ describe('dictated words that end in a sign', () => {
   })
 })
 
-describe('a dictated piece joins the typed text only inside one number (40 cases)', () => {
+describe('a dictated piece joins the typed text only inside one number (58 cases)', () => {
   const atEnd = (
     value: string, dictated: string, expected: string,
   ): [string, number, number, string, string] => [value, value.length, value.length, dictated, expected]
@@ -49,14 +49,16 @@ describe('a dictated piece joins the typed text only inside one number (40 cases
     atEnd('1,', '50 days', '1, 50 days'),
     ['50', 0, 0, '1,', '1,50'],
     atEnd('१,', '५०', '१,५०'),
-    // Decimal points join when the typed sign precedes the dictated digits.
-    atEnd('3.', '5', '3.5'),
-    ['5', 0, 0, '3.', '3.5'],
+    // A digit inside a typed number joins it on both sides; a full stop closes a number.
+    atEnd('3.', '5', '3. 5'),
+    ['5', 0, 0, '3.', '3. 5'],
     ['35', 1, 1, '.', '3.5'],
-    atEnd('4.', '25', '4.25'),
+    atEnd('4.', '25', '4. 25'),
     atEnd('3.', '5 percent', '3. 5 percent'),
     ['25', 1, 1, ',', '2,5'],
-    ['५', 0, 0, '२.', '२.५'],
+    ['3.5', 2, 2, '2', '3.25'],
+    ['1,50', 2, 2, '2', '1,250'],
+    ['५', 0, 0, '२.', '२. ५'],
     // A sign other than . or , never joins digits.
     ['35', 1, 1, '?', '3? 5'],
     ['35', 1, 1, '!', '3! 5'],
@@ -64,7 +66,7 @@ describe('a dictated piece joins the typed text only inside one number (40 cases
     ['35', 1, 1, ':', '3: 5'],
     ['35', 1, 1, '।', '3। 5'],
     ['35', 1, 1, '॥', '3॥ 5'],
-    // A reference word before the number keeps a full stop as a sentence end.
+    // A full stop at the end of a number keeps its space before a new spoken number, whatever stands before it.
     atEnd('Section 138.', '15', 'Section 138. 15'),
     atEnd('Sec. 4.', '5', 'Sec. 4. 5'),
     atEnd('No. 12.', '5', 'No. 12. 5'),
@@ -75,8 +77,24 @@ describe('a dictated piece joins the typed text only inside one number (40 cases
     atEnd('धारा 138.', '5', 'धारा 138. 5'),
     atEnd('नियम 7.', '5', 'नियम 7. 5'),
     atEnd('सं. 4.', '5', 'सं. 4. 5'),
+    atEnd('Clause 138.', '15', 'Clause 138. 15'),
+    atEnd('Regulation 4.', '5', 'Regulation 4. 5'),
+    atEnd('Schedule 2.', '5', 'Schedule 2. 5'),
+    atEnd('Annexure 3.', '5', 'Annexure 3. 5'),
+    atEnd('Para. 7.', '5', 'Para. 7. 5'),
+    atEnd('Sections 138.', '15', 'Sections 138. 15'),
+    atEnd('s. 138.', '15', 's. 138. 15'),
+    atEnd('u/s 138.', '15', 'u/s 138. 15'),
+    atEnd('IPC 138.', '5', 'IPC 138. 5'),
+    atEnd('Section 138 r/w 141.', '5', 'Section 138 r/w 141. 5'),
+    atEnd('अनुच्छेद 21.', '5', 'अनुच्छेद 21. 5'),
+    atEnd('खंड 4.', '5', 'खंड 4. 5'),
+    atEnd('He paid Rs. 1,000.', '50', 'He paid Rs. 1,000. 50'),
+    atEnd('The total was 500.', '25', 'The total was 500. 25'),
+    atEnd('The notice is dated 12.05.2024.', '5', 'The notice is dated 12.05.2024. 5'),
+    atEnd('Section 138.', '.5', 'Section 138. 5'),
     // An ordinary word before a decimal point leaves the number open, but a digit glued to a letter is no number.
-    atEnd('amount 3.', '5', 'amount 3.5'),
+    atEnd('amount 3.', '5', 'amount 3. 5'),
     atEnd('A1.', '5', 'A1. 5'),
     // A closed sentence keeps its space before a new piece that starts with digits.
     atEnd('The notice is dated 12.05.2024.', '5 persons signed it', 'The notice is dated 12.05.2024. 5 persons signed it'),
