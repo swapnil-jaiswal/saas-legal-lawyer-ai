@@ -48,6 +48,23 @@ export const partyLabel = (label: string, count: number): string => {
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
 
+// A register row that names more than one party: "and others", "& Ors.", "and another", "A and B", "व अन्य",
+// "एवं अन्य". A firm or a ministry whose own name carries "and" ("Quill and Sons", "Ministry of ...") is one party.
+const NAMES_SEVERAL = /(?:\b(?:and\s+(?:others?|another)|and\s+ors?\.?)|&\s*ors?\.?)\s*$/iu;
+const NAMES_SEVERAL_HINDI = /(?:^|\s)(?:व|एवं)\s*अन्य\s*$/u;
+const FIRM_OR_BODY = /\b(?:Sons|Brothers|Bros?\.?|Co\.?|Company|Pvt\.?|Private|Ltd\.?|Limited|LLP|Associates|Enterprises|Industries|Traders|Agencies|Agency)\b/i;
+const BODY_HEAD = /^(?:Ministry|Department|Government|State|Union|Board|Council|Commission|Corporation|Bank|University|Institute)\b/i;
+const countInRow = (name: string): number => {
+  const text = name.trim();
+  if (text === '') return 0;
+  if (NAMES_SEVERAL.test(text) || NAMES_SEVERAL_HINDI.test(text)) return 2;
+  const joined = /\s+and\s+/i.exec(text);
+  if (joined === null || BODY_HEAD.test(text) || FIRM_OR_BODY.test(text)) return 1;
+  const left = text.slice(0, joined.index).trim();
+  const right = text.slice(joined.index + joined[0].length).trim();
+  return /^\p{Lu}/u.test(left) && /^\p{Lu}/u.test(right) ? 2 : 1;
+};
+
 // A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
 // when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
 const SAID_BY_LINE: Readonly<Record<string, { before?: RegExp; after?: RegExp; drop: RegExp }>> = {
@@ -429,7 +446,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         // One petitioner is "the petitioner", not "the petitioners", in English and in a Hindi draft alike. The
         // template line is the court's wording and is not edited: the word is put right as it prints.
         const said = statement === undefined ? [] : lines(statement);
-        const sole = register.petitioners.filter((p) => p.name.trim() !== '').length === 1;
+        const sole = register.petitioners.reduce((count, p) => count + countInRow(p.name), 0) === 1;
         const fixed = sole ? said.map((p) => ({ ...p, runs: p.runs.map((run) =>
           ({ ...run, text: run.text.replace(/\bpetitioners\b/g, 'petitioner') })) })) : said;
         return done(block(spec, fixed));
