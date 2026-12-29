@@ -61,6 +61,16 @@ describe('CarryList', () => {
     expect(screen.getByText('new_paper.roles_intro')).toBeTruthy();
   });
 
+  it('places the role confirmation directly under the Parties row, unticked', () => {
+    setup();
+    const parties = tick('carry\\.parties');
+    const confirm = tick('roles_confirm');
+    const court = tick('carry\\.court');
+    expect(confirm.checked).toBe(false);
+    expect(parties.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(confirm.compareDocumentPosition(court) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('changes one tick and nothing else', () => {
     const onChange = setup();
     fireEvent.click(tick('carry\\.facts'));
