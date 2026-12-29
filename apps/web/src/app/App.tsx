@@ -460,7 +460,7 @@ const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 const USAGE_UNAVAILABLE = 'The relay cannot check your usage right now. Your drafts are safe on this device.';
 const PART_OF_BACKUP_LOST =
   'The backup was restored only in part: not every draft could be saved. The rest are on this device.';
-const DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+const DELETED_ELSEWHERE = 'This draft was deleted in another tab or on another device. Your change was not saved.';
 
 /** How far the relay has got with approving the signed-in account on this device. */
 type Gate = 'checking' | 'approved' | 'denied' | 'unreachable';

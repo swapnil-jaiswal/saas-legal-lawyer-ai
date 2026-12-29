@@ -992,7 +992,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Invented note the advocate typed' } });
 
     expect(
-      await screen.findByText('This draft was deleted in another tab. Your change was not saved.'),
+      await screen.findByText('This draft was deleted in another tab or on another device. Your change was not saved.'),
     ).toBeInTheDocument();
     // The typed text is still on screen, in a field the advocate can copy from.
     expect(screen.getByLabelText('Your change, not saved')).toHaveValue('Invented note the advocate typed');

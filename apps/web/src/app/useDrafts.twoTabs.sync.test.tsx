@@ -103,7 +103,7 @@ describe('two tabs saving the same draft (useDrafts)', () => {
     await act(() => tabB.result.current.removeDraft('d1'));
     await act(() => tabA.result.current.updateMeta('d1', { status: 'ready' }));
 
-    expect(tabA.result.current.notice).toBe('This draft was deleted in another tab. Your change was not saved.');
+    expect(tabA.result.current.notice).toBe('This draft was deleted in another tab or on another device. Your change was not saved.');
     // The list keeps tombstones; no live row for d1 is left.
     expect(tabA.result.current.drafts?.filter((d) => d.id === 'd1' && !d.deleted)).toEqual([]);
     expect(tabA.result.current.drafts?.[0]?.deleted).toBe(true);
