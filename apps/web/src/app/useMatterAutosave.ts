@@ -420,7 +420,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const adopt = useCallback((record: DraftRecord, ownSave: boolean): void => {
     baseRef.current = record;
     noteShown(record);
-    const next = matterOf(record.body);
     const next = withStoredGroundsRule(matterOf(record.body), record.meta);
     matterRef.current = next;
     setMatter(next);
