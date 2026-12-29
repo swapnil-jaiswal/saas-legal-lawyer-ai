@@ -105,7 +105,15 @@ describe('DocTypePicker in both languages', () => {
       expect([...values].sort()).toEqual(offered.map((choice) => choice.id).sort());
       cleanup();
     }
-    // The bail paper is grouped like any other when it is offered (switch on).
-    expect(everyDefinition.map((choice) => choice.id)).toContain('criminal_application');
+    // The bail paper is grouped like any other when it is offered: its option sits under Applications.
+    for (const lang of ['en', 'hi'] as const) {
+      const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate(lang, key, params);
+      render(<DocTypePicker t={t} choices={[...everyDefinition]} value="petition" onChange={() => undefined} />);
+      const option = screen.getAllByRole('option')
+        .find((one) => (one as HTMLOptionElement).value === 'criminal_application');
+      expect(option?.parentElement?.tagName).toBe('OPTGROUP');
+      expect(option?.parentElement?.getAttribute('label')).toBe(translate(lang, 'doctype.group.applications'));
+      cleanup();
+    }
   });
 });
