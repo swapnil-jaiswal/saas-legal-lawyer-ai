@@ -28,6 +28,7 @@ import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
+import { PLACE_NAMES } from './placeNames'
 import { MONTH_NAMES_HI } from './monthNames'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
@@ -650,24 +651,10 @@ const hasNamedPlace = (text: string): boolean => {
   }
   return false;
 };
-// A known district of Uttar Pradesh or a big Indian city named as it is ("Sitapur", "Jhansi", "Delhi", "Mumbai").
-const KNOWN_PLACES = [
-  'Agra', 'Aligarh', 'Ambedkar Nagar', 'Amethi', 'Amroha', 'Auraiya', 'Ayodhya', 'Azamgarh', 'Baghpat',
-  'Bahraich', 'Ballia', 'Balrampur', 'Banda', 'Barabanki', 'Bareilly', 'Basti', 'Bhadohi', 'Bijnor', 'Budaun',
-  'Bulandshahr', 'Chandauli', 'Chitrakoot', 'Deoria', 'Etah', 'Etawah', 'Farrukhabad', 'Fatehpur', 'Firozabad',
-  'Gautam Buddha Nagar', 'Ghaziabad', 'Ghazipur', 'Gonda', 'Gorakhpur', 'Hamirpur', 'Hapur', 'Hardoi', 'Hathras',
-  'Jalaun', 'Jaunpur', 'Jhansi', 'Kannauj', 'Kanpur Dehat', 'Kanpur Nagar', 'Kanpur', 'Kasganj', 'Kaushambi',
-  'Kushinagar', 'Lakhimpur Kheri', 'Lalitpur', 'Lucknow', 'Maharajganj', 'Mahoba', 'Mainpuri', 'Mathura', 'Mau',
-  'Meerut', 'Mirzapur', 'Moradabad', 'Muzaffarnagar', 'Pilibhit', 'Pratapgarh', 'Prayagraj', 'Rae Bareli',
-  'Rampur', 'Saharanpur', 'Sambhal', 'Sant Kabir Nagar', 'Shahjahanpur', 'Shamli', 'Shravasti', 'Siddharthnagar',
-  'Sitapur', 'Sonbhadra', 'Sultanpur', 'Unnao', 'Varanasi', 'Allahabad', 'Faizabad', 'Badaun',
-  'New Delhi', 'Delhi', 'Mumbai', 'Kolkata', 'Chennai', 'Bengaluru', 'Bangalore', 'Hyderabad', 'Ahmedabad',
-  'Pune', 'Jaipur', 'Surat', 'Nagpur', 'Indore', 'Thane', 'Bhopal', 'Visakhapatnam', 'Patna', 'Vadodara',
-  'Ludhiana', 'Nashik', 'Faridabad', 'Rajkot', 'Srinagar', 'Aurangabad', 'Dhanbad', 'Amritsar', 'Navi Mumbai',
-  'Ranchi', 'Howrah', 'Coimbatore', 'Jabalpur', 'Gwalior', 'Vijayawada', 'Jodhpur', 'Madurai', 'Raipur', 'Kota',
-  'Chandigarh', 'Guwahati', 'Solapur', 'Gurgaon', 'Gurugram', 'Noida', 'Dehradun', 'Mysore', 'Mysuru', 'Kochi',
-  'Cochin', 'Thiruvananthapuram', 'Bhubaneswar', 'Panaji', 'Shimla', 'Jammu', 'Puducherry', 'Pondicherry',
-].sort((a, b) => b.length - a.length).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+// The bare place names (UP district towns and the capitals and High Court seats of India, English and Hindi) live
+// in their own data file; longer names are tried first so "New Delhi" wins over "Delhi".
+const KNOWN_PLACES = [...PLACE_NAMES].sort((a, b) => b.length - a.length)
+  .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const DESCRIPTION_KNOWN = new RegExp(`(?<![\\p{L}\\p{M}])(?:${KNOWN_PLACES})(?![\\p{L}\\p{M}])`, 'iu');
 // A six-digit PIN code, but not a six-digit employee, account or phone number.
 const DESCRIPTION_PIN = /(?<![\p{L}\p{M}\p{N}])[1-9]\d{5}(?![\p{L}\p{M}\p{N}])/u;

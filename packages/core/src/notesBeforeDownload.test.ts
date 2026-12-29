@@ -538,6 +538,19 @@ describe('notesBeforeDownload: a party with no address', () => {
     }
   })
 
+  it('counts bare cities from the shared list of UP district towns and Indian capitals and High Court seats', () => {
+    for (const description of ['Bikaner', 'Haridwar', 'Cuttack', 'Nainital', 'बीकानेर', 'हरिद्वार', 'नैनीताल']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
   it('reads an English Post Office as a place, like the Hindi one', () => {
     for (const description of ['Post Office, Zorvanpur', 'Post Office Zorvanpur']) {
       const paper = matter({
