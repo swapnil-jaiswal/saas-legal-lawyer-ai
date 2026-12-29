@@ -947,6 +947,7 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
         answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }] })
     const doc = build({ m, d: realDeps() })
     expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([])
+    expect(partTexts(doc, 'earlier_proceedings')).toContain('The order has not been challenged in any earlier proceeding.')
   })
 })
 
