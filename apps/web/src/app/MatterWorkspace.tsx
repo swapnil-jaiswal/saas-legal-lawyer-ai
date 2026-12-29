@@ -181,6 +181,7 @@ import type { DraftTool } from './DraftTools';
 import { useSettled } from './useSettled';
 import { undoneFactDelete } from './undoFactDelete';
 import type { FactDelete } from './undoFactDelete';
+import { useAnswerMarks } from './answerMarks';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -1573,6 +1574,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
+  // Answers changed in the Questions step: a finished change marks what was drafted with them, as leaving the step does.
+  const answerMarks = useAnswerMarks(autosave.editWith, docType);
+  useEffect(() => {
+    if (stage !== 'brief' || step !== 'questions') answerMarks.commit();
+  }, [stage, step, answerMarks]);
 
   // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
   // screen to scroll that paragraph into view and give it the focus.
@@ -1829,6 +1835,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const edit = useCallback((next: MatterBodyV1): void => {
     autosave.edit(next);
   }, [autosave]);
+  const editAnswer = (next: MatterBodyV1): void => {
+    answerMarks.note(matter, next);
+    edit(next);
+  };
 
   // Every name the register holds, hidden words included: a name or a place already there is never offered again.
   const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
@@ -2785,6 +2795,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // is never dropped. "Close anyway" already dropped the text it answered for, so only later speech is asked about.
   const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
+    answerMarks.commit();
     void autosave.flush().then((stored) => {
       if (stored === false) {
         setCloseUnsaved(true);
@@ -2798,7 +2809,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       }
       onClose();
     });
-  }, [autosave, dictationGuard, onClose]);
+  }, [answerMarks, autosave, dictationGuard, onClose]);
 
   // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
   const close = useCallback((): void => {
@@ -3234,17 +3245,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('questions', matter,
         askingPaper === null ? extraStatus : { ...extraStatus, paper: askingPaper.id }),
       content: (
-        <>
+        <div onBlur={answerMarks.commit}>
           <Interview
             answers={matter.interview}
             mode={matter.entryMode}
             onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
-            onAnswer={(answer) => edit({
+            onAnswer={(answer) => editAnswer({
               ...matter,
               interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
             })}
             stay={matter.stay}
-            onStayChange={(stay) => edit({ ...matter, stay })}
+            onStayChange={(stay) => editAnswer({ ...matter, stay })}
             {...(ownAsks === null ? {} : { asks: ownAsks })}
             {...(askingPaper === null ? {} : { paper: askingPaper.id })}
           />
@@ -3252,13 +3263,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DocQuestionsPanel
               definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
-              onChange={(key, value) => edit({
+              onChange={(key, value) => editAnswer({
                 ...matter,
                 docAnswers: { ...(matter.docAnswers ?? {}), [key]: value },
               })}
             />
           )}
-        </>
+        </div>
       ),
     },
     {
@@ -3332,6 +3343,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             const after = undone !== null ? { ...next, sections: undone }
               : changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed');
             if (changedIds.length > 0) {
+              answerMarks.forget();
               factDeleteRef.current = gone === undefined ? null : { fact: gone, before: matter.sections, after };
             }
             edit(after);

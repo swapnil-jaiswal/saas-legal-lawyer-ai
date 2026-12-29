@@ -8,7 +8,9 @@ import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, Sec
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter } from '@arzi/core/sections';
+import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1DefinitionOf } from '@arzi/core/sections';
+import { docAnswerLines } from '@arzi/core/docAnswers';
+import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -160,6 +162,23 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  */
 type PassageText = (authorityId: string, passageId: string) => string | null;
 
+/**
+ * The interview, stay and document-type answers one section's drafting request carries, as one comparable text. The
+ * interview and the stay travel with every section; a document type's answers go where its request builder puts them.
+ * The order of the interview entries and an empty entry say nothing, so neither counts.
+ */
+export const answersSentTo = (m: MatterBodyV1, sectionId: SectionId,
+  docType: DocTypeId | undefined = m.docTypeId): string => {
+  const view = toPromptMatter(m);
+  const definition = docType !== undefined && !V1_DOC_TYPES.includes(docType)
+    ? definitionFor(docType) : v1DefinitionOf(sectionId);
+  return JSON.stringify([
+    view.interview.filter((entry) => entry.answer.trim() !== '').sort((a, b) => a.key.localeCompare(b.key)),
+    view.stay,
+    definition === null ? [] : docAnswerLines(definition, m.docAnswers),
+  ]);
+};
+
 const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: ModelSectionId,
   passageText?: PassageText): string => {
   const spec = SECTION_CATALOGUE.find((row) => row.id === sectionId);
@@ -183,6 +202,7 @@ const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: 
     language: m.draftLanguage === 'hi' ? 'hi' : null,
     context,
     authorities,
+    answers: answersSentTo(m, sectionId, docType ?? m.docTypeId),
   });
 };
 
