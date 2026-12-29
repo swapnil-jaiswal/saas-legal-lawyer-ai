@@ -53,6 +53,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
+  'export_panel.check.required_date_missing': { en: 'Required dates', hi: 'ज़रूरी तिथियाँ' }, // translator: check
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
@@ -115,6 +116,10 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Questions still to answer',
     hi: 'जिन प्रश्नों के उत्तर अभी देने हैं',
   },
+  'export_panel.places.required_date_missing': {
+    en: 'Dates still to fill in',
+    hi: 'जिन तिथियों को अभी भरना है',
+  }, // translator: check
   'export_panel.places.verification_numbers': {
     en: 'Numbers the paragraphs now have',
     hi: 'अनुच्छेदों के अभी के नंबर',

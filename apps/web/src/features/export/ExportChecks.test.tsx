@@ -12,6 +12,7 @@ import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './Ex
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'required_date_missing',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left',
   // C6b: the two case register items, added at the end of the gate list.
@@ -91,7 +92,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under. The count includes
     // the two case register items of C6b, which passed here and are folded with the rest.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 19 passed checks' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 20 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()
@@ -194,6 +195,27 @@ describe('the repair link of a blocked check', () => {
     await press()
     expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit'], ['entry', 'questions']])
     view.unmount()
+  })
+
+  it('names the required date in Hindi and opens the Court step at its field', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    const label = UI_CATALOGUE['doctype.date.decree_date']?.hi ?? ''
+    pane.innerHTML = `<div><label for="date-decree">${label}</label><input id="date-decree" type="date" value=""></div>`
+    document.body.appendChild(pane)
+    const view = renderHindi(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of the decree'])])} gateText={gateText} onRepair={onRepair} />)
+    const heading = UI_CATALOGUE['export_panel.check.required_date_missing']?.hi ?? ''
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement
+    expect(within(row).getByText(label)).toBeInTheDocument()
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
+    const tab = UI_CATALOGUE['workspace.tab.entry']?.hi ?? ''
+    await userEvent.click(within(row).getByRole('button', { name: fixIn.replace('{tab}', tab) }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'date-decree']])
+    await waitFor(() => expect(document.getElementById('date-decree')).toHaveFocus())
+    view.unmount()
+    pane.remove()
   })
 
   it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {
