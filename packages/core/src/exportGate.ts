@@ -47,28 +47,141 @@ const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'regi
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraphPrints(paragraph);
-// The section 138 notice must demand exactly the cheque amount: compare the figures when both are typed.
+// The section 138 notice compares the demand with the cheque amount. Figures are read with Indian and Western
+// commas, spaces, decimals, lakh/lac/crore/thousand, currency marks, Hindi digits and Hindi multiplier words,
+// and sums joined by and, + or और. A difference only warns, naming both amounts as typed; an unreadable side
+// says nothing.
+const AMOUNT_WORDS: Readonly<Record<string, number>> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const AMOUNT_MULTIPLIERS: Readonly<Record<string, number>> = {
+  hundred: 100, thousand: 1000, thousands: 1000, lakh: 100000, lakhs: 100000,
+  lac: 100000, lacs: 100000, crore: 10000000, crores: 10000000,
+};
+const normalizeAmountText = (raw: string): string => raw
+  .replace(/[०-९]/g, (ch) => String(ch.charCodeAt(0) - 0x0966))
+  .replace(/₹/g, ' ')
+  .replace(/(^|[^a-z])(?:rs\.?|inr|rupees?)(?![a-z])/gi, '$1 ')
+  .replace(/करोड़|करोड/g, ' crore ')
+  .replace(/लाख/g, ' lakh ')
+  .replace(/हज़ार|हजार/g, ' thousand ')
+  .replace(/और/g, ' and ');
+const isValidDigitGroups = (lengths: readonly number[]): boolean => {
+  if (lengths.length === 1) return true
+  const last = lengths[lengths.length - 1]
+  const first = lengths[0]
+  if (last !== 3 || first === undefined || first < 1 || first > 3) return false
+  return lengths.slice(1, -1).every((length) => length === 2 || length === 3)
+};
+const readAmountWords = (text: string, start: number): { value: number; end: number } | null => {
+  let index = start
+  let total = 0
+  let current = 0
+  let saw = false
+  while (index < text.length) {
+    const word = /^[a-z]+/i.exec(text.slice(index))
+    if (word === null) break
+    const lower = word[0].toLowerCase()
+    const small = AMOUNT_WORDS[lower]
+    const multiplier = AMOUNT_MULTIPLIERS[lower]
+    if (small !== undefined) {
+      current += small
+      saw = true
+    } else if (multiplier !== undefined) {
+      if (lower === 'hundred') current = (current === 0 ? 1 : current) * multiplier
+      else {
+        total += (current === 0 ? 1 : current) * multiplier
+        current = 0
+      }
+      saw = true
+    } else break
+    index += word[0].length
+    let next = index
+    while (next < text.length && /\s/.test(text.charAt(next))) next++
+    index = next
+  }
+  return saw ? { value: total + current, end: index } : null
+};
+const readAmountTerm = (text: string, start: number): { value: number; end: number } | null => {
+  let index = start
+  while (index < text.length && /\s/.test(text.charAt(index))) index++
+  const first = text.charAt(index)
+  const numeric = /^(?:\d[\d,\s]*(?:\.\d+)?|\.\d+)/.exec(text.slice(index))
+  if (numeric !== null && (/\d/.test(first))) {
+    const candidate = numeric[0]
+    const dot = candidate.indexOf('.')
+    const integerPart = dot === -1 ? candidate : candidate.slice(0, dot)
+    const groups = [...integerPart.matchAll(/\d+/g)]
+    if (groups.length === 0) return null
+    let best = 0
+    for (let count = 1; count <= groups.length; count++) {
+      const lengths = groups.slice(0, count).map((match) => match[0].length)
+      if (isValidDigitGroups(lengths)) best = count
+    }
+    const kept = groups.slice(0, best)
+    const lastKept = kept[kept.length - 1]
+    if (lastKept === undefined) return null
+    const whole = kept.map((match) => match[0]).join('')
+    let numberText = whole
+    let end: number
+    if (best === groups.length && dot !== -1) {
+      numberText += candidate.slice(dot)
+      end = index + candidate.length
+    } else {
+      end = index + (lastKept.index ?? 0) + lastKept[0].length
+    }
+    let value = Number(numberText)
+    if (!Number.isFinite(value)) return null
+    let after = end
+    const suffix = /^\s*\/-/.exec(text.slice(after))
+    if (suffix !== null) after += suffix[0].length
+    let next = after
+    while (next < text.length && /\s/.test(text.charAt(next))) next++
+    const word = /^[a-z]+/i.exec(text.slice(next))
+    const multiplier = word === null ? undefined : AMOUNT_MULTIPLIERS[word[0].toLowerCase()]
+    if (word !== null && multiplier !== undefined) {
+      value *= multiplier
+      after = next + word[0].length
+    }
+    return { value, end: after }
+  }
+  return readAmountWords(text, index)
+};
 const amountNumber = (raw: unknown): number | null => {
   if (typeof raw !== 'string') return null
-  const cleaned = raw.trim().replace(/^(?:rs\.?|inr)\s*/i, '').replace(/^₹\s*/, '')
-  const match = /^([0-9]+(?:\s*,\s*[0-9]+)*(?:\.[0-9]+)?)\s*\/?(?![0-9,])/.exec(cleaned)
-  if (match === null) return null
-  const digits = match[1]
-  if (digits === undefined) return null
-  const number = Number(digits.replace(/[,\s]/g, ''))
-  return Number.isFinite(number) ? number : null
+  const text = normalizeAmountText(raw)
+  let parsed = readAmountTerm(text, 0)
+  if (parsed === null) return null
+  let total = parsed.value
+  let index = parsed.end
+  while (index < text.length) {
+    let next = index
+    while (next < text.length && /\s/.test(text.charAt(next))) next++
+    let afterSeparator: number
+    if (text.charAt(next) === '+') afterSeparator = next + 1
+    else if (/^and(?![a-z])/i.test(text.slice(next))) afterSeparator = next + 3
+    else break
+    parsed = readAmountTerm(text, afterSeparator)
+    if (parsed === null) break
+    total += parsed.value
+    index = parsed.end
+  }
+  return Number.isFinite(total) ? total : null
 };
-const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 'block' => {
-  if (document !== 'notice_ni_138') return 'pass'
+const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn'; detail: string[] } => {
+  if (document !== 'notice_ni_138') return { status: 'pass', detail: [] }
   const chequeRaw = docAnswerOf(m.docAnswers, 'cheque_amount')
   const demandRaw = docAnswerOf(m.docAnswers, 'demand_amount')
   const chequeAmount = amountNumber(chequeRaw)
   const demandAmount = amountNumber(demandRaw)
-  if (chequeAmount !== null && demandAmount !== null) return chequeAmount !== demandAmount ? 'block' : 'pass'
-  const typed = (raw: unknown): boolean => typeof raw === 'string' && raw.trim() !== ''
-  // When at least one typed amount could not be read as a figure, the two cannot be compared or do not both parse:
-  // warn rather than pass silently whenever both questions were answered.
-  return typed(chequeRaw) && typed(demandRaw) ? 'warn' : 'pass'
+  if (chequeAmount === null || demandAmount === null) return { status: 'pass', detail: [] }
+  if (Math.abs(chequeAmount - demandAmount) < 1e-6) return { status: 'pass', detail: [] }
+  const typed = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : '')
+  return { status: 'warn', detail: [`Cheque amount: ${typed(chequeRaw)}`,
+    `Amount demanded: ${typed(demandRaw)}`] }
 };
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
@@ -609,7 +722,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
   // names it, or the check speaks of another paper's party.
   const sideWord = (role: 'petitioner' | 'respondent'): string => {
-    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!);
+    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!, m);
     if (sides === undefined) return role;
     const raw = role === 'petitioner' ? sides.petitioner : sides.respondent;
     return raw.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
@@ -739,8 +852,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
-    // The notice demands exactly the cheque amount, with interest or costs stated apart; a different figure blocks.
-    cheque_demand_amount: { status: chequeDemand(input.matter, document), detail: [] },
+    // The notice compares the demand with the cheque amount: a different figure warns and names both typed values.
+    cheque_demand_amount: chequeDemand(input.matter, document),
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the

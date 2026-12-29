@@ -3,6 +3,7 @@
 import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
 import { docAnswerOf } from './docAnswers'
+import { suitCourtAnswerText } from './civilCourts'
 import { ALL_DEFINITIONS } from './doctypes'
 import { acceptedManualConfirmation } from './exportGate'
 import { scrubExportText } from './exportRefs'
@@ -319,7 +320,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const answerOf = (key: string | undefined): string =>
     (key === undefined || !isRecord(matter.docAnswers) ? '' : textOf(docAnswerOf(matter.docAnswers, key)))
   const asked = openDefinition?.causeTitleQuestions
-  const court = restoreNames(answerOf(asked?.court) || textOf(details.court) || textOf(input.courtName))
+  const court = restoreNames(suitCourtAnswerText(answerOf(asked?.court)) || textOf(details.court) || textOf(input.courtName))
   // The same rule the Word file and the checks read (caseNumber.ts): the typed number wins, else the pending case
   // named in the main_case answer of an application filed in one.
   const caseNumber = restoreNames(caseNumberFor(matter, openDocument))

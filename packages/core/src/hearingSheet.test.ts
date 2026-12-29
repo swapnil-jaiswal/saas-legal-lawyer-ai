@@ -7,6 +7,7 @@ import { diaryNextDate } from './caseDiaryTracker'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingSheetInput } from './hearingSheetTypes'
 import { translate } from './i18n'
+import { formatSuitCourtAnswer } from './civilCourts'
 import { emptyMatter } from './matterOps'
 import { ALL_DEFINITIONS } from './doctypes'
 import type { Annexure, ChronologyEntry, MatterBodyV1, Party, SectionDraft, SectionId } from './matter'
@@ -658,6 +659,15 @@ describe('the court and number a paper asks for as its own questions', () => {
     expect(sheet.court).toBe('Court of the Civil Judge, Sampurnagar')
     expect(sheet.caseNumber).toBe('Suit No. 45 of 2030')
     expect(sheet.missing).not.toContain('case_number')
+  })
+
+  it('shows a chosen civil court on the hearing sheet as its court name and number, not its stored mark', () => {
+    const sheet = hearingSheet({
+      matter: { ...emptyMatter(), docTypeId: 'injunction_application',
+        docAnswers: { court: formatSuitCourtAnswer('district_judge', '3'), suit_number: 'Suit No. 45 of 2030' } } as MatterBodyV1,
+      title: 'Invented', nextDate: null, orderNote: '', courtName: 'High Court', labelOf: (n) => `Annexure ${n}`, chosen: null,
+    })
+    expect(sheet.court).toBe('District Judge, Court No. 3')
   })
 
   it('names the pending case of an application filed in one, unless the case details hold a number', () => {

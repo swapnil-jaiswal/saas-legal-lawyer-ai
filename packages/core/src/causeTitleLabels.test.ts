@@ -32,6 +32,7 @@ const matter = (docTypeId: MatterBodyV1['docTypeId'], lang: 'en' | 'hi', over: P
   ...emptyMatter(),
   docTypeId,
   draftLanguage: lang,
+  applicationSides: 'applicant',
   parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Mirel Tandakar')],
   ...over,
 });

@@ -11,7 +11,7 @@ const definition = definitionFor('injunction_application')!
 const noop = (): void => undefined
 
 describe('the court choice of an injunction application', () => {
-  it('offers the four civil courts and the court number, in English', () => {
+  it('offers the civil courts, the other court line and the court number, in English', () => {
     const onChange = vi.fn()
     render(<DocQuestionsPanel definition={definition} answers={{ court: formatSuitCourtAnswer('District Judge', '') }}
       onChange={onChange} />)
@@ -19,7 +19,8 @@ describe('the court choice of an injunction application', () => {
     expect(select.value).toBe('District Judge')
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
       'Choose a court', 'Civil Judge (Senior Division)', 'Civil Judge (Junior Division)',
-      'Additional District Judge', 'District Judge',
+      'Additional District Judge', 'District Judge', 'Judge, Small Causes Court', 'Family Court',
+      'Other court, as typed',
     ])
     const number = screen.getByLabelText('Court number') as HTMLInputElement
     expect(number.value).toBe('')
@@ -41,10 +42,50 @@ describe('the court choice of an injunction application', () => {
     expect((screen.getByLabelText('कोर्ट नंबर') as HTMLInputElement).value).toBe('4')
   })
 
-  it('keeps a court line typed before this choice as it was', () => {
+  it('keeps a court line typed before this choice as it was and editable in its own box', () => {
+    const onChange = vi.fn()
     const typed = 'In the Court of the Civil Judge (Senior Division), Lucknow'
-    render(<DocQuestionsPanel definition={definition} answers={{ court: typed }} onChange={noop} />)
-    expect((screen.getByLabelText('Court') as HTMLSelectElement).value).toBe(typed)
+    render(<DocQuestionsPanel definition={definition} answers={{ court: typed }} onChange={onChange} />)
+    const select = screen.getByLabelText('Court') as HTMLSelectElement
+    expect(select.selectedOptions[0]?.textContent).toBe('Other court, as typed')
+    const other = screen.getByLabelText('Other court, as typed') as HTMLInputElement
+    expect(other.value).toBe(typed)
+    fireEvent.change(other, { target: { value: 'In the Court of the District Judge, Sampurnagar' } })
+    expect(onChange).toHaveBeenCalledWith('court', 'In the Court of the District Judge, Sampurnagar')
+  })
+
+  it('opens the typed court line when Other court, as typed is chosen', () => {
+    const onChange = vi.fn()
+    render(<DocQuestionsPanel definition={definition} answers={{}} onChange={onChange} />)
+    const select = screen.getByLabelText('Court') as HTMLSelectElement
+    fireEvent.change(select, { target: { value: '__other__' } })
+    const other = screen.getByLabelText('Other court, as typed') as HTMLInputElement
+    fireEvent.change(other, { target: { value: 'Invented typed court line' } })
+    expect(onChange).toHaveBeenLastCalledWith('court', 'Invented typed court line')
+  })
+
+  it('keeps a place or district beside a chosen court and a saved court number', () => {
+    const onChange = vi.fn()
+    const saved = formatSuitCourtAnswer('District Judge', '3', 'Sampurnagar')
+    render(<DocQuestionsPanel definition={definition} answers={{ court: saved }} onChange={onChange} />)
+    const place = screen.getByLabelText('Place or district') as HTMLInputElement
+    expect(place.value).toBe('Sampurnagar')
+    fireEvent.change(place, { target: { value: 'Zentapur' } })
+    expect(onChange).toHaveBeenCalledWith('court', formatSuitCourtAnswer('District Judge', '3', 'Zentapur'))
+  })
+
+  it('shows the new court choices in Hindi as well', () => {
+    render(
+      <UiLangProvider value="hi">
+        <DocQuestionsPanel definition={definition} answers={{}} onChange={noop} />
+      </UiLangProvider>,
+    )
+    const select = screen.getByLabelText('न्यायालय (Court)') as HTMLSelectElement
+    const words = Array.from(select.options).map((option) => option.textContent)
+    expect(words).toContain('जज, लघुवाद न्यायालय')
+    expect(words).toContain('परिवार न्यायालय')
+    expect(words).toContain('अन्य न्यायालय, जैसा लिखा हो')
+    expect(screen.getByLabelText('स्थान या ज़िला')).toBeTruthy()
   })
 
   it('disables the Court number box with a reason while a typed legacy line is selected', () => {

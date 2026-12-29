@@ -28,6 +28,7 @@ import { paragraphPrints } from './paragraphPrints';
 import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
@@ -267,6 +268,38 @@ const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
 export const printsDeponentName = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
   (slot) => slot.kind === 'model'
     && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
+
+// The template line that closes a drafted model section when it prints: the line SECTION_LINES names, shared by the
+// builder and printsDeponentSignature so the gate and the file read one rule.
+const modelClosingLine = (sectionId: SectionId): StandardPartId | undefined => SECTION_LINES[sectionId]?.close;
+
+// The template line that closes a part carrying a section: none when the part carries no section, and none for an
+// unsworn verification, which is the party's own and nobody signs it as a deponent. Shared with printsDeponentSignature.
+const partClosingLine = (definition: DocTypeDefinition, sectionId: SectionId | null): StandardPartId | undefined => {
+  if (sectionId === null) return undefined;
+  if (sectionId === 'verification' && definition.sections.find((s) => s.key === sectionId)?.sworn !== true) {
+    return undefined;
+  }
+  return SECTION_LINES[sectionId]?.close;
+};
+
+// The line a verification block prints under the clause of the sworn affidavit it closes (`closes`, no section of its
+// own): the deponent's signature. Shared with printsDeponentSignature.
+const verificationBlockClosingLine = (closes: SectionKey | undefined): StandardPartId | undefined =>
+  closes === undefined ? undefined : 'deponent_signature';
+
+// True when the layout of a document type prints a deponent's signature line, read from the same closing lines the
+// builder prints: a model section or a part carrying a section that closes with the deponent's signature (an
+// affidavit, or a sworn verification), or a verification block closing a sworn affidavit of its own. A paper with no
+// such place, an appeal or a notice, never reads the capacity a deponent signs in.
+export const printsDeponentSignature = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some((slot) => {
+  if (slot.kind === 'model') return modelClosingLine(slot.section) === 'deponent_signature';
+  if (slot.kind !== 'part') return false;
+  if (slot.part === 'verification_block' && slot.sectionId === null) {
+    return verificationBlockClosingLine(slot.closes) === 'deponent_signature';
+  }
+  return partClosingLine(definition, slot.sectionId) === 'deponent_signature';
+});
 
 export const printsCauseTitle = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
   (slot) => slot.kind === 'part'
@@ -577,8 +610,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       else blocks.push(...partBlocks(lines.lead));
     }
     blocks.push(...drafted);
-    if (drafted.length > 0 && lines?.close !== undefined) {
-      blocks.push(...partBlocks(lines.close));
+    const close = modelClosingLine(sectionId);
+    if (drafted.length > 0 && close !== undefined) {
+      blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, drafted[drafted.length - 1]);
     }
     return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
@@ -611,10 +645,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
-    // Any document type whose verification is sworn closes it with the deponent's signature line; an unsworn
-    // verification is the party's own and nobody signs it as a deponent.
-    const close = sectionId === null || (sectionId === 'verification' && sectionDefs.get(sectionId)?.sworn !== true)
-      ? undefined : SECTION_LINES[sectionId]?.close;
+    const close = partClosingLine(definition, sectionId);
     if (draftedCount > 0 && close !== undefined) {
       blocks.push(...partBlocks(close));
       keepSignatureTogether(blocks, lastDrafted);
@@ -757,7 +788,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const answerText = (key: string): string => {
       const value = docAnswerOf(m.docAnswers, key);
       if (typeof value === 'boolean') return yesNoWord(value);
-      return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
+      return hasVisibleText(value) ? suitCourtAnswerText((value as string).trim()) : BLANK_DETAIL;
     };
     const labelText = (row: { label: string; labelHi: string }): string =>
       applyNumeralScript(hindiDraft ? row.labelHi : row.label, numerals);
@@ -797,7 +828,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       blocks.splice(0, 0, ...head, drafted);
     }
     // The signature follows the clause and the template's own lines, as it does in the petition's verification.
-    blocks.push(...partBlocks('deponent_signature'));
+    const close = verificationBlockClosingLine(affidavitKey);
+    if (close !== undefined) blocks.push(...partBlocks(close));
     keepSignatureTogether(blocks, drafted);
     return { id: i.newId(), sectionId: null, part: 'verification_block', startOnNewPage: false, blocks };
   };
@@ -934,10 +966,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (sections.some((section) => section.part === 'cause_title' || section.part === 'stay_title')) return [...sections];
     const first = sections[0];
     if (first === undefined) return [...sections];
+    // The opening block stays together: the UNDER line under the title keeps with the subject line below it.
     const line: DocParagraph = {
       kind: 'paragraph', id: i.newId(), label: null,
       runs: [runFor(underLine, null, null)],
-      align: 'center', keepWithNext: false, bookmark: null,
+      align: 'center', keepWithNext: true, bookmark: null,
     };
     const blocks = [...first.blocks];
     const headingAt = blocks.findIndex((block) => block.kind === 'heading');
