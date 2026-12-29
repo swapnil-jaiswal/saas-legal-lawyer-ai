@@ -8,6 +8,8 @@ import { buildPart } from './parts'
 import { affidavitVerificationClauseOf } from './sections'
 import { hindiFixedLine } from './hindiFixedLines'
 import { COURT_TEMPLATE_DATA } from './templateData'
+import { buildVakalatnama } from './vakalatnama/build'
+import { readVakalatnamaFields } from './vakalatnama/fields'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
 import type { MatterBodyV1 } from './matter'
@@ -125,5 +127,31 @@ describe('point 5: the reviewer\'s usual words in the table', () => {
   it('uses प्रस्तर for the paragraphs of the verification', () => {
     expect(hindiFixedLine('verification.paragraphs_one', { ...on, from: '1' })).toBe('प्रस्तर 1 के कथन')
     expect(hindiFixedLine('verification.paragraphs_range', { ...on, from: '1', to: '3' })).toBe('प्रस्तर 1 से 3 के कथन')
+  })
+})
+
+describe('point 6: the vakalatnama follows the switch for its side labels', () => {
+  const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string) =>
+    ({ id, role, order, name, aliases: [], description: '' })
+  const lines = (hindiLines?: boolean): string[] => {
+    const m = { ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'injunction_application',
+      parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Tavish Cordal')] } as unknown as MatterBodyV1
+    let n = 0
+    const doc = buildVakalatnama({ matter: m, document: 'injunction_application' as never, template: template(),
+      usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented', labels: new Map(),
+      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+      now: '2031-04-05T09:00:00.000Z', newId: () => `id-${++n}`,
+      ...(hindiLines === undefined ? {} : { hindiLines }) },
+      { ...readVakalatnamaFields(m), clients: ['p1', 'r1'] }, buildPart)
+    return doc.sections.flatMap((s) => s.blocks.map(textOf))
+  }
+  it('prints वादी and प्रतिवादी with the switch on', () => {
+    const all = lines(true)
+    expect(all).toContain('वादी')
+    expect(all).toContain('प्रतिवादी')
+  })
+  it('keeps the English labels with the switch off', () => {
+    const all = lines(undefined)
+    expect(all.some((line) => line.includes('Plaintiff'))).toBe(true)
   })
 })

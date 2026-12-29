@@ -14,6 +14,7 @@ import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, vakalatnama
 import type { RunExport } from '../contract45';
 import type { T } from '../contractNext';
 import { runExport } from '../export/runExport';
+import { readHindiLinesSetting } from './hindiLinesSetting';
 import { ClientQuestionsPanel } from '../features/clientQuestions/ClientQuestionsPanel';
 import { readClientQuestionsSetting } from '../features/clientQuestions/clientQuestionsSetting';
 import { FinalWordPanel } from '../features/finalWord/FinalWordPanel';
@@ -53,7 +54,8 @@ export const saveVakalatnama = async (matter: MatterBodyV1, input: Parameters<Ru
   if (input === null) return 'no_template';
   const answer = await runExport({ ...input, fileName: `${input.fileName.replace(/\.docx$/i, '')} vakalatnama.docx` }, { ...steps,
     gate: () => ({ canExport: true, items: [], blockedBy: [] }),
-    buildDocument: (build) => buildVakalatnama({ ...build, matter }, readVakalatnamaFields(matter), buildPart) });
+    buildDocument: (build) => buildVakalatnama({ ...build, matter, hindiLines: readHindiLinesSetting().enabled },
+      readVakalatnamaFields(matter), buildPart) });
   if (answer.ok) return 'saved';
   // The refusal the ordinary export gives for a name that was never put back: said in its own words, not as "failed".
   return answer.reason === 'gate_blocked' && answer.blockedBy.includes('token_unknown') ? 'hidden_name' : 'failed';
