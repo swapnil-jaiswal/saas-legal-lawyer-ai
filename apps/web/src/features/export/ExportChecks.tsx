@@ -35,7 +35,6 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   dates_not_printed: 'export_panel.places.dates_not_printed',
   sworn_basis: 'export_panel.places.sworn_basis',
   sections_missing: 'export_panel.places.sections_missing',
-  party_name_changed: 'export_panel.places.party_name_changed',
   required_answer_missing: 'export_panel.places.required_answer_missing',
   verification_numbers: 'export_panel.places.verification_numbers',
 };
@@ -340,7 +339,6 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   details_missing: 'entry',
   sworn_basis: 'sections',
   sections_missing: 'sections',
-  party_name_changed: 'sections',
   verification_missing: 'sections',
   revision_missing: 'sections',
   placeholder_left: 'sections',

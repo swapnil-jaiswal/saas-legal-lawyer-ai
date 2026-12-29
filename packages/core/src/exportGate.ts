@@ -1,5 +1,4 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
-import { PARTY_NAME_REASON } from './sections';
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
@@ -33,11 +32,9 @@ import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
-export { PARTY_NAME_REASON };
-
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'party_name_changed', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
@@ -620,8 +617,6 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const unstored = sectionsWithoutText(input.matter, document);
   const requiredAnswers = requiredQuestionGaps(input.matter, definition);
   const sectionDefs = definition === null ? [] : definition.sections;
-  const oldNames = sectionDefs.filter((section) => input.matter.sections[section.key]?.status === 'stale'
-    && input.matter.sections[section.key]?.staleBecause === PARTY_NAME_REASON).map((section) => section.title);
   const sectionById = new Map(sectionDefs.map((section) => [section.key, section]));
   // A section marked blocksWhenEmpty stops the download while it holds no text; its heading is named in the detail,
   // never its key. Every other required section keeps the advisory warning and the key it always reported. An ex parte
@@ -688,8 +683,6 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
-    // A section of this document still names a party the old way: the file would carry a wrong name.
-    party_name_changed: { status: oldNames.length > 0 ? 'block' : 'pass', detail: oldNames },
     // What is missing is said before the download: the file can still be written, it just says so. A section marked
     // blocksWhenEmpty stops the download instead, and its heading is named in the detail.
     sections_missing: { status: blockingTitles.length > 0 ? 'block' : unstored.length > 0 ? 'warn' : 'pass',
@@ -731,9 +724,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // held back until it is read.
     register_unread: { status: register?.unread === true ? 'block' : 'pass', detail: [] },
   };
-  // Like the register items, the party name item is listed only when it has something to say.
-  const reported = ITEM_ORDER.filter((id) => (register !== undefined || !REGISTER_ITEMS.includes(id))
-    && (id !== 'party_name_changed' || oldNames.length > 0));
+  const reported = register === undefined
+    ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id)) : ITEM_ORDER;
   const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   return { canExport: blockedBy.length === 0, items, blockedBy };

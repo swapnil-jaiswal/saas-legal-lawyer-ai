@@ -71,4 +71,10 @@ describe('a later reading that is cut off or leaves something out again', () => 
     const next = reread(held, [], [day('c2', 'The matter was adjourned.', { date: '2021-01-05', dateText: '5th January' })]);
     expect(next.chronology.map((row) => row.date)).toEqual(['2020-01-05', '2021-01-05']);
   });
+
+  it('does not bring back the day the advocate corrected', () => {
+    const held = body([], [day('c1', 'Order served', { date: '2026-12-03', dateText: '12.03.2026' })]);
+    const next = reread(held, [], [day('c2', 'Order served', { date: '2026-03-12', dateText: '12.03.2026' })]);
+    expect(next.chronology.map((row) => row.id)).toEqual(['c1']);
+  });
 });
