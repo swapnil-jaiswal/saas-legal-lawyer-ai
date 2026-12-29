@@ -292,7 +292,7 @@ describe('NameQuestionsCard', () => {
 
   const KANWAL: OpenNameWord = {
     word: 'kanwal', shown: 'KANWAL', people: ['Kamal Kanwal'], visibleParty: null,
-    sentences: ['KANWAL signed the notice at the office.'], joined: [],
+    sentences: ['KANWAL signed the notice at the chamber.'], joined: [],
   };
 
   it('stands in front of an open preview sheet: outside its inert branch, with the title focused', () => {
