@@ -11,6 +11,7 @@ import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
+import { buildMaskMapFromParties, namesOnly } from './masking';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
@@ -165,7 +166,27 @@ const OFFICE_KEY = {
 type SigningOffice = NonNullable<Party['signingAs']>;
 function deponentOffice(m: MatterBodyV1, printedName: string | null):
   { phrase(lang: 'en' | 'hi'): string } | null {
-  const entry = deponentEntry(m, printedName ?? deponentOnRegister(m)?.name ?? null);
+  const named = printedName ?? deponentOnRegister(m)?.name ?? null;
+  const parties = realParties(m.parties);
+  const exact = deponentEntry(m, named);
+  // The printed name may carry a title, a parentage or an older spelling kept in the party's aliases. Match it the
+  // way the masker matches a name (folded, without its title, over the party's own name and aliases), then fall back
+  // to the single party recorded as signing in an office.
+  const tail = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of|resident\s+of|[cr]\s?\/\s?o\.?|aged(?:\s+about)?)\s+/iu;
+  const ownsName = (p: Party, printed: string): boolean => {
+    const trimmed = printed.trim();
+    if (trimmed === '') return false;
+    const head = trimmed.split(tail)[0]?.trim() ?? '';
+    if (head === '') return false;
+    const map = buildMaskMapFromParties([p]);
+    return namesOnly(head, map) || namesOnly(trimmed, map);
+  };
+  const signed = parties.filter((p) => p.signingAs !== undefined);
+  const namedSigner = named === null || !hasVisibleText(named) ? null
+    : signed.filter((p) => ownsName(p, named))
+      .sort((a, b) => (a.role === 'deponent' ? 0 : 1) - (b.role === 'deponent' ? 0 : 1) || byRegisterOrder(a, b))[0] ?? null;
+  const entry = exact?.signingAs !== undefined ? exact
+    : namedSigner ?? (signed.length === 1 ? signed[0] : null);
   const office: SigningOffice | undefined = entry?.signingAs;
   if (office === undefined) return null;
   const word = (lang: 'en' | 'hi'): string => translate(lang, OFFICE_KEY[office]);

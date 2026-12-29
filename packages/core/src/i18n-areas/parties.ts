@@ -97,7 +97,7 @@ export const partiesWords: UiCatalogue = {
   'parties.register.signing_for': { en: 'Signs for (name)', hi: 'किसके लिए हस्ताक्षर करता है (नाम)' }, // translator: check
   'parties.register.signing_hint': {
     en: 'When the deponent signs for a minor, a person of unsound mind or under a power of attorney, the office prints in brackets beside the signature and in the affidavit.',
-    hi: 'जब शपथकर्ता किसी नाबालिग, विकलांग मन वाले व्यक्ति या अधिकारपत्र के तहत हस्ताक्षर करता है, तो वह पद हस्ताक्षर के पास कोष्ठक में और शपथपत्र में छपता है।', // translator: check
+    hi: 'जब शपथकर्ता किसी नाबालिग, विकृतचित्त व्यक्ति या अधिकारपत्र के तहत हस्ताक्षर करता है, तो वह पद हस्ताक्षर के पास कोष्ठक में और शपथपत्र में छपता है।', // translator: check
   },
   'parties.office.guardian': { en: 'guardian of the minor', hi: 'नाबालिग का संरक्षक' }, // translator: check
   'parties.office.next_friend': { en: 'next friend', hi: 'निकट मित्र' }, // translator: check
