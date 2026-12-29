@@ -448,8 +448,8 @@
   }
 }
 
-/* Last in the file, so it wins over the rules above. The words of the banner stay on paper, because they may say that a
-   save failed; its buttons do not. */
+/* Last in the file, so it wins over the rules above. Every banner, alert or status, is screen only, in the layout
+   slot and in main, and none of a banner's buttons print. */
 @media print {
   .app-layout {
     display: block;
@@ -458,8 +458,10 @@
 
   .app-layout .app-layout__header,
   .app-layout .app-layout__nav,
-  .app-layout .app-layout__banner button {
-    display: none;
+  .app-layout .app-layout__banner,
+  .app-layout .app-layout__banner button,
+  .app-layout .app-banner {
+    display: none !important;
   }
 }
 
