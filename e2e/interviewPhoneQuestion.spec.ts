@@ -58,14 +58,14 @@ for (const width of [1366, 390]) {
       }
       await expect(page.getByRole('heading', { name: translate(lang, 'interview.heading') })).toBeVisible();
 
-      const group = page.getByRole('group', { name: translate(lang, TOPIC_KEYS[0]) });
-      const topicTitle = translate(lang, TOPIC_KEYS[0]);
+      const group = page.getByRole('group', { name: translate(lang, TOPIC_KEYS[0]!) });
+      const topicTitle = translate(lang, TOPIC_KEYS[0]!);
       // The box is named by the real question on both widths, never by the topic word alone.
-      await expect(page.getByRole('textbox', { name: translate(lang, QUESTION_KEYS[0]) })).toBeVisible();
+      await expect(page.getByRole('textbox', { name: translate(lang, QUESTION_KEYS[0]!) })).toBeVisible();
       await expect(page.getByRole('textbox', { name: topicTitle, exact: true })).toHaveCount(0);
       if (width === 390) {
         // On the phone the question stands as the label inside the topic's own group, above the box.
-        await expect(group.getByLabel(translate(lang, QUESTION_KEYS[0]))).toBeVisible();
+        await expect(group.getByLabel(translate(lang, QUESTION_KEYS[0]!))).toBeVisible();
         await expect(group.getByRole('checkbox', { name: translate(lang, 'interview.not_applicable') })).toBeVisible();
         await expect(page.getByText(/^Topic \d+ of \d+$|^विषय \d+ \/ \d+$/)).toBeVisible();
       }
