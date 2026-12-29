@@ -26,6 +26,8 @@ export interface PeopleSpellingsProps {
   storageRefused?: boolean;
   /** The advocate has checked this person's spellings, with these proposed ones on screen. */
   onChecked?(personId: string, name: string, seen: readonly string[]): Promise<boolean>;
+  /** Takes back a Leave answered in a paper: the word is asked again there. */
+  onAskAgain?(paperId: string, word: string): Promise<boolean>;
 }
 
 const WORD = /[\p{L}\p{M}\p{N}']+/gu;
@@ -152,11 +154,35 @@ const displayForms = (forms: readonly string[]): Map<string, string> => {
 };
 
 export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, choices, ready, onConfirm, onAdd,
-  onChoice, onChecked, storageRefused = false }) => {
+  onChoice, onChecked, onAskAgain, storageRefused = false }) => {
   const headingId = useId();
   const [refused, setRefused] = useState(false);
   const hidden = useMemo(() => hiddenPeople(people), [people]);
   if (!ready || hidden.length === 0) return null;
+
+  // The answered words of the case, so a Hide or a Leave pressed by mistake can be taken back.
+  const read = readNameChoices(choices);
+  const shownWord = new Map<string, string>();
+  for (const person of hidden) {
+    const forms = [person.name, ...(person.aliases ?? []), ...(read?.people[person.id]?.confirmedAliases ?? [])];
+    for (const [key, word] of displayForms(forms)) if (!shownWord.has(key)) shownWord.set(key, word);
+  }
+  const answeredHides: { personId: string; word: string; shown: string }[] = [];
+  for (const person of hidden) {
+    for (const [word, mark] of Object.entries(read?.people[person.id]?.words ?? {})) {
+      if (mark.choice !== 'hide') continue;
+      answeredHides.push({ personId: person.id, word, shown: shownWord.get(foldName(word)) ?? word });
+    }
+  }
+  const answeredLeaves: { paperId: string; word: string; shown: string; paper: string }[] = [];
+  for (const [paperId, leaves] of Object.entries(read?.papers ?? {})) {
+    const title = papers.find((one) => one.meta.id === paperId)?.meta.title ?? paperId;
+    for (const [word, keys] of Object.entries(leaves)) {
+      if (keys.length === 0) continue;
+      const bare = word.startsWith('h:') ? word.slice(2) : word;
+      answeredLeaves.push({ paperId, word, shown: shownWord.get(foldName(bare)) ?? bare, paper: title });
+    }
+  }
 
   const press = (run: () => Promise<boolean>): Promise<boolean> => {
     setRefused(false);
@@ -199,6 +225,33 @@ export const PeopleSpellings: FC<PeopleSpellingsProps> = ({ t, people, papers, c
           />
         );
       })}
+      {answeredHides.length === 0 && answeredLeaves.length === 0 ? null : (
+        <div className="case-page__answered">
+          <h3 className="section-title">{t('case_names.answered_words')}</h3>
+          <ul>
+            {answeredHides.map((row) => (
+              <li key={`hide:${row.personId}:${row.word}`}>
+                <span>{row.shown}</span>{' '}
+                <button type="button" aria-label={t('case_names.ask_again_word', { word: row.shown })}
+                  onClick={() => { void press(() => onChoice(row.personId, row.word, 'ask')); }}>
+                  {t('case_names.ask.again')}
+                </button>
+              </li>
+            ))}
+            {answeredLeaves.map((row) => (
+              <li key={`leave:${row.paperId}:${row.word}`}>
+                <span>{row.shown}</span> <span>{t('case_names.left_in', { paper: row.paper })}</span>{' '}
+                {onAskAgain === undefined ? null : (
+                  <button type="button" aria-label={t('case_names.ask_again_word', { word: row.shown })}
+                    onClick={() => { void press(() => onAskAgain(row.paperId, row.word)); }}>
+                    {t('case_names.ask.again')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 };

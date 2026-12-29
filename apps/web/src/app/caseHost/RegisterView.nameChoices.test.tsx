@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { caseRecordOf, matterOf, paperOf, personOf } from '@arzi/core/caseFixtures';
 import { linkPaper } from '@arzi/core/caseMembership';
-import { readNameChoices, spellingsChecked, type CaseNameChoices } from '@arzi/core/nameChoices';
+import { readNameChoices, spellingsChecked, emptyNameChoices, type CaseNameChoices } from '@arzi/core/nameChoices';
 import type { NameChoicesPort } from '../../drafting/nameChoicesPort';
 import { RegisterView } from './RegisterView';
 import { world } from './testHost';
@@ -94,6 +94,13 @@ it('shows the not-saved line and keeps the choices as they were when the save fa
   render(<RegisterView host={w.host()} paper={w.paper()} guard={(action) => { action(); }} onDeleted={vi.fn()} nameChoices={port} />);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm कमल सागर' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The register could not be saved. Try again.');
+});
+
+it('takes back a Leave on the case page: Ask again clears the left word of that paper', async () => {
+  const w = makeWorld();
+  const { held } = withPort(w, { ...emptyNameChoices('d1'), papers: { d1: { kamal: ['k1'] } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ask again: Kamal' }));
+  await waitFor(() => expect(readNameChoices(held.item)?.papers).toBeUndefined());
 });
 
 it('keeps the check of the spellings under the name the advocate saw', async () => {

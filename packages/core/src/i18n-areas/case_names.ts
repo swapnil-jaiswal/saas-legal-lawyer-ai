@@ -96,6 +96,10 @@ export const caseNamesWords: UiCatalogue = {
     hi: 'जो मसौदा किसी शब्द को पहले से छिपा रहा है, वह उसे छिपाता रहेगा, चाहे आप यहाँ कुछ भी चुनें।',
   },
   'case_names.not_looked_alone': { en: 'Not looked for alone', hi: 'अकेले नहीं खोजे जाते' },
+  'case_names.answered_words': { en: 'Answered words', hi: 'उत्तर दिए गए शब्द' },
+  'case_names.ask.again': { en: 'Ask again', hi: 'फिर पूछें' },
+  'case_names.ask_again_word': { en: 'Ask again: {word}', hi: '{word}: फिर पूछें' },
+  'case_names.left_in': { en: 'Left in {paper}', hi: '{paper} में छोड़ा' },
   'case_names.people_spellings': { en: 'People and spellings', hi: 'लोग और वर्तनियाँ' },
   'case_names.check': { en: 'Check the spellings', hi: 'वर्तनी जाँचें' },
   'case_names.notice_one': {

@@ -22,6 +22,7 @@ import { EntryConflict } from '../../features/caseRegister/EntryConflict';
 import { EntryForm } from '../../features/caseRegister/EntryForm';
 import { PeopleSpellings } from '../../features/caseRegister/PeopleSpellings';
 import { RegisterEntries } from '../../features/caseRegister/RegisterEntries';
+import { withoutLeaves } from '../../features/caseRegister/askAgain';
 import { releasePapers } from './caseFiles';
 import { stampFrom } from './contract';
 import type { HostPaper, RegisterViewProps } from './contract';
@@ -253,6 +254,18 @@ export const RegisterView: FC<RegisterViewProps & {
     }
   };
 
+  // A Leave pressed by mistake is taken back: the word's left sentences of that paper go, so it is asked again there.
+  const writeAskAgain = async (paperId: string, word: string): Promise<boolean> => {
+    if (caseRecord === null || nameChoices === undefined) return false;
+    const caseId = caseRecord.id;
+    try {
+      await nameChoices.save((item) => withoutLeaves(item ?? emptyNameChoices(caseId), caseId, paperId, word));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const remove = (): Promise<boolean> => {
     if (caseRecord === null) return Promise.resolve(false);
     // The id is taken before the first await, so the papers are freed from the case that was on screen.
@@ -326,6 +339,7 @@ export const RegisterView: FC<RegisterViewProps & {
           onAdd={writeSpelling}
           onChoice={writeWordChoice}
           onChecked={writeChecked}
+          onAskAgain={writeAskAgain}
           storageRefused={nameChoices.storageRefused === true}
         />
       )}

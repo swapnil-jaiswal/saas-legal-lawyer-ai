@@ -94,6 +94,24 @@ describe('PeopleSpellings', () => {
     expect(screen.getByText(/kept for this session only/)).toBeVisible();
   });
 
+  it('lists the answered words of the case and offers Ask again for each', () => {
+    const onChoice = vi.fn(async () => true);
+    const onAskAgain = vi.fn(async () => true);
+    const answered = { ...withWordChoice(emptyNameChoices('d1'), 'p1', 'kamal', 'hide', AT), papers: { d1: { sagar: ['k1'] } } };
+    show({ choices: answered, onChoice, onAskAgain });
+    expect(screen.getByRole('heading', { level: 3, name: 'Answered words' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again: Kamal' }));
+    expect(onChoice).toHaveBeenCalledWith('p1', 'kamal', 'ask');
+    expect(screen.getByText('Left in Invented paper d1')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again: Sagar' }));
+    expect(onAskAgain).toHaveBeenCalledWith('d1', 'sagar');
+  });
+
+  it('shows no answered words list when nothing was answered', () => {
+    show();
+    expect(screen.queryByRole('heading', { name: 'Answered words' })).toBeNull();
+  });
+
   it('shows no part when the case has no hidden person', () => {
     show({ people: [{ ...personOf('p1', 'Visible Person'), hide: [{ id: 'h1', value: false, after: [], at: AT, device: 'dev-a' }] }] });
     expect(screen.queryByText('People and spellings')).toBeNull();
