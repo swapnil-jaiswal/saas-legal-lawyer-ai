@@ -34,7 +34,6 @@ const NO_PERMISSION: ReadonlySet<unknown> = new Set([
   'insufficientPermissions',
   'insufficientScopes',
   'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
-  'appNotAuthorizedToFile',
 ]);
 
 interface DriveErrorBody {
