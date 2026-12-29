@@ -1,0 +1,51 @@
+// The section 138 notice asks only what a cheque notice needs; a question it stops asking keeps any stored answer
+// and leaves the printed notice as it was. Invented facts only.
+import { describe, expect, it } from 'vitest'
+import { buildCaseDocument, definitionFor } from '../buildDocument'
+import { docAnswerLines } from '../docAnswers'
+import { emptyMatter } from '../matterOps'
+import { buildIndexPlan } from '../indexPlan'
+import { buildPart } from '../parts'
+import { resolveExportRefs } from '../exportRefs'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { MatterBodyV1 } from '../matter'
+
+const NOW = '2031-04-05T09:00:00.000Z'
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const values = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
+const notice = (docAnswers?: Record<string, string | boolean>): MatterBodyV1 => ({
+  ...emptyMatter(),
+  docTypeId: 'notice_ni_138',
+  docAnswers,
+  sections: {
+    notice_subject: { sectionId: 'notice_subject', status: 'approved', currentRev: 1, staleBecause: null, revisions: [{
+      rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'p1', text: 'Invented notice subject.', factIds: [], basis: null }] }] },
+    notice_body: { sectionId: 'notice_body', status: 'approved', currentRev: 1, staleBecause: null, revisions: [{
+      rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'p2', text: 'Invented notice body.', factIds: [], basis: null }] }] },
+  } as never,
+})
+const printed = (m: MatterBodyV1): string => {
+  let n = 0
+  const doc = buildCaseDocument({
+    matter: m, document: 'notice_ni_138', template: template(), usedFallback: false, unconfirmed: [],
+    paperSize: 'A4', title: 'Invented notice', labels: new Map(), values, now: NOW, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  return JSON.stringify(doc.sections)
+}
+
+describe('the section 138 notice questions', () => {
+  it('stops asking how the notice is sent, keeps an old answer and prints the same notice', () => {
+    const definition = definitionFor('notice_ni_138')!
+    const question = definition.questions.find((one) => one.key === 'notice_mode')
+    expect(question?.hidden).toBe(true)
+    expect(question?.required).toBeUndefined()
+    expect(docAnswerLines(definition, { notice_mode: 'Invented by registered post' }))
+      .toContainEqual({ question: 'How the notice is sent', answer: 'Invented by registered post' })
+    const plain = printed(notice())
+    expect(printed(notice({ notice_mode: 'Invented by registered post' }))).toBe(plain)
+    expect(plain).not.toContain('Invented by registered post')
+  })
+})
