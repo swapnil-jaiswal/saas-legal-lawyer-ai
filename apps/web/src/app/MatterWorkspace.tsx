@@ -165,7 +165,7 @@ import { CostNotice } from './CostNotice';
 import { REQUEST_MORE_PATH } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
-import { useMatterAutosave } from './useMatterAutosave';
+import { clearAnswerOnWay, markAnswerOnWay, useMatterAutosave } from './useMatterAutosave';
 import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
 import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
@@ -1881,6 +1881,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The reading of a document is a paid call like a section: only Reload (and the new-version line it guards) waits
   // for it; the other ways of leaving keep asking what they asked before.
   useEffect(() => { setReadingDue(reading.busy); }, [reading.busy]);
+  // While an answer for this paper is on its way (a section drafted or revised, the facts read, a document read,
+  // a check), the paper is held: Drive's read of it waits and another version of it is not taken up, so the paid
+  // reply is written into the words it was asked from (syncSession.ts, useMatterAutosave.ts). Other papers sync as
+  // ever. Closing the paper or signing out lets the hold go with it.
+  const answerOnWay = drafting.busy !== null || drafting.extracting || reading.busy
+    || authorities.checksBusy || authorities.supportBusy;
+  useEffect(() => {
+    if (!answerOnWay) return undefined;
+    markAnswerOnWay(draftId, 'workspace');
+    return () => { clearAnswerOnWay(draftId, 'workspace'); };
+  }, [answerOnWay, draftId]);
   // Reference papers (docs/REFERENCE_PAPERS.md): on only when the build switch and the admin's switch are both on. Off,
   // the hook returns an empty view, reads nothing and writes nothing, and the list panel is not drawn.
   const papersOn = readReferencePapersSetting().enabled && p.referencePapers === true;

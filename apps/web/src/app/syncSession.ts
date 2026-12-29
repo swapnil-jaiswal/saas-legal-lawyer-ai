@@ -13,7 +13,8 @@
 // after a check that could not run, it is kept for the next try, and a refused
 // token is not retried by itself. Held revoke handles are called only on forget
 // or stop, never by a fresh connect, which may reopen the same shared source.
-import { DriveAccountError, DrivePermissionError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
+import { DriveAccountError, DrivePermissionError, type CreateSyncSession, type DriveApi, type DraftStore, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
+import { answerOnWayUntil, papersWithAnswerOnWay, subscribeAnswersOnWay } from './useMatterAutosave';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
@@ -88,6 +89,18 @@ export const createSyncSession: CreateSyncSession = (d) => {
   let listening = false;
   // When the last run started, by this device's clock.
   let lastRunAt = 0;
+  // A run that left a paper alone because an answer for it is on its way: the paper is read again once the last
+  // answer for it has landed or failed, or at the latest when a request's own time limit runs out.
+  let answerReadWanted = false;
+  let answerReadTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopAnswerWatch: (() => void) | null = null;
+
+  const clearAnswerReadTimer = (): void => {
+    if (answerReadTimer !== null) {
+      clearTimeout(answerReadTimer);
+      answerReadTimer = null;
+    }
+  };
 
   // After stop() the snapshot still answers, but nothing is reported outwards.
   const publish = (next: SyncSnapshotPending): void => {
@@ -189,6 +202,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
     window.addEventListener('online', onOnline);
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onVisibility);
+    // An answer for the open paper has landed or failed: the paper left alone for it is read now.
+    if (stopAnswerWatch === null) stopAnswerWatch = subscribeAnswersOnWay(() => { maybeAnswerRead(); });
   };
 
   const stopListening = (): void => {
@@ -197,6 +212,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
     window.removeEventListener('online', onOnline);
     window.removeEventListener('focus', onReturn);
     document.removeEventListener('visibilitychange', onVisibility);
+    stopAnswerWatch?.();
+    stopAnswerWatch = null;
   };
 
   const schedulePending = (): void => {
@@ -268,6 +285,20 @@ export const createSyncSession: CreateSyncSession = (d) => {
         return written;
       },
     };
+    // A paper with an answer on its way is left alone by this run: its remote body is not taken up under the
+    // answer and nothing of it is uploaded over the other laptop's words. The other papers sync as ever. The paper
+    // is read once the last answer has landed or failed.
+    const heldAtRun = new Set(papersWithAnswerOnWay(Date.now()));
+    if (heldAtRun.size > 0 && autoDrive) answerReadWanted = true;
+    // The same papers for both lists: a hold that starts or ends midway must not leave a paper in only one of them.
+    const activeDrive: DriveApi = heldAtRun.size === 0 ? active : {
+      ...active,
+      listRemote: async () => (await active.listRemote()).filter((file) => !heldAtRun.has(file.draftId)),
+    };
+    const runStore: DraftStore = heldAtRun.size === 0 ? store : {
+      ...store,
+      all: async () => (await store.all()).filter((record) => !heldAtRun.has(record.meta.id)),
+    };
     if (onComingBack) document.addEventListener('input', onTyping, true);
     publish({ state: 'syncing', lastSyncedAt: snapshot.lastSyncedAt, message: null, pending: false });
 
@@ -276,7 +307,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
       let unfetched = 0;
       let accountFailure: { message: string; mismatch: boolean; refused: boolean; needsPermission: boolean } | null = null;
       try {
-        await d.syncDrafts(store, active, d.merge, d.now, d.newId, {
+        await d.syncDrafts(runStore, activeDrive, d.merge, d.now, d.newId, {
           signal: runController.signal,
           deviceId: d.deviceId,
         });
@@ -378,10 +409,38 @@ export const createSyncSession: CreateSyncSession = (d) => {
       publish({ state: 'idle', lastSyncedAt: d.now(), message: null, pending });
       d.onSynced();
       if (pending) schedulePending();
+      maybeAnswerRead();
     })();
 
     running = run;
     return run;
+  };
+
+  // Reads again the papers a run left alone because an answer for them was on its way, once the last answer has
+  // landed or failed. A request that never ends holds nothing for good: the read goes ahead at its time limit.
+  const maybeAnswerRead = (): void => {
+    if (stopped || !autoDrive || !answerReadWanted) return;
+    const now = Date.now();
+    const held = papersWithAnswerOnWay(now);
+    if (held.length > 0) {
+      let wait = Infinity;
+      for (const id of held) {
+        const until = answerOnWayUntil(id);
+        if (until !== null) wait = Math.min(wait, Math.max(0, until - now));
+      }
+      clearAnswerReadTimer();
+      if (Number.isFinite(wait)) {
+        answerReadTimer = setTimeout(() => {
+          answerReadTimer = null;
+          maybeAnswerRead();
+        }, wait);
+      }
+      return;
+    }
+    if (running !== null || checking !== null || !verified || drive === null) return;
+    clearAnswerReadTimer();
+    answerReadWanted = false;
+    void runSync();
   };
 
   autoRun = (): void => {
@@ -525,6 +584,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
     clearPendingTimer();
     clearRetryTimer();
     clearCheckRetryTimer();
+    clearAnswerReadTimer();
+    answerReadWanted = false;
     stopListening();
     pending = false;
     firstPendingAt = null;
