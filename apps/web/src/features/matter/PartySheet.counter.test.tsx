@@ -1,6 +1,8 @@
 // The counter affidavit's party sheet offers the petitioner and respondent sides, not a separate deponent role.
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { translate } from '@arzi/core/i18n';
 import type { Party } from '@arzi/core/matter';
 import { UiLangProvider } from '../../i18n/language';
@@ -33,6 +35,21 @@ describe('the counter affidavit party sheet role choice', () => {
   it('opens the address and particulars fold for the respondent of a counter affidavit', () => {
     const respondent: Party = { ...zorvan, role: 'respondent', name: 'Mirel Tandakar' };
     render(<PartySheet open paper="counter_affidavit" party={respondent} onPatch={() => {}} onClose={() => {}} />);
+    const button = screen.getByRole('button', { name: translate('en', 'stagesix_parties.address_details') });
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: translate('en', 'parties.register.age') })).toBeVisible();
+  });
+
+  it('opens the address and particulars fold when a new party is chosen as Respondent', async () => {
+    const user = userEvent.setup();
+    const Host = () => {
+      const [party, setParty] = useState<Party>({ id: 'p1', role: 'other_person', roleChosen: false,
+        name: 'Mirel Tandakar', aliases: [], description: '' });
+      return <PartySheet newNames open paper="counter_affidavit" party={party}
+        onPatch={(patch) => setParty((current) => ({ ...current, ...patch }))} onClose={() => {}} />;
+    };
+    render(<Host />);
+    await user.selectOptions(screen.getByLabelText('Choose the role'), 'respondent');
     const button = screen.getByRole('button', { name: translate('en', 'stagesix_parties.address_details') });
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('textbox', { name: translate('en', 'parties.register.age') })).toBeVisible();
