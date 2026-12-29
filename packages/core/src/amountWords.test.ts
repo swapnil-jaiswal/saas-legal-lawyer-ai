@@ -39,6 +39,8 @@ describe('section 138 amount reading', () => {
       ['Rs. 5,00,000/-', '500000', 'pass', 'currency prefix and trailing slash'],
       ['INR 1,25,000', 'INR 1,30,000', 'differ', 'the INR prefix is read on both sides'],
       ['INR 1,25,000', '1,25,000', 'pass', 'the INR prefix beside a plain figure'],
+      ['Rs.\u00a01,25,000', 'Rs. 1,25,000', 'pass', 'a non-breaking space after the prefix is read'],
+      ['रुपये\u00a05,00,000', '5,00,000', 'pass', 'a non-breaking space after the Hindi prefix is read'],
       ['रुपये 5,00,000', '5,00,000', 'pass', 'the longer Hindi prefix is read'],
       ['रुपये 5,00,000', 'रुपये 6,00,000', 'differ', 'two read figures with the longer Hindi prefix'],
       ['5,00,000 (6,00,000)', '5,00,000', 'same-note', 'a bracket with a digit figure is not read'],
@@ -88,6 +90,8 @@ describe('section 138 amount reading', () => {
     expect(readAmount('5,00,000/- केवल')).toEqual({ value: 500000, complete: true })
     expect(readAmount('रुपये 5,00,000')).toEqual({ value: 500000, complete: true })
     expect(readAmount('INR 1,25,000')).toEqual({ value: 125000, complete: true })
+    expect(readAmount('Rs.\u00a01,25,000')).toEqual({ value: 125000, complete: true })
+    expect(readAmount('रुपये\u00a05,00,000')).toEqual({ value: 500000, complete: true })
     expect(readAmount('5,00,000 (6,00,000)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 (50,000)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 (₹ 1,00,000)')).toEqual({ value: null, complete: false })
