@@ -56,6 +56,29 @@ import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
 
+/**
+ * True when the stored sections differ from the ones on screen only by text drafted beside them: every section text and
+ * question on screen is still held, and each section that changed gained a revision with words in it (another tab drafted
+ * a section). Nothing was taken from what an answer asked for here was made from, and the rule that adds a late answer
+ * still weighs it against these words.
+ */
+const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
+  if (!screen.questions.every((held) => stored.questions.some((row) => row.id === held.id && row.text === held.text))) {
+    return false;
+  }
+  const textsOf = (matter: MatterBodyV1, id: string): string[] =>
+    (matter.sections[id as keyof MatterBodyV1['sections']]?.revisions ?? []).map((revision) => sortedJson(revision));
+  const changed = [...new Set([...Object.keys(screen.sections), ...Object.keys(stored.sections)])]
+    .filter((id) => sortedJson(screen.sections[id as keyof MatterBodyV1['sections']] ?? null)
+      !== sortedJson(stored.sections[id as keyof MatterBodyV1['sections']] ?? null));
+  if (changed.length === 0) return screen.questions.length === stored.questions.length;
+  return changed.every((id) => {
+    const before = textsOf(screen, id);
+    const after = textsOf(stored, id);
+    return before.every((text) => after.includes(text)) && after.some((text) => !before.includes(text));
+  });
+};
+
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
 const RETRY_MS = 2000;
@@ -315,11 +338,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   /**
    * Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. The
    * case details and the hearing diary are no words an answer is made into, so a change of those alone (an advocate's
-   * name or a next date typed in another tab) keeps the version, and the paid answer is still added.
+   * name or a next date typed in another tab) keeps the version, and the paid answer is still added. So does a change
+   * that only drafted section text beside them (another section drafted in another tab).
    */
   const takeOther = useCallback((record: DraftRecord): void => {
-    const words = ({ caseDetails: _details, diary: _diary, ...rest }: Record<string, unknown>) => rest;
-    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))) lineRef.current = `${lineRef.current}+`;
+    const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions, ...rest }:
+      Record<string, unknown>) => rest;
+    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))
+      || !onlyDrafted(matterRef.current, matterOf(record.body))) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
   }, [adopt]);
 
