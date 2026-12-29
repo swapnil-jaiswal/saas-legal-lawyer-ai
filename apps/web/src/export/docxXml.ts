@@ -194,8 +194,13 @@ function bookmarkEnd(id: number): string {
 
 const DEVANAGARI = /\p{Script_Extensions=Devanagari}/u;
 
+// Word's own list bullets, as text pasted from a Word list carries them: private-use characters that only the Symbol
+// and Wingdings fonts draw, so they print as empty boxes in the paper's font. No other private-use character is touched.
+const WORD_BULLET = /[\uF076\uF0A7\uF0B7\uF0D8\uF0FC]/g;
+
 function textRun(text: string, bold: boolean, italic: boolean): string {
   if (text === '') return '';
+  text = text.replace(WORD_BULLET, '•');
   // Word takes the weight and slant of Devanagari from the complex-script marks; w:b and w:i alone leave it plain.
   const complex = DEVANAGARI.test(text);
   const props = bold || italic
