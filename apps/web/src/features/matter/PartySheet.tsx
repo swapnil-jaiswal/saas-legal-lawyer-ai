@@ -65,10 +65,10 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
   const definition = found === null ? undefined : found;
   if (definition !== undefined && APPLICANT_APPLICATIONS.has(definition.id)) {
     // A draft saved before this version keeps Petitioner and Respondent in the sheet; a marked draft shows
-    // Applicant and Opposite party. A sheet opened on its own shows the current words.
+    // Applicant and Opposite party. When the draft's answer is not known, the old words stay, as its paper prints them.
     const shown = typeof newNames === 'boolean' ? newNames
       : newNames !== undefined ? hasApplicantSideLabels(newNames)
-        : true;
+        : false;
     if (role === 'petitioner') return shown ? 'parties.side.applicant' : 'parties.role.petitioner';
     if (role === 'respondent') return shown ? 'parties.side.opposite_party' : 'parties.role.respondent';
   }
@@ -225,7 +225,7 @@ const SpellingsEditor = ({ aliases, onChange }: SpellingsProps) => {
 export interface PartySheetProps {
   /** The paper's type, for the words of its two sides. */
   paper?: string;
-  /** True when the open draft carries the side-words answer; false for an old draft; absent: the current words. */
+  /** True when the open draft carries the side-words answer; false or absent: the old words, as an old draft prints them. */
   newNames?: boolean;
   open: boolean;
   party: Party | null;
