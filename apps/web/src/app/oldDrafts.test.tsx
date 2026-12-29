@@ -415,11 +415,16 @@ describe('the document built from an old draft prints what origin/main printed, 
     // 3d89076b gives the deponent particulars section its affidavit opening line.
     expect(lines).toContain(opening);
     // Strip the leading paragraph number, the opening line and the new verification block: the wording and order of
-    // the four old sections are unchanged.
+    // the four old sections are unchanged. e8cfda33 prints the suit paper's sides Plaintiff and Defendant.
+    const suitSides = (line: string): string => line === 'cause_title|paragraph|…Petitioner(s)'
+      ? 'cause_title|paragraph|Plaintiff'
+      : line === 'cause_title|paragraph|…Respondent(s)' ? 'cause_title|paragraph|Defendant' : line;
     const strip = (list: string[]) => list
       .filter((line) => !line.startsWith('verification_block|') && line !== opening)
       .map((line) => line.replace(/\|paragraph\|\d+ /, '|paragraph|'));
-    expect(strip(lines)).toEqual(strip(mainText['old-evidence']!.lines));
+    expect(lines).toContain('cause_title|paragraph|Plaintiff');
+    expect(lines).toContain('cause_title|paragraph|Defendant');
+    expect(strip(lines)).toEqual(strip(mainText['old-evidence']!.lines).map(suitSides));
     // d29c978b puts the four sworn sections in one numbering run 1..5 instead of restarting at 1 in each section.
     const numbered = lines.filter((line) => /\|paragraph\|\d+ /.test(line));
     expect(numbered.map((line) => line.split('|')[2]?.split(' ')[0])).toEqual(['1', '2', '3', '4', '5']);
