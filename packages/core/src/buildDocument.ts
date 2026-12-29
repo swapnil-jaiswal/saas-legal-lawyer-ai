@@ -14,7 +14,9 @@ import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } 
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
-import { NOTICE_ADDRESS_KEY } from './doctypes/notices';
+import { NOTICE_ADDRESS_KEY, SENDER_LABEL_DEFAULT, noticeSenderLabel } from './doctypes/notices';
+import { dateFieldLabel } from './dateFacts';
+import { translate } from './i18n';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
@@ -398,11 +400,15 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
 const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
 export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
 
-/** The line a notice prints for one date the advocate entered: the field's own label and the date in words, in the
- * draft's language. A value that is not a real calendar date prints nothing. */
-export const noticeDateLineFor = (label: string, date: string, m: MatterBodyV1): string | null => {
+/** The line a notice prints for one date the advocate entered: the field's label in the draft's language (the
+ * catalogue's own word on a Hindi draft) and the date in words, in the draft's numeral script. A value that is not a
+ * real calendar date prints nothing. */
+export const noticeDateLineFor = (field: { key: string; label: string }, date: string, m: MatterBodyV1): string | null => {
+  const hindi = printLanguageOf(m) === 'hi';
   const words = dateInWords(date, printLanguageOf(m));
-  return words === null ? null : `${label}: ${words}`;
+  if (words === null) return null;
+  const shown = hindi ? applyNumeralScript(words, draftNumerals(m)) : words;
+  return `${dateFieldLabel(field, hindi)}: ${shown}`;
 };
 
 /** The date lines a notice prints under its opening heading, in the order the definition lists its date fields. */
@@ -410,9 +416,23 @@ export const noticeDateLines = (m: MatterBodyV1, definition: DocTypeDefinition):
   definition.family !== 'notice' ? [] : definition.dateFields.flatMap((field) => {
     const value = (m.dateValues?.[field.key] ?? '').trim();
     if (!isIsoDate(value)) return [];
-    const line = noticeDateLineFor(field.label, value, m);
+    const line = noticeDateLineFor(field, value, m);
     return line === null ? [] : [line];
   });
+
+/** The sender lines of a notice: each named Sender party under the typed label the advocate gave that side
+ * ("Landlord: ..."), the label in Hindi only when it is the default Sender and the draft is Hindi. */
+export const noticeSenderLines = (m: MatterBodyV1, definition: DocTypeDefinition): string[] => {
+  if (definition.family !== 'notice') return [];
+  const typed = noticeSenderLabel(m.docAnswers);
+  // translator: check
+  const label = printLanguageOf(m) === 'hi' && typed === SENDER_LABEL_DEFAULT ? translate('hi', 'parties.shown.sender') : typed;
+  return realParties(Array.isArray(m.parties) ? m.parties : [])
+    .filter((party) => party.role === 'petitioner' && party.roleChosen !== false
+      && typeof party.name === 'string' && party.name.trim() !== '')
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((party) => `${label}: ${party.name.trim()}`);
+};
 
 /** The addressee lines of a notice: each named respondent on a "To:" line, then the address the advocate answered
  * for the notice. A notice leaves the sender and reaches this side, so the paper names whom it is sent to. */
@@ -1082,7 +1102,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The dates the advocate entered for the notice print as plain lines under its opening heading: the notice is
   // dated by the lawyer's own answer, never by the signature date or a computed period.
   const noticeDatesSection = (sections: readonly DocSection[]): DocSection[] => {
-    const lines = [...noticeAddresseeLines(m, definition), ...noticeDateLines(m, definition)];
+    const lines = [...noticeSenderLines(m, definition), ...noticeAddresseeLines(m, definition),
+    ...noticeDateLines(m, definition)];
     const first = sections[0];
     if (lines.length === 0 || first === undefined) return [...sections];
     const added: DocBlock[] = lines.map((text) => ({

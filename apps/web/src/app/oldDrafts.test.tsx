@@ -387,7 +387,12 @@ describe('the document built from an old draft prints what origin/main printed, 
     const lines = printedLines(doc);
     const under = lines.filter((line) => line.endsWith('|UNDER __________'));
     expect(under).toHaveLength(1);
-    const withoutUnder = lines.filter((line) => !line.endsWith('|UNDER __________'));
+    // The sender label, the addressee and the notice dates the fixture already holds now print under the heading.
+    const opening = ['|paragraph|Sender: Zorvan Quillfeather', '|paragraph|To: Mirel Tandakar',
+      '|paragraph|Date the tenancy began: 1 January 2099', '|paragraph|Date of the notice: 1 March 2099'];
+    for (const line of opening) expect(lines).toContain(line);
+    const withoutOpening = lines.filter((line) => !opening.includes(line));
+    const withoutUnder = withoutOpening.filter((line) => !line.endsWith('|UNDER __________'));
     expect(withoutUnder).toEqual(mainText['old-notice']!.lines);
     // It is printed directly below the opening heading, centred.
     const at = lines.indexOf(under[0]!);
