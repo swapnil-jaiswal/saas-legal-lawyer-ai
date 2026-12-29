@@ -3376,6 +3376,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <button
           type="button"
           className="btn-quiet"
+          data-closes-menu=""
           onClick={() => {
             setDeleteAsking(false);
             void openNewPaper();

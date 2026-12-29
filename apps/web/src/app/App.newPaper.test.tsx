@@ -135,6 +135,18 @@ afterEach(() => {
 });
 
 describe('New paper from this case: wiring', () => {
+  it('closes the More menu when "New paper from this case" opens the form', async () => {
+    renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
+    await openFirstDraft();
+    const more = screen.getByRole('button', { name: 'More' });
+    fireEvent.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(await screen.findByRole('button', { name: 'New paper from this case' }));
+    expect(await screen.findByRole('dialog', { name: 'New draft' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'New paper from this case' })).toBeNull();
+  });
+
   it('shows the not-saved sentence, creates nothing and leaves the source unchanged when the save fails', async () => {
     const body = sourceBody();
     const { store, rows } = renderApp([record({ id: 'd1', title: 'Invented source case' }, body as unknown as Record<string, unknown>)]);
@@ -512,7 +524,7 @@ describe('New paper from this case: wiring', () => {
     expect(store.put).toHaveBeenCalledTimes(1);
   });
 
-  it('starts reading at the heading of the form, and Escape gives the keyboard back to its button', async () => {
+  it('starts reading at the heading of the form, and Escape gives the keyboard back to More once the menu closed', async () => {
     renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
     await openFirstDraft();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
@@ -521,9 +533,11 @@ describe('New paper from this case: wiring', () => {
     fireEvent.click(opener);
     const form = await screen.findByRole('dialog', { name: 'New draft' });
     expect(within(form).getByRole('heading', { name: 'New paper from this case' })).toHaveFocus();
+    // The menu closed when its item was pressed, so its button is gone: the keyboard goes to More.
+    expect(screen.getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('false');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New draft' })).toBeNull());
-    await waitFor(() => expect(opener).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More' })).toHaveFocus());
   });
 
   it('gives the keyboard to More on Cancel when the press did not take the focus from a text box', async () => {
