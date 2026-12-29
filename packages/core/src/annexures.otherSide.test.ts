@@ -30,6 +30,9 @@ describe("the other side's annexures in a reply", () => {
     ['writ_rejoinder_affidavit', 'Annexure No. 5 to the counter affidavit is denied.'],
     ['replication', 'Annexure No. 5 to the written statement is denied.'],
     ['rejoinder', 'Annexure No. 5 to the replication is denied.'],
+    ['counter_affidavit', 'रिट याचिका के Annexure No. 5 की अंतर्वस्तु अस्वीकार है।'],
+    ['writ_rejoinder_affidavit', 'प्रति शपथपत्र के Annexure No. 5 की अंतर्वस्तु अस्वीकार है।'],
+    ['replication', 'लिखित कथन का Annexure No. 5 अस्वीकार है।'],
   ]
   it.each(theirs)('%s: "%s" is not this paper\'s', (type, text) => {
     expect(named(type, text)).toEqual([])
@@ -46,6 +49,8 @@ describe("the other side's annexures in a reply", () => {
     ['counter_affidavit', 'Annexure No. 5, the petition, is filed.'],
     ['writ_rejoinder_affidavit', 'Annexure No. 5 to the writ petition is relied on again.'],
     ['replication', 'A copy is annexed as Annexure No. 5 to the plaint.'],
+    ['counter_affidavit', 'इस रिट याचिका के Annexure No. 5 को देखें।'],
+    ['counter_affidavit', 'रिट याचिका के उत्तर में Annexure No. 5 संलग्न है।'],
     ['petition', 'A true copy is annexed as Annexure No. 5 to the writ petition.'],
   ]
   it.each(own)('%s: "%s" is still read', (type, text) => {
