@@ -229,6 +229,7 @@ const saysYes = (answer: string): boolean => {
   for (const word of YES_ANSWERS) {
     if (!text.startsWith(word)) continue
     const rest = text.slice(word.length)
+    if (/^[\s,.;:]*(?:नहीं|नही)/u.test(rest) || /^[\s,.;:]*(?:no|not)\b/i.test(rest)) return false
     if (rest === '' || !/^[\p{L}\p{N}]/u.test(rest)) return true
   }
   return false
