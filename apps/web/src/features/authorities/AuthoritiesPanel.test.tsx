@@ -225,7 +225,7 @@ describe('AuthoritiesPanel', () => {
     const results = within(await screen.findByRole('list', { name: 'Search results' }));
     await userEvent.click(results.getByRole('button', { name: 'Add' }));
     expect(p.onAddHit).not.toHaveBeenCalled();
-    expect(await screen.findByRole('status')).toHaveTextContent('This judgment is already on the list.');
+    expect(await screen.findByText('This judgment is already on the list.', { selector: '[role="status"]' })).toBeInTheDocument();
   });
 
   it('says a judgment already on the list when its pasted link is added again', async () => {
@@ -233,7 +233,7 @@ describe('AuthoritiesPanel', () => {
     const box = screen.getByRole('textbox', { name: 'Indian Kanoon link' });
     fireEvent.change(box, { target: { value: 'https://indiankanoon.org/doc/1234/' } });
     await userEvent.click(screen.getByRole('button', { name: 'Add link' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('This judgment is already on the list.');
+    expect(await screen.findByText('This judgment is already on the list.', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(box).toHaveValue('https://indiankanoon.org/doc/1234/');
   });
 
