@@ -427,12 +427,19 @@ const ANSWERED_PAPER: Readonly<Record<string, string>> = {
   rejoinder: 'replication',
 }
 const ANNEXURE_NUMBER = String.raw`(?:[A-Z]{1,3}[-/ ]?)?[0-9\u0966-\u096F]{1,4}`
+// Papers that are never the document being drafted, whatever its type: an annexure of the written statement or of a
+// reply belongs to another paper and takes no number from this list.
+const OTHER_PAPER = String.raw`written\s+statements?|repl(?:y|ies)`
 const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceText) => ReferenceText) => {
   const paper = docTypeId === undefined ? undefined : ANSWERED_PAPER[docTypeId]
-  if (paper === undefined) return (reference) => reference
+  // In a replication or a rejoinder "the reply" can be this paper itself, as its own title and section call it.
+  const other = docTypeId === 'replication' || docTypeId === 'rejoinder'
+    ? String.raw`written\s+statements?`
+    : OTHER_PAPER
+  const papers = paper === undefined ? other : `${paper}|${other}`
   const mark = String.raw`(?<![\p{L}\p{N}])(?:annexures?|annex\.)[\s.:\-\u2013]*(?:(?:nos?|numbers?)[\s.:\-\u2013]*)?`
-    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER})*`
-  const theirs = new RegExp(mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?` + paper
+    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER}|\\s+(?:to|-|\\u2013)\\s+${ANNEXURE_NUMBER})*`
+  const theirs = new RegExp(mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?(?:` + papers + ')'
     + String.raw`(?![\p{L}\p{N}])`, 'giu')
   return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })
 }
