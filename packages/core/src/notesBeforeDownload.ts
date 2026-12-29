@@ -220,7 +220,7 @@ const datesOf = (text: string): string[] => {
 // ---- words this file reads -----------------------------------------------------------------------------------------
 // Families of reference: the words a paper uses for a thing it should be able to point to. The family of a phrase and
 // the family of an identifying sentence are the same table, so a reference and its identification can never disagree.
-type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter'
+type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter' | 'agreement'
 
 // "कोई आदेश", "अथवा अन्य निर्देश या आदेश", "उचित आदेश": no one order or notice is meant, so there is none to date. "ऐसा आदेश"
 // and "उक्त अन्य आदेश" point at one. Hindi has no "the", so the bare word is a reference everywhere else.
@@ -240,6 +240,8 @@ const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[]
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
   { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
     phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
+  { what: 'agreement', word: /\bagreements?\b|करार|अनुबंध|समझौता/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+agreements?\b|(?:प्रश्नगत|उक्त)\s+(?:करार|अनुबंध|समझौता)/iu },
 ]
 
 // On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
