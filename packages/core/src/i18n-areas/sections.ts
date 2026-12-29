@@ -183,6 +183,18 @@ export const sectionsWords: UiCatalogue = {
     en: 'Verification will read: {words}',
     hi: 'सत्यापन में लिखा जाएगा: {words}',
   },
+  // The predicate words the preview above places in the sentence, in the interface language. The printed clause
+  // itself is English, so a Hindi screen shows the Hindi wording of the same predicate.
+  // translator: check
+  'sections.basis_verification.personal_knowledge': {
+    en: 'are true to my personal knowledge',
+    hi: 'मेरी निजी जानकारी के अनुसार सत्य हैं',
+  },
+  'sections.basis_verification.records': { en: 'are true as per records', hi: 'अभिलेखों के अनुसार सत्य हैं' },
+  'sections.basis_verification.legal_advice': {
+    en: 'are based on legal advice, which I believe to be true',
+    hi: 'कानूनी सलाह पर आधारित हैं, जिन्हें मैं सत्य मानता हूँ',
+  },
   'sections.basis.personal_knowledge': { en: 'Personal knowledge', hi: 'निजी जानकारी' },
   'sections.basis.records': { en: 'Records', hi: 'अभिलेख' },
   'sections.basis.legal_advice': { en: 'Legal advice', hi: 'कानूनी सलाह' },
