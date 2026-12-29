@@ -11,6 +11,7 @@ import { withDateFacts } from '@arzi/core/dateFacts';
 import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1DefinitionOf } from '@arzi/core/sections';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
+import { EXTRACT_NOTICES } from '@arzi/core/clientQuestions';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -73,13 +74,16 @@ const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T
   });
 };
 
+const READING_NOTES: readonly string[] = Object.values(EXTRACT_NOTICES);
+
 /**
  * The answer's questions that the newest body does not already hold, by id and by the question itself: the same
  * question for the same section is asked once, so a new draft that doubts the same figure does not add a second copy
  * of a question the advocate already answered, and two identical questions of one answer land as one.
  */
 const freshQuestions = (before: readonly Question[], after: readonly Question[]): Question[] => {
-  const seen = new Set(before.map(questionKey));
+  // A note about what one reading left out or cut off is about that reading: only one still open stands for it.
+  const seen = new Set(before.filter((row) => row.status === 'open' || !READING_NOTES.includes(row.text)).map(questionKey));
   const kept: Question[] = [];
   for (const question of after) {
     if (before.some((row) => row.id === question.id)) continue;
