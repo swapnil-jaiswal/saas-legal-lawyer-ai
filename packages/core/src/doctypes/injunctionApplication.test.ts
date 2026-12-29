@@ -675,9 +675,9 @@ describe('the forum and High Court leftovers', () => {
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
       notice_ni_138: '63bb088494c1bdd31a30c3f7c21b882d1a94441639b0cc6fd5f34dbcb2fb0eb3',
       // The three reply papers ask why late and, for replication and rejoinder, new facts and leave of court.
-      replication: '5a015d2d77474d2ec57896cad404da02971bf06cc8d803e8699a2c871ea3831a',
-      rejoinder: 'd3d007e0b7de367a1957b4ffccbf776c6be285f129b58365bbadff870652d81f',
-      evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
+      replication: 'ce8f0a16840e00e1a27a92b1547077f19a9a8fea782980bb78371847222bddbe',
+      rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
+      evidence_affidavit: 'd81db32489c931b18c73e5a4499a2a1ce1ce1b2036aefb706e0f43ed16cc6e35',
       first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
       second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
       fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
