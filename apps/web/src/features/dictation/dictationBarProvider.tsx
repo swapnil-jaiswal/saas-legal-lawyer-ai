@@ -1376,11 +1376,6 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   } else {
     if (tooLongError !== null) errorText = tooLongError
     else if (insertUnavailable && phase === 'review') setErrorWord('dictation.bar.box_unavailable')
-    else if (dict.micLost) {
-      // The microphone track ended or the device went away: say so plainly, with the words already sent kept.
-      // A failed part does not hide it: the loss is its own news and retrying a part cannot bring it back.
-      setErrorWord('dictation.error.mic_lost')
-    }
     else if (dict.state === 'paused' || dict.error === 'paused') setErrorWord('dictation.error.paused')
     else if (dict.error === 'case_blocked') {
       // The register's own sentence for this refusal, as the client gave it; the plain one when it gave none.
@@ -1389,12 +1384,17 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       )?.blockedMessage
       errorText = fromPart ?? blockedSentence ?? t('case_names.answer_first')
     }
-    else if (dict.error === 'offline') setErrorWord('dictation.error.offline')
     else if (dict.error === 'signed_out') setErrorWord('dictation.error.signed_out')
     else if (dict.error === 'not_allowed') setErrorWord('dictation.error.not_allowed')
     else if (dict.error === 'too_long') setErrorWord('dictation.error.too_long')
-    else if (dict.error === 'service_busy') setErrorWord('dictation.error.service_busy')
     else if (dict.error === 'not_configured') setErrorWord('dictation.error.unavailable')
+    else if (dict.micLost) {
+      // The microphone track ended or the device went away: say so plainly, with the words already sent kept.
+      // Refusals above keep their own sentence; a passing part failure does not hide it, since retrying cannot bring it back.
+      setErrorWord('dictation.error.mic_lost')
+    }
+    else if (dict.error === 'offline') setErrorWord('dictation.error.offline')
+    else if (dict.error === 'service_busy') setErrorWord('dictation.error.service_busy')
     else if (dict.error === 'still_recording') setErrorWord('dictation.error.still_recording')
     else if (dict.state === 'error' && startErrorRef.current === 'mic_denied') {
       setErrorWord('dictation.error.mic_denied')
