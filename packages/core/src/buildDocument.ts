@@ -586,7 +586,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // A new writ petition's grounds print in parentheses; a draft begun before that rule keeps the template marks.
     if (petitionGroundsRoman(m, i.document, sectionId)) return `(${label})`;
     const rule = t.numbering[sectionId];
-    return rule === undefined ? label : `${rule.prefix}${label}${rule.suffix}`;
+    if (rule !== undefined) return `${rule.prefix}${label}${rule.suffix}`;
+    const own = definition.numbering[sectionId];
+    if (own !== undefined && (own.prefix !== undefined || own.suffix !== undefined)) {
+      return `${own.prefix ?? ''}${label}${own.suffix ?? ''}`;
+    }
+    return label;
   };
 
   const draftedParagraphs = (sectionId: SectionId, revision: SectionRevision): DocParagraph[] => {

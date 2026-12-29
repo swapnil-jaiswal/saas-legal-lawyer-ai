@@ -92,7 +92,13 @@ export interface DocTitleVariant { question: string; answer: boolean; title: str
 export interface DateFieldDef { key: string; label: string; required: boolean; group?: 'more_details' }
 
 /** Default numbering for a section the court template has no rule for. The template always wins. */
-export interface DocNumberingRule { group: string; style: NumberStyle }
+export interface DocNumberingRule {
+  group: string
+  style: NumberStyle
+  /** Marks printed around the number when the court template has no rule for the section; none when omitted. */
+  prefix?: string
+  suffix?: string
+}
 
 export interface DocTypeDefinition {
   kind: 'arzi-doctype'
