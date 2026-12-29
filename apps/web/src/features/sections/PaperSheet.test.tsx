@@ -93,7 +93,7 @@ describe('PaperSheet', () => {
     expect(within(section).getByText('The app fills this in when the file is made.')).toBeInTheDocument();
     // Final polish: no short rule under a heading.
     expect(section.querySelector('.paper-sheet__blank')).toBeNull();
-    expect(within(section).queryByRole('button', { name: 'Draft this section' })).not.toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: /^Draft this section / })).not.toBeInTheDocument();
     expect(within(section).queryByRole('button')).not.toBeInTheDocument();
     expect(props.onOpenSection).not.toHaveBeenCalled();
   });

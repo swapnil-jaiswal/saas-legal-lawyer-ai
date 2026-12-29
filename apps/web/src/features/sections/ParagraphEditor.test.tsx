@@ -357,14 +357,14 @@ describe('a new draft by the model', () => {
 
   it('asks before Draft this section replaces the advocate\'s words, and sends nothing until it is answered', async () => {
     const p = setup({ sections: { grounds: mine(), affidavit } });
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: /^Draft this section / }));
     expect(p.onGenerate).not.toHaveBeenCalled();
     const ask = within(card('Grounds').getByRole('group', { name: 'This section holds your own words' }));
     expect(ask.getByText(/will replace the paragraphs you wrote/)).toBeInTheDocument();
     await userEvent.click(ask.getByRole('button', { name: 'Keep my words' }));
     expect(p.onGenerate).not.toHaveBeenCalled();
     expect(card('Grounds').queryByText(/will replace the paragraphs you wrote/)).not.toBeInTheDocument();
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: /^Draft this section / }));
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Go ahead' }));
     expect(p.onGenerate).toHaveBeenCalledTimes(1);
   });
@@ -380,7 +380,7 @@ describe('a new draft by the model', () => {
 
   it('never asks when the words are the model\'s own, as before', async () => {
     const p = setup();
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: /^Draft this section / }));
     expect(p.onGenerate).toHaveBeenCalledTimes(1);
     expect(card('Grounds').queryByRole('group', { name: 'This section holds your own words' })).not.toBeInTheDocument();
   });

@@ -219,7 +219,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     // Generate shows the exact masked body; it carries the type and the section key the relay expects.
     await goTab('Draft');
     const card = screen.getByRole('region', { name: 'Subject of the notice' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
+    fireEvent.click(within(card).getByRole('button', { name: /^Draft this section / }));
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     expect(modelCalls(f.calls)).toHaveLength(0);
@@ -291,7 +291,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(order).toEqual(['Facts', 'Questions of law', 'Grounds of appeal', 'Prayer']);
 
     const card = screen.getByRole('region', { name: 'Questions of law' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
+    fireEvent.click(within(card).getByRole('button', { name: /^Draft this section / }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -329,7 +329,7 @@ describe('a version 1 draft', () => {
     expect(screen.getByRole('tab', { name: 'Stay application' })).toBeTruthy();
 
     const card = screen.getByRole('region', { name: /^Facts$/ });
-    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
+    fireEvent.click(within(card).getByRole('button', { name: /^Draft this section / }));
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     // A version 1 request carries no docType at all, exactly as it did before document types existed.
@@ -413,7 +413,7 @@ describe('a model that has no prompt for the type', () => {
     addParty(NAME_A);
     await flushEdits();
     await goTab('Draft');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Draft this section' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: /^Draft this section / }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
@@ -440,7 +440,7 @@ describe('the account the draft was opened with', () => {
     mount({ store, fetchImpl: f.impl, token: tokenFor('sub-0002'), accountKey: 'sub-0001' });
     await opened();
     await goTab('Draft');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Draft this section' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: /^Draft this section / }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));

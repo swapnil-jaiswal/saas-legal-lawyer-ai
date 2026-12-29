@@ -24,7 +24,7 @@ describe('the replace-words question keeps its Escape', () => {
       onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn() };
     render(<div onKeyDown={parent}><SectionsScreen {...props} /></div>);
     const card = within(screen.getByRole('region', { name: 'Grounds' }));
-    await userEvent.click(card.getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(card.getByRole('button', { name: /^Draft this section / }));
     await userEvent.keyboard('{Escape}');
     expect(parent).not.toHaveBeenCalled();
     expect(card.queryByRole('group', { name: 'This section holds your own words' })).not.toBeInTheDocument();

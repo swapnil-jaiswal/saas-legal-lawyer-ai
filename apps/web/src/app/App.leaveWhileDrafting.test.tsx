@@ -78,7 +78,7 @@ const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false) =>
   await press(screen.getByRole('tab', { name: 'Draft' }));
   await press(button('Edit sections'));
   const grounds = within(screen.getByRole('region', { name: 'Grounds' }));
-  await press(grounds.getByRole('button', { name: 'Draft this section' }));
+  await press(grounds.getByRole('button', { name: /^Draft this section / }));
   const ahead = screen.queryByRole('button', { name: 'Go ahead' });
   if (ahead !== null) await press(ahead);
   await press(button('Confirm and send'));
