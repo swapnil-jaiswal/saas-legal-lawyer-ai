@@ -270,6 +270,52 @@ describe('the new-version line', () => {
     expect(spy.order).toEqual(['save', 'reload']);
   }, 30_000);
 
+  it('does not reload when a document reading starts while the save before reload is on its way', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    await pass(60_000);
+    await pass(5_000);
+    const reload = fakeLocation();
+    let finish: (saved: boolean) => void = () => undefined;
+    spy.flush = vi.fn()
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(spy.flush).toHaveBeenCalledTimes(1);
+    // The paid reading starts while the save is still on its way.
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await act(async () => { finish(true); await Promise.resolve(); });
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText(DOC_READING)).toBeTruthy();
+    expect(line()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave and lose the answer' }));
+    await pass(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it('does not reload when unsaved words appear while the save before reload is on its way', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    await pass(60_000);
+    await pass(5_000);
+    const reload = fakeLocation();
+    let finish: (saved: boolean) => void = () => undefined;
+    spy.flush = vi.fn()
+      .mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Typed words' }));
+    await act(async () => { finish(true); await Promise.resolve(); });
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole('group', { name: 'You have an unfinished edit.' })).toBeTruthy();
+  }, 30_000);
+
   it('stays away while the new draft form holds typed words, and Reload asks before losing them', async () => {
     spy.served = NEW;
     renderApp(true);

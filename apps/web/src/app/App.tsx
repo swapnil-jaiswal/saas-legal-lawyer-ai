@@ -1908,6 +1908,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const saveBeforeLeaveRef = useRef<(then: () => void, onNotSaved: () => void) => void>(() => undefined);
   const saveBeforeLeave = useCallback((then: () => void, onNotSaved: () => void): void => {
     const save = (): void => {
+      // Anything already waiting here was answered by the guard before this save began (the advocate chose to leave
+      // it): only what starts while the save is on its way is looked for again before the page goes.
+      const waitingAtStart = (unsavedGuard.current?.pending('reload').length ?? 0) > 0 || formTypedRef.current;
       void flushOpenDraft().then((saved) => {
         if (!saved) {
           onNotSaved();
@@ -1918,6 +1921,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           late.stopRecording();
           setLeaveAsk({ kind: 'closeAnyway', proceed: () => saveBeforeLeaveRef.current(then, onNotSaved), onNotSaved });
           return;
+        }
+        if (!waitingAtStart) {
+          if (formTypedRef.current) {
+            setNewVersionTypedAsk(true);
+            return;
+          }
+          if (unsavedGuard.current?.isAsking() === true
+            || (unsavedGuard.current?.pending('reload').length ?? 0) > 0) {
+            askUnsaved(save, () => undefined, 'list', undefined, 'reload');
+            return;
+          }
         }
         then();
       });
