@@ -12,7 +12,8 @@ const plain = (text: string): string => text.normalize('NFC')
   .replace(/[\u00ad\u200b-\u200d\ufeff]|\*\*|\[\[[^\]]*\]\]/g, '').replace(/[\u2018\u2019\u02bc\u2032`\u00b4]/g, "'")
   .replace(/(?<![\p{L}\p{M}\p{N}])(\p{L})\.(?!\p{N})/gu, '$1 ').replace(/[\s\u2010-\u2015\u2212-]+/g, ' ').trim();
 
-const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|sh|mr|mrs|ms|miss|kumari|km|dr|prof|adv|advocate|capt|col|maj|lt|justice|er|ca|the|messrs|m\/s|late|श्रीमान|श्रीमती|श्रीमति|श्री|सुश्री|कुमारी|अधिवक्ता|डॉ|डा|स्व|मेसर्स)(?:\. ?| ))+/iu;
+// Titles that are also names ("Kumari Devi") are read past only when two words or more are left.
+const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|sh|mr|mrs|ms|km|dr|prof|adv|advocate|capt|col|maj|lt|er|the|messrs|m\/s|late|श्रीमान|श्रीमती|श्रीमति|श्री|सुश्री|अधिवक्ता|डॉ|डा|स्व|मेसर्स)(?:\. ?| )|(?:miss|kumari|justice|ca|कुमारी)(?:\. ?| )(?=\S+ \S))+/iu;
 // What follows the name itself: parentage, another name, who stands for it, age or place.
 const RELATION = /(?:,|@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक|(?:&(?:amp;)?|and) ?(?:ors|anr|others|another)|(?:व|और|एवं) अन्य|आयु|aged (?:about )?\p{N}+|c ?\/ ?o|\(minor\)|minor\)?$)(?![\p{L}\p{M}])).*$/iu;
 // A party's name and other spellings as they are searched for: no honorific, nothing after the name, no closing stop.

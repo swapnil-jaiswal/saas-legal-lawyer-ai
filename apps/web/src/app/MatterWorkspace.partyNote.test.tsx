@@ -102,6 +102,12 @@ describe('a longer way of writing a name is no change', () => {
     expect(after('Sh. Ramesh Kumar', 'Sh. Ramesh Verma', 'Ramesh Kumar came.')).toBe('marked');
   });
 
+  it.each([['Kumari Devi', 'Devi came.'], ['Justice Quill', 'Quill came.'], ['कुमारी देवी', 'देवी आई।']])(
+    'keeps the title in %s, where one word alone would be left', (name, text) => {
+      expect(after(name, 'Mirel Tand', text)).toBe('left');
+      expect(after(name, 'Mirel Tand', `${name} came.`)).toBe('marked');
+    });
+
   it.each([['Shiv Kumar', 'Kumar'], ['Capital Traders', 'Traders'], ['Anderson Quill', 'Quill'],
     ['Theodor Quill', 'Quill'], ['Minor Engineering Works', 'Engineering Works'], ['Ramesh Anderson', 'Ramesh'],
     ['Zorvan Minorca', 'Zorvan']])('does not cut into %s', (name, rest) => {
