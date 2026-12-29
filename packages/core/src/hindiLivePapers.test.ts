@@ -53,6 +53,7 @@ const matter = (definition: (typeof LIVE)[number], numerals: 'latin' | 'devanaga
       deponent: 'श्री रमेश कुमार', place: 'लखनऊ', date: '2026-10-13', earlierPetition: 'none_filed',
     },
     docAnswers: { ...docAnswers, filed_under: 'काल्पनिक अधिनियम की धारा 9' },
+    dateValues: { notice_date: '2026-10-13' },
     [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_words' },
   } as unknown as MatterBodyV1
 }
@@ -104,10 +105,20 @@ describe('the nineteen live papers in Hindi', () => {
       const dev = linesOf(definition, 'devanagari')
       expect(dev.labels.length, definition.id).toBeGreaterThan(0)
       for (const label of dev.labels) expect(label, `${definition.id}: ${label}`).not.toMatch(/[0-9]/)
-      expect(dev.lines.join('\n'), definition.id).toContain('Date: १३ अक्टूबर २०२६')
+      if (definition.family === 'notice') {
+        expect(dev.lines.join('\n'), definition.id).toContain('दिनांक: १३ अक्टूबर २०२६')
+        expect(dev.lines.some((line) => line.startsWith('Date:')), definition.id).toBe(false)
+      } else {
+        expect(dev.lines.join('\n'), definition.id).toContain('Date: १३ अक्टूबर २०२६')
+      }
       const lat = linesOf(definition, 'latin')
       for (const label of lat.labels) expect(label, `${definition.id}: ${label}`).toMatch(/^[^०-९]*$/)
-      expect(lat.lines.join('\n'), definition.id).toContain('Date: 13 अक्टूबर 2026')
+      if (definition.family === 'notice') {
+        expect(lat.lines.join('\n'), definition.id).toContain('दिनांक: 13 अक्टूबर 2026')
+        expect(lat.lines.some((line) => line.startsWith('Date:')), definition.id).toBe(false)
+      } else {
+        expect(lat.lines.join('\n'), definition.id).toContain('Date: 13 अक्टूबर 2026')
+      }
     }
   })
 
