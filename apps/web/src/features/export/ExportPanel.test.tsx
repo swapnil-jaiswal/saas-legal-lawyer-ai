@@ -48,6 +48,11 @@ const rowOf = (id: ExportGateItemId): HTMLElement => {
 const unfoldPassed = async (): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: /^Show \d+ passed checks?$/ }))
 }
+/** Opens a fold of the shorter screen by the plain heading it shows, when it is closed. */
+const openFold = async (name: string | RegExp): Promise<void> => {
+  const button = screen.getByRole('button', { name })
+  if (button.getAttribute('aria-expanded') === 'false') await userEvent.click(button)
+}
 
 describe('ExportPanel', () => {
   it('names the case details still to fill in, beside the warning, and never blocks the download', () => {
@@ -125,6 +130,7 @@ describe('ExportPanel', () => {
   // Point 4: the size the draft's own page values print on is the one the paper select shows.
   it('shows the draft own paper size as the chosen one, and a named size still calls back', async () => {
     const props = renderPanel({ customPaper: { widthMm: 203, heightMm: 330 } })
+    await openFold('Page settings')
     const select = screen.getByRole('combobox', { name: 'Paper size' }) as HTMLSelectElement
     expect(within(select).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['Own size: 203 x 330 mm', 'Sheet Alpha', 'Sheet Beta'])
@@ -133,14 +139,16 @@ describe('ExportPanel', () => {
     expect(props.onPaperSize).toHaveBeenCalledWith('legal')
   })
 
-  it('shows no own size when the draft prints on a named one', () => {
+  it('shows no own size when the draft prints on a named one', async () => {
     renderPanel({ customPaper: null })
+    await openFold('Page settings')
     const select = screen.getByRole('combobox', { name: 'Paper size' })
     expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(['Sheet Alpha', 'Sheet Beta'])
   })
 
   it('shows the blocked rows first, then the warnings, then how many checks passed, each with a status word', async () => {
     renderPanel({ gate: mixedGate })
+    await openFold(/^\d+ checks?$/)
     const rows = [...screen.getByRole('list', { name: 'Export checks' }).children].map((row) => row.textContent ?? '')
     expect(rows).toHaveLength(2)
     expect(rows[0]).toContain('Citations')
@@ -163,6 +171,7 @@ describe('ExportPanel', () => {
 
   it('paper options come from props and a choice calls onPaperSize', async () => {
     const props = renderPanel()
+    await openFold('Page settings')
     const select = screen.getByRole('combobox', { name: 'Paper size' })
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Sheet Alpha', 'Sheet Beta'])
     await userEvent.selectOptions(select, 'Sheet Beta')
@@ -246,8 +255,9 @@ describe('ExportPanel', () => {
   })
 
   // The verdict used to be a fragment link, which overwrote the draft's address (#/draft/<id>/check) and added a
-  // history entry. It is a button now: it focuses the checks heading and leaves the address and the history alone.
-  it('takes a blocked verdict to the checks heading without changing the address, and Back still works', async () => {
+  // history entry. It is a button now: it opens the checks fold and lands on its own button, leaving the address and
+  // the history alone.
+  it('takes a blocked verdict to the checks fold, opens it, and lands on its button without changing the address', async () => {
     window.history.replaceState(null, '', '/#/drafts')
     window.history.pushState(null, '', '/#/draft/d1/check')
     const before = window.history.length
@@ -255,10 +265,12 @@ describe('ExportPanel', () => {
       renderPanel({ gate: mixedGate })
       expect(screen.queryByRole('link', { name: '1 thing to fix before download' })).not.toBeInTheDocument()
       const go = screen.getByRole('button', { name: '1 thing to fix before download' })
-      const checks = screen.getByRole('region', { name: 'Before the file is written' })
-      const heading = within(checks).getByRole('heading', { name: 'Before the file is written' })
+      const fold = screen.getByRole('button', { name: '7 checks' })
+      expect(fold).toHaveAttribute('aria-expanded', 'false')
       await userEvent.click(go)
-      expect(heading).toHaveFocus()
+      expect(fold).toHaveAttribute('aria-expanded', 'true')
+      expect(fold).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'Before the file is written' })).toBeVisible()
       expect(window.location.hash).toBe('#/draft/d1/check')
       expect(window.history.length).toBe(before)
       // Back leaves the check screen for the page before it, as it would have without the click.
@@ -282,7 +294,7 @@ describe('ExportPanel', () => {
   })
 
   // Point 1: the build's warnings are kept and said beside the last export, one line per kind with the count.
-  it('says the build warnings beside the last export, one line per kind with the count', () => {
+  it('says the build warnings beside the last export, one line per kind with the count', async () => {
     renderPanel({
       lastExportAt: '2026-12-12T10:00:00.000Z',
       exportWarnings: [
@@ -291,6 +303,7 @@ describe('ExportPanel', () => {
       ],
     })
     expect(screen.getByText(/Last export/)).toBeInTheDocument()
+    await openFold('2 warnings')
     const status = screen.getByRole('status')
     const list = within(status).getByRole('list', { name: 'Export warnings' })
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
@@ -313,33 +326,39 @@ describe('ExportPanel', () => {
     expect(screen.getByText(/Last export/)).toBeInTheDocument()
   })
 
-  it('folds the same kind into one line, so the list never repeats itself', () => {
+  it('folds the same kind into one line, so the list never repeats itself', async () => {
     renderPanel({ lastExportAt: '2026-12-12T10:00:00.000Z',
       exportWarnings: [{ code: 'placeholder_missing', text: 'Made-up line about a placeholder.', count: 9 }] })
+    await openFold('1 warning')
     expect(within(screen.getByRole('list', { name: 'Export warnings' })).getAllByRole('listitem')).toHaveLength(1)
     expect(screen.getByRole('list', { name: 'Export warnings' }))
       .toHaveTextContent('Made-up line about a placeholder. This came up 9 times.')
   })
 
-  it('draws the verdict, the document picker, then Download, and the paper, checks and checklist after it', () => {
+  it('draws the verdict, then Download, then the picker, and the folds after everything that is the next step', async () => {
     renderPanel({ checklist: <section aria-label="Before filing">Made-up checklist body.</section> })
     const verdict = screen.getByText('Ready to download.')
-    const picker = screen.getByRole('combobox', { name: 'Document' })
-    const paperCard = screen.getByRole('region', { name: 'Export' })
-    const checks = screen.getByRole('region', { name: 'Before the file is written' })
-    const checklist = screen.getByRole('region', { name: 'Before filing' })
     const download = screen.getByRole('button', { name: 'Download Word file' })
+    const picker = screen.getByRole('combobox', { name: 'Document' })
+    const page = screen.getByRole('button', { name: 'Page settings' })
+    const report = screen.getByRole('button', { name: '8 checks' })
+    const file = screen.getByRole('button', { name: 'File name and index' })
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-    // Fable 2 = Astra 6: the screen opens with the verdict; the document is chosen before Download, then the cards.
-    expect(before(verdict, picker)).toBe(true)
-    expect(before(picker, download)).toBe(true)
-    expect(before(download, paperCard)).toBe(true)
-    expect(before(paperCard, checks)).toBe(true)
-    expect(before(checks, checklist)).toBe(true)
+    // The shorter screen: the verdict, then the one next step, then the document it writes; everything else folded.
+    expect(before(verdict, download)).toBe(true)
+    expect(before(download, picker)).toBe(true)
+    expect(before(picker, report)).toBe(true)
+    expect(before(report, page)).toBe(true)
+    expect(before(page, file)).toBe(true)
+    // Folds are closed at first; the checklist lives inside the checks fold.
+    for (const fold of [page, report, file]) expect(fold).toHaveAttribute('aria-expanded', 'false')
+    await openFold('8 checks')
+    const checklist = screen.getByRole('region', { name: 'Before filing' })
+    expect(before(report, checklist)).toBe(true)
   })
 
-  it('draws the notes between the verdict and Download, and the file links and backup line after Download', () => {
+  it('folds the notes after Download, and keeps the file links and backup line after Download', async () => {
     renderPanel({
       notesCount: 2,
       notes: <section aria-label="Notes handed in">Made-up notes.</section>,
@@ -347,21 +366,29 @@ describe('ExportPanel', () => {
     })
     expect(screen.getByText('Ready to download. 2 things to look at first.')).toBeInTheDocument()
     const verdict = screen.getByText('Ready to download. 2 things to look at first.')
-    const notes = screen.getByRole('region', { name: 'Notes handed in' })
     const download = screen.getByRole('button', { name: 'Download Word file' })
+    const notesFold = screen.getByRole('button', { name: '2 notes' })
     const links = screen.getByLabelText('File links')
     const backup = screen.getByText('Saved in this browser only')
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-    expect(before(verdict, notes)).toBe(true)
-    expect(before(notes, download)).toBe(true)
+    expect(before(verdict, download)).toBe(true)
+    expect(before(download, notesFold)).toBe(true)
+    // The notes are one closed line at first: nothing to read before the download is pressed.
+    expect(notesFold).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('region', { name: 'Notes handed in', hidden: true })).not.toBeVisible()
     expect(before(download, links)).toBe(true)
     expect(before(links, backup)).toBe(true)
+    await userEvent.click(notesFold)
+    const notes = screen.getByRole('region', { name: 'Notes handed in' })
+    expect(notes).toBeVisible()
+    expect(before(notesFold, notes)).toBe(true)
   })
 
   it('hands a repair link from a blocked check back to the screen that passed onRepair', async () => {
     const onRepair = vi.fn()
     renderPanel({ gate: mixedGate, onRepair })
+    await openFold('7 checks')
     await userEvent.click(within(rowOf('citations')).getByRole('button', { name: 'Fix this in Authorities' }))
     expect(onRepair).toHaveBeenCalledTimes(1)
     expect(onRepair).toHaveBeenCalledWith('authorities')
@@ -386,18 +413,19 @@ describe('the check and download layout (decision 6.9)', () => {
     expect(view.container.querySelectorAll('button.btn-primary')).toHaveLength(1)
     const pane = view.container.querySelector('.form-pane')
     expect(pane).not.toBeNull()
-    expect(pane).toContainElement(screen.getByRole('region', { name: 'Export' }))
+    // The pane is the named region of the screen, with the name hidden from sight above the verdict.
+    expect(pane).toBe(screen.getByRole('region', { name: 'Export' }))
     expect(pane).toContainElement(button)
     expect(view.container.querySelector('.check-foot')).toContainElement(button)
-    // The verdict is said before the button is reached, and before anything else on the screen (Fable 2).
+    // The verdict is said before the button is reached, and before anything else the reader sees (Fable 2).
     const verdict = screen.getByText('Ready to download.')
     expect(verdict).toHaveClass('check-verdict', 'callout--ok')
-    expect((pane as HTMLElement).firstElementChild).toBe(verdict)
+    expect(verdict.previousElementSibling).toHaveClass('visually-hidden')
     expect((verdict.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true)
   })
 
   it('marks the pane as the export stage and keeps its card gap there, not in every form-pane', async () => {
-    const view = render(<ExportPanel {...PANEL} />)
+    const view = render(<ExportPanel {...PANEL} unconfirmed={['margins.topMm']} />)
     expect(view.container.querySelector('.form-pane')).toHaveClass('export-pane')
     const cards = Array.from(view.container.querySelectorAll('.export-pane .card'))
       .filter((card) => !card.classList.contains('fold'))
@@ -410,9 +438,9 @@ describe('the check and download layout (decision 6.9)', () => {
     expect(css).not.toMatch(/margin-block:\s*16px\s*!important/)
   })
 
-  it('heads the notes as optional items while anything blocks, and with the review heading once download is open', () => {
-    // Final design check, item 3: on a laptop the notes card under the red panel says "optional items" while the panel
-    // blocks, the same words as the phone's fold, never "You can still download" beside a closed Download.
+  it('heads the notes as optional items while anything blocks, and with the review heading once download is open', async () => {
+    // Final design check, item 3: the notes card under the red panel says "optional items" while the panel blocks,
+    // never "You can still download" beside a closed Download.
     const note: DownloadNote = {
       key: 'n1', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
       detail: 'verification', fingerprint: '0123'.repeat(4), document: 'petition',
@@ -420,6 +448,7 @@ describe('the check and download layout (decision 6.9)', () => {
     const notesView = <NotesBeforeDownloadPanel notes={[note]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()}
       onRestore={vi.fn()} />
     const view = render(<ExportPanel {...PANEL} gate={mixedGate} notesCount={1} notes={notesView} />)
+    await openFold('1 note')
     expect(screen.getByRole('heading', { name: '1 optional item' })).toBeInTheDocument()
     expect(screen.queryByText(/items? to review/)).toBeNull()
     view.rerender(<ExportPanel {...PANEL} gate={passGate} notesCount={1} notes={notesView} />)
@@ -488,6 +517,7 @@ describe('the check and download layout (decision 6.9)', () => {
         margins={null} marginDefaults={sides} onMargins={vi.fn()} />
     }
     render(<Screen />)
+    await openFold('Page settings')
     const top = (): HTMLInputElement => screen.getByRole('textbox', { name: /top/i })
     await userEvent.clear(top())
     await userEvent.type(top(), '9')

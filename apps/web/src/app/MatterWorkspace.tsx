@@ -1599,8 +1599,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     returnChecksNonce.current += 1;
     setChecksFocus(returnChecksNonce.current);
   }, [setStage]);
-  // A-33: the way back lands on the checks heading of Export and puts the keyboard there; the gate is derived from
-  // the matter, so the checks have already run again.
+  // A-33: the way back lands on the checks of Export and puts the keyboard there; the gate is derived from the
+  // matter, so the checks have already run again. The checks of the export panel sit in a fold: a target inside a
+  // closed fold is reached by opening that fold first and putting the keyboard on the fold's own button, which is
+  // the heading the reader hears.
   useEffect(() => {
     if (checksFocus === 0 || stage !== 'check') return;
     const panel = globalThis.document.getElementById('panel-check');
@@ -1609,9 +1611,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       ?? [...panel.querySelectorAll('h2')].find((one) => one.textContent?.trim() === t('workspace.export.checks_heading'))
       ?? null;
     if (!(heading instanceof HTMLElement)) return;
-    heading.tabIndex = -1;
-    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
-    heading.focus();
+    const closed = heading.closest('[hidden]');
+    const foldButton = closed === null ? null : closed.closest('section.fold')?.querySelector('button.fold__button') ?? null;
+    const target = foldButton instanceof HTMLElement ? foldButton : heading;
+    if (target === foldButton && closed !== null) target.click();
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+    target.focus();
     setChecksFocus(0);
   }, [checksFocus, stage, t]);
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1

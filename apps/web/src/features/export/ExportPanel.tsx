@@ -171,36 +171,29 @@ export const ExportPanel: FC<ExportPanelProps & {
     checks: useId(),
     unconfirmed: useId(),
     file: useId(),
+    heading: useId(),
   };
 
   const t = useT();
   const lang = useUiLang();
   const synced = driveSynced ?? storedDriveSynced();
-  // The folds of the shorter screen: closed at first, and what the advocate opened or closed is kept while the paper
-  // is open, in this browser, under the paper's own name. Nothing in them stops the download.
-  const foldStore = `arzi.check.folds.${documentId}.${fileNamePreview}`;
-  const readFolds = (): Record<string, boolean> => {
-    try {
-      const raw = window.localStorage.getItem(foldStore);
-      return raw === null ? {} : JSON.parse(raw) as Record<string, boolean>;
-    } catch {
-      return {};
-    }
-  };
-  const [folds, setFolds] = useState<Record<string, boolean>>(readFolds);
+  // The folds of the shorter screen: closed at first, and what the advocate opened stays open while the paper is
+  // open (the panel stays mounted with the paper). Nothing in them stops the download.
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const onFold = (name: string, open: boolean): void => {
-    setFolds((before) => {
-      const next = { ...before, [name]: open };
-      try {
-        window.localStorage.setItem(foldStore, JSON.stringify(next));
-      } catch {
-        // A full or blocked store keeps the choice for this visit only.
-      }
-      return next;
-    });
+    setFolds((before) => ({ ...before, [name]: open }));
   };
   const fold = (name: string): { open: boolean; onToggle(open: boolean): void } =>
     ({ open: folds[name] === true, onToggle: (open) => { onFold(name, open); } });
+  // The verdict's way to the checks: the report fold opens first, and the keyboard lands on its own button, which
+  // names the checks and says, through aria-expanded, that the row below it is now open.
+  const openChecks = (): void => {
+    onFold('report', true);
+    const button = globalThis.document.querySelector<HTMLElement>(`button[aria-controls="${ids.checks}"]`);
+    if (button === null) return;
+    if (typeof button.scrollIntoView === 'function') button.scrollIntoView({ block: 'start' });
+    button.focus({ preventScroll: true });
+  };
   const noteCount = notesCount ?? 0;
   const reportCount = gate.items.filter((item) => item.status !== 'block').length;
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
@@ -220,10 +213,12 @@ export const ExportPanel: FC<ExportPanelProps & {
 
   return (
     <>
-    <div className="form-pane export-pane" style={pageStyle}>
+    <section className="form-pane export-pane" style={pageStyle} aria-labelledby={ids.heading}>
+      {/* The name of the screen for a reader who cannot see the stage tab beside it; not a line to read on screen. */}
+      <h2 className="visually-hidden" style={{ margin: 0 }} id={ids.heading}>{t('export_panel.heading')}</h2>
       {/* The short screen: the verdict in one line, then only what stops the download with its button, then the
           download. Everything else is folded under a heading with its count, closed until asked for. */}
-      <ExportVerdict gate={gate} notesCount={noteCount} checksId={ids.checks} onRepair={onRepair} />
+      <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} onRepair={onRepair} />
 
       {/* The one filled button of the screen, with the receipt of the download just made. */}
       <div className="check-foot" style={pageStyle}>
@@ -294,7 +289,7 @@ export const ExportPanel: FC<ExportPanelProps & {
         </Fold>
       ) : null}
 
-      {noteCount > 0 && notes !== undefined && notes !== null ? (
+      {notes === undefined || notes === null ? null : noteCount > 0 ? (
         <div className="check-notes-fold">
           <Fold
             title={t(noteCount === 1 ? 'export_panel.fold_notes_one' : 'export_panel.fold_notes_many',
@@ -307,7 +302,13 @@ export const ExportPanel: FC<ExportPanelProps & {
             </NotesFramingContext.Provider>
           </Fold>
         </div>
-      ) : null}
+      ) : (
+        // Notes without an open one (only the notes the advocate left behind): nothing to count, so no fold is drawn;
+        // the panel itself says nothing when it holds nothing.
+        <NotesFramingContext.Provider value={framing}>
+          {notes}
+        </NotesFramingContext.Provider>
+      )}
 
       <Fold
         title={t(reportCount === 1 ? 'export_panel.fold_report_one' : 'export_panel.fold_report_many',
@@ -374,7 +375,7 @@ export const ExportPanel: FC<ExportPanelProps & {
           <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
         </p>
       </Fold>
-    </div>
+    </section>
     </>
   );
 };

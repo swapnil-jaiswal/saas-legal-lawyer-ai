@@ -611,8 +611,8 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * The red panel names each blocker with its repair button on every screen, laptop and phone alike (final design check,
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
-export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
+export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks?: () => void;
+  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, onChecks, onRepair }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -636,23 +636,16 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
     : blocked.length === 1
       ? t('stagesix_check.verdict.fix_one')
       : t('stagesix_check.verdict.fix_many', { count: String(blocked.length) });
-  // A blocked verdict takes the reader to the checks card that names the things to fix. It is a button that looks like
-  // a link: a fragment link would overwrite the draft's own address (#/draft/<id>/check) and add a history entry, so
-  // a reload or Back would lose the draft. The button scrolls to the checks heading and focuses it; the address stays.
-  const link = !ready && checksId !== undefined;
-  const goToChecks = (): void => {
-    if (checksId === undefined) return;
-    const target = document.getElementById(`${checksId}-heading`) ?? document.getElementById(checksId);
-    if (target === null) return;
-    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
-    target.focus({ preventScroll: true });
-  };
+  // A blocked verdict takes the reader to the checks under their own heading. It is a button that looks like a link:
+  // a fragment link would overwrite the draft's own address (#/draft/<id>/check) and add a history entry, so a reload
+  // or Back would lose the draft. The panel hands in `onChecks`, which opens the fold and puts the keyboard on its
+  // button; the address stays.
   if (ready) {
     return <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>;
   }
+  const link = !ready && onChecks !== undefined;
   const countLine = link ? (
-    <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={goToChecks}>
+    <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={onChecks}>
       {verdict}
     </button>
   ) : verdict;

@@ -98,11 +98,11 @@ describe('the check and download screen on a phone (390 px)', () => {
     expect(onRepair.mock.calls).toEqual([['authorities'], ['entry', 'case']]);
   });
 
-  it('folds the notes card behind its count while anything blocks, and Download stays off', async () => {
+  it('folds the four notes into one line, closed at first, and keeps Download off while anything blocks', async () => {
     render(<ExportPanel {...panelProps({ notesCount: 4, notes: notesNode() })} />);
     const download = screen.getByRole('button', { name: 'Download Word file' });
     expect(download).toBeDisabled();
-    const fold = screen.getByRole('button', { name: '4 optional items' });
+    const fold = screen.getByRole('button', { name: '4 notes' });
     expect(fold).toHaveClass('fold__button');
     expect(fold).toHaveAttribute('aria-expanded', 'false');
     const notes = screen.getByRole('region', { name: 'Notes handed in', hidden: true });
@@ -110,17 +110,18 @@ describe('the check and download screen on a phone (390 px)', () => {
     await userEvent.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'true');
     expect(notes).toBeVisible();
-    // The folded card stands after the red panel and before the document picker and Download.
+    // The one line of notes stands after the red panel and after Download: it never pushes the next step down.
     const panel = screen.getByText('3 things to fix before download').closest('.check-verdict') as HTMLElement;
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(before(panel, fold)).toBe(true);
-    expect(before(notes, download)).toBe(true);
+    expect(before(panel, download)).toBe(true);
+    expect(before(download, fold)).toBe(true);
+    expect(before(fold, notes)).toBe(true);
   });
 
-  it('says one optional item in the singular', () => {
+  it('says one note in the singular', () => {
     render(<ExportPanel {...panelProps({ notesCount: 1, notes: notesNode() })} />);
-    expect(screen.getByRole('button', { name: '1 optional item' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: '1 note' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   // Review 24, Sol 2 and DeepSeek m2: the heading is the fold's only while the fold is really drawn; with no fold
@@ -138,11 +139,26 @@ describe('the check and download screen on a phone (390 px)', () => {
     expect(screen.queryByText(/You can still download/)).toBeNull();
   });
 
-  it('leaves the notes open once nothing blocks, and Download comes on', () => {
+  it('keeps Download on the first screen once nothing blocks, with the four notes folded into one line', () => {
     render(<ExportPanel {...panelProps({ gate: OPEN, notesCount: 4, notes: notesNode() })} />);
-    expect(screen.queryByRole('button', { name: /optional items?$/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Notes handed in' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+    const download = screen.getByRole('button', { name: 'Download Word file' });
+    expect(download).toBeEnabled();
+    const verdict = screen.getByText('Ready to download. 4 things to look at first.');
+    const fold = screen.getByRole('button', { name: '4 notes' });
+    const notes = screen.getByRole('region', { name: 'Notes handed in', hidden: true });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(notes).not.toBeVisible();
+    // Only the one verdict line stands before Download; every fold, the notes folded into one line, comes after it,
+    // so a 375 px screen shows the button without scrolling past anything.
+    const before = (first: HTMLElement, second: HTMLElement): boolean =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(before(verdict, download)).toBe(true);
+    expect(verdict.nextElementSibling).toHaveClass('check-foot');
+    expect(before(download, fold)).toBe(true);
+    const folds = [...document.querySelectorAll<HTMLElement>('.export-pane button.fold__button')];
+    expect(folds.length).toBeGreaterThan(0);
+    for (const one of folds) expect(before(download, one)).toBe(true);
+    expect(before(download, screen.getByRole('combobox', { name: 'Document' }))).toBe(true);
   });
 
   it('reads the red panel and the folded notes in Hindi, with no English left', () => {
@@ -151,7 +167,7 @@ describe('the check and download screen on a phone (390 px)', () => {
     const list = screen.getByRole('list', { name: 'डाउनलोड से पहले ठीक करने की बातें' });
     expect(within(list).getByText(UI_CATALOGUE['export_panel.check.citations']?.hi ?? '')).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'नज़ीरें में ठीक करें' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '4 वैकल्पिक बातें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '4 बातें' })).toBeInTheDocument();
     expect(englishLeft(view.container, ['Sheet Alpha', 'Made-up Bench Format', 'Made-up index note.',
       'zorvan-quillfeather-petition.docx', 'List of dates, row 3', 'court', 'ann-1', 'Word',
       ...IDS.map(gateText)])).toEqual([]);
@@ -159,9 +175,9 @@ describe('the check and download screen on a phone (390 px)', () => {
 });
 
 describe('the check and download screen on a laptop', () => {
-  it('names each blocker in the red panel, as the phone does, and keeps the notes open with Download off', async () => {
+  it('names each blocker in the red panel, as the phone does, and folds the notes behind their count with Download off', async () => {
     // Final design check, item 3: the laptop red panel draws the same blocker rows as the phone's, so the count and
-    // the rows never disagree; the notes stay in sight on a laptop, with no fold button.
+    // the rows never disagree; the notes are one folded line on a laptop too.
     const onRepair = vi.fn();
     render(<ExportPanel {...panelProps({ notesCount: 4, notes: notesNode(), onRepair })} />);
     const panel = screen.getByText('3 things to fix before download').closest('.check-verdict') as HTMLElement;
@@ -182,6 +198,10 @@ describe('the check and download screen on a laptop', () => {
     await userEvent.click(details);
     expect(onRepair.mock.calls).toEqual([['authorities'], ['entry', 'case']]);
     expect(screen.queryByRole('button', { name: /optional items?$/ })).not.toBeInTheDocument();
+    const fold = screen.getByRole('button', { name: '4 notes' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('region', { name: 'Notes handed in', hidden: true })).not.toBeVisible();
+    await userEvent.click(fold);
     expect(screen.getByRole('region', { name: 'Notes handed in' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
   });
