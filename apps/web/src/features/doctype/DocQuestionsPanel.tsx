@@ -6,6 +6,7 @@ import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
 import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
 import { docAnswerOf, docQuestionAnswerOf } from '@arzi/core/docAnswers';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
@@ -86,6 +87,11 @@ const clearButtonStyle: CSSProperties = {
 
 const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
 const isCourt = (question: DocQuestion): boolean => question.kind === 'court';
+const hasStoredAnswerText = (question: DocQuestion,
+  answers: Readonly<Record<string, string | boolean>>): boolean => {
+  const value = docAnswerOf(answers, question.key);
+  return typeof value === 'boolean' || (typeof value === 'string' && hasVisibleText(value));
+};
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 
 export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
@@ -98,7 +104,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
   const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
   const questions = definition.questions.filter((question) => question.interviewKey === null
     && (question.hidden !== true
-      || (question.showStored === true && docAnswerOf(answers, question.key) !== undefined)));
+      || (question.showStored === true && hasStoredAnswerText(question, answers))));
   if (questions.length === 0) return null;
 
   const guidanceText = (_docTypeId: string, question: DocQuestion): string | null => {
