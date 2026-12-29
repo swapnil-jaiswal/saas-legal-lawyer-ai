@@ -18,7 +18,7 @@ import type { AccountId } from './signatures'
 import { advPlanKey, readAdvPlan } from './ledgerAdvPlan'
 import { readThrottle, throttleKey, type Throttle } from './ledgerCaps'
 import { moreReqKey, askForMore } from './ledgerMoreReq'
-import { capsOf, periodInForce, periodKey, periodViewOf, readPeriod, type PeriodNeed, type StoredPeriodRecord } from './ledgerPeriod'
+import { capsOf, periodDollarRoom, periodInForce, periodKey, periodViewOf, readPeriod, type PeriodNeed, type StoredPeriodRecord } from './ledgerPeriod'
 
 /** At most this many requests a day (India day) for one advocate. */
 export const MORE_REQ_DAY_MAX = 5
@@ -201,7 +201,8 @@ function allowanceViewOf(values: ReadonlyMap<string, unknown>, account: AccountI
   pct = Math.min(100, Math.max(0, pct))
 
   const rooms: number[] = []
-  if (checkPlan.microUsd > 0) rooms.push(checkPlan.autoRenew ? checkPlan.microUsd : checkPlan.microUsd - spent)
+  const dollarRoom = periodDollarRoom(inForcePeriod, inForce)
+  if (dollarRoom !== null) rooms.push(dollarRoom)
   if (checkPlan.perHourMicroUsd > 0) rooms.push(checkPlan.perHourMicroUsd - hourUsed)
   if (checkPlan.perDayMicroUsd > 0) rooms.push(checkPlan.perDayMicroUsd - dayUsed)
   const leftMicroUsd = rooms.length === 0 ? null : Math.max(0, Math.min(...rooms))

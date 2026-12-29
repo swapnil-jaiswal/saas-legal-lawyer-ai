@@ -389,6 +389,21 @@ export const capsOf = (r: PeriodRecord): CapsPeriodState => ({
 const planWithEnds = (r: PeriodRecord | null, inForce: PeriodPlan): PeriodPlan =>
   r === null ? inForce : { ...inForce, microUsd: r.plan.microUsd, drafts: r.plan.drafts, days: r.plan.days }
 
+/**
+ * The largest call in micro-USD the period dollars accept now, or null when no dollar limit applies (a plan amount
+ * of 0 means no limit, as capCheck reads it). Under autoRenew a claim that would pass the running period's cap
+ * renews into the in-force plan's fresh period, so the room is the larger of the running cap's room and the
+ * in-force plan's full amount. Callers join this room with the hour and day rooms.
+ */
+export function periodDollarRoom(record: StoredPeriodRecord | null, inForce: PeriodPlan): number | null {
+  if (record === null) return inForce.microUsd === 0 ? null : inForce.microUsd
+  const runningCap = record.plan.microUsd
+  const spent = record.reservedMicroUsd + record.settledMicroUsd
+  if (!inForce.autoRenew) return runningCap === 0 ? null : Math.max(0, runningCap - spent)
+  if (runningCap === 0 || inForce.microUsd === 0) return null
+  return Math.max(runningCap - spent, inForce.microUsd)
+}
+
 const PERIOD_ENDS: Partial<Record<LimitKind, PeriodEndReason>> = {
   period_dollars: 'dollars', period_drafts: 'drafts', period_days: 'days',
 }
