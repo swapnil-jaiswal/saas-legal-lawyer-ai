@@ -1,13 +1,16 @@
-// Changing an answer in the Questions step marks the sections drafted with it as out of date. Invented data only.
+// Changing an answer in the Questions step marks the sections drafted with it as out of date, in the same edit as the
+// answer. Invented data only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { MatterBodyV1, SectionDraft, SectionId } from '@arzi/core/matter';
+import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { translate } from '@arzi/core/i18n';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
-import { markForAnswers } from './answerMarks';
+import { markForAnswers, type HeldAnswers } from './answerMarks';
 import { withSectionAnswer } from '../drafting/answerDelta';
 
 vi.setConfig({ testTimeout: 20000 });
@@ -19,112 +22,178 @@ const section = (sectionId: SectionId, model: string | null = 'invented-model'):
     paragraphs: [{ id: `p-${sectionId}`, text: 'An invented paragraph.', factIds: [], basis: 'records' }] }] });
 const SUBSTITUTION = 'substitution_application';
 const QUESTION = 'Is setting aside of abatement also sought?';
+const DRAFTED = { facts: section('facts'), grounds: section('grounds', null), stay_application: section('stay_application') };
+const MARKED = { facts: 'stale', grounds: 'approved', stay_application: 'stale' };
+const statuses = (m: MatterBodyV1) => Object.fromEntries(Object.entries(m.sections).map(([k, s]) => [k, s!.status]));
+const bodyOf = (row: DraftRecord | undefined): MatterBodyV1 => row?.body as unknown as MatterBodyV1;
 
 const open = async (matter: Partial<MatterBodyV1>, docType?: string) => {
   const fake = fakeStore([record({ id: 'd1', title: 'Invented', ...(docType === undefined ? {} : { docType }) },
     { ...emptyMatter(), ...matter } as unknown as Record<string, unknown>)]);
+  // Every body handed to the store, in order: a new record (a conflict copy) or a write over one.
+  const saves: MatterBodyV1[] = [];
+  const { put, replaceIf } = fake.store;
+  fake.store.put = vi.fn(async (r: DraftRecord) => { saves.push(bodyOf(r)); return put(r); });
+  fake.store.replaceIf = vi.fn(async (...args: Parameters<typeof replaceIf>) => {
+    saves.push(bodyOf(args[2]));
+    return replaceIf(...args);
+  });
   let n = 0;
-  const onClose = vi.fn();
-  const view = render(<MatterWorkspace draftId="d1" store={fake.store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
-    relayBaseUrl="https://relay.example.com" getIdToken={() => 'fake-id-token'} accountKey="sub-0001"
-    fetchImpl={(() => { throw new Error('no request'); }) as unknown as typeof fetch} now={() => NOW}
-    newId={() => `id-${n += 1}`} onRelayCall={() => undefined} onClose={onClose} />);
+  const element = (over: { uiLang?: 'en' | 'hi'; storedVersions?: string } = {}) => (
+    <MatterWorkspace draftId="d1" store={fake.store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
+      relayBaseUrl="https://relay.example.com" getIdToken={() => 'fake-id-token'} accountKey="sub-0001"
+      fetchImpl={(() => { throw new Error('no request'); }) as unknown as typeof fetch} now={() => NOW}
+      newId={() => `id-${n += 1}`} onRelayCall={() => undefined} onClose={() => undefined} {...over} />
+  );
+  const view = render(element());
   const step = (await screen.findAllByRole('button', { name: /Questions about the case/ }, { timeout: 10_000 }))[0]!;
   if (step.getAttribute('aria-expanded') !== 'true') fireEvent.click(step);
-  const stored = (): MatterBodyV1 => fake.rows.get('d1')?.body as unknown as MatterBodyV1;
-  return { ...view, ...fake, stored, onClose };
+  const stored = (): MatterBodyV1 => bodyOf(fake.rows.get('d1'));
+  return { ...view, ...fake, element, stored, saves };
 };
 const box = () => screen.findByRole('textbox', { name: translate('en', 'interview.topic.territorial_jurisdiction') });
-const settle = async (ms = 700) => { await act(async () => { await new Promise((done) => setTimeout(done, ms)); }); };
-const statuses = (m: MatterBodyV1) => Object.fromEntries(Object.entries(m.sections).map(([k, s]) => [k, s!.status]));
-const DRAFTED = { facts: section('facts'), grounds: section('grounds', null), stay_application: section('stay_application') };
-const MARKED = { facts: 'stale', grounds: 'approved', stay_application: 'stale' };
-const CLEAN = { facts: 'approved', grounds: 'approved', stay_application: 'approved' };
 const type = (node: HTMLElement, value: string) => fireEvent.change(node, { target: { value } });
+const settle = async (ms = 1400) => { await act(async () => { await new Promise((done) => setTimeout(done, ms)); }); };
 
 describe('a changed answer and the sections drafted with it', () => {
-  it('marks on leaving the box, not on every letter, and leaves a hand typed section alone', async () => {
-    const { stored } = await open({ sections: DRAFTED });
+  it('stores the answer and the mark together at every save', async () => {
+    const { stored, saves } = await open({ sections: DRAFTED });
     const answer = await box();
     type(answer, 'I');
+    await settle();
     type(answer, 'In an invented town.');
-    await settle(300);
-    expect(statuses(stored())).toEqual(CLEAN);
-    fireEvent.blur(answer);
-    await waitFor(() => expect(statuses(stored())).toEqual(MARKED), { timeout: 5000 });
+    await settle();
+    expect(saves.length).toBeGreaterThanOrEqual(2);
+    for (const body of saves) expect(statuses(body)).toEqual(MARKED);
+    expect(stored().interview[0]?.answer).toBe('In an invented town.');
   });
 
-  it('marks after a pause, and takes its own mark back when the answer is put back', async () => {
+  it('keeps every letter of fast typing and the mark', async () => {
     const { stored } = await open({ sections: DRAFTED });
-    const answer = await box();
-    type(answer, 'In an invented town.');
-    await waitFor(() => expect(statuses(stored())).toEqual(MARKED), { timeout: 5000 });
-    type(answer, '');
-    fireEvent.blur(answer);
-    await waitFor(() => expect(stored().sections).toEqual(DRAFTED), { timeout: 5000 });
-  });
-
-  it('marks when the draft is closed at once', async () => {
-    const { stored, onClose } = await open({ sections: DRAFTED });
-    type(await box(), 'In an invented town.');
-    fireEvent.click(screen.getByRole('button', { name: translate('en', 'workspace.close') }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await userEvent.type(await box(), 'Invented town');
+    await settle();
+    expect(stored().interview[0]?.answer).toBe('Invented town');
     expect(statuses(stored())).toEqual(MARKED);
   });
 
-  it('marks when the workspace goes away with a change not yet finished', async () => {
-    const { stored, unmount } = await open({ sections: DRAFTED });
-    type(await box(), 'In an invented town.');
-    unmount();
-    await waitFor(() => expect(statuses(stored())).toEqual(MARKED), { timeout: 5000 });
+  it('gives a conflict copy the mark with the answer', async () => {
+    const { rows } = await open({ sections: DRAFTED });
+    const answer = await box();
+    const current = rows.get('d1')!;
+    rows.set('d1', { ...current, meta: { ...current.meta, versions: { ...current.meta.versions, other: 1 } },
+      body: { ...current.body, bareFacts: 'Written in another tab.' } });
+    type(answer, 'In an invented town.');
+    await waitFor(() => expect(rows.size).toBe(2), { timeout: 5000 });
+    const copy = bodyOf([...rows.values()].find((row) => row.meta.id !== 'd1'));
+    expect(copy.interview[0]?.answer).toBe('In an invented town.');
+    expect(statuses(copy)).toEqual(MARKED);
   });
 
-  it('marks for a yes/no question on leaving the step', async () => {
-    const { stored } = await open({ sections: { substitution_application: section('substitution_application' as SectionId) } }, SUBSTITUTION);
+  it('leaves no mark for a letter typed and deleted', async () => {
+    const { stored } = await open({ sections: DRAFTED });
+    const answer = await box();
+    type(answer, 'x');
+    type(answer, '');
+    await settle();
+    expect(stored().sections).toEqual(DRAFTED);
+  });
+
+  it('marks for a yes/no question', async () => {
+    const { stored } = await open({ sections: { [SUBSTITUTION]: section(SUBSTITUTION as SectionId) } }, SUBSTITUTION);
     const field = (await screen.findAllByText(QUESTION)).find((node) => node.closest('fieldset') !== null)!.closest('fieldset')!;
     fireEvent.click(within(field).getByRole('radio', { name: 'Yes' }));
-    // Saved a second after the step is left, sooner than the pause alone could mark and save.
-    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-    await waitFor(() => expect(Object.values(statuses(stored()))).toEqual(['stale']), { timeout: 2000 });
+    await waitFor(() => expect(Object.values(statuses(stored()))).toEqual(['stale']), { timeout: 5000 });
   });
 
-  it('marks nothing when a draft is only opened and looked at', async () => {
-    const { stored } = await open({ sections: DRAFTED });
-    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-    await settle(1800);
-    expect(stored().sections).toEqual(DRAFTED);
+  it('marks nothing when the language is changed', async () => {
+    const view = await open({ sections: DRAFTED });
+    view.rerender(view.element({ uiLang: 'hi' }));
+    await settle(100);
+    view.rerender(view.element({ uiLang: 'en' }));
+    await settle();
+    expect(view.stored().sections).toEqual(DRAFTED);
+  });
+
+  it('marks nothing for an answer another tab stored', async () => {
+    const view = await open({ sections: DRAFTED });
+    await box();
+    const current = view.rows.get('d1')!;
+    view.rows.set('d1', { ...current, meta: { ...current.meta, versions: { [DEVICE]: 1, other: 2 } },
+      body: { ...current.body, interview: [{ key: 'territorial_jurisdiction', answer: 'From another tab.',
+        notApplicable: false, answeredAt: NOW }] } });
+    view.rerender(view.element({ storedVersions: JSON.stringify({ [DEVICE]: 1, other: 2 }) }));
+    await waitFor(async () => expect((await box() as HTMLTextAreaElement).value).toBe('From another tab.'),
+      { timeout: 5000 });
+    await settle();
+    expect(view.stored().sections).toEqual(DRAFTED);
+    expect(view.saves).toEqual([]);
+  });
+
+  it('gives the sections back on undo of a fact deletion', async () => {
+    const fact = { id: 'a1', text: 'The shop stands in an invented lane.', source: 'advocate' as const,
+      status: 'confirmed' as const, quote: null, createdAt: NOW };
+    const facts = section('facts');
+    facts.revisions[0]!.paragraphs[0]!.factIds = ['a1'];
+    const { stored } = await open({ facts: [fact], sections: { facts } });
+    const step = screen.getAllByRole('button', { name: /Check facts and dates/ })[0]!;
+    if (step.getAttribute('aria-expanded') !== 'true') await userEvent.click(step);
+    const list = await screen.findByRole('list', { name: 'Facts' });
+    await userEvent.click(within(list).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(stored().sections.facts?.status).toBe('stale'), { timeout: 5000 });
+    await userEvent.click(screen.getByRole('button', { name: 'Undo delete' }));
+    await waitFor(() => expect(stored().facts).toEqual([fact]), { timeout: 5000 });
+    expect(stored().sections).toEqual({ facts });
   });
 });
 
 describe('markForAnswers', () => {
   const base = { ...emptyMatter(), sections: DRAFTED } as MatterBodyV1;
-  const held = { base, before: {}, left: base };
+  const answer = (m: MatterBodyV1, delay: string, urgency = ''): MatterBodyV1 => ({ ...m, interview: [
+    { key: 'delay', answer: delay, notApplicable: false, answeredAt: NOW },
+    { key: 'urgency', answer: urgency, notApplicable: false, answeredAt: NOW }] });
+  const edit = (held: HeldAnswers | null, from: MatterBodyV1, to: MatterBodyV1) =>
+    markForAnswers(held, from, to, 'petition');
 
   it('marks only the sections whose request carries the answer', () => {
-    const next = { ...base, docAnswers: { filed_under: 'An invented rule' } };
-    expect(statuses(markForAnswers({ ...held, left: next }, next, 'petition').body))
+    expect(statuses(edit(null, base, { ...base, docAnswers: { filed_under: 'An invented rule' } }).left))
       .toEqual({ facts: 'approved', grounds: 'approved', stay_application: 'stale' });
   });
 
   it('marks every drafted section for the stay question', () => {
-    const next = { ...base, stay: { ...base.stay, sought: !base.stay.sought } };
-    expect(statuses(markForAnswers({ ...held, left: next }, next, 'petition').body)).toEqual(MARKED);
+    expect(statuses(edit(null, base, { ...base, stay: { ...base.stay, sought: !base.stay.sought } }).left)).toEqual(MARKED);
+  });
+
+  it('keeps the mark until both of two changed answers are put back', () => {
+    const one = edit(null, base, answer(base, 'x'));
+    const two = edit(one, one.left, answer(one.left, 'x', 'y'));
+    const back = edit(two, two.left, answer(two.left, '', 'y'));
+    expect(statuses(back.left)).toEqual(MARKED);
+    expect(edit(back, back.left, answer(back.left, '')).left.sections).toEqual(DRAFTED);
+  });
+
+  it('judges a section drafted again by the answers it was drafted with', () => {
+    const b = edit(null, base, answer(base, 'B'));
+    const redrafted = { ...b.left, sections: { ...b.left.sections, facts: section('facts') } };
+    const longer = edit(b, redrafted, answer(redrafted, 'Bx'));
+    const again = edit(longer, longer.left, answer(longer.left, 'B'));
+    expect(again.left.sections.facts).toEqual(section('facts'));
+    // Back to what the other section and the first draft were written with: the redraft was written with B.
+    expect(edit(again, again.left, answer(again.left, '')).left.sections.facts?.status).toBe('stale');
   });
 
   it('keeps the mark when something else changed since', () => {
-    const changed = { ...base, reliefSought: '', interview: [{ key: 'delay' as const, answer: 'x', notApplicable: false, answeredAt: NOW }] };
-    const first = markForAnswers({ ...held, left: changed }, changed, 'petition');
-    const later = { ...first.body, interview: [], reliefSought: 'Invented relief.' };
-    expect(statuses(markForAnswers({ base, before: first.before, left: first.body }, later, 'petition').body)).toEqual(MARKED);
+    const first = edit(null, base, answer(base, 'x'));
+    const later = { ...first.left, reliefSought: 'Invented relief.' };
+    expect(statuses(edit(first, later, answer(later, '')).left)).toEqual(MARKED);
   });
 });
 
 describe('an answer changed while its section was being drafted', () => {
   it('marks the arriving draft for a document type answer', () => {
     const sent = { ...emptyMatter() } as MatterBodyV1;
-    const answer = { ...sent, sections: { stay_application: section('stay_application') } };
+    const drafted = { ...sent, sections: { stay_application: section('stay_application') } };
     const arrive = (current: MatterBodyV1) =>
-      withSectionAnswer(current, sent, answer, 'stay_application', 'moved')!.sections.stay_application!.status;
+      withSectionAnswer(current, sent, drafted, 'stay_application', 'moved')!.sections.stay_application!.status;
     expect(arrive(sent)).toBe('drafted');
     expect(arrive({ ...sent, docAnswers: { filed_under: 'An invented rule' } })).toBe('stale');
   });

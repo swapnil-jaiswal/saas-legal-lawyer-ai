@@ -1573,11 +1573,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
-  // Answers changed in the Questions step: a finished change marks what was drafted with them, as leaving the step does.
-  const answerMarks = useAnswerMarks(autosave.editWith, docType);
-  useEffect(() => {
-    if (stage !== 'brief' || step !== 'questions') answerMarks.commit();
-  }, [stage, step, answerMarks]);
+  // Answers changed in the Questions step mark what was drafted with them, in the same edit.
+  const answerMarks = useAnswerMarks(docType);
 
   // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
   // screen to scroll that paragraph into view and give it the focus.
@@ -1832,9 +1829,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const edit = useCallback((next: MatterBodyV1): void => {
     autosave.edit(next);
   }, [autosave]);
-  const editAnswer = (next: MatterBodyV1): void => {
-    answerMarks.note(matter, next);
-    edit(next);
+  // Made on the newest body, not the one last drawn, so fast typing loses neither a letter nor a mark.
+  const editAnswer = (change: (current: MatterBodyV1) => MatterBodyV1): void => {
+    autosave.editWith((current) => answerMarks.mark(current, change(current)));
   };
 
   // Every name the register holds, hidden words included: a name or a place already there is never offered again.
@@ -2792,7 +2789,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // is never dropped. "Close anyway" already dropped the text it answered for, so only later speech is asked about.
   const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
-    answerMarks.commit();
     void autosave.flush().then((stored) => {
       if (stored === false) {
         setCloseUnsaved(true);
@@ -2806,7 +2802,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       }
       onClose();
     });
-  }, [answerMarks, autosave, dictationGuard, onClose]);
+  }, [autosave, dictationGuard, onClose]);
 
   // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
   const close = useCallback((): void => {
@@ -3242,17 +3238,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('questions', matter,
         askingPaper === null ? extraStatus : { ...extraStatus, paper: askingPaper.id }),
       content: (
-        <div onBlur={answerMarks.commit}>
+        <>
           <Interview
             answers={matter.interview}
             mode={matter.entryMode}
             onModeChange={(mode) => edit({ ...matter, entryMode: mode })}
-            onAnswer={(answer) => editAnswer({
-              ...matter,
-              interview: [...matter.interview.filter((entry) => entry.key !== answer.key), answer],
-            })}
+            onAnswer={(answer) => editAnswer((current) => ({
+              ...current,
+              interview: [...current.interview.filter((entry) => entry.key !== answer.key), answer],
+            }))}
             stay={matter.stay}
-            onStayChange={(stay) => editAnswer({ ...matter, stay })}
+            onStayChange={(stay) => editAnswer((current) => ({ ...current, stay }))}
             {...(ownAsks === null ? {} : { asks: ownAsks })}
             {...(askingPaper === null ? {} : { paper: askingPaper.id })}
           />
@@ -3260,13 +3256,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DocQuestionsPanel
               definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
-              onChange={(key, value) => editAnswer({
-                ...matter,
-                docAnswers: { ...(matter.docAnswers ?? {}), [key]: value },
-              })}
+              onChange={(key, value) => editAnswer((current) => ({
+                ...current,
+                docAnswers: { ...(current.docAnswers ?? {}), [key]: value },
+              }))}
             />
           )}
-        </div>
+        </>
       ),
     },
     {
