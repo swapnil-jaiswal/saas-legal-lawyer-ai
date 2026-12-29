@@ -941,7 +941,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [revealFocus, setRevealFocus] = useState<'head' | 'target'>('target');
   // The exact field a repair asked for, handed to EntrySteps with the nonce so it focuses that box after its reveal.
   const [revealField, setRevealField] = useState<string | null>(null);
+  // The stage whose place a link asked for (a repair to its step or answer box, a note to its paragraph): a change
+  // to that stage keeps the place the link goes to and does not open the stage at its top.
+  const askedStage = useRef<Stage | null>(null);
+  // Set while a popstate is in hand: a stage the browser's Back or Forward brings keeps the place the browser saved.
+  const byHistory = useRef(false);
   const requestReveal = useCallback((focus: 'head' | 'target' = 'target', field: string | null = null): void => {
+    askedStage.current = 'brief';
     setRevealFocus(focus);
     setRevealField(field);
     setRevealNonce((nonce) => nonce + 1);
@@ -964,16 +970,35 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     });
   }, [guard, setStage]);
 
-  // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. Entry
-  // keeps its place, and the Entry panel keeps the text typed into it. Declared before the place-and-focus effect
-  // below so a link that opens one paragraph scrolls to that paragraph last.
+  // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. The
+  // stage's own panel is scrolled to, not the header (which sticks to the window and so cannot scroll), and the page's
+  // scroll padding keeps the panel's top clear under the header. Entry keeps its place, and the Entry panel keeps the
+  // text typed into it. A link that asked for a place on the stage it opens keeps that place, and a stage brought by
+  // the browser's Back or Forward keeps the place the browser saved. Declared before the place-and-focus effect below
+  // so a link that opens one paragraph scrolls to that paragraph last.
   const openedStage = useRef<Stage>(stage);
+  useEffect(() => {
+    const mark = (): void => { byHistory.current = true; };
+    const own = (): void => { byHistory.current = false; };
+    window.addEventListener('popstate', mark);
+    window.addEventListener('pointerdown', own, true);
+    window.addEventListener('keydown', own, true);
+    return () => {
+      window.removeEventListener('popstate', mark);
+      window.removeEventListener('pointerdown', own, true);
+      window.removeEventListener('keydown', own, true);
+    };
+  }, []);
   useEffect(() => {
     if (openedStage.current === stage) return;
     openedStage.current = stage;
-    if (stage === 'brief') return;
-    const header = headerRef.current;
-    if (header !== null && typeof header.scrollIntoView === 'function') header.scrollIntoView({ block: 'start' });
+    const asked = askedStage.current === stage;
+    askedStage.current = null;
+    const history = byHistory.current;
+    byHistory.current = false;
+    if (stage === 'brief' || asked || history) return;
+    const panel = globalThis.document.getElementById(`panel-${stage}`);
+    if (panel !== null && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'start' });
   }, [stage]);
 
   // Whether the advocate pressed the check: the result itself is always read from the matter as it stands now.
@@ -1004,6 +1029,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const next: Stage | null = target ?? (briefStep !== null ? 'brief'
       : kind === 'paragraph' || kind === 'section' || kind === 'question' ? 'draft' : null);
     if (next === null) return;
+    askedStage.current = next;
     setStage(next);
     if (next === 'draft' && kind === 'section') setDraftView('cards');
     if (next === 'draft' && kind === 'question') setQuestionsOpen(true);
@@ -1575,6 +1601,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const next = stageOfTab(target);
     if (next === null) return;
     guard(() => {
+      askedStage.current = next;
       setStage(next);
       setRepairFrom(next !== 'check');
       if (target !== 'entry') return;
@@ -1601,6 +1628,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [checksFocus, setChecksFocus] = useState(0);
   const returnToChecks = useCallback((): void => {
     setRepairFrom(false);
+    askedStage.current = 'check';
     setStage('check');
     returnChecksNonce.current += 1;
     setChecksFocus(returnChecksNonce.current);
@@ -2608,6 +2636,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return;
     }
     if (note.document !== document) setDocument(note.document);
+    askedStage.current = 'draft';
     guard(() => { setStage('draft'); });
     setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
