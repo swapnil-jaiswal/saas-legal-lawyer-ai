@@ -52,6 +52,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
+import { MAX_REVISIONS } from '@arzi/core/sections';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
@@ -59,7 +60,9 @@ import { planRefusedSave } from './autosavePlan';
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every section text and
  * question on screen is still held, and each section that changed gained a revision with words in it (another tab drafted
- * a section). Nothing was taken from what an answer asked for here was made from, and the rule that adds a late answer
+ * a section). A revision missing from screen ONLY because the stored section reached the revision cap counts as held:
+ * the stored section is at the cap, what is missing is the oldest run on screen, and nothing from the middle is gone.
+ * Nothing was taken from what an answer asked for here was made from, and the rule that adds a late answer
  * still weighs it against these words.
  */
 const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
@@ -75,7 +78,13 @@ const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
   return changed.every((id) => {
     const before = textsOf(screen, id);
     const after = textsOf(stored, id);
-    return before.every((text) => after.includes(text)) && after.some((text) => !before.includes(text));
+    if (!after.some((text) => !before.includes(text))) return false;
+    const keptAt = before.map((text) => after.includes(text));
+    if (keptAt.every(Boolean)) return true;
+    // Only the oldest run on screen may be missing, and only because the stored section is at the cap.
+    if (after.length !== MAX_REVISIONS) return false;
+    const firstKept = keptAt.indexOf(true);
+    return firstKept > 0 && keptAt.slice(firstKept).every(Boolean);
   });
 };
 

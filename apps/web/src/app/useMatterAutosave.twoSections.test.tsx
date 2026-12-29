@@ -4,8 +4,9 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
-import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { MatterBodyV1, ModelSectionId, SectionRevision } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { appendRevision } from '@arzi/core/sections';
 import { withSectionAnswer } from '../drafting/answerDelta';
 import { openDraftStore } from '../storage/draftStore';
 import { matterOf } from './matterBody';
@@ -96,5 +97,80 @@ describe('a second tab drafting another section of the same paper', () => {
     let where = '';
     await act(async () => { where = await t.two.result.current.editLine(line, add(start, 'grounds', 'late')); });
     expect(where).toBe('gone');
+  });
+});
+
+describe('a second tab drafting a section whose revisions are at the cap', () => {
+  const revOf = (rev: number, text: string): SectionRevision => ({
+    rev, createdAt: NOW, instruction: null, model: 'invented-model', promptVersion: '1',
+    paragraphs: [{ id: `${text}-p`, text, factIds: [], basis: null }],
+  });
+  const factsWith = (count: number): MatterBodyV1 => ({
+    ...start,
+    sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: count, staleBecause: null,
+      revisions: Array.from({ length: count }, (_, i) => revOf(i + 1, `revision ${i + 1}`)) } },
+  });
+  const draftOne = (text: string) => (m: MatterBodyV1): MatterBodyV1 =>
+    appendRevision(m, 'facts', [{ id: `${text}-p`, text, factIds: [], basis: null }],
+      { instruction: null, model: 'invented-model', promptVersion: '1', at: NOW });
+  const draftTwo = (first: string, second: string) => (m: MatterBodyV1): MatterBodyV1 =>
+    draftOne(second)(draftOne(first)(m));
+  const tabsOn = async (body: MatterBodyV1) => {
+    const store = await openDraftStore(`two-tabs-cap-${++n}`);
+    const record: DraftRecord = { ...opening, body: body as unknown as Record<string, unknown> };
+    await store.put(record);
+    const mount = () => renderHook(() => useMatterAutosave({ store, deviceId: 'devA', draftId: 'd1', initial: record,
+      now: () => NOW, newId: () => `copy-${++n}`, retryMs: 100_000 }));
+    const one = mount();
+    const two = mount();
+    return { store, one, two };
+  };
+  const lateWhere = async (t: Awaited<ReturnType<typeof tabsOn>>, change: (m: MatterBodyV1) => MatterBodyV1) => {
+    const line = t.two.result.current.currentLine();
+    await act(async () => { await t.one.result.current.editLine(t.one.result.current.currentLine(), change); });
+    await act(async () => { await t.one.result.current.flush(); });
+    await act(async () => { await t.two.result.current.reload(); });
+    let where = '';
+    await act(async () => { where = await t.two.result.current.editLine(line, draftOne('late answer')); });
+    return where;
+  };
+
+  it('keeps the late answer when one new revision of 20 pushed out the oldest', async () => {
+    const t = await tabsOn(factsWith(20));
+    expect(await lateWhere(t, draftOne('new one'))).toBe('here');
+  });
+
+  it('keeps the late answer when one new revision of 19 did not reach the cap', async () => {
+    const t = await tabsOn(factsWith(19));
+    expect(await lateWhere(t, draftOne('new one'))).toBe('here');
+  });
+
+  it('keeps the late answer when two new revisions at once pushed out the two oldest of 20', async () => {
+    const t = await tabsOn(factsWith(20));
+    expect(await lateWhere(t, draftTwo('new one', 'new two'))).toBe('here');
+  });
+
+  it('keeps the late answer when two new revisions at once pushed out the oldest of 19', async () => {
+    const t = await tabsOn(factsWith(19));
+    expect(await lateWhere(t, draftTwo('new one', 'new two'))).toBe('here');
+  });
+
+  it('still writes it nowhere when a revision from the middle is gone', async () => {
+    const t = await tabsOn(factsWith(20));
+    const withoutMiddle = (m: MatterBodyV1): MatterBodyV1 => {
+      const held = m.sections['facts']!;
+      const kept = held.revisions.filter((r) => r.rev !== 10);
+      return { ...m, sections: { ...m.sections, facts: { ...held, currentRev: 21,
+        revisions: [...kept, revOf(21, 'new one')] } } };
+    };
+    expect(await lateWhere(t, withoutMiddle)).toBe('gone');
+  });
+
+  it('still writes it nowhere when the other tab approved the section', async () => {
+    const t = await tabsOn(factsWith(20));
+    const approved = (m: MatterBodyV1): MatterBodyV1 => ({
+      ...m, sections: { ...m.sections, facts: { ...m.sections['facts']!, status: 'approved' } },
+    });
+    expect(await lateWhere(t, approved)).toBe('gone');
   });
 });
