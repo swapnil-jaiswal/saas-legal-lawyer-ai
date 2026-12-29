@@ -33,8 +33,9 @@ const assertWellFormed = (d: DocTypeDefinition): void => {
   const dates = d.dateFields.map((f) => f.key)
   expect(new Set(dates).size).toBe(dates.length)
   for (const k of Object.keys(d.numbering)) expect(keys).toContain(k)
-  // Neutral placeholders: no period, no section of a statute as a number of days, no citation, no address.
-  const text = JSON.stringify(d)
+  // Neutral placeholders: no period, no section of a statute as a number of days, no citation, no address. Guidance
+  // is screen text and may name the period the statute allows (the section 138 notice's 15 days), so it is left out.
+  const text = JSON.stringify(d, (key, value) => (key === 'guidance' ? undefined : value))
   expect(text).not.toMatch(/\bdays?\b/i)
   expect(text).not.toMatch(/\b(months?|years?)\b/i)
   expect(text).not.toMatch(/@|\bv\.\s|\bvs\.?\s|\bAIR\b|\bSCC\b/)

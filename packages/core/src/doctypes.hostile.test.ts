@@ -320,6 +320,9 @@ it.each(WITH_INDEX.map((d) => [d.id, d] as const))(
 it('prints a heading above every model section of a type after version 1', () => {
   const naked: string[] = [];
   for (const definition of ALL_DEFINITIONS) {
+    // A notice prints LEGAL NOTICE at the top, its subject as one unnumbered line and its body with no heading
+    // (187a831c, noticePaperHeadings): its two model sections are headingless by design.
+    if (definition.family === 'notice') continue;
     const doc = buildOf(matterFor(definition, LANGUAGES[0]), definition.id);
     for (const slot of resolveSlots(definition)) {
       if (slot.kind !== 'model') continue;
