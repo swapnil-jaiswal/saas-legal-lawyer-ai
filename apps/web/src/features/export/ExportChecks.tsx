@@ -188,8 +188,9 @@ const fieldWords = (t: T, key: string): string => {
 
 /** The words of a section key: the key's own heading when the catalogue has one, else its single title's words. */
 const sectionKeyWords = (t: T, key: string): string => {
-  const direct = `sections.title.${key}`;
-  if (Object.hasOwn(UI_CATALOGUE, direct)) return t(direct);
+  for (const own of [`export_panel.place.section_${key}`, `sections.title.${key}`]) {
+    if (Object.hasOwn(UI_CATALOGUE, own)) return t(own);
+  }
   return sectionWords(t, SECTION_TITLE_OF_KEY.get(key) ?? key);
 };
 
