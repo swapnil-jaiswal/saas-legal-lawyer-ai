@@ -149,9 +149,11 @@ describe('applicant and opposite party labels for the five general applications'
         en: 'c81752dface2f4a0c69e5aeffa9626423a14a46a2c189e9149c3353a29d4953d',
         hi: '65e45e285744bfeb643dbee519c939e00d64e25e600ecf709f06935915451fff',
       },
+      // Changed in e8cfda33 "Suit papers: sides, court heading and Hindi words": the Hindi draft prints the
+      // Hindi title "अस्थायी निषेधाज्ञा आवेदन" and the Hindi side words.
       injunction_application: {
         en: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',
-        hi: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',
+        hi: '133dbb0e6f2dd47144161c45d3d8a58cb069742865d2fa7ac7c5723f5867b006',
       },
       criminal_application: {
         en: '45c2eb518c6b90ba95792c462f16de1f09cdbfe1b33dc74403d4a4fe581db036',
