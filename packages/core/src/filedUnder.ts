@@ -59,3 +59,45 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   }
   return provisionWithoutBlank(defaultAnswer)
 }
+
+// True when a source holds a provision that still carries a blank to fill in by hand (an underscore run, dotted
+// blank or bracketed blank): the line must be called out and block the download, never vanish from the paper.
+export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinition): boolean => {
+  const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
+  const defaultAnswer = trimmedText(question?.defaultAnswer)
+  const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
+  if (typeof saved === 'string' && hasVisibleText(saved)) {
+    return provisionWithoutBlank(saved.trim()) === ''
+  }
+  if (typeof saved === 'string' && defaultAnswer !== '') return false
+  let sawBlank = false
+  for (const answer of m.interview) {
+    if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
+    const said = trimmedText(answer.answer)
+    if (said === '') continue
+    if (provisionWithoutBlank(said) === '') { sawBlank = true; continue }
+    return false
+  }
+  const details = m.caseDetails as Record<string, unknown> | undefined
+  if (details !== undefined && details !== null && typeof details === 'object') {
+    for (const key of ['filedUnder', 'filed_under']) {
+      if (!Object.prototype.hasOwnProperty.call(details, key)) continue
+      const value = trimmedText(details[key])
+      if (value === '') continue
+      if (provisionWithoutBlank(value) === '') { sawBlank = true; continue }
+      return false
+    }
+  }
+  const label = question?.label ?? ''
+  for (const answer of m.questions) {
+    if (answer.status !== 'answered') continue
+    const byKey = answer.factKey === FILED_UNDER_KEY
+    const byLabel = label !== '' && trimmedText(answer.text) === label
+    if (!byKey && !byLabel) continue
+    const answered = trimmedText(answer.answer)
+    if (answered === '') continue
+    if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
+    return false
+  }
+  return defaultAnswer !== '' ? provisionWithoutBlank(defaultAnswer) === '' : sawBlank
+}

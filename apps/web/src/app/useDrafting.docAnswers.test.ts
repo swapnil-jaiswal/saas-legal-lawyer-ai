@@ -3,6 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { buildDocRequest } from './useDrafting';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS }
+  from '../../../../packages/core/test-support/provisionBlanks';
 
 const AT = '2026-12-21T10:00:00.000Z';
 
@@ -128,5 +131,32 @@ describe('document-type answers in the drafting request', () => {
     });
     expect(kept.matter.interview).toEqual([{ key: 'filed_under', answer: real }]);
     expect(kept.matter.answers).toContainEqual({ question: label, answer: real });
+  });
+
+  it('omits every blank provision form and keeps every typed provision in the request body', () => {
+    for (const docType of ['stay', 'interim_order_application', 'other_party_application'] as const) {
+      for (const blank of BLANK_PROVISION_TEXTS) {
+        for (const over of [
+          { docAnswers: { filed_under: blank } },
+          { interview: [{ key: 'filed_under' as const, answer: blank, notApplicable: false, answeredAt: AT }] },
+        ]) {
+          const sectionId = definitionFor(docType)!.sections[0]!.key;
+          const req = buildDocRequest({ matter: matter({ docTypeId: docType, ...over }), matterId: 'd1',
+            docType, sectionId, instruction: null, requestId: 'r-1', passageText: () => null });
+          expect(JSON.stringify(req.matter), `${docType} ${blank}`).not.toContain(blank);
+          expect(req.matter.answers.some((line) => line.question.startsWith('Filed under')),
+            `${docType} ${blank}`).toBe(false);
+        }
+      }
+      for (const typed of TYPED_PROVISION_TEXTS) {
+        const sectionId = definitionFor(docType)!.sections[0]!.key;
+        const req = buildDocRequest({ matter: matter({ docTypeId: docType, docAnswers: { filed_under: typed } }),
+          matterId: 'd1', docType, sectionId, instruction: null, requestId: 'r-1',
+          passageText: () => null });
+        expect(req.matter.answers, `${docType} ${typed}`).toContainEqual({
+          question: 'Filed under (section, order or rule, and the Act)', answer: typed,
+        });
+      }
+    }
   });
 });
