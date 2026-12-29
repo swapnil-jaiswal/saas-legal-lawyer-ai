@@ -13,11 +13,20 @@ const isNotice = (paper: DocTypeId): boolean => definitionFor(paper)?.family ===
 const NOTICE_SKIPS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy',
   'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority'];
 
+// A reply (replication, rejoinder or rejoinder affidavit) answers a paper in a case already before the court, so the
+// same questions of a new case are not asked; the deponent's authority still is.
+const REPLY_PAPERS: readonly DocTypeId[] = ['replication', 'rejoinder', 'writ_rejoinder_affidavit'];
+const REPLY_SKIPS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy',
+  'earlier_proceedings', 'necessary_parties', 'urgency'];
+const isReplyPaper = (paper: DocTypeId): boolean => REPLY_PAPERS.includes(paper);
+
 export const interviewAsksTopic = (paper: DocTypeId, topic: InterviewKey): boolean => {
   if (isNotice(paper)) return !NOTICE_SKIPS.includes(topic);
+  if (isReplyPaper(paper)) return !REPLY_SKIPS.includes(topic);
   if (paper === 'counter_affidavit' && topic === 'urgency') return false;
   return true;
 };
 
 /** "Stay sought" and "Interim relief". */
-export const interviewAsksStay = (paper: DocTypeId): boolean => !isNotice(paper) && paper !== 'evidence_affidavit';
+export const interviewAsksStay = (paper: DocTypeId): boolean =>
+  !isNotice(paper) && paper !== 'evidence_affidavit' && !isReplyPaper(paper);
