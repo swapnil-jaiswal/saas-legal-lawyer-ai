@@ -107,6 +107,11 @@ describe('the two applications build from their own definitions', () => {
       expect(headingsReading(doc, hindiDocumentTitle(id) ?? TITLE[id])).toBe(1)
     })
   }
+
+  it('prints the impleadment title in Hindi in a Hindi draft', () => {
+    const doc = build({ m: filled(def('other_party_application'), { draftLanguage: 'hi' }), document: 'other_party_application' })
+    expect(headingsReading(doc, 'पक्षकार बनाए जाने हेतु आवेदन')).toBe(1)
+  })
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'

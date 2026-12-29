@@ -10,7 +10,7 @@ import { ALL_DEFINITIONS } from '../doctypes';
 // Every id the type holds, written out once here: a test cannot read a union, and a change to the union is meant to
 // fail this list.
 const IDS: readonly ExportGateItemId[] = [
-  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'sections_missing',
+  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'filed_under_blank', 'required_answer_missing', 'party_role_missing', 'sections_missing',
   'verification_missing', 'verification_numbers',
   'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
@@ -97,6 +97,12 @@ describe('the other words of the export panel', () => {
 });
 
 describe('the places a check line names', () => {
+  it('names the place of the blank rule number in English and Hindi', () => {
+    const entry = UI_CATALOGUE['export_panel.places.filed_under_blank'];
+    expect(entry?.hi).toMatch(DEVANAGARI);
+    expect(entry?.hi).not.toBe(entry?.en);
+  });
+
   it('names every place in English and Hindi, the English word for word with the check', () => {
     const keys = Object.keys(UI_CATALOGUE).filter((key) => key.startsWith('export_panel.place.'));
     expect(keys.length).toBeGreaterThan(30);

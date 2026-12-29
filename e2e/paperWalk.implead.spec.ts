@@ -145,7 +145,7 @@ const draftSections = async (page: Page, world: World): Promise<void> => {
   }
 };
 
-const downloadText = async (page: Page): Promise<string> => {
+const downloadXml = async (page: Page): Promise<string> => {
   await openTab(page, 'Export');
   await expect(page.getByText('Ready to download.')).toBeVisible();
   const download = page.getByRole('button', { name: 'Download Word file' });
@@ -155,7 +155,25 @@ const downloadText = async (page: Page): Promise<string> => {
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');
   expect(xml).not.toBeNull();
-  return wordText(xml ?? '');
+  return xml ?? '';
+};
+
+// The paragraphs of the Word file, the unit a heading and the lines under it live in.
+const paragraphsOf = (xml: string): string[] =>
+  Array.from(xml.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g), (m) => wordText(m[0]));
+
+// The fake model drafts each section from the first confirmed fact: its text is printed under each of the headings.
+const expectFactUnderEachHeading = (xml: string, headings: readonly string[], fact: string): void => {
+  const paragraphs = paragraphsOf(xml);
+  for (const heading of headings) {
+    const at = paragraphs.indexOf(heading);
+    expect(at, heading).toBeGreaterThanOrEqual(0);
+    let found = false;
+    for (let i = at + 1; i < paragraphs.length && !headings.includes(paragraphs[i] ?? ''); i++) {
+      if ((paragraphs[i] ?? '').includes(fact)) { found = true; break; }
+    }
+    expect(found, `the fact under ${heading}`).toBe(true);
+  }
 };
 
 test('the impleadment application walks from a new draft to its Word file and keeps every answer', async ({ page }) => {
@@ -172,12 +190,13 @@ test('the impleadment application walks from a new draft to its Word file and ke
   await draftSections(page, world);
 
   await page.screenshot({ path: `${SHOTS}/walk-en-export.png`, fullPage: true });
-  const text = await downloadText(page);
+  const xml = await downloadXml(page);
+  const text = wordText(xml);
   expect(text).toMatch(/application for impleadment/i);
   for (const side of ['Petitioner', 'Respondent', 'Person to be added']) expect(text).toContain(side);
   for (const [title] of SECTIONS) expect(text).toContain(title);
-  // The fake model drafts each section from the first confirmed fact: its text is in the file once under each heading.
-  expect(text.split(BARE_FACTS).length - 1).toBeGreaterThanOrEqual(SECTIONS.length);
+  // The fake model drafts each section from the first confirmed fact: its text is printed under each heading.
+  expectFactUnderEachHeading(xml, SECTIONS.map(([title]) => title), BARE_FACTS);
   for (const value of [ADVOCATE, ENROLMENT, COUNSEL_FOR, PLACE, FILED_UNDER_ANSWER]) expect(text).toContain(value);
   expect(text).toContain('Place:');
   expect(text).toContain(`Date: ${DATE}`);
@@ -326,34 +345,27 @@ const walkHindiDraft = async (page: Page): Promise<string> => {
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');
   expect(xml).not.toBeNull();
-  const text = wordText(xml ?? '');
   expect(world.escaped, 'no real network').toEqual([]);
-  return text;
+  return xml ?? '';
 };
 
-test('the impleadment application walks in Hindi with its Hindi side words and headings', async ({ page }) => {
+const hindiHeading = (title: string): string =>
+  hi(`sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`);
+
+test('the impleadment application walks in Hindi with its Hindi side words, headings and title', async ({ page }) => {
   test.setTimeout(240_000);
-  const text = await walkHindiDraft(page);
+  const xml = await walkHindiDraft(page);
+  const text = wordText(xml);
   // The sides and headings read in Hindi.
   for (const side of [hi('parties.role.petitioner'), hi('parties.role.respondent'), hi('doctype.side.other_person')]) {
     expect(text).toContain(side);
   }
-  for (const [title] of SECTIONS) {
-    expect(text).toContain(hi(`sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`));
-  }
-  expect(text.split(HINDI_FACTS).length - 1).toBeGreaterThanOrEqual(SECTIONS.length);
+  for (const [title] of SECTIONS) expect(text).toContain(hindiHeading(title));
+  expectFactUnderEachHeading(xml, SECTIONS.map(([title]) => hindiHeading(title)), HINDI_FACTS);
   for (const value of [ADVOCATE, ENROLMENT, COUNSEL_FOR, PLACE, `Date: ${DATE}`]) expect(text).toContain(value);
+  expect(text).toContain('पक्षकार बनाए जाने हेतु आवेदन');
   expect(text).not.toContain('{{');
   expect(text).not.toContain('[[');
-});
-
-// The known fault (MEDIUM 3): the Hindi catalogue title carries an English gloss, so the printed Word title falls back
-// to the English words. Only that assertion is marked expected to fail; the rest of the Hindi walk above stays enforced.
-test('the Hindi Word file prints the Hindi document title', async ({ page }) => {
-  test.fail(true, 'The Hindi Word file prints the English document title: the Hindi catalogue title carries an English gloss');
-  test.setTimeout(240_000);
-  const text = await walkHindiDraft(page);
-  expect(text).toContain('पक्षकार बनाए जाने हेतु आवेदन');
 });
 
 test('the impleadment application fits a phone at 390 px without sideways scroll', async ({ page }) => {

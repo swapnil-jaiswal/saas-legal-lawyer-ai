@@ -5,6 +5,10 @@ import { ALL_DEFINITIONS } from '../doctypes/index'
 import { translate } from '../i18n'
 
 const DEVANAGARI = /[\u0900-\u097F]/
+// A confirmed print title carries no English gloss; its exact Hindi is pinned here.
+const CONFIRMED_TITLES: Readonly<Record<string, string>> = {
+  other_party_application: 'पक्षकार बनाए जाने हेतु आवेदन',
+}
 
 describe('document type words', () => {
   it('names every shipped type, in both languages, without changing the English title', () => {
@@ -13,7 +17,9 @@ describe('document type words', () => {
       expect(translate('en', titleKey), titleKey).toBe(definition.title)
       const hi = translate('hi', titleKey)
       expect(hi, titleKey).toMatch(DEVANAGARI)
-      expect(hi, titleKey).toContain(`(${definition.title})`)
+      const confirmed = CONFIRMED_TITLES[definition.id]
+      if (confirmed === undefined) expect(hi, titleKey).toContain(`(${definition.title})`)
+      else expect(hi, titleKey).toBe(confirmed)
       const shortKey = `doctype.short.${definition.id}`
       expect(translate('en', shortKey), shortKey).not.toBe(shortKey)
       expect(translate('hi', shortKey), shortKey).toMatch(DEVANAGARI)

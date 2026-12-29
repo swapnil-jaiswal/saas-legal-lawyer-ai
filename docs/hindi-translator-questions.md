@@ -35,7 +35,6 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | |
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |
 | Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन (Interim relief application) — choose अंतरिम राहत आवेदन or अंतरिम राहत हेतु आवेदन | |
-| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |
 | Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |
 | Bail application | Bail application document title heading | ज़मानत आवेदन (Bail application), screen text with English in brackets | |
 | Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | |

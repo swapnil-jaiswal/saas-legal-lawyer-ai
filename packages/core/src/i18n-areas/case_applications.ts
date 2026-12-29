@@ -1,13 +1,13 @@
 // The screen words of the impleadment and stay vacation applications. Every key starts with "doctype.".
 // The Hindi keeps the English in brackets, as doctypes.ts does: until a translator confirms it, a Hindi draft prints
-// the English title (hindiPrint.ts refuses a bracketed word for print).
+// the English title (hindiPrint.ts refuses a bracketed word for print). A confirmed title carries no gloss, so it prints.
 import type { UiCatalogue } from '../signaturesNext'
 
 export const caseApplicationWords: UiCatalogue = {
-  // translator: check
+  // The one confirmed title: without the English gloss, so a Hindi draft prints it as its heading.
   'doctype.title.other_party_application': {
     en: 'Application for impleadment',
-    hi: 'पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment)',
+    hi: 'पक्षकार बनाए जाने हेतु आवेदन',
   },
   // translator: check
   'doctype.title.interim_order_application': {

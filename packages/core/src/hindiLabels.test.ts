@@ -262,6 +262,13 @@ describe('Hindi buildDocument', () => {
     expect(allTextsOf(injunction).join('\n')).not.toContain('(Application for temporary injunction)')
   })
 
+  it('prints the confirmed impleadment title in Hindi without any English gloss', () => {
+    const doc = buildType('other_party_application', 'hi')
+    expect(headingsOf(doc)).toContain('पक्षकार बनाए जाने हेतु आवेदन')
+    expect(headingsOf(doc)).not.toContain('Application for impleadment')
+    expect(allTextsOf(doc).join('\n')).not.toContain('(Application for impleadment)')
+  })
+
   const EXPECTED_HEADINGS: Readonly<Record<string, readonly string[]>> = {
     petition: ['INDEX', 'तारीखों की सूची', 'संक्षेप', 'MEMO OF PARTIES', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
     stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
@@ -271,7 +278,7 @@ describe('Hindi buildDocument', () => {
     amendment_application: ['आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     substitution_application: ['Application for substitution and for setting aside abatement', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_relief_application: ['आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    other_party_application: ['पक्षकार बनाए जाने हेतु आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     criminal_application: ['Bail application', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
