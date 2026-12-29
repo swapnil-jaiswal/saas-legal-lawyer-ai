@@ -4,6 +4,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
+import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { useMatterAutosave } from './useMatterAutosave';
 
@@ -27,5 +28,29 @@ describe('the grounds rule of a new petition', () => {
 
     const stored = fake.rows.get('d1') as DraftRecord;
     expect(stored.body).toMatchObject({ bareFacts: 'Invented words.', groundsNumbering: 'roman' });
+  });
+
+  it('keeps the rule beside a fresh petition whose body holds only a page set', async () => {
+    const pageSettings = {
+      kind: 'arzi-draft-page', version: 1, setId: 's1', setName: 'Invented set',
+      fromSet: { alignment: 'justify', fontFamily: 'Times New Roman', paper: { size: 'A4' } }, own: {},
+    };
+    const opening = record({ groundsNumbering: 'roman' }, { ...emptyMatter(), docTypeId: 'petition', pageSettings });
+    const fake = fakeStore([opening]);
+    const h = renderHook(() =>
+      useMatterAutosave({
+        store: fake.store, deviceId: DEVICE, draftId: 'd1', initial: opening,
+        now: () => NOW, newId: () => 'copy-1',
+      }),
+    );
+    expect(h.result.current.matter.groundsNumbering).toBeUndefined();
+
+    act(() => h.result.current.edit({ ...emptyMatter(), pageSettings } as unknown as MatterBodyV1));
+    expect(h.result.current.matter.groundsNumbering).toBeUndefined();
+    await act(async () => { expect(await h.result.current.flush()).toBe(true); });
+
+    const stored = fake.rows.get('d1') as DraftRecord;
+    expect(stored.body).not.toHaveProperty('groundsNumbering');
+    expect(stored.body).toEqual({ ...emptyMatter(), pageSettings });
   });
 });
