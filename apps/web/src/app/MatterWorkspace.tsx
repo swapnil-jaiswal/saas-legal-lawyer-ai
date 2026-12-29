@@ -652,9 +652,15 @@ const storedUiLang = (): UiLang => {
  */
 function StagePanel({ id, shown, children, foot }: { id: Stage; shown: boolean; children: ReactNode;
   foot?: ReactNode }) {
+  // While the panel is hidden the children keep the element of the last time it was shown: React bails out of the
+  // unchanged element, so a letter typed in another stage does not draw this stage's paper or cards again. On the
+  // render it is shown the newest element is used at once, so the stage is right the moment it appears; its state,
+  // open boxes, focus and unsaved words stay because it was never unmounted.
+  const kept = useRef<{ children: ReactNode; foot?: ReactNode }>({ children, foot });
+  if (shown) kept.current = { children, foot };
   return (
     <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={!shown}>
-      {children}{foot}
+      {kept.current.children}{kept.current.foot}
     </div>
   );
 }
@@ -2158,6 +2164,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     });
   }, [editRegister, partyMarks]);
 
+  // The documents whose Download waits for their own margin save: a wait on one paper never holds another's.
+  const exportWaitingRef = useRef(new Set<DocumentId>());
+  const exportWakeRef = useRef(false);
+  // A panel over the Brief (the vakalatnama, the final Word check) and a download still waiting for its margins write or
+  // read a file, so they always get the draft as it stands.
+  const fileAtWork = draftTool !== null || exportWaitingRef.current.size > 0 || exportWakeRef.current;
+  // The checks that are only a hint on the screen read the draft as it rests while a letter is typed in the Brief,
+  // so typing does not wait for them. Nothing the annexure list shows, saves or prints is read from here.
+  const settledForChecks = useSettled(matter, stage === 'brief' && !fileAtWork);
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
   // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
   // does, a label stays with its annexure, so a move changes the order of the list and of the index and never a number.
@@ -2165,6 +2180,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
     [template],
   );
+  // The references are read from the present draft, never held: a sentence typed and a press within 400 ms must
+  // number the new annexure past the one that sentence names, and the list saves what it shows.
   const annexureRefs = useMemo(() => annexureReferences(matter, annexureLabelOf),
     [matter, annexureLabelOf]);
   // Every number this matter ever used, also those of annexures that were removed: none is given to another paper.
@@ -2253,9 +2270,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const rawOnExportByDocRef = useRef<Partial<Record<DocumentId, () => void>>>({});
   const documentNowRef = useRef(document);
   documentNowRef.current = document;
-  // The documents whose Download waits for their own margin save: a wait on one paper never holds another's.
-  const exportWaitingRef = useRef(new Set<DocumentId>());
-  const exportWakeRef = useRef(false);
   const exportWakeDocRef = useRef<DocumentId | null>(null);
   const [marginExportTick, setMarginExportTick] = useState(0);
   useEffect(() => {
@@ -2385,10 +2399,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         annexures: numberAnnexures([...matter.annexures, {
           id: newId(), label: '', description: result.annexure.description, date: null,
           attached: false, scanned: result.annexure.scanned,
-        }], annexureRefs, annexureLabelOf, annexureUsed).annexures,
+        }], annexureReferences(matter, annexureLabelOf), annexureLabelOf, annexureUsed).annexures,
       }),
     });
-  }, [edit, matter, annexureRefs, annexureLabelOf, annexureUsed, newId]);
+  }, [edit, matter, annexureLabelOf, annexureUsed, newId]);
 
   const importer = useImport({ onKeep: onKeepImport, draftId });
   // An import error or a waiting question is never hidden behind a closed fold.
@@ -2417,7 +2431,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [matter, printedMatter, gateFor, selfCheckedCitations]);
   // A panel over the Brief (the vakalatnama, the final Word check) and a download still waiting for its margins write or
   // read a file, so they always get the draft as it stands.
-  const fileAtWork = draftTool !== null || exportWaitingRef.current.size > 0 || exportWakeRef.current;
   const checked = useSettled(toCheck, stage === 'brief' && !fileAtWork);
   const { settledMatter, checkedMatter } = checked;
   const citationGate = useMemo(() => checked.gateFor(document), [checked, document]);
@@ -2877,17 +2890,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // the list sits above.
   const factDetailGaps = useMemo(() => {
     if (document !== 'petition') return [];
-    const inForce = revisionInForce(settledMatter.sections.facts);
+    const inForce = revisionInForce(settledForChecks.sections.facts);
     const drafted = inForce === null ? '' : inForce.paragraphs.map((paragraph) => paragraph.text).join('\n\n');
     return detailGaps({
-      facts: settledMatter.facts,
-      notes: settledMatter.bareFacts,
+      facts: settledForChecks.facts,
+      notes: settledForChecks.bareFacts,
       draft: drafted,
-      listOfDates: listOfDates(settledMatter).map((row) => `${row.dateText} ${row.event}`),
-      heldNames: settledMatter.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
-      leftOut: settledMatter.leftOutDetails ?? [],
+      listOfDates: listOfDates(settledForChecks).map((row) => `${row.dateText} ${row.event}`),
+      heldNames: settledForChecks.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
+      leftOut: settledForChecks.leftOutDetails ?? [],
     });
-  }, [document, settledMatter]);
+  }, [document, settledForChecks]);
 
   const onLeaveOutDetail = useCallback((gap: DetailGap): void => {
     edit({ ...matter, leftOutDetails: [...(matter.leftOutDetails ?? []), leftOutEntry(gap)] });
@@ -3102,7 +3115,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, [documentChoices]);
   // The fact deleted last, with the sections as they stood before: Undo gives them back their status.
   const factDeleteRef = useRef<FactDelete | null>(null);
-  const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
+  const matterContradictions = useMemo(() => findContradictions(settledForChecks, template, newId),
+    [settledForChecks, template, newId]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
   // Each document is numbered once for a state of the draft, not once for every contradiction on every render.
   // The draft and the template are not read inside: a change of either starts an empty store.
@@ -3450,7 +3464,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           annexures={labelledAnnexures}
           docType={docType}
           onChange={(annexures, numberedAgain) => {
-            const next = numberAnnexures(annexures, annexureRefs, annexureLabelOf, annexureUsed).annexures;
+            const next = numberAnnexures(annexures, annexureReferences(matter, annexureLabelOf), annexureLabelOf, annexureUsed).annexures;
             const inList = highestNumber(next, annexureLabelOf);
             edit({ ...matter, annexures: next,
               annexureNumberUsed: numberedAgain === true ? inList : Math.max(annexureUsed, inList) });
