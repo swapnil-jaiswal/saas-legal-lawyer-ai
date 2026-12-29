@@ -302,6 +302,13 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
   const paperDefinition = paper === undefined ? undefined : definitionFor(paper);
   const signaturePaper = paperDefinition !== undefined && paperDefinition !== null
     && printsDeponentSignature(paperDefinition);
+  // The particulars belong to the deponent. A paper that offers no deponent role of its own takes the sole applicant
+  // side party as its deponent, so that party's particulars sit on the first screen, above the fold.
+  const paperSwearsAffidavit = paperDefinition?.sections.some((section) => section.sworn) === true;
+  const paperHasDeponentRole = paperDefinition?.parties.some((side) => side.role === 'deponent') === true;
+  const particularsOutside = party.role === 'deponent'
+    || (paperDefinition?.causeTitleQuestions !== undefined && paperSwearsAffidavit && !paperHasDeponentRole
+      && party.role === 'petitioner');
   const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
   // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
   // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
@@ -314,6 +321,28 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
     ? 'parties.register.particulars_hint_new_papers' : 'parties.register.particulars_hint';
   const descriptionLabel = t('parties.register.description');
   const descriptionBoxLabel = party.name.trim() === '' ? descriptionLabel : `${party.name}: ${descriptionLabel}`;
+  const particularsFields = (
+    <>
+      <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
+        {t(particularsHintKey)}
+      </span>
+      {PARTICULARS.map(({ field, labelKey }) => (
+        <div style={fieldStyle} key={field}>
+          <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
+            {t(labelKey)}
+          </label>
+          <input
+            id={`${roleId}-${field}`}
+            style={controlStyle}
+            type="text"
+            value={party[field] ?? ''}
+            aria-describedby={`${roleId}-particulars-hint`}
+            onChange={(event) => onPatch({ [field]: event.target.value } as Partial<Party>)}
+          />
+        </div>
+      ))}
+    </>
+  );
 
   return (
     <SideSheet open={open} title={title} onClose={onClose} width={480} closeLabel={t('stagesix_parties.close')}>
@@ -367,6 +396,8 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
           ) : null}
         </div>
 
+        {particularsOutside ? <div style={fieldStyle}>{particularsFields}</div> : null}
+
         <Fold title={t('stagesix_parties.address_details')} level={3}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
@@ -392,24 +423,7 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
 
           <SpellingsEditor aliases={party.aliases} onChange={(aliases) => onPatch({ aliases })} />
 
-          <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
-            {t(particularsHintKey)}
-          </span>
-          {PARTICULARS.map(({ field, labelKey }) => (
-            <div style={fieldStyle} key={field}>
-              <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
-                {t(labelKey)}
-              </label>
-              <input
-                id={`${roleId}-${field}`}
-                style={controlStyle}
-                type="text"
-                value={party[field] ?? ''}
-                aria-describedby={`${roleId}-particulars-hint`}
-                onChange={(event) => onPatch({ [field]: event.target.value } as Partial<Party>)}
-              />
-            </div>
-          ))}
+          {particularsOutside ? null : particularsFields}
           {/* Signs as is offered only on a deponent of a paper whose layout prints a deponent signature (an affidavit
               or a sworn verification): the built paper reads the capacity only from the deponent's own fields, and an
               appeal or a notice has no such line. On any other role or paper the control is not shown and a stored

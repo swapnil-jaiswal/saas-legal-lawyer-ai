@@ -75,6 +75,40 @@ describe('notesBeforeDownload: the deponent particulars in the opening line', ()
     expect(missing(notes(m, 'notice_ni_138'))).toEqual([])
   })
 
+  it('takes the particulars from the sole plaintiff of an injunction and notes no blank name', () => {
+    const m = paper({
+      docTypeId: 'injunction_application',
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      ],
+      caseDetails: { deponent: '', place: 'Invented Town', date: '1 June 2031' },
+      sections: {
+        application_affidavit: section('application_affidavit', [para('a-1', 'I say that the facts above are true.')]),
+      },
+    })
+    const list = missing(notes(m, 'injunction_application'))
+    expect(list.map((note) => note.detail)).toEqual(['age', 'parentage', 'address'])
+    expect(list.map((note) => note.place)).toEqual(['Party register, row 1', 'Party register, row 1', 'Party register, row 1'])
+  })
+
+  it('notes a blank deponent name where the register holds no sole applicant', () => {
+    const m = paper({
+      docTypeId: 'injunction_application',
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('p-2', 'petitioner', 2, 'Kavren Solwick'),
+        party('r-1', 'respondent', 3, 'Mirel Tandakar'),
+      ],
+      caseDetails: { deponent: '', place: 'Invented Town', date: '1 June 2031' },
+      sections: {
+        application_affidavit: section('application_affidavit', [para('a-1', 'I say that the facts above are true.')]),
+      },
+    })
+    const list = missing(notes(m, 'injunction_application'))
+    expect(list.map((note) => note.detail)).toContain('name')
+  })
+
   it('stays quiet when the affidavit has no text, because no opening line prints', () => {
     const m = paper({
       parties: [

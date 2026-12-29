@@ -1,6 +1,7 @@
 // Two readings of the matter that more than one reader needs, kept in one place so the writer, the parts and the
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
 import type { CaseDetails, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
+import type { DocTypeDefinition } from './doctype';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 
@@ -20,6 +21,21 @@ export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | 
 // none was typed, and the download gate reads the same one.
 export const deponentOnRegister = (m: Pick<MatterBodyV1, 'parties'>): Party | null =>
   realParties(m.parties).filter((p) => p.role === 'deponent').sort(byRegisterOrder)[0] ?? null;
+
+// The deponent a paper that swears an affidavit prints when the advocate has not named one: the sole applicant side
+// party, where the paper names no deponent role of its own to record. A paper that offers a deponent role keeps
+// asking for it, and a paper with no sworn section has no deponent.
+export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'>,
+  definition: DocTypeDefinition | null): Party | null => {
+  const recorded = deponentOnRegister(m);
+  if (recorded !== null || definition === null) return recorded;
+  if (definition.causeTitleQuestions === undefined
+    || !definition.sections.some((section) => section.sworn)
+    || definition.parties.some((side) => side.role === 'deponent')) return null;
+  const applicants = realParties(m.parties)
+    .filter((party) => party.role === 'petitioner' && hasVisibleText(party.name)).sort(byRegisterOrder);
+  return applicants.length === 1 ? applicants[0]! : null;
+};
 
 // The register entry of the deponent the file names: the party whose name, trimmed, is the printed name. A party with
 // the role 'deponent' is preferred, then register order. No match, or no name, means no entry: the particulars then

@@ -10,7 +10,7 @@ import type { CaseDetails } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
-import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
@@ -123,7 +123,7 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
-  const registered = deponentOnRegister(c.matter);
+  const registered = deponentOnRegisterFor(c.matter, ALL_DEFINITIONS.find((one) => one.id === c.document) ?? null);
   const deponent = hasVisibleText(d.deponent) ? (d.deponent as string)
     : hasVisibleText(v.deponent) ? (v.deponent as string)
       : registered !== null && hasVisibleText(registered.name) ? registered.name : BLANK_DETAIL;

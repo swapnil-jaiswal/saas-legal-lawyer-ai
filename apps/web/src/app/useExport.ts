@@ -25,7 +25,7 @@ import { applyStayTitleOverride, readStayTitleOverride } from '@arzi/core/stayTi
 import { parseDefectChecklist } from '@arzi/core/defects';
 import { activeBuiltInDefects } from '@arzi/core/defectSettings';
 import { useDefectSettings } from '../lib/defectSettingsStore';
-import { deponentOnRegister } from '@arzi/core/filingChoices';
+import { deponentOnRegisterFor } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
 import { useMessage, useT } from '../i18n/language';
@@ -299,7 +299,7 @@ export const useExport = (o: ExportOptions): ExportState => {
 
   const inputAt = useCallback((at: IsoDateTime): Parameters<RunExport>[0] | null => {
     if (printed === null) return null;
-    const deponent = deponentOnRegister(matter)?.name ?? null;
+    const deponent = deponentOnRegisterFor(matter, definitionFor(documentId))?.name ?? null;
     // Every court value comes from the case details the advocate typed on the Entry tab. A field they left empty
     // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
     const details = matter.caseDetails ?? {};

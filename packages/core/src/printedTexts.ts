@@ -11,10 +11,10 @@ import { revisionInForce } from './sections';
 import { formatPaperDate, paperChoicesOf } from './paperChoices';
 import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
-import type { ResolvedSlot } from './doctype';
+import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
-import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
@@ -250,8 +250,11 @@ const DEPONENT_PARTICULARS: readonly { placeholder: string; field: 'age' | 'pare
 
 // The name the file prints for the deponent: the detail the advocate typed, else the first party with the role
 // 'deponent' in register order, exactly as the export fills it.
-const printedDeponentName = (typed: CaseDetails, register: readonly Party[]): string | null =>
-  deponentFromRegister(typed) ? deponentOnRegister({ parties: [...register] })?.name ?? null : typed.deponent ?? null;
+const printedDeponentName = (typed: CaseDetails, register: readonly Party[],
+  definition: DocTypeDefinition | null): string | null =>
+  deponentFromRegister(typed)
+    ? deponentOnRegisterFor({ parties: [...register] }, definition)?.name ?? null
+    : typed.deponent ?? null;
 
 // The texts of the matter this file really prints, in the order the file prints them. Facts, the bare facts, the
 // impugned order, the relief, the questions and the sections of the other document are never printed here, so a
@@ -580,7 +583,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // template's own line holds that placeholder. The entry is the one the filing choice names for the deponent the file
   // prints, so a party who is not the deponent never prints them, and a particular the register does not hold prints
   // as the blank (parts.BLANK_DETAIL), never another's.
-  const deponent = deponentEntry(m, printedDeponentName(typed, register));
+  const deponent = deponentEntry(m, printedDeponentName(typed, register, definition));
   if (deponent !== null && printsAffidavitOpening) {
     for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
       const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);
