@@ -114,7 +114,6 @@ export const subscribeAnswersOnWay = (listener: () => void): (() => void) => {
 // The versions of the record whose words each open editor shows. The drafts list and the store can be ahead of them:
 // while an answer is on its way, while words are being typed, or while the store is still being read.
 const versionsShown = new Map<string, DraftRecord['meta']['versions']>();
-const noteShown = (record: DraftRecord): void => { versionsShown.set(record.meta.id, record.meta.versions); };
 
 /** The versions of the words an open editor shows for the paper; undefined when no editor has it open. */
 export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] | undefined => versionsShown.get(draftId);
@@ -353,6 +352,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const setMovedToCopy = useCallback((v: boolean): void => { if (mountedRef.current) setMovedToCopyState(v); }, []);
 
   const baseRef = useRef<DraftRecord>(initial);
+  /** Notes what this editor shows. Once it is closed it shows nothing: a read or a save that ends later notes nothing. */
+  const noteShown = useCallback((record: DraftRecord): void => {
+    if (mountedRef.current) versionsShown.set(record.meta.id, record.meta.versions);
+  }, []);
   const matterRef = useRef<MatterBodyV1>(matter);
   /** Advances on every edit, so a save that waited can tell whether the body on screen moved on. */
   const genRef = useRef(0);
@@ -417,7 +420,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // editor already carries its own fields, and writing the values of the old render over them would put this
     // editor's stale value back (a court changed on the other device, say) with an extra write.
     if (ownSave) onSaved?.(record);
-  }, [onSaved, setMatter]);
+  }, [noteShown, onSaved, setMatter]);
 
   /**
    * Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. The
@@ -741,7 +744,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         void reloadRef.current();
       }
     }
-  }, [store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
+  }, [noteShown, store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();
@@ -905,7 +908,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     takeOther(record);
     setNotice(null);
     setCopyUnsaved(false);
-  }, [store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
+  }, [noteShown, store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;
 
@@ -929,7 +932,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       versionsShown.delete(opened);
       versionsShown.delete(baseRef.current.meta.id);
     };
-  }, []);
+  }, [noteShown]);
 
   // Flush on blur, on tab hide, on unload and when the workspace leaves.
   useEffect(() => {
