@@ -472,7 +472,11 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
-  const isNotice = definitionFor(document)?.family === 'notice'
+  const familyOf = definitionFor(document)?.family
+  const isNotice = familyOf === 'notice'
+  // A paper that speaks of itself needs no note: an application says "the application" of itself (and an affidavit,
+  // petition, appeal, plaint or reply its own word, which is no reference family in this file).
+  const speaksOfItself = (what: ReferenceWhat): boolean => familyOf === 'application' && what === 'application'
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -484,6 +488,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
+        if (speaksOfItself(family.what)) continue
         if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {

@@ -29,15 +29,16 @@ const hasBlank = (m: MatterBodyV1) => notes(m).some((one) => one.kind === 'blank
 
 describe('notesBeforeDownload: reviewer sentences keep the release result for references', () => {
   it.each([
-    ['The said application was allowed by the trial court', ['application']],
-    ['The said application is still pending before the Sessions Court', ['application']],
-    ['The said application was withdrawn', ['application']],
-    ['The said application was refused', ['application']],
-    ['The said application was returned', ['application']],
-    ['The application filed before this Court is pending', ['application']],
-    ['The application moved by the applicant is pending', ['application']],
-    ['If dismissed, the application shall be restored', ['application']],
+    ['The said application was allowed by the trial court', []],
+    ['The said application is still pending before the Sessions Court', []],
+    ['The said application was withdrawn', []],
+    ['The said application was refused', []],
+    ['The said application was returned', []],
+    ['The application filed before this Court is pending', []],
+    ['The application moved by the applicant is pending', []],
+    ['If dismissed, the application shall be restored', []],
   ])('application sentence %s on an application paper', (text, expected) => {
+    // An application paper speaks of itself: "the said application" is this paper, so it needs no note (gf28).
     const m = paper('misc_application', {
       application: sec('application', text),
       application_affidavit: sec('application_affidavit', 'I say on oath that the facts are true.'),
@@ -46,8 +47,8 @@ describe('notesBeforeDownload: reviewer sentences keep the release result for re
   })
 
   it.each([
-    ['उक्त आवेदन अभी लंबित है', ['application']],
-    ['उक्त आवेदन नामंजूर कर दिया', ['application']],
+    ['उक्त आवेदन अभी लंबित है', []],
+    ['उक्त आवेदन नामंजूर कर दिया', []],
   ])('Hindi application sentence %s on an application paper', (text, expected) => {
     const m = paper('misc_application', {
       application: sec('application', text),
