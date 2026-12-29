@@ -1,6 +1,8 @@
-// A stand-in mark the model wrote in another case or spacing (party_2, PARTY_ 2) or a number no party has cannot stay
-// in a stored paragraph as raw code: a known mark comes back as the party's name, a mark that belongs to nobody is
-// stored as the app's blank ('__________') so the blank-left note before the download names it. Invented data only.
+// A party stand-in mark is put back only when a section is saved, and only from the very mask map of that request: a
+// double-bracketed mark in another case or with spaces inside the double brackets becomes the registered name. Every
+// other word — a bare party_2, an underscore-joined word, ordinary words — stays exactly as written, and a mark left
+// in double brackets stays in the saved text so the screen shows it as a hidden name and the download still stops on
+// it. Invented data only.
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelResponse } from '@arzi/core/api'
 import * as K from '@arzi/core/masking'
@@ -53,20 +55,28 @@ const savedText = (d: M.SectionDraft | undefined): string => d?.revisions.at(-1)
 
 describe('a stand-in mark in the model answer', () => {
   it.each([
-    ['another case', 'party_2 met the advocate on 2026-01-05.'],
-    ['a space inside the name', 'PARTY_ 2 met the advocate on 2026-01-05.'],
-  ])('with %s is put back as the registered name, never left as code', async (_why, text) => {
-    const saved = savedText(await run(text))
-    expect(saved).toContain('Mirel Tandakar')
-    expect(saved).not.toMatch(/party/i)
+    ['another case inside double brackets', '[[party_2]] met the advocate on 2026-01-05.',
+      'Mirel Tandakar met the advocate on 2026-01-05.'],
+    ['spaces inside the double brackets', '[[ PARTY_2 ]] met the advocate on 2026-01-05.',
+      'Mirel Tandakar met the advocate on 2026-01-05.'],
+  ])('with %s is put back as the registered name', async (_why, text, expected) => {
+    expect(savedText(await run(text))).toBe(expected)
   })
 
   it.each([
-    ['a number no party has', 'party_9 paid the fee on 2026-01-05.'],
-    ['a number no party has, in capitals', 'Party_9 paid the fee on 2026-01-05.'],
-  ])('with %s is stored as the blank to fill, never as raw code', async (_why, text) => {
-    const saved = savedText(await run(text))
-    expect(saved).toContain('__________')
-    expect(saved).not.toMatch(/party[ _]*9/i)
+    ['a bare mark', 'the third party_1 claimed the fee on 2026-01-05.'],
+    ['a bare mark joined by underscores', 'my_party_1 claimed the fee on 2026-01-05.'],
+    ['ordinary words', 'Party 2 of the agreement met the advocate on 2026-01-05.'],
+  ])('leaves %s exactly as written', async (_why, text) => {
+    expect(savedText(await run(text))).toBe(text)
+  })
+
+  it('leaves a bare mark for a number no party has exactly as written, never as a blank', async () => {
+    const text = 'party_9 paid the fee on 2026-01-05.'
+    expect(savedText(await run(text))).toBe(text)
+  })
+
+  it('leaves a double-bracketed number no party has for the checks to refuse, never storing it as a name', async () => {
+    expect(savedText(await run('[[PARTY_9]] paid the fee on 2026-01-05.'))).toBe('')
   })
 })
