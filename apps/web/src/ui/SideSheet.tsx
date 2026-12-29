@@ -114,8 +114,8 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
     }
     const sheet = sheetRef.current;
     if (sheet === null) return undefined;
-    // A card or other modal dialog already holding the focus stands in front: this sheet opens behind it and comes
-    // to the top when that layer closes. A second sheet opens on top of the first.
+    // A modal dialog outside this stack that already holds the focus stands in front: this sheet opens behind it and
+    // comes to the top when it closes. A name card stays in front of anything opened while it is open (modalStack).
     const inFront = active !== null && active !== document.body
       && active.closest('[role="dialog"][aria-modal="true"]') !== null
       && active.closest('.side-sheet') === null;
