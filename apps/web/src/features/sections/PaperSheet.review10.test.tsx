@@ -186,17 +186,16 @@ describe('Review 10, item 1: paragraph ids repeat across sections', () => {
 });
 
 describe('Review 10, item 3: printing the paper with an editor open', () => {
-  it('holds the stored paragraph, with its label, in a print-only element of the editing row', async () => {
+  it('prints the words in the box now, with its label, and the stored ones after closing without saving', async () => {
     render(<Workspace labels={LABELS} />);
     await userEvent.click(region('Grounds').getByRole('button', { name: 'Edit paragraph 2' }));
     await userEvent.type(boxIn('Grounds'), ' Not yet saved.');
     const row = document.querySelector<HTMLElement>('[data-editing="grounds:p2"]')!;
     const printed = row.querySelector<HTMLElement>('[data-print-only]')!;
     expect(printed).not.toBeNull();
-    // The words as stored, never the unsaved words in the box.
-    expect(printed.querySelector('.paper-sheet__para-text')?.textContent).toBe('Grounds second.');
+    // The words standing in the box now, not the stored ones.
+    expect(printed.querySelector('.paper-sheet__para-text')?.textContent).toBe('Grounds second. Not yet saved.');
     expect(printed.querySelector('.paper-sheet__para-label')?.textContent).toBe('2');
-    expect(printed.textContent).not.toContain('Not yet saved.');
     expect(printed).toHaveClass('paper-sheet__print-only');
     expect(printed).toHaveAttribute('aria-hidden', 'true');
     // The screen hides it, and the print shows it and hides every other part of the editing row.
@@ -204,6 +203,24 @@ describe('Review 10, item 3: printing the paper with an editor open', () => {
     const print = paperCss.slice(paperCss.indexOf('@media print'));
     expect(print).toMatch(/\.paper-sheet__para-row--editing > :not\(\.paper-sheet__print-only\)\s*\{\s*display:\s*none;/);
     expect(print).toMatch(/\.paper-sheet__para-row--editing > \.paper-sheet__print-only\s*\{\s*display:\s*grid;/);
+    // Closing without saving prints the stored words again.
+    await userEvent.click(region('Grounds').getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(document.querySelector('[data-editing="grounds:p2"]')).toBeNull();
+    expect(sheet().getByText('Grounds second.')).toBeInTheDocument();
+    expect(sheet().queryByText(/Not yet saved/)).toBeNull();
+  });
+
+  it('prints each open box its own words when more than one is open', async () => {
+    render(<Workspace labels={LABELS} />);
+    await userEvent.click(region('Grounds').getByRole('button', { name: 'Edit paragraph 2' }));
+    await userEvent.type(boxIn('Grounds'), ' First edit.');
+    await userEvent.click(region('Facts').getByRole('button', { name: 'Edit paragraph 1' }));
+    await userEvent.type(boxIn('Facts'), ' Second edit.');
+    const first = document.querySelector<HTMLElement>('[data-editing="grounds:p2"] [data-print-only]')!;
+    const second = document.querySelector<HTMLElement>('[data-editing="facts:p1"] [data-print-only]')!;
+    expect(first.querySelector('.paper-sheet__para-text')?.textContent).toBe('Grounds second. First edit.');
+    expect(second.querySelector('.paper-sheet__para-text')?.textContent).toBe('Facts first. Second edit.');
   });
 });
 

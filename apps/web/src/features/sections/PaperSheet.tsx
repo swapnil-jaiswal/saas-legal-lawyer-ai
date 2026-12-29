@@ -373,6 +373,20 @@ export function PaperSheet({
   // The editor the advocate opened here with "Edit paragraph" (section:paragraph): it takes the focus once it is on
   // the paper. An editor carried here from the cards by a switch of view is not in it and leaves the focus alone.
   const [focusEditor, setFocusEditor] = useState<string | null>(null);
+  // The words standing in each open box now, so printing the reading view prints them rather than the stored ones.
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string | null>>>({});
+  const draftTyping = (rowKey: string, text: string | null): void => {
+    setDrafts((current) => {
+      if ((current[rowKey] ?? null) === text) return current;
+      if (text === null) {
+        if (!(rowKey in current)) return current;
+        const next = { ...current };
+        delete next[rowKey];
+        return next;
+      }
+      return { ...current, [rowKey]: text };
+    });
+  };
   // An open request that never put its editor on the paper (the workspace kept it closed) leaves no armed focus
   // behind: a later arrival of that editor (carried from the cards) would otherwise take the focus unasked.
   const focusEditorShown = focusEditor !== null && editing.some((open) => `${open.sectionId}:${open.paragraphId}` === focusEditor)
@@ -575,11 +589,13 @@ export function PaperSheet({
                 const paraClass = label === undefined ? 'paper-sheet__para paper-sheet__para--nolabel' : 'paper-sheet__para';
                 if (isEditing(spec.id, paragraph.id)) {
                   const at = all.findIndex((p) => p.id === paragraph.id);
+                  const printText = drafts[rowKey] ?? paragraph.text;
                   return (
                     <div key={paragraph.id} className="paper-sheet__para-row paper-sheet__para-row--editing"
                       data-editing={rowKey}>
-                      {/* Printed in place of the editor: the paragraph as stored, never the box, its notes or the
-                          unsaved words. The screen hides it (paperSheet.css), and so do screen readers. */}
+                      {/* Printed in place of the editor: the words standing in its box now, else the paragraph as
+                          stored; never its notes or its buttons. The screen hides it (paperSheet.css), and so do
+                          screen readers. */}
                       <p className={`${paraClass} paper-sheet__print-only`} data-print-only="" aria-hidden="true">
                         {label === undefined ? null : (
                           <>
@@ -587,7 +603,7 @@ export function PaperSheet({
                           </>
                         )}
                         {/* Plain text: the citation links are buttons, and the print hides this row's buttons. */}
-                        <span className="paper-sheet__para-text">{render(paragraph.text)}</span>
+                        <span className="paper-sheet__para-text">{render(printText)}</span>
                       </p>
                       <SectionParagraphEditor
                         paragraph={paragraph}
@@ -606,8 +622,10 @@ export function PaperSheet({
                         open
                         focusOnOpen={focusEditor === rowKey}
                         onFocused={() => setFocusEditor((current) => (current === rowKey ? null : current))}
+                        onTypingChange={(text) => draftTyping(rowKey, text)}
                         onOpenChange={(open) => {
                           if (open) return;
+                          draftTyping(rowKey, null);
                           setFocusEditor((current) => (current === rowKey ? null : current));
                           setRefocus({ sectionId: spec.id, paragraphId: paragraph.id });
                           onCloseParagraph?.(spec.id, paragraph.id);

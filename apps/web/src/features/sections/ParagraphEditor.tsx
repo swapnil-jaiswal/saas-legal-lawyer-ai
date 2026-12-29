@@ -194,6 +194,11 @@ export interface ParagraphEditorProps {
   /** Told when the advocate opens the box (Edit) or it closes (Save, Cancel, Discard). */
   onOpenChange?(open: boolean): void;
   /**
+   * Reports the words standing in the open box now, or null once it closes or leaves the screen, so a print of the
+   * reading view shows the box's own words rather than the stored ones.
+   */
+  onTypingChange?(text: string | null): void;
+  /**
    * The box was opened by the advocate somewhere else (the paper's "Edit paragraph"): it takes the focus once it is
    * on screen, then onFocused is called. A box the workspace merely carries to the other view leaves the focus alone.
    */
@@ -213,7 +218,7 @@ export interface ParagraphEditorProps {
 
 export const ParagraphEditor = ({
   paragraph, label, sectionId, sectionTitle, position, closing, openSignal, render, disabled, onSave, onUndo,
-  open, onOpenChange, focusOnOpen = false, onFocused, undoSnapshot, authorities,
+  open, onOpenChange, onTypingChange, focusOnOpen = false, onFocused, undoSnapshot, authorities,
 }: ParagraphEditorProps) => {
   const t = useT();
   const fieldId = useId();
@@ -245,6 +250,13 @@ export const ParagraphEditor = ({
   const typing = open === false ? null : held;
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
+  const onTypingChangeRef = useRef(onTypingChange);
+  onTypingChangeRef.current = onTypingChange;
+  // The open box reports its words as they stand, and reports null when it closes or leaves the screen.
+  useEffect(() => {
+    onTypingChangeRef.current?.(typing);
+  }, [typing]);
+  useEffect(() => () => { onTypingChangeRef.current?.(null); }, []);
   // Opened or closed by the workspace: an opened box takes the unfinished words held in the browser (typed in the
   // other view), else the stored ones; a closed one forgets its copy, but never the words held in the browser.
   useEffect(() => {
