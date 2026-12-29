@@ -120,7 +120,9 @@ const pickDocType = async (page: Page, docType: string): Promise<void> => {
 const createDraftByKeyboard = async (page: Page, title: string, docType: string): Promise<void> => {
   await walkTo(page, /^button "Drafts"$/, { max: 20 });
   await page.keyboard.press('Enter');
-  await walkTo(page, /^input "Case title"$/, { max: 20 });
+  // Once the drafts are read the app itself puts the focus on the title: a Tab pressed after that would leave the field.
+  await expect(page.getByLabel('Case title', { exact: true })).toBeVisible();
+  if ((await focusedStop(page))?.what !== 'input "Case title"') await walkTo(page, /^input "Case title"$/, { max: 20 });
   await page.keyboard.type(title);
   // The type is a radio group: the tab stops on the chosen row, then the arrow keys walk the choices in order.
   await walkTo(page, /^input "Writ petition"$/, { max: 20 });
