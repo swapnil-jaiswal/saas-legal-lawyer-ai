@@ -49,6 +49,17 @@ describe('a paragraph named of the verification', () => {
   it('accepts paragraph 1 of the verification', () => {
     expect(warnings('I verify paragraph 1 of the verification.')).toEqual([])
   })
+
+  it('warns when the verification comes before the paragraph word, in Hindi or English order', () => {
+    expect(warnings('सत्यापन के पैरा 2 सही है।')).toEqual(STALE)
+    expect(warnings('इस सत्यापन के पैरा 2 सही है।')).toEqual(STALE)
+    expect(warnings('उक्त सत्यापन का पैरा 2 सही है।')).toEqual(STALE)
+    expect(warnings('The verification paragraph 2 is true.')).toEqual(STALE)
+  })
+
+  it('says nothing when the verification named belongs to another paper or person', () => {
+    expect(warnings('Paragraph 2 of the verification of the petitioner is false.')).toEqual([])
+  })
 })
 
 describe('the whole counter affidavit called the reply', () => {
@@ -56,8 +67,12 @@ describe('the whole counter affidavit called the reply', () => {
     expect(warnings('The contents of paragraph 1 of the reply are true.')).toEqual([])
   })
 
-  it('still warns when the paragraph does not exist in the counter affidavit', () => {
+  it('still warns when a paragraph of the whole paper called the reply is out of range', () => {
     expect(warnings('The contents of paragraph 5 of the reply are true.')).toEqual(STALE)
+    expect(warnings('The contents of paragraphs 1 to 6 of the reply are true.')).toEqual(STALE)
+  })
+
+  it('still warns when a paragraph of the para-wise reply is out of range', () => {
     expect(warnings('The contents of paragraphs 1 to 6 of the para-wise reply are true.')).toEqual(STALE)
   })
 })

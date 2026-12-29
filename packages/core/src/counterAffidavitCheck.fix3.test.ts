@@ -61,6 +61,10 @@ describe('the rejoinder checks its own paragraph numbers after the counter affid
     expect(warnings('I have read paragraphs 1 to 40 of the counter affidavit and they are true.')).toEqual([])
     expect(warnings('I have read paragraph 5 of the counter affidavit and it is true.')).toEqual([])
   })
+
+  it('leaves a paragraph of the counter affidavit\'s verification unchecked', () => {
+    expect(warnings('I deny paragraph 2 of the verification of the counter affidavit.')).toEqual([])
+  })
 })
 
 describe('the counter affidavit type is unchanged', () => {
