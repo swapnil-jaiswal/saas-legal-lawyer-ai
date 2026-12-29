@@ -71,6 +71,8 @@ export interface DocQuestion {
   guidance?: string
   /** A text question that must be answered before export: an empty answer blocks the download. */
   required?: boolean
+  /** Asked only when the named yes/no question has the given answer. Absent: always asked. */
+  showWhen?: { question: string; answer: boolean }
 }
 
 /** The two answers that print as the cause title's court line and suit number line in place of the template's. */

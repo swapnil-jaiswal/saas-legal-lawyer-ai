@@ -279,6 +279,10 @@ export const doctypeWords: UiCatalogue = {
     en: 'Is an ex parte ad interim order sought?',
     hi: 'क्या एकपक्षीय अंतरिम आदेश माँगा गया है? (Is an ex parte ad interim order sought?)',
   },
+  'doctype.question.ex_parte_reasons': {
+    en: 'Reasons for not giving notice before seeking an ex parte order',
+    hi: 'एकपक्षीय आदेश माँगने से पहले नोटिस न देने के कारण (Reasons for not giving notice before seeking an ex parte order)',
+  },
   'doctype.question.injunction_application.urgency': {
     en: 'Why is the injunction urgent?',
     hi: 'निषेधाज्ञा क्यों तात्कालिक है? (Why is the injunction urgent?)',
