@@ -6,11 +6,11 @@ import { docAnswerOf } from '../docAnswers'
 import type { DocAnswers } from '../docAnswers'
 import { hasVisibleText } from '../visibleText'
 
-// The provision each notice is issued under, asked on every notice, prefilled as an editable default and printed
-// under the opening heading.
+// The provision each notice is issued under, asked on every notice, offered in the box for a new draft as its
+// editable starting answer, and printed under the opening heading once saved on the draft.
 const FILED_UNDER_LABEL = 'Filed under (section, order or rule, and the Act)'
-const filedUnderQuestion = (defaultAnswer: string): DocQuestion =>
-  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, defaultAnswer })
+const filedUnderQuestion = (screenDefault: string): DocQuestion =>
+  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, screenDefault })
 const TPA_106_FILED_UNDER = 'Section 106 of the Transfer of Property Act, 1882'
 const NI_138_FILED_UNDER = 'Section 138 of the Negotiable Instruments Act, 1881'
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
