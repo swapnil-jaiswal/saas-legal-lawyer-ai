@@ -123,7 +123,7 @@ describe('built paper with the switch on', () => {
     ] as never
     const labelOf = (p: { id: string }) => ({ a: '1', b: '2', c: '3' }[p.id] ?? null)
     const hi = affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: true })
-    expect(hi).toContain('मेरे द्वारा, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित किया जाता है कि')
+    expect(hi).toContain('मेरे, उपर्युक्त शपथकर्ता, द्वारा एतद्द्वारा सत्यापित किया जाता है कि')
     expect(hi).toContain('प्रस्तर 1 के कथन मेरे निजी ज्ञान में सत्य हैं')
     expect(hi).toContain('प्रस्तर 2 से 3 के कथन अभिलेखों के अनुसार सत्य हैं')
     expect(hi).not.toMatch(/करता\s*\/\s*करती|मानता\s*\/\s*मानती/)

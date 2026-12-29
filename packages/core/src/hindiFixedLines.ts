@@ -87,7 +87,7 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   {
     en: 'I, the deponent above named, do hereby verify that the contents of paragraph',
     // translator: check
-    hi: 'मेरे द्वारा, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित किया जाता है कि',
+    hi: 'मेरे, उपर्युक्त शपथकर्ता, द्वारा एतद्द्वारा सत्यापित किया जाता है कि',
   },
   // translator: check
   { en: 'verification.paragraphs_one', hi: 'प्रस्तर {{from}} के कथन', note: 'one paragraph; old form: अनुच्छेद {{from}} की विषय-वस्तु' },
