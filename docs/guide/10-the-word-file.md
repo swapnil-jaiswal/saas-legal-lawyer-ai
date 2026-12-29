@@ -4,7 +4,7 @@ The "Check and download" stage turns the matter into a Word file. This page is a
 
 ## Before the file is written
 
-The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted and a press on that count lists them. Among the lines are "Chosen version of each section", "Entered dates found in the text", "Name codes left in the text" and "Leftover codes and removed citations".
+The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted and a press on that count lists them. Among the lines are "Chosen version of each section", "Entered dates found in the text", "Check for leftover name codes" and "Leftover codes and removed citations".
 
 - "Pass" means the check found nothing.
 - "Warning" means read it and decide. A gap in the annexure list is a warning.
