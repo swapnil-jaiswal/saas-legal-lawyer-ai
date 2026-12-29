@@ -19,6 +19,13 @@ export const nextStepWords: UiCatalogue = {
   'next_step.blocked_one': { en: 'Next: fix {n} thing that stops the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बात ठीक करें' }, // translator: check
   'next_step.blocked_many': { en: 'Next: fix {n} things that stop the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बातें ठीक करें' }, // translator: check
   'next_step.download': { en: 'Next: download the Word file', hi: 'आगे: Word फ़ाइल डाउनलोड करें' }, // translator: check
+  'next_step.authorities_add': { en: 'Next: add the judgments you rely on, then draft the {name}.', hi: 'आगे: जिन निर्णयों पर आप भरोसा करते हैं उन्हें जोड़ें, फिर {name} तैयार करें।' }, // translator: check
+  'next_step.authorities_mark_one': { en: 'Next: mark the passage you rely on in 1 judgment.', hi: 'आगे: 1 निर्णय में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें।' }, // translator: check
+  'next_step.authorities_mark_many': { en: 'Next: mark the passage you rely on in {n} judgments.', hi: 'आगे: {n} निर्णयों में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें।' }, // translator: check
+  'next_step.go_authorities': { en: 'Go to Authorities', hi: 'प्राधिकार पर जाएँ' }, // translator: check
+  'next_step.draft_without_judgments': { en: 'Draft without judgments', hi: 'निर्णयों के बिना तैयार करें' }, // translator: check
+  'next_step.revise_grounds': { en: 'Revise Grounds using this passage', hi: 'इस अंश का उपयोग करके आधार फिर से तैयार करें' }, // translator: check
+  'next_step.revise_grounds_instruction': { en: 'Use the marked passage from {title}.', hi: '{title} के चिह्नित अंश का उपयोग करें।' }, // translator: check
   'next_step.check_before_download': { en: 'Next: check before download', hi: 'आगे: डाउनलोड से पहले जाँचें' }, // translator: check
   'next_step.nothing': { en: 'Nothing left to do.', hi: 'अब कुछ बाकी नहीं है।' }, // translator: check
   'next_step.nothing_last': { en: 'Nothing left to do. Last download {date}', hi: 'अब कुछ बाकी नहीं है। पिछला डाउनलोड {date}' }, // translator: check

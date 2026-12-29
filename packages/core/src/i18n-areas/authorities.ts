@@ -68,6 +68,7 @@ export const authoritiesWords: UiCatalogue = {
     hi: 'निर्णय के पाठ में कोई अंश चुनें, फिर {action}। पाठ पर फ़ोकस जा सकता है: टैब दबाकर उस पर जाएँ, फिर शिफ़्ट के साथ तीर कुंजियाँ दबाकर अंश चुनें और {action}।',
   },
   'authorities.viewer.marked': { en: 'Marked passages', hi: 'चिह्नित अंश' },
+  'authorities.passage_marked': { en: 'Passage marked', hi: 'अंश चिह्नित है' }, // translator: check
   'authorities.viewer.remove': { en: 'Remove passage', hi: 'अंश हटाएँ' },
   // The limit is a number, so one and many have their own sentence.
   'authorities.viewer.limit.one': {

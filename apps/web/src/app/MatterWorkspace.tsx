@@ -2535,10 +2535,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const exporter: ExportState = { ...rawExporter, margins: marginOverride, onExport: requestExport };
 
   // The one line "what to do next" under the draft's title, on every stage (gf57 points 2, 7).
+  // "Draft without judgments" is remembered for this draft, so the line does not ask again.
+  const [draftWithoutJudgments, setDraftWithoutJudgments] = useState(false);
   const nextState = buildNextState({
     docType, matter, definition,
     blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
     lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
+    draftWithoutJudgments,
   });
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
   // A step handed by the Continue card opens its place and takes the focus, once per nonce (gf77 point 1).
@@ -2976,6 +2979,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const onReviseSection = useCallback((sectionId: ModelSectionId, instruction: string): void => {
     startDraft(sectionId, instruction);
   }, [startDraft]);
+  // Revising the Grounds with a marked passage: opens the "What will be sent" sheet for a revision of the Grounds with
+  // the instruction already written; the advocate may change it, and nothing goes out without Confirm.
+  const reviseGrounds = useCallback((title: string): void => {
+    const instruction = t('next_step.revise_grounds_instruction', { title });
+    drafting.setInstruction('grounds', instruction);
+    setStage('draft');
+    setDraftView('cards');
+    startDraft('grounds', instruction);
+  }, [drafting, startDraft, setDraftView, setStage, t]);
+  // The next-step line's press: authorities open the Authorities stage; Grounds revises with its marked passage.
+  const onNextGo = useCallback((step: NextStep): void => {
+    if (step.place === 'authorities') { setStage('authorities'); return; }
+    if (step.place === 'revise_grounds') { reviseGrounds(String(step.params.title ?? '')); return; }
+    goNext(step);
+  }, [reviseGrounds, goNext, setStage]);
+  // Draft without judgments: remembered for this draft; goes on to the section that was next.
+  const onNextAlt = useCallback((step: NextStep): void => {
+    setDraftWithoutJudgments(true);
+    const name = nextState.sections.nextName;
+    if (name === null) return;
+    goNext({ ...step, place: 'section', focus: name, key: 'next_step.section', params: { name } });
+  }, [goNext, nextState.sections.nextName]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
@@ -3818,7 +3843,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('doctype.unconfirmed')}
           </span>
         )}>
-        <NextLine state={nextState} t={t} onGo={goNext} />
+        <NextLine state={nextState} t={t} onGo={onNextGo} onAlt={onNextAlt} />
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
@@ -4156,6 +4181,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onOpen={authorities.open}
             ikNotConnected={authorities.ikNotConnected}
             onManualConfirm={authorities.confirmManually}
+            reviseGroundsId={nextState.markedUnused?.authorityId ?? null}
+            onReviseGrounds={(_authorityId, title) => { reviseGrounds(title); }}
           />
           {viewerEntry !== null ? (
             <div ref={viewerRef}>

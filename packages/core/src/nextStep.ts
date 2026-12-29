@@ -6,7 +6,7 @@ export type NextDocKind = 'petition' | 'application' | 'notice' | 'vakalatnama' 
 
 /** The place the main button takes the advocate to; `place` names the item focus lands on. */
 export type NextPlace = 'parties' | 'order' | 'facts' | 'dates' | 'questions' | 'section' | 'review' | 'basis'
-  | 'download' | 'done';
+  | 'authorities' | 'revise_grounds' | 'download' | 'done';
 
 export type NextStage = 'brief' | 'draft' | 'check';
 
@@ -34,6 +34,15 @@ export interface NextState {
   downloaded: boolean;
   /** The last download in words from the screen's date words, or null when never downloaded. */
   lastDownloaded: string | null;
+  /** The next section to draft takes authorities (a model section: its request carries them, sections.ts). */
+  nextSectionTakesAuthorities?: boolean;
+  /** Judgments on the authorities list, and how many of them have a marked passage. */
+  authoritiesListed?: number;
+  authoritiesMarked?: number;
+  /** The advocate chose to go on without judgments for this draft. Remembered for the draft. */
+  draftWithoutJudgments?: boolean;
+  /** A judgment whose passage was marked after the Grounds was drafted and is not in the petition yet. */
+  markedUnused?: { title: string; authorityId: string } | null;
 }
 
 export interface NextStep {
@@ -47,6 +56,8 @@ export interface NextStep {
   /** The i18n key of the line, and its parameters. */
   key: string;
   params: Record<string, string | number>;
+  /** A second, quieter choice beside the main button: draft the section without judgments. */
+  alt?: 'draft_without_judgments';
 }
 
 const listOf = (items: readonly string[]): string =>
@@ -89,8 +100,29 @@ export function nextStep(state: NextState): NextStep {
   }
   if (state.sections.drafted < state.sections.total && state.sections.nextName !== null) {
     const name = state.sections.nextName;
+    // A section that takes authorities asks for them first, once per draft: it stops nothing, "Draft without
+    // judgments" goes on and is remembered for this draft. Only judgments with a passage marked travel at all.
+    const takes = state.nextSectionTakesAuthorities !== false;
+    const listed = state.authoritiesListed ?? 0;
+    const marked = state.authoritiesMarked ?? 0;
+    if (takes && !state.draftWithoutJudgments && marked === 0) {
+      const count = state.sections.total - state.sections.drafted;
+      if (listed === 0) {
+        return { place: 'authorities', stage: 'draft', focus: 'authorities', count,
+          key: 'next_step.authorities_add', params: { name }, alt: 'draft_without_judgments' };
+      }
+      return { place: 'authorities', stage: 'draft', focus: 'authorities', count: listed,
+        key: listed === 1 ? 'next_step.authorities_mark_one' : 'next_step.authorities_mark_many',
+        params: { n: listed } };
+    }
     return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
       key: 'next_step.section', params: { name } };
+  }
+  // A passage marked after the Grounds was drafted is not yet in the petition: revise the Grounds with it.
+  if (state.markedUnused != null) {
+    const { title, authorityId } = state.markedUnused;
+    return { place: 'revise_grounds', stage: 'draft', focus: 'Grounds', count: 1,
+      key: 'next_step.revise_grounds', params: { title, authorityId } };
   }
   if (state.basisParagraphs.length > 0) {
     const n = state.basisParagraphs.length;

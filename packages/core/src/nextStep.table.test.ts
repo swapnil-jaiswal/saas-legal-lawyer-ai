@@ -18,6 +18,7 @@ const base = (docKind: NextDocKind): NextState => ({
   downloadBlockers: 0,
   downloaded: false,
   lastDownloaded: null,
+  nextSectionTakesAuthorities: false,
 })
 
 interface Row {

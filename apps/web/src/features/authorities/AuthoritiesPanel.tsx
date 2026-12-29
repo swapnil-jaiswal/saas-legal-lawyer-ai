@@ -183,6 +183,9 @@ type AuthoritiesHeldProps = Omit<AuthoritiesPanelProps, 'onSearch'> & {
    * marker is the only way an advocate can clear a citation that holds the download back.
    */
   ikNotConnected?: boolean;
+  /** The judgment whose marked passage is not yet in the petition: offers "Revise Grounds using this passage" beside the badge. */
+  reviseGroundsId?: string | null;
+  onReviseGrounds?(authorityId: string, title: string): void;
 };
 
 export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
@@ -197,6 +200,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   searchHold,
   ikNotConnected,
   onManualConfirm,
+  reviseGroundsId,
+  onReviseGrounds,
 }: AuthoritiesHeldProps) => {
   const t = useT();
   const [reportOrder] = useReportOrder();
@@ -678,6 +683,15 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   {confirmed === null ? (
                     <button type="button" onClick={() => onOpen(entry.authority.id)}>
                       {t('authorities.open')}
+                    </button>
+                  ) : null}
+                  {entry.passages.length > 0 ? (
+                    <span className="badge badge--ok" style={badgeStyle}>{t('authorities.passage_marked')}</span>
+                  ) : null}
+                  {reviseGroundsId === entry.authority.id && onReviseGrounds !== undefined ? (
+                    <button type="button" className="btn-primary"
+                      onClick={() => onReviseGrounds(entry.authority.id, entry.authority.title)}>
+                      {t('next_step.revise_grounds')}
                     </button>
                   ) : null}
                   <button type="button" onClick={() => { listHeadingRef.current?.focus({ preventScroll: true }); onRemove(entry.authority.id); }}>

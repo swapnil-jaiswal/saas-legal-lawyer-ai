@@ -17,6 +17,8 @@ export interface NextStateInputs {
   blockingCount: number;
   /** The last download in the screen's own words, or null when never downloaded. */
   lastDownloaded: string | null;
+  /** The advocate chose "Draft without judgments" for this draft: remembered for it. */
+  draftWithoutJudgments?: boolean;
 }
 
 const docKindOf = (docType: string, definition: DocTypeDefinition | null): NextDocKind => {
@@ -35,7 +37,8 @@ const sectionDrafted = (matter: MatterBodyV1, key: string): boolean => {
 };
 
 /** The next-line state from a matter as it stands. Open questions are never counted (point 7). */
-export function buildNextState({ docType, matter, definition, blockingCount, lastDownloaded }: NextStateInputs): NextState {
+export function buildNextState({ docType, matter, definition, blockingCount, lastDownloaded,
+  draftWithoutJudgments }: NextStateInputs): NextState {
   const named = (role: 'petitioner' | 'respondent'): number => matter.parties
     .filter((party) => party.role === role && party.roleChosen !== false && party.name.trim() !== '').length;
   const sectionsList = definition === null
@@ -62,6 +65,14 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     }
   }
   const orderGiven = (matter.impugnedOrder?.text.trim() ?? '') !== '' || matter.bareFacts.trim() !== '';
+  const authoritiesMarked = matter.authorities.filter((entry) => entry.passages.length > 0);
+  // A judgment marked after the Grounds was drafted is not yet in the petition: the current Grounds does not cite any
+  // of its marked passages. Once a Grounds version carrying the citation is drafted, the offer goes.
+  const grounds = revisionInForce(matter.sections.grounds);
+  const groundsText = grounds === null ? null : grounds.paragraphs.map((paragraph) => paragraph.text).join('\n');
+  const unused = groundsText === null ? undefined
+    : authoritiesMarked.find((entry) => !entry.passages.some((passage) =>
+      groundsText.includes(`{{cite:${entry.authority.id}#${passage.id}}}`)));
   return {
     docKind: docKindOf(docType, definition),
     petitioners: named('petitioner'),
@@ -76,6 +87,12 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     downloadBlockers: blockingCount,
     downloaded: lastDownloaded !== null,
     lastDownloaded,
+    // A model section's request carries the authorities (sections.ts); a section written by code drafts none.
+    nextSectionTakesAuthorities: undrafted != null && (undrafted.source ?? 'model') === 'model',
+    authoritiesListed: matter.authorities.length,
+    authoritiesMarked: authoritiesMarked.length,
+    draftWithoutJudgments: draftWithoutJudgments === true,
+    markedUnused: unused === undefined ? null : { title: unused.authority.title, authorityId: unused.authority.id },
   };
 }
 
