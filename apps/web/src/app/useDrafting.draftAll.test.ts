@@ -1,5 +1,6 @@
 // Draft all: one plan of the sections still without words, sent one at a time, with a Stop and a Go on. Hidden names
 // are checked again on the final body of every request, and a new one pauses the run. Invented names only.
+import { createElement } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
@@ -11,6 +12,8 @@ import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '
 import type { DraftingOptions } from './useDrafting';
 import { useDrafting } from './useDrafting';
 import { draftAllActions, getDraftAll, resetDraftAllStore } from './draftAllStore';
+import { UiLangProvider } from '../i18n/language';
+import type { UiLang } from '@arzi/core/signaturesNext';
 
 const AT = '2026-12-29T10:00:00.000Z';
 const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 };
@@ -79,6 +82,7 @@ interface Setup {
   signal?: AbortSignal;
   docType?: DraftingOptions['docType'];
   passageText?: DraftingOptions['passageText'];
+  lang?: UiLang;
 }
 
 const setup = (o: Setup = {}) => {
@@ -102,7 +106,9 @@ const setup = (o: Setup = {}) => {
     currentLine: () => 'line-1', editLine, people: o.people ?? null, nameGate: o.gate,
   });
   const view = renderHook(({ matter }: { matter: MatterBodyV1 }) => useDrafting(options(matter)),
-    { initialProps: { matter: o.matter ?? baseMatter() } });
+    { initialProps: { matter: o.matter ?? baseMatter() },
+      wrapper: o.lang === undefined ? undefined
+        : ({ children }: { children: React.ReactNode }) => createElement(UiLangProvider, { value: o.lang! }, children) });
   const answerFor = (sectionId: ModelSectionId, text = 'Answer words.'): DraftingResult => {
     const next: MatterBodyV1 = {
       ...current,
@@ -133,6 +139,19 @@ describe('useDrafting: Draft all', () => {
     expect(view.items[1]?.note).toMatch(/Facts/);
     expect(view.items[0]?.note).toBeNull();
     expect(t.runSectionFn).not.toHaveBeenCalled();
+  });
+
+  it('shows the section titles, the context note and the next section in the interface language', async () => {
+    const t = setup({ lang: 'hi' });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().items.map((item) => item.title))
+      .toEqual(['तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन', 'संक्षेप']);
+    expect(getDraftAll().items[1]?.note).toBe('यह खंड भेजने से पहले तथ्य के शब्द जोड़े जाएँगे।');
+    await act(async () => { confirmDraftAllForTest(t); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(getDraftAll().next).toEqual({ sectionId: 'grounds', title: 'आधार' });
   });
 
   it('sends one request at a time after confirm, drafting every section in dependency order', async () => {
