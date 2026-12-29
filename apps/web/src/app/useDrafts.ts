@@ -48,7 +48,7 @@ const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
 const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was before. Try again.';
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
-const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab or on another device. Your change was not saved.';
 const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 const INVALID_DATE = translate('en', 'date.not_a_date');
 
