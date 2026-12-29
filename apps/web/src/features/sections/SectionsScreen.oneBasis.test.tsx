@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { affidavitVerificationClauseOf } from '@arzi/core/sections';
+import { catalogueOf } from '@arzi/core/doctypeRegistry';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { ONE_BASIS_SECTION, rememberOneBasis } from '@arzi/core/oneBasis';
 import type { MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
@@ -83,6 +85,19 @@ describe('the draft-wide basis choice', () => {
     expect(screen.getByText('Confirm this with the deponent')).toBeInTheDocument();
   });
 
+  it('lists a covered paragraph once when the real catalogue holds its section in many definitions', () => {
+    const applicationAffidavit: SectionDraft = { sectionId: 'application_affidavit', status: 'drafted',
+      currentRev: 1, staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null,
+        promptVersion: null, paragraphs: [{ id: 'aa1', text: 'Invented words.', factIds: [], basis: null }] }] };
+    const remembered = rememberOneBasis(matter({ oneBasis: 'records',
+      sections: { application_affidavit: applicationAffidavit } }));
+    render(<SectionsScreen {...screenProps({ catalogue: catalogueOf(ALL_DEFINITIONS), document: 'misc_application',
+      sections: remembered.sections, labels: new Map([['aa1', '1']]) })} />);
+    const covered = within(screen.getByRole('list', { name: 'Paragraphs on the draft-wide basis' }));
+    expect(covered.getAllByRole('listitem')).toHaveLength(1);
+    expect(covered.getAllByText('Invented words.')).toHaveLength(1);
+  });
+
   it('shows the covered paragraphs and the confirmation line in Hindi', () => {
     const remembered = rememberOneBasis(matter({ oneBasis: 'personal_knowledge' }));
     renderHindi(<SectionsScreen {...screenProps({ sections: remembered.sections })} />);
@@ -95,7 +110,7 @@ describe('the draft-wide basis choice', () => {
 describe('a paragraph without its own basis reads the draft-wide choice everywhere', () => {
   const remembered = rememberOneBasis(matter({ oneBasis: 'records' }));
 
-  it('shows the effective basis on the screen card and on the paper, the same words the verification uses', () => {
+  it('shows the effective basis on the screen card and the same words in the verification clause', () => {
     render(<SectionsScreen {...screenProps({ sections: remembered.sections })} />);
     const card = within(screen.getByRole('region', { name: 'Facts' }));
     expect(card.getByRole('combobox', { name: 'Basis of verification' })).toHaveValue('records');
