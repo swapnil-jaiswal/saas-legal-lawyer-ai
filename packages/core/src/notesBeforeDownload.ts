@@ -626,7 +626,9 @@ const DESCRIPTION_OFFICE = /\bthrough\b|(?<![\p{L}\p{M}])(?:के\s+माध�
 const DESCRIPTION_WORD = new RegExp('(?<![\\p{L}\\p{M}])(?:' + [
   'villages?', 'vill\\.', 'mohalla', 'houses?', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?',
   'r\\s*/\\s*o\\.?', 'resident\\s+of', 'roads?', 'streets?', 'lanes?', 'near', 'tehsil', 'taluka',
+  'chauraha', 'tiraha', 'purwa', 'kheda', 'kasba', 'qasba', 'katra', 'civil\\s+lines', 'cantt\\.?', 'extension',
   'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?', 'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'तहसील', 'थाना',
+  'चौराहा', 'तिराहा', 'पुरवा', 'खेड़ा', 'कस्बा', 'कटरा', 'सिविल\\s+लाइन्स',
 ].join('|') + ')(?![\\p{L}\\p{M}])', 'iu');
 // A named place: a place word in any case, English or Hindi, with a word or a number beside it ("12, GANDHI ROAD",
 // "12, Gandhi Marg", "Plot 5, River Enclave", "Ram Chowk", "Near Bus Stand", "गांधी मार्ग"). A bare place word
