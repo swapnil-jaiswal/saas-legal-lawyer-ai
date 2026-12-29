@@ -437,6 +437,20 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
     return true
   })
 
+// An extracted date row whose quote holds a full English date, while its dateText reads as none of those dates.
+// A quote without a date or with only a part date says too little to contradict the row, and a Hindi date keeps the
+// reading it had.
+const DEVANAGARI = /\p{Script=Devanagari}/u
+const dateOpposesQuote = (dateText: string, quote: string): boolean => {
+  if (DEVANAGARI.test(dateText) || DEVANAGARI.test(quote)) return false
+  const quoted = statedDates(quote).flatMap((stated) =>
+    stated.date !== null && stated.date.day !== null && stated.date.year !== null ? [stated.date] : [])
+  if (quoted.length === 0) return false
+  const written = statedDates(dateText).flatMap((stated) => (stated.date === null ? [] : [stated.date]))
+  if (written.length === 0) return false
+  return !written.some((date) => holdsDate(quoted, date))
+}
+
 const factDates = (texts: readonly string[]): ParsedDate[] =>
   texts.flatMap((text) => statedDates(text)).map((stated) => stated.date ?? stated.half ?? null)
     .filter((date): date is ParsedDate => date !== null)
@@ -1194,6 +1208,23 @@ export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newI
 
   for (const entry of out.chronology) {
     if (holdsQuote(maskedInput, entry.quote)) {
+      // A quote that states a full date in English contradicts a dateText that reads as none of its dates: the row is
+      // asked about, never taken as it stands, and the date is never silently rewritten. A quote without a date, one
+      // with only a part date and a Hindi date stay as they were.
+      if (dateOpposesQuote(entry.dateText, entry.quote)) {
+        questions.push({
+          id: newId(),
+          origin: 'extraction',
+          sectionId: null,
+          text: `The extracted entry "${collapse(entry.event)}" gives a date that its quote does not state. Please confirm it or leave it out.`,
+          factKey: null,
+          status: 'open',
+          answer: null,
+          createdAt: now,
+          answeredAt: null,
+        })
+        continue
+      }
       chronology.push({
         id: newId(),
         date: isoDay(entry.dateText),

@@ -11,7 +11,7 @@ export interface ClientQuestion { id: string; text: string
 // words after lower case, spacing and the final question mark or full stop. Every other mark stays in place.
 // The app's own notes about what it read (grounding.ts and runExtract.ts). They carry the origin of a question from the
 // reading and are for the advocate. EXTRACT_NOTICES holds the two notices of runExtract.ts word for word.
-const CONFIRM_NOTE = /^The extracted (?:fact|entry) ".*" is not in the pasted text\. Please confirm it or leave it out\.$/u
+const CONFIRM_NOTE = /^The extracted (?:fact|entry) ".*" (?:is not in the pasted text|gives a date that its quote does not state)\. Please confirm it or leave it out\.$/u
 export const EXTRACT_NOTICES = {
   leftOut: 'A fact or date was left out because it named a person who is not in your list of parties. Is everyone in the order listed as a party?',
   cutOff: 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?',
