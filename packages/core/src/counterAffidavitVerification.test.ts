@@ -33,6 +33,7 @@ const matter = (verification: string, over: Partial<MatterBodyV1> = {}): MatterB
   caseDetails: { deponent: 'Mirel Tandakar', court: 'Invented Court', bench: 'Invented Bench',
     caseNumber: 'Zq 1 of 2030', advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1',
     counselFor: 'respondent', place: 'Invented Town', date: '2030-01-10' },
+  dateValues: { filing_date: '2030-01-05' },
   sections: {
     preliminary_submissions: sec('preliminary_submissions', ['Invented preliminary one.', 'Invented preliminary two.']),
     para_wise_reply: sec('para_wise_reply', ['Invented reply one.', 'Invented reply two.']),

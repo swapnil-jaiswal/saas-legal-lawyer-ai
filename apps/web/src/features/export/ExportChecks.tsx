@@ -36,6 +36,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   sworn_basis: 'export_panel.places.sworn_basis',
   sections_missing: 'export_panel.places.sections_missing',
   required_answer_missing: 'export_panel.places.required_answer_missing',
+  required_date_missing: 'export_panel.places.required_date_missing',
   verification_numbers: 'export_panel.places.verification_numbers',
 };
 
@@ -348,6 +349,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   annexures: 'export',
   impugned_order_missing: 'entry',
   required_answer_missing: 'entry',
+  required_date_missing: 'entry',
   party_role_missing: 'entry',
   filed_under_missing: 'entry',
   appeal_particulars: 'entry',
@@ -363,6 +365,7 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   import_pending: 'import',
   token_unknown: 'parties',
   dates_unconfirmed: 'facts',
+  required_date_missing: 'case',
   party_role_missing: 'parties',
   impugned_order_missing: 'annexures',
   appeal_particulars: 'case',
@@ -434,14 +437,31 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElem
   return null;
 };
 
+/** The first of the named required dates whose box is still empty or holds no date. */
+const firstEmptyDate = (pane: HTMLElement, words: readonly string[]): HTMLElement | null => {
+  const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
+  for (const word of words) {
+    const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
+    // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
+    const hidden = field?.closest('[hidden]') ?? null;
+    if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
+    if (field instanceof HTMLInputElement && /^\d{4}-\d{2}-\d{2}$/.test(field.value.trim())) continue;
+    return field;
+  }
+  return null;
+};
+
 const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string, fieldId?: string) => void,
   t: T, lang: UiLang): void => {
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
     : item.id === 'required_answer_missing'
       ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
-      : null;
-  const pane = find === null ? null : globalThis.document.getElementById('step-questions');
+      : item.id === 'required_date_missing'
+        ? (pane: HTMLElement) => firstEmptyDate(pane, item.detail.map((label) => shownLabel(lang, t, label)))
+        : null;
+  const paneId = item.id === 'required_date_missing' ? 'step-court' : 'step-questions';
+  const pane = find === null ? null : globalThis.document.getElementById(paneId);
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
   if (repair.fold === undefined) {
@@ -449,7 +469,8 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: stri
     if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
     else if (fieldId === undefined) onRepair(repair.target);
     else onRepair(repair.target, undefined, fieldId);
-  } else onRepair(repair.target, repair.fold);
+  } else if (fieldId !== undefined) onRepair(repair.target, repair.fold, fieldId);
+  else onRepair(repair.target, repair.fold);
   if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
     if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
     field.focus();

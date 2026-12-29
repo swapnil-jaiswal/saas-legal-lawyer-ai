@@ -7,10 +7,10 @@ import { messageFor } from './messages'
 import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
 import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat'
-import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import type { Basis, ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -1111,9 +1111,9 @@ describe('exportGate: the dates the document type asks for', () => {
     exportGate(input({ matter: m, documentId }))
 
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
-    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
+    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-14', notice_date: '2026-12-01' } }))
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque', 'Date of the notice'] })
+      detail: ['Date on the cheque', 'Date of the return memo', 'Date of the notice'] })
     expect(g.blockedBy).toEqual([])
     expect(g.canExport).toBe(true)
   })
@@ -1180,5 +1180,45 @@ describe('exportGate: a reference in the index', () => {
     const g = exportGate(input({ matter: m, annexures: completeReport }))
     expect(item(g, 'refs_missing')).toEqual({ id: 'refs_missing', status: 'block', detail: ['Annexure list: 1 reference'] })
     expect(g.blockedBy).toEqual(['refs_missing'])
+  })
+})
+
+// ---- a required date left blank holds the download -------------------------------------------------------------
+describe('exportGate: a required date left blank', () => {
+  const dated = (documentId: DocumentId, dateValues?: Record<string, string>) =>
+    exportGate(input({ documentId, matter: { ...matter(requiredSections()), dateValues } }))
+  it('blocks a condonation application without its order date, naming the field', () => {
+    const blanks: (Record<string, string> | undefined)[] = [undefined, {}, { order_date: '' }, { order_date: 'not a date' }]
+    for (const dateValues of blanks) {
+      const g = dated('condonation_application', dateValues)
+      expect(item(g, 'required_date_missing')).toEqual({ id: 'required_date_missing', status: 'block',
+        detail: ['Date of the order'] })
+      expect(g.blockedBy).toContain('required_date_missing')
+      expect(g.canExport).toBe(false)
+    }
+  })
+  it('blocks a substitution application without the date of death', () => {
+    const g = dated('substitution_application', { knowledge_date: '2030-01-05' })
+    expect(item(g, 'required_date_missing')?.detail).toEqual(['Date of death'])
+  })
+  it('passes when the required date is filled in and leaves a paper with no date fields alone', () => {
+    expect(item(dated('condonation_application', { order_date: '2030-01-05' }), 'required_date_missing')?.status).toBe('pass')
+    expect(item(dated('petition', { order_date: '' }), 'required_date_missing')?.status).toBe('pass')
+  })
+})
+
+// ---- the deponent the register prints --------------------------------------------------------------------------
+describe('exportGate: the deponent of the register', () => {
+  const deponent = { id: 'p-9', role: 'deponent', order: 3, name: 'Zorvan Quillfeather', aliases: [], description: '',
+    age: '40', parentage: 'Invented Parent', address: 'Invented Town' } as unknown as MatterBodyV1['parties'][number]
+  it('is not named among missing details when the register holds a deponent', () => {
+    const base = matter(requiredSections())
+    const m = { ...base, parties: [...base.parties, deponent], caseDetails: { ...base.caseDetails, deponent: '' } }
+    expect(item(exportGate(input({ matter: m })), 'details_missing')?.detail).not.toContain('deponent')
+  })
+  it('is still named when the register holds no deponent and the detail is blank', () => {
+    const base = matter(requiredSections())
+    const m = { ...base, caseDetails: { ...base.caseDetails, deponent: '  ' } }
+    expect(item(exportGate(input({ matter: m })), 'details_missing')?.detail).toContain('deponent')
   })
 })

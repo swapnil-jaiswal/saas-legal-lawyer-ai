@@ -11,7 +11,7 @@ import { englishLeft, renderHindi } from '../../i18n/testing'
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'details_missing', 'party_role_missing', 'required_date_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left',
   // C6b: the two case register items, added at the end of the gate list.
@@ -91,7 +91,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under. The count includes
     // the two case register items of C6b, which passed here and are folded with the rest.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 19 passed checks' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 20 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()
@@ -175,6 +175,21 @@ describe('the repair link of a blocked check', () => {
     // keyboard there after its reveal instead of on the step heading.
     expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit']])
     await waitFor(() => expect(document.getElementById('q-suit')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
+  it('opens the court step of Brief and focuses the first empty required date', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    pane.innerHTML = '<div><label for="d-order">Date of the order</label><input id="d-order" type="date" value=""></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of the order'])])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('required_date_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'd-order']])
+    await waitFor(() => expect(document.getElementById('d-order')).toHaveFocus())
     view.unmount()
     pane.remove()
   })

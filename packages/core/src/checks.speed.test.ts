@@ -213,6 +213,6 @@ describe('the same results on 200 seeded drafts', () => {
       total += found.detail.length + found.notes.length + found.gate.items.length + found.contradictions.length;
     }
     expect(total).toBeGreaterThan(200);
-    expect((digest >>> 0).toString(16)).toBe('50e66982');
+    expect((digest >>> 0).toString(16)).toBe('b684a738');
   }, 120000);
 });
