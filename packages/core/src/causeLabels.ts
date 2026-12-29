@@ -90,6 +90,11 @@ export const causeSideLabelsFor = (
   // proforma side is called Proforma defendant as the role list calls it.
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
     && sameEnglishLabel(explicit.respondent, 'Defendant')) {
+    // A pleading (the replication) prints its sides with the court format's ellipsis and plural bracket.
+    if (definition.family === 'pleading') {
+      return { petitioner: side(explicit.petitioner), respondent: side(explicit.respondent),
+        proforma: side(explicit.proforma ?? 'Proforma defendant') };
+    }
     return { ...explicit, proforma: explicit.proforma ?? side('Proforma defendant') };
   }
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the

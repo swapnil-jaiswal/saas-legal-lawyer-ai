@@ -36,14 +36,15 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   // Hindi side words from the screen's side-word entries, keeping the court format's ellipsis and plural bracket.
   const hindiPleadingLabels = (labels: CauseSideLabels): CauseSideLabels => {
     const convert = (label: string): string => {
-      const word = sameEnglishLabel(label, 'Plaintiff') ? translate('hi', 'parties.shown.plaintiff')
-        : sameEnglishLabel(label, 'Defendant') ? translate('hi', 'parties.shown.defendant') : undefined;
+      const word = sameEnglishLabel(label, 'Plaintiff') ? translate('hi', 'parties.side.plaintiff')
+        : sameEnglishLabel(label, 'Defendant') ? translate('hi', 'parties.side.defendant') : undefined;
       if (word === undefined) return label;
       return label.replace(/Plaintiff|Defendant/i, word).replace(/\(s\)/i, '(गण)');
     };
+    const proformaHi = `\u2026${translate('hi', 'parties.role.proforma_respondent')}(गण)`;
     return { petitioner: convert(labels.petitioner), respondent: convert(labels.respondent),
-      proforma: labels.proforma === undefined
-        ? `\u2026${translate('hi', 'parties.role.proforma_respondent')}(गण)` : convert(labels.proforma) };
+      proforma: labels.proforma === undefined || /proforma/i.test(labels.proforma)
+        ? proformaHi : convert(labels.proforma) };
   };
   const definitionPartyLabels = {
     petitioner: labelForRole('petitioner') ?? '',
