@@ -29,6 +29,7 @@ import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctyp
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
+import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
@@ -468,7 +469,8 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   }
   const prompt = toPromptMatter(withDateFacts(i.matter, definition));
   // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
+  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers),
+    ...(definition.family === 'notice' ? [{ question: 'Note for this section', answer: NOTICE_SECTION_NOTE }] : [])];
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
     docType: i.docType, sectionId: i.sectionId, context, matter: { ...prompt, answers },
     authorities: authoritiesFor(i.matter, i.passageText) }

@@ -77,3 +77,10 @@ describe('buildDocRequest: the dates the advocate entered (part B finding 1)', (
     expect(built.body.json).not.toContain('Zorvan Quillfeather');
   });
 });
+
+describe('buildDocRequest: the notice section note', () => {
+  it('tells the model in neutral words that the builder prints the notice opening and closing lines', () => {
+    const request = build(matter({ docTypeId: 'notice_ni_138' }), 'notice_ni_138', 'notice_body');
+    expect(JSON.stringify(request.matter.answers)).toContain('Do not write those lines again in this section.');
+  });
+});

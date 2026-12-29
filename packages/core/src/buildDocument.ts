@@ -24,6 +24,9 @@ import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
+import { dateInWords } from './dateWords';
+import { isIsoDate } from './drafts';
+import { noticeSenderLabel } from './doctypes/notices';
 import { paragraphPrints } from './paragraphPrints';
 import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
@@ -395,6 +398,17 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
 const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
 export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
 
+
+// A notice carries its own opening and closing from what the draft already holds: the way it is sent, its date,
+// the addressee block, Sir/Madam, the fixed opening sentence and a signature block at the end. The model is told by
+// the request not to write these lines again; nothing the advocate wrote is changed here.
+const NOTICE_FILL = '________';
+const noticeParties = (m: MatterBodyV1, role: 'petitioner' | 'respondent') =>
+  realParties(m.parties).filter((p) => p.role === role && p.roleChosen !== false && p.name.trim() !== '')
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+const noticeText = (value: unknown): string => (typeof value === 'string' && hasVisibleText(value) ? value.trim() : '');
+const noticeNoticeFirstParagraph = (m: MatterBodyV1): string =>
+  revisionInForce(m.sections.notice_body)?.paragraphs.find((p) => paragraphPrints(p))?.text.trim() ?? '';
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -1022,6 +1036,97 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
     const causeAt = body.findIndex((section) => section.part === 'cause_title');
     body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
+  }
+
+  // Notices: the opening block (mode, date, To/addressees), Sir/Madam with the fixed opening sentence, and the
+  // signature block at the end, all from what the draft already holds.
+  if (definition.family === 'notice') {
+    const lang: 'en' | 'hi' = hindiDraft ? 'hi' : 'en';
+    const senderLabel = noticeSenderLabel(m.docAnswers);
+    const senders = noticeParties(m, 'petitioner');
+    const addressees = noticeParties(m, 'respondent');
+    const sender = senders[0];
+    const senderName = sender?.name.trim() ?? '';
+    const senderRelation = noticeText(sender?.parentage);
+    const senderAddress = noticeText(sender?.address);
+    const firstBody = noticeNoticeFirstParagraph(m);
+    const startsWithTo = /^\s*to[,\s]/i.test(firstBody);
+    const startsWithOpening = /^\s*under\s+instructions\b/i.test(firstBody);
+    const mode = noticeText(docAnswerOf(m.docAnswers, 'notice_mode'));
+    const noticeDate = noticeText((m.dateValues ?? {}).notice_date);
+    const dateWords = isIsoDate(noticeDate) ? dateInWords(noticeDate, lang) : null;
+    const line = (text: string): DocParagraph => ({
+      kind: 'paragraph', id: i.newId(), label: null, runs: [runFor(text, null, null)],
+      align: t.body.alignment, keepWithNext: false, bookmark: null,
+    });
+    const openBlocks: DocBlock[] = [];
+    if (mode !== '') openBlocks.push(line(hindiDraft ? `भेजने का तरीका: ${mode}` : `Sent by: ${mode}`));
+    openBlocks.push(line(dateWords !== null ? (hindiDraft ? `दिनांक: ${dateWords}` : `Dated: ${dateWords}`)
+      : (hindiDraft ? 'दिनांक: ________' : 'Dated: ________')));
+    const openAt = body.findIndex((s) => s.sectionId === 'notice_subject');
+    if (!startsWithTo && addressees.length > 0) {
+      const toBlocks: DocBlock[] = [line(hindiDraft ? 'प्रति,' : 'To,')];
+      addressees.forEach((party, at) => {
+        const prefix = addressees.length > 1 ? `${String(at + 1)}. ` : '';
+        toBlocks.push(line(`${prefix}${party.name.trim()}`));
+        const relation = noticeText(party.parentage);
+        if (relation !== '') toBlocks.push(line(relation));
+        let address = noticeText(party.address);
+        if (address === '' && definition.id === 'notice_tpa_106') address = noticeText(docAnswerOf(m.docAnswers, 'notice_address'));
+        if (address === '') {
+          warnings.push({ code: 'placeholder_missing', detail: 'notice_address' });
+          toBlocks.push(line(hindiDraft ? `पता: ${NOTICE_FILL}` : `Address: ${NOTICE_FILL}`));
+        } else toBlocks.push(line(address));
+      });
+      openBlocks.push(...toBlocks);
+    }
+    if (openAt >= 0 && openBlocks.length > 0) {
+      body.splice(openAt, 0, { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: openBlocks });
+    }
+    // Sir/Madam and the fixed opening sentence follow the subject line.
+    const subjectIdx = body.findIndex((s) => s.sectionId === 'notice_subject');
+    if (subjectIdx >= 0 && !startsWithOpening) {
+      const whoParts = [senderName, senderRelation, senderAddress === '' ? NOTICE_FILL : senderAddress].filter((x) => x !== '');
+      if (senderAddress === '') warnings.push({ code: 'placeholder_missing', detail: 'sender_address' });
+      const who = whoParts.join(', ');
+      const hasAdvocate = noticeText(m.caseDetails?.advocateName) !== '';
+      const opening = hasAdvocate
+        ? (hindiDraft ? `मेरे मुवक्किल ${who} के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ:`
+          : `Under instructions from and on behalf of my client, ${who}, I hereby serve upon you the following notice:`)
+        : (hindiDraft ? `मैं, ${who}, आपको निम्नलिखित सूचना की सेवा देता हूँ:`
+          : `I, ${who}, hereby serve upon you the following notice:`);
+      body.splice(subjectIdx + 1, 0, { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
+        blocks: [line(hindiDraft ? 'महोदय/महोदया,' : 'Sir/Madam,'), line(opening)] });
+    }
+    // The signature block at the end: the advocate's as the app prints it elsewhere when an advocate is given,
+    // else the sender's own.
+    const advIdx = body.findIndex((s) => s.part === 'advocate_block');
+    if (advIdx >= 0) {
+      const hasAdvocate = noticeText(m.caseDetails?.advocateName) !== '';
+      if (hasAdvocate) {
+        const blocks = [...body[advIdx]!.blocks];
+        const paras = blocks.filter((b): b is DocParagraph => b.kind === 'paragraph');
+        const counsel = paras[2];
+        if (counsel !== undefined) {
+          const replacement: DocParagraph = { ...counsel, runs: [runFor(`Advocate for the ${senderLabel}`, null, null)] };
+          const at = blocks.indexOf(counsel);
+          blocks[at] = replacement;
+        }
+        body[advIdx] = { ...body[advIdx]!, blocks };
+      } else {
+        const align = t.parts.advocateBlock.align;
+        const sig: DocBlock[] = [];
+        const sigLine = (text: string): DocParagraph => ({ kind: 'paragraph', id: i.newId(), label: null,
+          runs: [runFor(text, null, null)], align, keepWithNext: false, bookmark: null });
+        if (senderName !== '') {
+          sig.push(sigLine(senderName));
+          if (senderRelation !== '') sig.push(sigLine(senderRelation));
+          if (senderAddress !== '') sig.push(sigLine(senderAddress));
+          else sig.push(sigLine(NOTICE_FILL));
+        }
+        body[advIdx] = { ...body[advIdx]!, blocks: sig };
+      }
+    }
   }
 
   // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number

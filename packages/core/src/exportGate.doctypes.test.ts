@@ -80,7 +80,7 @@ describe('the blanks the gate names are blanks the file has', () => {
 
   // A notice lays out no cause title and no affidavit: its file holds no line for a court or a party's name.
   it.each(['notice_tpa_106', 'notice_ni_138'])('names no cause title or deponent blank for %s', (id) => {
-    expect(missing(id)).toEqual(['advocate name', 'advocate enrolment', 'counsel for', 'place', 'date'])
+    expect(missing(id)).toEqual(['advocate name', 'advocate enrolment', 'counsel for', 'place', 'date', 'sender', 'addressee'])
   })
 
   // The filing side is named as the paper's own cause title names it.
