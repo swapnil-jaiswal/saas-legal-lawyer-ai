@@ -13,12 +13,27 @@ describe('a quotation mark beside a figure', () => {
     ['an inch mark after a space', 'The wall is 12 " thick here.'],
     ['a quotation opened after a figure', 'Section 5 "reads so" and no more.'],
     ['a quotation closed after a figure', 'The receipt says "paid Rs 500" and no more.'],
+    ['feet and inches', 'The wall is 5\' 6" thick here.'],
     ['a year before a quotation', 'In 2030 "the shop" was sealed.'],
   ])('%s leaves no quotation open for the next line', (_name, line) => {
     expect(blanks(line, LATER)).toEqual([LATER])
   })
   it('keeps an ellipsis inside a quotation opened after a figure silent', () => {
     expect(blanks('Section 5 "reads ... so" and no more.')).toEqual([])
+  })
+})
+
+describe('a quotation over several lines', () => {
+  it('goes on through a list that starts again inside it', () => {
+    expect(blanks('The witness said, "the record shows', '1. the notice was served on the shop', '2. the fee ... was paid to the clerk."', LATER)).toEqual([LATER])
+    expect(blanks('The witness said, "the record shows', '1. the notice was served', '2. the fee ... was paid', 'and the witness left."', LATER)).toEqual([LATER])
+  })
+  it('ends at the next number of the paper when it was never closed', () => {
+    expect(blanks('4. The witness said, "the record shows', '5. The rent was paid on ... by the tenant.')).toEqual(['5. The rent was paid on ... by the tenant.'])
+  })
+  it('goes on over a second paragraph with its own straight mark and over a short abbreviation', () => {
+    expect(blanks('साक्षी ने कहा "अदालत ने प्रतीक्षा की', '"दूसरे पैराग्राफ में लिपिक ... आया"')).toEqual([])
+    expect(blanks('The witness said "the record shows', 'IPC', 'the fee ... was paid."')).toEqual([])
   })
 })
 

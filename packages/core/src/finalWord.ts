@@ -530,14 +530,14 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
 const quoteCount = (text: string, open = false): number => {
-  // A paragraph that opens with a curly quote inside an open quotation does not open a second one.
-  const plain = (open ? text.replace(/^\s*“/u, '') : text).replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '')
+  // A paragraph that opens with a quote mark inside an open quotation does not open a second one.
+  const plain = (open ? text.replace(/^\s*(?:“|"(?=[\p{L}\p{N}]))/u, '') : text).replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '')
   let count = 0
   for (const mark of plain.matchAll(/["“”'‘’]/gu)) {
     const at = mark.index ?? 0
-    // An inch mark behind a figure ("6\"", "12 \" thick") is no quotation mark. Inside a quotation the mark closes it,
+    // An inch or foot mark behind a figure ("6\"", "12 \" thick", "5' 6\"") is no quotation mark. Inside a quotation the mark closes it,
     // and a mark with a word right behind it opens one: 'Section 5 "reads ..."'.
-    if (mark[0] === '"' && ((open ? 1 : 0) + count) % 2 === 0 && /[0-9\u0966-\u096F]\s*$/u.test(plain.slice(Math.max(0, at - 8), at))
+    if ((mark[0] === '"' || mark[0] === "'") && ((open ? 1 : 0) + count) % 2 === 0 && /[0-9\u0966-\u096F]\s*$/u.test(plain.slice(Math.max(0, at - 8), at))
       && !/^[\p{L}\p{N}.…]/u.test(plain.slice(at + 1))) continue
     count += 1
   }
@@ -552,7 +552,8 @@ const isHeadingLine = (line: string): boolean => {
   const text = line.trim()
   if (text === '' || isNumberedParagraph(text)) return false
   if (/^(?:verification|prayer|synopsis|grounds|facts|contents?|affidavit|सत्यापन|प्रार्थना|आधार|संक्षिप्त\s+विवरण)\b/iu.test(text)) return true
-  return /\p{L}/u.test(text) && /[A-Z]/.test(text) && !/[a-z]/.test(text)
+  // Capitals alone are a heading; a short one ("IPC") is an abbreviation on a line of its own.
+  return /(?:[A-Z][^A-Z]*){5}/.test(text) && !/[a-z]/.test(text)
 }
 
 const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = false): boolean => {
@@ -955,8 +956,26 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
   let quoteOpen = false
-  for (const line of editedLines) {
-    if (quoteOpen && (isNumberedParagraph(line.display) || isHeadingLine(line.display))) quoteOpen = false
+  let ownNumber = 0
+  const numberOf = (line: ReadLine): number | null => {
+    const typed = TYPED.exec(line.safe)
+    return typed ? Number(asAscii(typed[1] ?? '')) : null
+  }
+  // A numbered list that starts again inside an open quotation belongs to the quoted text, if the quotation is closed
+  // before this paper's own next number or a heading.
+  const quotedList = (from: number): boolean => {
+    for (let at = from; at < editedLines.length && at < from + 60; at += 1) {
+      const line = editedLines[at] as ReadLine
+      const number = numberOf(line)
+      if (isHeadingLine(line.display) || (number !== null && number > ownNumber)) return false
+      if (!leavesQuoteOpen(line.display, true)) return true
+    }
+    return false
+  }
+  for (const [at, line] of editedLines.entries()) {
+    const number = numberOf(line)
+    if (quoteOpen && (isHeadingLine(line.display) || (isNumberedParagraph(line.display) && !quotedList(at)))) quoteOpen = false
+    if (!quoteOpen && number !== null) ownNumber = number
     findings.push(...blanksIn(line.display, quoteOpen))
     quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
   }
