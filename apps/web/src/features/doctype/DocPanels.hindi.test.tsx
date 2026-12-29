@@ -24,7 +24,7 @@ const APPEAL_IDS = ALL_DEFINITIONS.filter((definition) => appealFieldsOf(definit
 describe('document-type questions in Hindi', () => {
   it('shows the Hindi word of every question the panel asks, and no English label is left', () => {
     for (const definition of ALL_DEFINITIONS) {
-      const asked = definition.questions.filter((question) => question.interviewKey === null);
+      const asked = definition.questions.filter((question) => question.interviewKey === null && question.hidden !== true);
       if (asked.length === 0) continue;
       const { container, unmount } = render(
         <UiLangProvider value="hi">

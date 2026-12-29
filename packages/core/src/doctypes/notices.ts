@@ -98,7 +98,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     questions: [
       filedUnderQuestion(NI_138_FILED_UNDER),
       senderLabelQuestion('Payee or Holder in due course'),
-      { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
+      { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null, hidden: true },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
       { key: 'cheque_amount', label: 'The amount of the cheque', interviewKey: null,
         guidance: 'The figure written on the cheque.' },
