@@ -189,6 +189,17 @@ describe('stepStatusOf', () => {
     }
   });
 
+  it('court is done for a replication whose named plaintiff prints above DEPONENT without a typed deponent', () => {
+    const details: CaseDetails = {
+      court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented 1 of 2026',
+      advocateName: 'Invented Mira', advocateEnrolment: 'UP 0000/2020', counselFor: 'Invented Plaintiff',
+      place: 'Invented Town', date: '2026-12-02',
+    };
+    const replication = baseMatter({ docTypeId: 'replication', caseDetails: details,
+      parties: [party('Zorvan Quillfeather')] });
+    expect(stepStatusOf('court', replication, { diaryCount: 0 })).toEqual({ kind: 'done' });
+  });
+
   it('annexures is started when there is one and never done', () => {
     expect(stepStatusOf('annexures', baseMatter(), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
     expect(stepStatusOf('annexures', baseMatter({ annexures: [annexure] }), { diaryCount: 0 })).toEqual({ kind: 'started' });

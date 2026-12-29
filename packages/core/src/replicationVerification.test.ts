@@ -12,7 +12,9 @@ import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import type { CaseDocument, DocBlock, DocParagraph } from './document'
-import type { PartValues } from './export'
+import type { PartValues, ExportGateInput } from './export'
+import { exportGate } from './exportGate'
+import { ALL_DEFINITIONS } from './doctypes'
 
 const NOW = '2026-12-29T10:00:00.000Z'
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
@@ -78,4 +80,23 @@ describe('a replication’s verification and advocate block', () => {
     expect(definition).not.toBeNull()
     expect(printsDeponentName(definition!)).toBe(true)
   })
+})
+
+describe('a replication whose plaintiff is printed above DEPONENT', () => {
+  const gate = (m: MatterBodyV1) => exportGate({ matter: m,
+    template: { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+      numbering: Object.fromEntries(ALL_DEFINITIONS.flatMap((definition) => definition.sections.map((section) =>
+        [section.key, { group: `section:${section.key}`, style: 'arabic' }]))) } as CourtTemplateV1,
+    unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+    annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'replication',
+  } as ExportGateInput)
+
+  it('does not name the deponent detail blank when the file prints the named plaintiff there', () => {
+    const m = matter()
+    m.caseDetails = { ...m.caseDetails, court: 'Invented Court', bench: 'Invented Bench',
+      caseNumber: 'Invented 1 of 2026' }
+    const details = gate(m).items.find((item) => item.id === 'details_missing')?.detail ?? []
+    expect(details).not.toContain('deponent')
+  })
+
 })
