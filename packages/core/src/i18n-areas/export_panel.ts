@@ -54,6 +54,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
+  // translator: check
+  'export_panel.check.party_side_missing': { en: 'First and second party', hi: 'पहला और दूसरा पक्षकार' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
   'export_panel.check.verification_numbers': { en: 'Verification paragraph numbers', hi: 'सत्यापन के अनुच्छेद नंबर' },
@@ -95,6 +97,8 @@ export const exportPanelWords: UiCatalogue = {
   // The name each list of places is read aloud as. The places themselves are labels from the matter, never words.
   'export_panel.places.citations': { en: 'Where each citation stands', hi: 'हर हवाले की स्थिति' },
   'export_panel.places.details_missing': { en: 'Case details still to fill in', hi: 'मुकदमे की जो जानकारी अभी भरनी है' },
+  // translator: check
+  'export_panel.places.party_side_missing': { en: 'The missing side', hi: 'जो पक्षकार छूटा है' },
   'export_panel.places.refs_missing': {
     en: 'Where a reference will print a blank line',
     hi: 'जहाँ संदर्भ की जगह खाली पंक्ति छपेगी',

@@ -11,6 +11,7 @@ import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
 import { MARGIN_OVERRIDE_KEYS, marginRangeProblem, parseMarginText } from '@arzi/core/margins';
 import { PLACEHOLDER_TEXT, type ExportGateSaid } from '@arzi/core/exportGate';
+import { sideOfDetail } from '@arzi/core/partySides';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -28,6 +29,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   citations: 'export_panel.places.citations',
   details_missing: 'export_panel.places.details_missing',
   party_role_missing: 'design_k3.party_roles_places',
+  party_side_missing: 'export_panel.places.party_side_missing',
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
@@ -107,6 +109,20 @@ const SECTION_TITLE_OF_KEY: ReadonlyMap<string, string> = new Map(
     return [key, titles.size === 1 ? [...titles][0] ?? words : words.charAt(0).toUpperCase() + words.slice(1)] as const;
   }),
 );
+
+/** The catalogue key of each side word the gate names for a paper's missing side. */
+const SIDE_WORDS: Readonly<Record<string, string>> = {
+  petitioner: 'parties.role.petitioner',
+  respondent: 'parties.role.respondent',
+  plaintiff: 'parties.shown.plaintiff',
+  defendant: 'parties.shown.defendant',
+  sender: 'parties.shown.sender',
+  addressee: 'parties.shown.addressee',
+  appellant: 'parties.side.appellant',
+  applicant: 'parties.side.applicant',
+  'opposite party': 'parties.side.opposite_party',
+  revisionist: 'parties.shown.revisionist',
+};
 
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
@@ -362,6 +378,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   required_answer_missing: 'entry',
   cheque_demand_amount: 'entry',
   party_role_missing: 'entry',
+  party_side_missing: 'entry',
   filed_under_missing: 'entry',
   appeal_particulars: 'entry',
   refs_missing: 'sections',
@@ -377,6 +394,7 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   token_unknown: 'parties',
   dates_unconfirmed: 'facts',
   party_role_missing: 'parties',
+  party_side_missing: 'parties',
   impugned_order_missing: 'annexures',
   appeal_particulars: 'case',
   cheque_demand_amount: 'questions',
@@ -519,13 +537,49 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
   const repair = item.status === 'block' ? repairOf(item) : undefined;
+  const sideWord = (side: string): string => {
+    const key = SIDE_WORDS[side];
+    const word = key === undefined ? side : t(key);
+    // English marks no case on the side in a sentence: "No respondent is named yet", "Yes, petitioner".
+    return lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
+  };
+  const sideLine = (line: string): string => {
+    const one = sideOfDetail(line);
+    if (one === null) return shownLabel(lang, t, line);
+    const side = sideWord(one.side);
+    return one.kind === 'missing'
+      ? t('parties.side_missing.no_side', { side })
+      : t('parties.side_missing.ask_other', { name: one.name ?? '', side });
+  };
+  const sideAction = (item: ExportGateItem, line: string):
+    { label: string; fieldId: string } | null => {
+    if (item.id !== 'party_side_missing') return null;
+    const one = sideOfDetail(line);
+    if (one === null) return null;
+    const side = sideWord(one.side);
+    return one.kind === 'missing'
+      ? { label: t('parties.side_missing.add_side', { side }), fieldId: `party-add:${one.role}` }
+      : { label: t('parties.side_missing.yes_role', { side }), fieldId: `party-set:${one.role}:${one.name ?? ''}` };
+  };
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
-      {item.detail.map((label) => (
-        <li style={pathStyle} key={label}>
-          {shownLabel(lang, t, label)}
-        </li>
-      ))}
+      {item.detail.map((label) => {
+        const action = sideAction(item, label);
+        return (
+          <li style={pathStyle} key={label}>
+            {item.id === 'party_side_missing' ? sideLine(label) : shownLabel(lang, t, label)}
+            {action === null || onRepair === undefined ? null : (
+              <>
+                {' '}
+                <button type="button" style={linkButtonStyle}
+                  onClick={() => onRepair('entry', 'parties', action.fieldId)}>
+                  {action.label}
+                </button>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ul>
   ) : null;
   // A long list of blank case details folds behind its count, so the panel stays readable before the file is written.

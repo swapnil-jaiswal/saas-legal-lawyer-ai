@@ -71,6 +71,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   required_answer_missing: 'A required answer for this document type is empty. Fill in the answers named here, then export again.',
   party_role_missing: 'A party has no role chosen yet. Open Brief, choose a role for each party named here, then export again.',
+  party_side_missing: 'A paper with a first and a second party needs both named. Name the missing side on Brief, then export again.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
   verification_missing: 'An affidavit has text but its verification is empty, so the file would be sworn without one. Write the verification in its section, then export again.',
   verification_numbers: 'The verification names paragraph numbers that no longer match this file. Check the numbers in the verification before you file.',

@@ -112,9 +112,11 @@ describe('PasteEntry', () => {
     expect(p.onChange).toHaveBeenCalledWith({ bareFacts: 'Other facts' });
   });
 
-  it('adds a suggested name to the register', async () => {
+  it('adds a suggested name to the register in the role pressed beside it', async () => {
     const p = setup({ suggestedNames: ['Mirel Tandakar'] });
     await userEvent.click(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' }));
+    expect(p.onAddName).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Petitioner' }));
     expect(p.onAddName).toHaveBeenCalledWith('Mirel Tandakar');
   });
 

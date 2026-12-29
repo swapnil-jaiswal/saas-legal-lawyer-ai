@@ -10,7 +10,7 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'party_side_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -270,8 +270,8 @@ describe('exportGate', () => {
     expect(detail).toContain('petitioner')
     expect(detail).toContain('respondent')
     expect(detail).toContain('3 parties whose role is not printed')
-    // The count is a number: no party name is in the detail, and the person reading the panel is told no name.
-    const all = JSON.stringify(both)
+    // The count is a number: no party name is in the case-details detail, and the person reading the panel is told no name.
+    const all = JSON.stringify(item(both, 'details_missing'))
     for (const name of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Invented Third']) expect(all).not.toContain(name)
 
     const oneGone = exportGate(input({ matter: { ...matter(), parties: [SIDES[0]!] } }))

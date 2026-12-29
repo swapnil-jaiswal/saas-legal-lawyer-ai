@@ -34,10 +34,11 @@ import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
+import { partySideReport } from './partySides';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'party_side_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
@@ -685,6 +686,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
   const partyRoles = partyRoleRepairs(input.matter);
+  const partySides = partySideReport(input.matter, definition);
+  const sideDetail = [...partySides.missing.map((gap) => gap.line), ...partySides.asks.map((ask) => ask.line)];
   const refs = missingReferences(input.matter, document, input.template, printed());
   const tokens = tokenPlaces(printed());
   const placeholders = placeholderPlaces(printed());
@@ -721,6 +724,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
+    // A paper with a first and a second party stops while either side has no named party, in plain words, and a
+    // person already filed as Other person is asked about in the same item.
+    party_side_missing: { status: sideDetail.length > 0 ? 'block' : 'pass', detail: sideDetail },
     // What is missing is said before the download: the file can still be written, it just says so. A section marked
     // blocksWhenEmpty stops the download instead, and its heading is named in the detail.
     sections_missing: { status: blockingTitles.length > 0 ? 'block' : unstored.length > 0 ? 'warn' : 'pass',

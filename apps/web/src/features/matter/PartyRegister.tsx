@@ -134,7 +134,9 @@ const PartyRow = ({ party, roleText, editRef, onEdit }: PartyRowProps) => {
   );
 };
 
-export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyRegisterProps & { paper?: string }) => {
+export const PartyRegister = ({ parties, onChange, onSheetClose, paper, addRoleRequest }: PartyRegisterProps & { paper?: string;
+  /** A role chosen from the download checks: adds a party with that role chosen, or re-roles the named Other person. */
+  addRoleRequest?: { role: PartyRole; name?: string; nonce: number } }) => {
   const t = useT();
   const ordered = byOrder(parties);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -242,6 +244,31 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
     setAddingId(id);
     setEditingId(id);
   };
+
+  // A role chosen on the download checks opens here: the named Other person takes that role, or a new party opens
+  // with the role already chosen (never silently: the advocate pressed the role button on the check).
+  useEffect(() => {
+    if (addRoleRequest === undefined || addRoleRequest.nonce === 0) return;
+    if (addRoleRequest.name !== undefined) {
+      const other = ordered.find((party) => party.role === 'other_person' && party.name.trim() === addRoleRequest.name);
+      if (other !== undefined) {
+        patch(other.id, { role: addRoleRequest.role });
+        returnFocusId.current = other.id;
+        setAddingId(null);
+        setEditingId(other.id);
+      }
+      return;
+    }
+    const kept = ordered.filter((party) => !blankNew(party));
+    const id = newPartyId();
+    const added: Party = { id, role: addRoleRequest.role, order: kept.length + 1, name: '', aliases: [], description: '' };
+    emit([...kept, added]);
+    returnFocusId.current = null;
+    setAddingId(id);
+    setEditingId(id);
+    // The request's nonce is its only trigger; the register's own state is read fresh inside.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addRoleRequest?.nonce]);
 
   // A row still waiting for its role is not counted as a party of the placeholder role.
   const roleCounts = new Map<PartyRole, number>();

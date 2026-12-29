@@ -1565,6 +1565,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A-33: an Export repair link followed leaves a quiet way back on the stage it opened, until it is used or the
   // Check stage is shown again.
   const [repairFrom, setRepairFrom] = useState(false);
+  // A role pressed on the download checks: the party register opens with that role chosen or given to the named party.
+  const [partyAddRequest, setPartyAddRequest] = useState<{ role: Party['role']; name?: string; nonce: number } | undefined>(undefined);
+  const partyAddNonce = useRef(0);
   const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string): void => {
     const next = stageOfTab(target);
     if (next === null) return;
@@ -1574,7 +1577,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       if (target !== 'entry') return;
       if (fold === 'case') setStep('court');
       else if (fold === 'import') setStep('order');
-      else if (fold === 'parties') setStep('parties');
+      else if (fold === 'parties') {
+        const add = fieldId === undefined ? null : /^party-add:([a-z_]+)$/.exec(fieldId);
+        const set = fieldId === undefined ? null : /^party-set:([a-z_]+):(.*)$/.exec(fieldId);
+        if (add !== null) {
+          partyAddNonce.current += 1;
+          setPartyAddRequest({ role: add[1] as Party['role'], nonce: partyAddNonce.current });
+        } else if (set !== null) {
+          partyAddNonce.current += 1;
+          setPartyAddRequest({ role: set[1] as Party['role'], name: set[2] ?? '', nonce: partyAddNonce.current });
+        }
+        setStep('parties');
+      }
       else if (fold === 'facts') setStep('facts');
       else if (fold === 'annexures') setStep('annexures');
       else if (fold === 'questions') setStep('questions');
@@ -2994,10 +3008,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     setContradictionsAsked(true);
   }, []);
 
-  const onAddName = useCallback((name: string): void => {
-    // A name from the text joins the parties, never the hidden words, with a number past every party's own.
+  const onAddName = useCallback((name: string, role: Party['role'] = 'other_person'): void => {
+    // A name from the text joins the parties, never the hidden words, with a number past every party's own. The role
+    // is the one the advocate pressed beside the name; nothing is filed under Other person unless that was pressed.
     const next: Party = {
-      id: newId(), role: 'other_person', order: highestOrder(realParties(matter.parties)) + 1, name, aliases: [], description: '',
+      id: newId(), role, order: highestOrder(realParties(matter.parties)) + 1, name, aliases: [], description: '',
     };
     edit({ ...matter, parties: realFirstThenHidden([...realParties(matter.parties), next], hiddenWordsOf(matter.parties)) });
   }, [edit, matter, newId]);
@@ -3369,6 +3384,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               ...(change.bareFacts === undefined ? {} : { bareFacts: change.bareFacts }),
             })}
             onAddName={onAddName}
+            onAddNameRole={onAddName}
             onAddParty={onAddPartyFromPaste}
             orderFile={(
               <ImportPanel
@@ -3468,6 +3484,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
+        addRoleRequest={partyAddRequest}
         onSheetClose={partyMarks.close} />,
     },
     {
