@@ -30,8 +30,8 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     limitationCheck: false,
     numbering: {
-      reply: { group: 'reply', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
+      reply: { group: 'reply', style: 'arabic', prefix: '', suffix: '.' },
+      verification: { group: 'verification', style: 'arabic', prefix: '', suffix: '.' },
     },
   },
   {
