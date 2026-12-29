@@ -309,12 +309,13 @@ function dropIndexColumn(columns: readonly TableColumnSpec[], drop: IndexColumnK
 }
 
 function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean,
-  dateStyle: PaperChoices['dateStyle'], lang: 'en' | 'hi', numerals: 'latin' | 'devanagari'): DocCell {
+  dateStyle: PaperChoices['dateStyle'], lang: 'en' | 'hi', numerals: 'latin' | 'devanagari',
+  fixed: (text: string) => string): DocCell {
   switch (key) {
     case 'serial': return { value: { text: String(row.serial) }, bold };
     case 'description': return { value: { text: row.description }, bold };
     case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle, lang, numerals) }, bold };
-    case 'annexure': return { value: { text: row.annexureLabel ?? '' }, bold };
+    case 'annexure': return { value: { text: fixed(row.annexureLabel ?? '') }, bold };
     // A field only where the file really places a bookmark: Word prints an error over a name it cannot find.
     case 'page': return { value: pageSource === 'field' && row.targetBookmark !== null
       ? { pageRef: row.targetBookmark } : { text: '' }, bold };
@@ -694,7 +695,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         return textCell(text, false);
       }
       case 'event': return textCell(referencesOf(entry.event).text, false);
-      case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
+      case 'annexure': return textCell(fixed(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? ''), false);
       case 'page': return textCell('', false);
     }
   };
@@ -711,7 +712,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const title = hindiDraft
       ? (hindiHeading(rawTitle, 'list_of_dates') ?? rawTitle)
       : rawTitle;
-    const columns = t.listOfDates.columns;
+    const columns = t.listOfDates.columns.map((c) => ({ ...c, label: fixed(c.label) }));
     const rows = entries.map((entry, at) => ({
       header: false,
       cells: columns.map((c) => chronologyCell(c.key, entry, at + 1)),
@@ -746,15 +747,16 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     const headerBold = t.emphasis.bold.includes('heading');
     const rowBold = t.emphasis.bold.includes('index');
+    const columnsFixed = columns.map((c) => ({ ...c, label: fixed(c.label) }));
     const rows = [
-      { header: true, cells: columns.map((c) => textCell(c.label, headerBold)) },
+      { header: true, cells: columnsFixed.map((c) => textCell(c.label, headerBold)) },
       ...plan.rows.map((row) => ({
         header: false,
         // A text cell of the index is printed text like a paragraph: a reference in the advocate's own description
         // prints the paragraph number, with the same resolver and the same label map as the body, and one that
         // resolves to nothing is reported before the file is written.
-        cells: columns.map((c) => {
-          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle, m.draftLanguage ?? 'en', numerals);
+        cells: columnsFixed.map((c) => {
+          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle, m.draftLanguage ?? 'en', numerals, fixed);
           return 'text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell;
         }),
       })),
@@ -770,7 +772,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       sectionId: null,
       part: 'index',
       startOnNewPage: false,
-      blocks: [...shell, ...(columns.length === 0 ? [] : [table(columns, rows)])],
+      blocks: [...shell, ...(columnsFixed.length === 0 ? [] : [table(columnsFixed, rows)])],
     };
   };
 

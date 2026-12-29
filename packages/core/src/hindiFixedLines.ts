@@ -20,6 +20,8 @@ export interface HindiFixedLine {
   hi: string;
   /** A short note where a second form is common. */
   note?: string;
+  /** A word the app already prints in Hindi on screen: it prints on a Hindi paper without the switch. */
+  reuse?: boolean;
 }
 
 export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
@@ -70,10 +72,17 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   { en: 'Valuation of the appeal', hi: 'अपील का मूल्यांकन' },
   { en: 'Declaration about other proceedings', hi: 'अन्य कार्यवाहियों के बारे में घोषणा' },
   { en: 'Maintainability of the appeal', hi: 'अपील की पोषणीयता' },
+  // The index and the printed titles: words the app already prints in Hindi on screen (reuse, no switch) and the
+  // proposed words for the paper (new, switch only).
+  { en: 'INDEX', hi: 'अनुक्रमणिका', reuse: true },
+  { en: 'Annexure', hi: 'अनुलग्नक', reuse: true },
+  { en: 'Date', hi: 'दिनांक', reuse: true },
+  { en: 'Event', hi: 'घटना', reuse: true },
+  { en: 'Application for temporary injunction', hi: 'अस्थायी निषेधाज्ञा आवेदन', reuse: true },
 ];
 
-const BY_EN: ReadonlyMap<string, string> = new Map(
-  HINDI_FIXED_LINES.map((entry) => [entry.en, entry.hi] as const),
+const BY_EN: ReadonlyMap<string, HindiFixedLine> = new Map(
+  HINDI_FIXED_LINES.map((entry) => [entry.en, entry] as const),
 );
 
 export interface HindiFixedLineOptions {
@@ -111,9 +120,16 @@ const blanks = (text: string, o: HindiFixedLineOptions): string =>
 export const hindiFixedLine = (english: string, options: HindiFixedLineOptions = {}): string => {
   const language = options.language
     ?? (options.matter?.draftLanguage === 'hi' ? 'hi' : 'en');
-  if (language !== 'hi' || options.hindiLines !== true) return english;
+  if (language !== 'hi') return english;
+  const on = options.hindiLines === true;
+  const translate = (entry: HindiFixedLine): string =>
+    blanks(gender(count(entry.hi, options.petitioners), options.gender), options);
   const exact = BY_EN.get(english);
-  if (exact !== undefined) return blanks(gender(count(exact, options.petitioners), options.gender), options);
+  if (exact !== undefined && (on || exact.reuse === true)) return translate(exact);
+  if (!on) {
+    // Without the switch only the reused catalogue words print Hindi; every other line stays English.
+    return english;
+  }
   // A template line that carries a blank after a fixed label: the label is translated and the blank is kept.
   for (const entry of HINDI_FIXED_LINES) {
     if (!english.startsWith(entry.en)) continue;
