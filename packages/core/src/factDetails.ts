@@ -169,6 +169,11 @@ const TITLES: ReadonlySet<string> = new Set(['shri', 'sri', 'shree', 'smt', 'shr
   'mrs', 'ms', 'miss', 'dr', 'prof', 'late', 'master', 'adv', 'advocate', 'justice', 'श्री', 'श्रीमती', 'स्व',
   'कुमारी']);
 
+// Abbreviations of a number, a paragraph, a section or a page the pleading writes with a capital: 'Nos. 123456',
+// 'Para 4', 'Sec 9', 'Pg 7', 'Vol 2'. They name no place, whatever stands after them.
+const ABBREVIATIONS: ReadonlySet<string> = new Set(['no', 'nos', 'para', 'paras', 'sec', 'secs', 'pg', 'pp', 'sr', 'ref',
+  'vol']);
+
 // The words a pleading hangs before a name: 'village Rampur', 'district Lucknow'. They are no detail, and a word after
 // one of them is a place or a person even where it does not look like one ('village-exampur' as the notes write it).
 const BEFORE_NAME: ReadonlySet<string> = new Set(['village', 'villages', 'gram', 'tehsil', 'district', 'distt', 'block',
@@ -240,7 +245,7 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
     if (!/^\p{Lu}/u.test(word)) continue;
     const key = compareForm(word);
     if (key.length < 3) continue;
-    if (isCommonWord(key) || TITLES.has(key) || PLACE_WORDS.has(key) || LABEL_KEYS.has(key)) continue;
+    if (isCommonWord(key) || TITLES.has(key) || PLACE_WORDS.has(key) || LABEL_KEYS.has(key) || ABBREVIATIONS.has(key)) continue;
     // A word of a person's name the masker's reader found above is that person, never a place.
     if (personWords.has(key)) continue;
     // Two capital letters or more with no lower-case letter in them are a code, not a name: 'UP', 'FIR', 'PIL'.

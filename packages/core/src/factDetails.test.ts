@@ -136,6 +136,31 @@ describe('detailGaps: a detail the facts hold and the draft does not', () => {
     })).toEqual([]);
   });
 
+  it.each([
+    ['Nos', 'The payment was made by two cheques bearing Nos. 123456 and 654321 dated 4 May 2031.'],
+    ['No', 'The payment was made by a cheque bearing No 123456 dated 4 May 2031.'],
+    ['Para', 'The notice is set out in Para 4 of the order.'],
+    ['Paras', 'The rules in Paras 3 and 4 are relied on.'],
+    ['Sec', 'The notice is set out in Sec 9 of the order.'],
+    ['Secs', 'The rules in Secs 4 and 5 are relied on.'],
+    ['Pg', 'The copy at Pg 7 was filed with the petition.'],
+    ['Pp', 'The extract at Pp 6 and 7 was filed with the petition.'],
+    ['Sr', 'The letter bears Sr 6 in the list.'],
+    ['Ref', 'The letter bears Ref 45 in the list.'],
+    ['Vol', 'The copy in Vol 2 was filed with the petition.'],
+  ])('never reports the abbreviation %s as a place', (_word, text) => {
+    const gaps = detailGaps({ facts: [fact('f1', text)], draft: 'The payment was made.' });
+    expect(gaps.filter((gap) => gap.kind === 'place' || gap.kind === 'person')).toEqual([]);
+  });
+
+  it('still reports a real place named beside an abbreviation', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'The cheques bearing Nos. 123456 and 654321 were handed over at village Exampur.')],
+      draft: 'The cheques were handed over.',
+    });
+    expect(gaps.filter((gap) => gap.kind === 'place').map((gap) => gap.detail)).toEqual(['Exampur']);
+  });
+
   it('never reports a word the sentence capitalised for grammar', () => {
     expect(detailGaps({
       facts: [fact('f1', 'There was a long delay. The society did nothing.')],
