@@ -81,13 +81,13 @@ describe('useDrafts and the page settings of a new draft', () => {
     expect(written(store).meta.paperSize).toBe('A4');
   });
 
-  it('a draft made without page settings is stored empty, as before', async () => {
+  it('a draft made without page settings is stored with its grounds rule alone, as before', async () => {
     const { hook, store } = openHook();
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
 
     await act(() => hook.result.current.createDraft({ title: 'Invented petition', paperSize: 'A4' }));
 
-    expect(written(store).body).toEqual({});
+    expect(written(store).body).toEqual({ groundsNumbering: 'roman' });
     expect(written(store).meta.paperSize).toBe('A4');
   });
 });
