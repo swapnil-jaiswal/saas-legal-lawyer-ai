@@ -7,6 +7,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContinueCard } from './ContinueCard';
 import { UiLangProvider } from '../../i18n/language';
+import type { NextSummary } from '@arzi/core/nextStep';
 
 const LAST = { id: 'd1', title: 'Invented bail plea' };
 
@@ -142,9 +143,9 @@ describe('ContinueCard saved line', () => {
   });
 
   // rx43: the saved summary holds the section key; the card names the section in the language on screen when it draws.
-  const SECTION_SUMMARY = { docKind: 'petition' as const, count: 3, place: 'section' as const, stage: 'draft' as const,
+  const SECTION_SUMMARY: NextSummary = { docKind: 'petition', count: 3, place: 'section', stage: 'draft',
     focus: 'facts', key: 'next_step.section', params: { name: 'facts' } };
-  const drawSaved = (nextSummary: typeof SECTION_SUMMARY, lang: 'en' | 'hi') => render(
+  const drawSaved = (nextSummary: NextSummary, lang: 'en' | 'hi') => render(
     <UiLangProvider value={lang}>
       <ContinueCard last={{ ...LAST, updatedAt: '2026-12-12T15:01:00.000Z', nextSummary }}
         today="2026-12-12" onContinue={vi.fn()} onNew={vi.fn()} />
@@ -168,6 +169,37 @@ describe('ContinueCard saved line', () => {
     drawSaved({ ...SECTION_SUMMARY, params: { name: 'Facts' } }, 'hi');
     const line = document.querySelector('.continue-card__next')?.textContent ?? '';
     expect(line).toMatch(/आगे: Facts तैयार करें/);
+  });
+
+  // rx87: the saved summary holds the section title in both languages; the card shows the one of the screen's language.
+  const BOTH_TITLES = { ...SECTION_SUMMARY, params: { name: 'Facts', nameHi: 'तथ्य' } };
+
+  it('shows the Hindi title on a Hindi screen when the summary holds both titles', () => {
+    drawSaved(BOTH_TITLES, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/आगे: तथ्य तैयार करें/);
+    expect(line).not.toMatch(/Facts/);
+  });
+
+  it('shows the English title on an English screen when the summary holds both titles', () => {
+    drawSaved(BOTH_TITLES, 'en');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/Next: draft the Facts/);
+    expect(line).not.toMatch(/तथ्य/);
+  });
+
+  it('names the replication reply in Hindi by its own title, not the generic reply word', () => {
+    drawSaved({ ...SECTION_SUMMARY, focus: 'reply',
+      params: { name: 'Reply to the written statement', nameHi: 'लिखित कथन का उत्तर' } }, 'hi');
+    expect(document.querySelector('.continue-card__next')?.textContent ?? '')
+      .toMatch(/आगे: लिखित कथन का उत्तर तैयार करें/);
+  });
+
+  it('names the replication reply in English by its own title', () => {
+    drawSaved({ ...SECTION_SUMMARY, focus: 'reply',
+      params: { name: 'Reply to the written statement', nameHi: 'लिखित कथन का उत्तर' } }, 'en');
+    expect(document.querySelector('.continue-card__next')?.textContent ?? '')
+      .toMatch(/Next: draft the Reply to the written statement/);
   });
 
   it.each([

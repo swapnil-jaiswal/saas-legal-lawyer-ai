@@ -36,8 +36,10 @@ export interface NextState {
   datesUnconfirmed: number;
   /** Questions of this paper that stop it while unanswered. */
   stoppingQuestions: number;
-  /** Sections: how many the paper has, how many are drafted, and the name of the first undrafted one. */
-  sections: { total: number; drafted: number; nextName: string | null; nextKey?: string | null };
+  /** Sections: how many the paper has, how many are drafted, and the name of the first undrafted one, in both
+   *  languages from the paper's own definition (nextTitles) for the saved summary. */
+  sections: { total: number; drafted: number; nextName: string | null; nextKey?: string | null;
+    nextTitles?: { en: string; hi: string } | null };
   /** Drafted sections named again because an earlier fact changed after drafting. */
   sectionsToReview: string[];
   /** Drafted sections not yet read and approved, the last drafted first. */
@@ -226,8 +228,8 @@ export function nextStep(state: NextState): NextStep {
 }
 
 /** The small answer a saved draft carries so the start screen knows its next step without reading the whole draft:
- *  the kind of paper and the count (the stopping items left). A section is named by its key in `params.name`, never
- *  by its title, so the start card names it in the language on screen when it draws (rx43). */
+ *  the kind of paper and the count (the stopping items left). A section is saved by its title in both languages
+ *  (`params.name` English, `params.nameHi` Hindi), so the start card shows the one of the screen's language (rx87). */
 export interface NextSummary {
   docKind: NextDocKind;
   count: number;
@@ -241,11 +243,11 @@ export interface NextSummary {
 
 export function nextSummary(state: NextState): NextSummary {
   const step = nextStep(state);
-  // A section is saved by its key, never by its words: the start card names it in the language on screen when it
-  // draws, so a summary saved in one language reads right in the other (rx43).
-  const nextKey = state.sections.nextKey;
-  const params = typeof step.params.name === 'string' && typeof nextKey === 'string' && nextKey !== ''
-    ? { ...step.params, name: nextKey } : step.params;
+  // A section is saved by its title in both languages from the paper's own definition (rx87): the start card shows
+  // the one of the screen's language, and an older summary (a key or one title) still shows as it did.
+  const titles = state.sections.nextTitles;
+  const params = typeof step.params.name === 'string' && titles !== undefined && titles !== null
+    ? { ...step.params, name: titles.en, nameHi: titles.hi } : step.params;
   // The saved summary cannot know whether something stops the download or whether it was already downloaded, so it
   // never claims the download is ready: the card says to check before download (gf77 point 1).
   if (step.place === 'download') {

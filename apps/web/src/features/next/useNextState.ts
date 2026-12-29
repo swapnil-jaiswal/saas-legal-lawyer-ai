@@ -6,7 +6,7 @@ import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
-import { hindiSideLabel } from '@arzi/core/hindiPrint';
+import { hindiSideLabel, sectionTitleKey } from '@arzi/core/hindiPrint';
 import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';
@@ -38,7 +38,7 @@ const docKindOf = (docType: string, definition: DocTypeDefinition | null): NextD
 
 // The heading the screen draws for a section title, in the screen's language (the same key SectionCard reads).
 const titleInLang = (title: string, lang: 'en' | 'hi'): string => {
-  const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+  const key = sectionTitleKey(title);
   return Object.hasOwn(UI_CATALOGUE, key) ? translate(lang, key) : title;
 };
 
@@ -118,7 +118,9 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     stoppingQuestions: requiredQuestionGaps(matter, definition).length,
     sections: { total: sectionsList.length, drafted,
       nextName: undrafted === undefined || undrafted === null ? null : titleInLang(undrafted.title, lang ?? 'en'),
-      nextKey: undrafted?.key ?? null },
+      nextKey: undrafted?.key ?? null,
+      nextTitles: undrafted === undefined || undrafted === null ? null
+        : { en: undrafted.title, hi: titleInLang(undrafted.title, 'hi') } },
     sectionsToReview,
     sectionsAwaiting,
     openQuestions: openQuestions ?? 0,

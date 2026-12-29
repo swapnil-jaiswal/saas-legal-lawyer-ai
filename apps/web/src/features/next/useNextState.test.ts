@@ -99,21 +99,30 @@ describe('buildNextState: judgments asked only before a section whose definition
     expect(label).not.toContain('Facts');
   });
 
-  it('the saved summary holds the section key, never the English title, so the start card names it in its language', () => {
+  it('the saved summary holds the section title in both languages, from the paper\'s definition, not the key', () => {
     const matter = body({ parties: named(), facts: confirmedFact(),
       sections: { synopsis: sectionDraft('synopsis', 'approved') } as unknown as MatterBodyV1['sections'] });
     const summary = nextSummaryOf('petition', matter);
     expect(summary.key).toBe('next_step.section');
-    expect(summary.params).toEqual({ name: 'facts' });
+    expect(summary.params).toEqual({ name: 'Facts', nameHi: 'तथ्य' });
     expect(summary.focus).toBe('facts');
   });
 
-  it('an appeal saves the grounds of appeal key, and the judgments line saves it too', () => {
+  it('an appeal saves the grounds of appeal title in both languages, and the judgments line saves it too', () => {
     const matter = body({ parties: named(), facts: confirmedFact(),
       sections: { facts: sectionDraft('facts', 'approved') } as unknown as MatterBodyV1['sections'] });
     const summary = nextSummaryOf('first_appeal', matter);
     expect(summary.key).toBe('next_step.authorities_add');
-    expect(summary.params).toEqual({ name: 'grounds_of_appeal' });
+    expect(summary.params).toEqual({ name: 'Grounds of appeal', nameHi: 'अपील के आधार' });
+  });
+
+  it('a replication saves its own reply title in both languages, not the shared key words', () => {
+    const matter = body({ parties: named(), facts: confirmedFact(),
+      sections: { verification: sectionDraft('verification', 'approved') } as unknown as MatterBodyV1['sections'] });
+    const summary = nextSummaryOf('replication', matter);
+    expect(summary.key).toBe('next_step.section');
+    expect(summary.params).toEqual({ name: 'Reply to the written statement', nameHi: 'लिखित कथन का उत्तर' });
+    expect(summary.focus).toBe('reply');
   });
 
   it('an appeal with an open question reads the remedies line; a plaint is its own kind', () => {

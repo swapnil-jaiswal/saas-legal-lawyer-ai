@@ -12,8 +12,8 @@ import { savedWordsFor } from '../next/savedWords';
 import { STAGES, type Stage } from '../../app/stages';
 import './home.css';
 
-// The heading of each section key: the saved summary holds a section by its key (rx43), and the card names it in the
-// language on screen when it draws. A key two types head differently is read as its own words.
+// Older saved summaries name a section by its key (rx43); the card names it in the language on screen when it draws.
+// A key two types head differently is read as its own words. A newer summary holds both titles and skips this map.
 const SECTION_TITLE_OF_KEY: ReadonlyMap<string, string> = new Map(
   ALL_DEFINITIONS.flatMap((definition) => definition.sections).map(({ key }) => {
     const titles = new Set(ALL_DEFINITIONS.flatMap((definition) =>
@@ -98,8 +98,12 @@ export function ContinueCard({ last, onContinue, onNew, plainStart = false, toda
   }
   const stageName = t(stageLabelKey(last.stage));
   const saved = last.updatedAt === undefined || today === undefined ? null : savedWordsFor(last.updatedAt, today, lang);
-  // The summary's section name is a key; the card draws it in the language on screen.
+  // The saved summary holds the section's title in both languages: the card shows the one of the screen's language.
+  // An older summary holds a key or one title and still shows as it did.
   const summaryParams = (params: NextSummary['params']): NextSummary['params'] => {
+    if (typeof params.nameHi === 'string') {
+      return lang === 'hi' ? { ...params, name: params.nameHi } : params;
+    }
     const name = params.name;
     if (typeof name !== 'string') return params;
     const words = sectionKeyWords(t, name);
