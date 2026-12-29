@@ -3691,10 +3691,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // The notes before the download and the PDF and page settings links are drawn by the export panel: under the
   // verdict line and under the download button (Fable 2 = Astra 6).
+  // A part whose empty text stops the download is named by the gate; its note no longer offers "Leave blank".
+  const blockedParts = exporter.gate.items
+    .filter((item) => item.status === 'block'
+      && (item.id === 'sections_missing' || item.id === 'verification_missing' || item.id === 'sworn_basis'))
+    .flatMap((item) => item.detail);
   const notesPanel = (
     <NotesBeforeDownloadPanel
       notes={openNotes}
       left={leftNotesHeld}
+      blockedParts={blockedParts}
       onOpen={openNote}
       onLeave={leaveNote}
       onRestore={restoreNote}
