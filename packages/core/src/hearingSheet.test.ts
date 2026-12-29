@@ -85,6 +85,19 @@ describe('hearingSheet', () => {
     // Words with no full date and no picker date stay undated.
     expect(rowDay(row('u', null, { dateText: 'early January' }))).toBeNull()
   })
+  it('reads a two-digit year in the typed date and shows the typed words when the picker names another day', () => {
+    const typed = row('s', null, { dateText: '5/6/26' })
+    expect(rowDay(typed)).toBe('2026-06-05')
+    const sheet = hearingSheet(input({ chronology: [typed] }))
+    expect(sheet.dates.map((one) => [one.id, one.dateText])).toEqual([['s', '5/6/26']])
+    expect(sheet.missing).not.toContain('dates')
+    const old = row('o', null, { dateText: '5/6/98' })
+    expect(rowDay(old)).toBe('1998-06-05')
+    const otherDay = row('d', '2030-06-02', { dateText: '5/6/26' })
+    expect(rowDay(otherDay)).toBe('2026-06-05')
+    expect(hearingSheet(input({ chronology: [otherDay] })).dates.map((one) => [one.id, one.dateText]))
+      .toEqual([['d', '5/6/26']])
+  })
   it('names plainly how many more dates the draft holds than the sheet shows', () => {
     const six = [0, 1, 2, 3, 4, 5].map((n) => row(`c${n}`, '2030-01-01', { dateText: '01.01.2030' }))
     const sheet = hearingSheet(input({ chronology: six }))

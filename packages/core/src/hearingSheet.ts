@@ -10,6 +10,7 @@ import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
 import { readWrittenDate } from './notesBeforeDownload'
 import { HINDI_ERA } from './hindiEra'
+import { shortYearOf } from './shortYear'
 import type { CaseDetails, Annexure, ChronologyEntry, DocumentId, MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import { asciiDigits, printedChronology, sectionsOf } from './printedTexts'
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
@@ -121,6 +122,12 @@ const datesInWords = (text: string): IsoDate[] => {
   for (const match of source.matchAll(/(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)/g)) {
     const [, day, month, year] = match
     add(isoDate(`${year}-${pad2(Number(month))}-${pad2(Number(day))}`) ?? isoDate(`${year}-${pad2(Number(day))}-${pad2(Number(month))}`))
+  }
+  // A two-digit year is read as consistency.ts reads one: 50 to 99 is the last century, 00 to 49 this one.
+  for (const match of source.matchAll(/(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{2})(?!\d)/g)) {
+    const [, day, month, year] = match
+    const full = shortYearOf(Number(year))
+    add(isoDate(`${full}-${pad2(Number(month))}-${pad2(Number(day))}`) ?? isoDate(`${full}-${pad2(Number(day))}-${pad2(Number(month))}`))
   }
   for (const match of source.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) {
     add(isoDate(`${match[1]}-${pad2(Number(match[2]))}-${pad2(Number(match[3]))}`))
