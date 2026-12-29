@@ -221,6 +221,7 @@ const printedDraftKey = (p: DraftToolPanelProps, input: Parameters<RunExport>[0]
     m.draftNumerals ?? '',
     sections.join('\u0005'),
     parties.join('\u0003'),
+    JSON.stringify([m.chronology ?? null, m.annexures ?? null]),
     caseDetails.join('\u0001'),
     pages.join('\u0001'),
   ]);

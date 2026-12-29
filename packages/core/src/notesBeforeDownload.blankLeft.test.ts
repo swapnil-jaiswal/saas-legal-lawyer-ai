@@ -55,6 +55,9 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'प्रार्थनापत्र संख्या- ____ वर्ष 2031',
     'The order is in order_copy___final.pdf, not in order___two.pdf.',
     'The account ____1234 was closed.',
+    'राशि खाता ____१२३४ में जमा की गई।',
+    'राशि खाता __१२३४ में जमा की गई।',
+    'फाइल नोट__अंतिम.pdf संलग्न है।',
     'The account XXXXXXXX1234 was frozen.',
   ])('says nothing of %s', (text) => {
     expect(blanks('facts', text)).toEqual([])

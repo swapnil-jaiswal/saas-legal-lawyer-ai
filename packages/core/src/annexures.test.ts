@@ -966,6 +966,7 @@ describe('"the reply" can be the paper being drafted', () => {
     ['rejoinder', 'Annexure 7 to the reply'],
     ['counter_affidavit', 'A true copy of the order is filed as Annexure 7 to the reply.'],
     ['misc_application', 'Annexure 7 to the reply affidavit'],
+    ['counter_affidavit', 'A true copy is filed as Annexure 7 to the written statement.'],
     ['petition', 'Annexure 7 of the reply'],
   ])('reads Annexure No. 7 as this paper\'s own in a %s: %j', (docTypeId, text) => {
     expect(labels(matter([], {}, { bareFacts: text, docTypeId }))).toEqual(['Annexure No. 7'])

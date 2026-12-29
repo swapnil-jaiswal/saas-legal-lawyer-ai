@@ -662,7 +662,7 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
 // it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
 const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
 // Three inside a word are a file name or an email address, and a rule before a figure is a number hidden on purpose.
-const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{2,}|_{2,}(?=[\u0900-\u097F])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
+const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{3,}(?=[\u0900-\u0963\u0970-\u097F])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?=[\u0900-\u0963\u0970-\u097F])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
 // Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
 // given yet, a signing line, and the day and month written by hand when the paper is signed.
 const BLANKS_FOR_LATER: readonly RegExp[] = [
