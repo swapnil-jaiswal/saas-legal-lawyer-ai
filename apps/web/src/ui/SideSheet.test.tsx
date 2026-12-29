@@ -3,7 +3,7 @@
 // and the focus goes back to where it was before the sheet opened. Below 1024 px it is modal: aria-modal is true,
 // the page behind is inert, Tab stays inside, and a sheet whose opener becomes hidden closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SideSheet } from './SideSheet';
 
 const body = <p>Sheet body</p>;
@@ -260,6 +260,46 @@ describe('SideSheet', () => {
     view.unmount();
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  it('opens a second sheet over the first: only the top one is reachable, focused and closed by Escape', () => {
+    const onCloseOne = vi.fn();
+    const onCloseTwo = vi.fn();
+    const one = (
+      <SideSheet open title="One" closeLabel="Close" onClose={onCloseOne}>
+        <button type="button">OneBtn</button>
+      </SideSheet>
+    );
+    const two = (
+      <SideSheet open title="Two" closeLabel="Close" onClose={onCloseTwo}>
+        <button type="button">TwoBtn</button>
+      </SideSheet>
+    );
+    const view = render(one);
+    screen.getByRole('button', { name: 'OneBtn' }).focus();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'OneBtn' }));
+
+    view.rerender(<>{one}{two}</>);
+    const oneDialog = screen.getByRole('dialog', { name: 'One' });
+    const oneBtn = within(oneDialog).getByRole('button', { name: 'OneBtn' });
+    const twoDialog = screen.getByRole('dialog', { name: 'Two' });
+    const twoBtn = within(twoDialog).getByRole('button', { name: 'TwoBtn' });
+    expect(twoDialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(twoDialog).getByRole('heading', { level: 2, name: 'Two' })).toHaveFocus();
+    expect(oneDialog.closest('[inert]')).not.toBeNull();
+    expect(oneBtn.closest('[inert]')).not.toBeNull();
+    // Tab belongs to the top sheet.
+    twoBtn.focus();
+    fireEvent.keyDown(twoBtn, { key: 'Tab' });
+    expect(within(twoDialog).getByRole('button', { name: 'Close' })).toHaveFocus();
+    // Escape closes only the top sheet.
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    expect(onCloseTwo).toHaveBeenCalledTimes(1);
+    expect(onCloseOne).not.toHaveBeenCalled();
+
+    view.rerender(one);
+    expect(screen.getByRole('dialog', { name: 'One' }).closest('[inert]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'One' })).toHaveFocus();
   });
 
   it('closes only once when a control inside handles Escape itself', () => {
