@@ -3160,6 +3160,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <div>
           <PasteEntry
+            paper={docType}
             orderBoxId={IMPUGNED_ORDER_BOX}
             orderText={orderText}
             bareFacts={matter.bareFacts}

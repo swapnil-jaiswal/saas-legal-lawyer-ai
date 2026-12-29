@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent, ReactNode } from 'react';
+import { definitionFor } from '@arzi/core/buildDocument';
 import type { PasteEntryProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -56,6 +57,8 @@ const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 // the bare facts, before every button of the card (review 24, Sol 3 and DeepSeek m1).
 // orderBoxId: the id a note before the download brings the keyboard to.
 type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode;
+  /** The paper's type: a notice is asked for no impugned order. */
+  paper?: string;
   underOrder?: ReactNode; orderBoxId?: string };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
@@ -65,7 +68,10 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
 
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
   stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder,
-  orderBoxId }: PasteEntryOwnProps) => {
+  orderBoxId, paper }: PasteEntryOwnProps) => {
+  // A notice challenges no order, so its box asks for whatever document it rests on.
+  const notice = paper !== undefined && definitionFor(paper)?.family === 'notice';
+  const orderLabel = notice ? 'facts.notice_document' : 'facts.impugned_order';
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -121,7 +127,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         <Icon name="copy" size={18} />
         {t('stagesix_entry.heading')}
       </h2>
-      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t('facts.paste_intro')}</p>
+      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(notice ? 'facts.paste_intro_notice' : 'facts.paste_intro')}</p>
 
       {!registerHasParty ? (
         <div id={hintId} role="status" className="callout callout--info" style={infoStyle}>
@@ -141,13 +147,13 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
       <div style={fieldStyle}>
         <div style={orderHeadStyle}>
           <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={orderId}>
-            {t('facts.impugned_order')}
+            {t(orderLabel)}
           </label>
           {orderFile === undefined ? null : (
             <button type="button" className="btn-quiet" style={linkButtonStyle} aria-expanded={uploadOpen}
               aria-controls={uploadId} onClick={uploadPress}>
               <Icon name="upload" size={16} />
-              {t('polish_entry.upload_order')}
+              {t(notice ? 'facts.upload_document' : 'polish_entry.upload_order')}
             </button>
           )}
         </div>
@@ -165,7 +171,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           value={orderText}
           onChange={(next) => onChange({ orderText: next })}
           boxKey="paste:impugned_order"
-          label={t('facts.impugned_order')}
+          label={t(orderLabel)}
           tab="brief"
         />
         {uploadOpen && orderFile !== undefined ? (

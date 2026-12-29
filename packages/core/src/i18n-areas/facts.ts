@@ -49,6 +49,11 @@ export const factsWords: UiCatalogue = {
     en: 'The preview is out of date. Refresh it before you send.',
     hi: 'पूर्वावलोकन पुराना हो गया है। भेजने से पहले उसे ताज़ा करें।',
   },
+  'facts.paste_intro_notice': {
+    en: 'Paste any order or document the notice rests on, and the bare facts as you have them. The interview follows.',
+    hi: 'जिस आदेश या दस्तावेज़ पर नोटिस आधारित है वह, और तथ्य जैसे आपके पास हैं, यहाँ चिपकाएँ। इसके बाद प्रश्न पूछे जाएँगे।' },
+  'facts.notice_document': { en: 'Order or document (optional)', hi: 'आदेश या दस्तावेज़ (वैकल्पिक)' },
+  'facts.upload_document': { en: 'Upload the document', hi: 'दस्तावेज़ अपलोड करें' },
   'facts.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
   'facts.bare_facts': { en: 'Bare facts', hi: 'मूल तथ्य' },
   'facts.names_found': { en: 'Names found in the text', hi: 'पाठ में मिले नाम' },
