@@ -14,6 +14,7 @@ import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } 
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
+import { NOTICE_ADDRESS_KEY } from './doctypes/notices';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
@@ -412,6 +413,22 @@ export const noticeDateLines = (m: MatterBodyV1, definition: DocTypeDefinition):
     const line = noticeDateLineFor(field.label, value, m);
     return line === null ? [] : [line];
   });
+
+/** The addressee lines of a notice: each named respondent on a "To:" line, then the address the advocate answered
+ * for the notice. A notice leaves the sender and reaches this side, so the paper names whom it is sent to. */
+export const noticeAddresseeLines = (m: MatterBodyV1, definition: DocTypeDefinition): string[] => {
+  if (definition.family !== 'notice') return [];
+  // translator: check
+  const toLabel = printLanguageOf(m) === 'hi' ? 'प्रति:' : 'To:';
+  const addressees = realParties(Array.isArray(m.parties) ? m.parties : [])
+    .filter((party) => party.role === 'respondent' && party.roleChosen !== false
+      && typeof party.name === 'string' && party.name.trim() !== '')
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const lines = addressees.map((party) => `${toLabel} ${party.name.trim()}`);
+  const address = docAnswerOf(m.docAnswers, NOTICE_ADDRESS_KEY);
+  if (hasVisibleText(address)) lines.push((address as string).trim());
+  return lines;
+};
 
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
@@ -1065,7 +1082,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The dates the advocate entered for the notice print as plain lines under its opening heading: the notice is
   // dated by the lawyer's own answer, never by the signature date or a computed period.
   const noticeDatesSection = (sections: readonly DocSection[]): DocSection[] => {
-    const lines = noticeDateLines(m, definition);
+    const lines = [...noticeAddresseeLines(m, definition), ...noticeDateLines(m, definition)];
     const first = sections[0];
     if (lines.length === 0 || first === undefined) return [...sections];
     const added: DocBlock[] = lines.map((text) => ({
