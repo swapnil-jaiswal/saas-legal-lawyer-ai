@@ -25,6 +25,7 @@ import { figureValues, plainForReading, statedDates, statedSums } from './ground
 import type { ParsedDate } from './grounding';
 import { compareForm, isCommonWord, suggestNames } from './masking';
 import { suggestPlaces } from './hiddenWords';
+import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES } from './publicBodies';
 import { sha256Hex } from './hash';
 import type { Fact } from './matter';
 
@@ -175,6 +176,19 @@ const BEFORE_NAME: ReadonlySet<string> = new Set(['village', 'villages', 'gram',
   'police', 'station', 'thana', 'city', 'town', 'mauza', 'mauje', 'pargana', 'sultanpur', 'गाँव', 'गांव', 'ग्राम',
   'तहसील', 'जिला', 'थाना', 'नगर', 'मौजा', 'परगना']);
 
+// An ordinal word in either language is no place on its own: 'Second', 'दूसरा', 'first'.
+const ORDINAL_WORDS: ReadonlySet<string> = new Set(['first', 'second', 'third', 'fourth', 'fifth', 'sixth',
+  'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth',
+  'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth', 'thirtieth', 'fortieth', 'fiftieth',
+  'sixtieth', 'seventieth', 'eightieth', 'ninetieth', 'hundredth', 'thousandth', 'last']);
+const HINDI_ORDINAL: RegExp = /^(?:पहल|दूसर|तीसर|चौथ|पाँचव|पांचव|छठ|सातव|आठव|नौव|दसव|ग्यारहव|बारहव|तेरहव|चौदहव|पंद्रहव|सोलहव|सत्रहव|अठारहव|उन्नीसव|बीसव)(?:ा|ी|े|ीं|ें|ाँ|ां)?$|^(?:प्रथम|द्वितीय|तृतीय|चतुर्थ|पंचम|षष्ठ|सप्तम|अष्टम|नवम|दशम|अंतिम|अन्तिम)$/u;
+const isOrdinalWord = (word: string): boolean => {
+  const plain = plainForReading(word).toLowerCase();
+  return ORDINAL_WORDS.has(plain) || HINDI_ORDINAL.test(plain);
+};
+// The words a place follows: 'in Lucknow', 'at Kanpur', 'of Lucknow'.
+const PLACE_PREPOSITIONS: ReadonlySet<string> = new Set(['in', 'at', 'of']);
+
 // A money mark stands beside a sum, never inside a name: a run holding one is the amount reader's, not a person's.
 const MONEY_WORDS: ReadonlySet<string> = new Set(['rs', 'rupee', 'rupees', 'inr', 'रुपये', 'रुपए', 'रुपया', 'रु']
   .map((word) => plainForReading(word).toLowerCase()));
@@ -240,7 +254,10 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
     if (!/^\p{Lu}/u.test(word)) continue;
     const key = compareForm(word);
     if (key.length < 3) continue;
-    if (isCommonWord(key) || TITLES.has(key) || PLACE_WORDS.has(key) || LABEL_KEYS.has(key)) continue;
+    if (isOrdinalWord(word)) continue;
+    // A word of the app's own list of places is a real place even where its capital is also a common word's.
+    const knownPlace = PUBLIC_PLACES.has(key) || KNOWN_PUBLIC_PLACE_PHRASES.has(key);
+    if ((isCommonWord(key) && !knownPlace) || TITLES.has(key) || PLACE_WORDS.has(key) || LABEL_KEYS.has(key)) continue;
     // A word of a person's name the masker's reader found above is that person, never a place.
     if (personWords.has(key)) continue;
     // Two capital letters or more with no lower-case letter in them are a code, not a name: 'UP', 'FIR', 'PIL'.
@@ -254,9 +271,10 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
     // 'Shri Vakil' names a person, and a title alone names nobody.
     if (TITLES.has(previous)) continue;
     // 'village Exampur', 'गाँव Exampur': the word after a place word is a place even at the start of a sentence.
-    const leadIn = BEFORE_NAME.has(previous);
-    // Otherwise a word at the start of a sentence is capitalised by grammar, and this reader says nothing about it.
-    if (!leadIn && startsSentence(text, at)) continue;
+    const leadIn = BEFORE_NAME.has(previous) || PLACE_PREPOSITIONS.has(previous);
+    // Otherwise a word at the start of a sentence is capitalised by grammar, unless it is a known place
+    // ('Lucknow is where the land lies.').
+    if (!leadIn && !knownPlace && startsSentence(text, at)) continue;
     found.push({ name: word, at });
   }
   return found;
