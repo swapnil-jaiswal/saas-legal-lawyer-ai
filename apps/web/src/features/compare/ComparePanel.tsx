@@ -204,12 +204,14 @@ export const ComparePanel = ({
     return revisionInForce(copy.matter.sections[section.id])?.paragraphs.find((paragraph) => paragraph.id === id)
   }
 
-  // The texts the draft already holds in the revision in force: the same rule taking a paragraph reads, so a
-  // paragraph of the copy the draft already holds is never offered for taking.
-  const draftTexts = useMemo((): ReadonlySet<string> => {
-    if (section === undefined) return new Set<string>()
+  // How many times the draft already holds each text in the revision in force: a copy that holds a paragraph twice
+  // where the draft holds it once offers the second. The counts follow the same rule taking a paragraph reads.
+  const draftTexts = useMemo((): ReadonlyMap<string, number> => {
+    const counts = new Map<string, number>()
+    if (section === undefined) return counts
     const paragraphs = revisionInForce(matter.sections[section.id])?.paragraphs ?? []
-    return new Set(paragraphs.map((paragraph) => paragraph.text))
+    for (const paragraph of paragraphs) counts.set(paragraph.text, (counts.get(paragraph.text) ?? 0) + 1)
+    return counts
   }, [section, matter])
 
   const take = (paragraph: Paragraph): void => {
@@ -359,19 +361,27 @@ interface ParagraphsProps {
   /** null on the revision screen: nothing there can be taken into the draft. */
   onTake: ((paragraph: Paragraph) => void) | null
   copyParagraph(id: string): Paragraph | undefined
-  /** The texts the draft's revision in force holds, which taking compares by. */
-  heldTexts: ReadonlySet<string>
+  /** How many times the draft's revision in force holds each text, which taking compares by count. */
+  heldTexts: ReadonlyMap<string, number>
 }
 
-const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: ParagraphsProps) => (
+const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: ParagraphsProps) => {
+  // How many paragraphs of this list carrying each text have come before: the first is matched to the draft's
+  // first, the second to its second, and so on.
+  const seen = new Map<string, number>()
+  return (
   <ul style={paragraphListStyle}>
     {paragraphs.map((paragraph, index) => {
       const fromCopy = onTake === null ? undefined : copyParagraph(paragraph.id)
+      const copyText = fromCopy?.text ?? paragraph.after ?? ''
+      const ordinal = (seen.get(copyText) ?? 0) + 1
+      seen.set(copyText, ordinal)
       // A paragraph whose very text the draft holds under another place is not taken again: taking it changes
-      // nothing, so no button is offered for it.
+      // nothing, so no button is offered for it. A copy holding the same paragraph twice where the draft holds it
+      // once offers the second, which the draft has not taken yet.
       const noChange = paragraph.change === 'same'
       const alreadyInDraft = noChange
-        || (fromCopy !== undefined && heldTexts.has(fromCopy.text))
+        || (fromCopy !== undefined && ordinal <= (heldTexts.get(copyText) ?? 0))
       return (
         <li key={`${paragraph.id}-${index}`} style={paragraphStyle}>
           <Runs runs={paragraph.words} />
@@ -394,4 +404,5 @@ const Paragraphs = ({ t, paragraphs, onTake, copyParagraph, heldTexts }: Paragra
       )
     })}
   </ul>
-)
+  )
+}

@@ -65,8 +65,9 @@ export const conflictCopiesOf = (
 /**
  * The matter with one paragraph of a copy added to the section as a new revision. Every earlier revision is kept, the
  * copy is not touched, and a paragraph with the same id as one already in the draft takes a fresh id, so taking the
- * same paragraph twice never blends two texts. A paragraph whose text the draft already holds changes nothing: there
- * is nothing to take, and the matter comes back as it was.
+ * same paragraph twice never blends two texts. A paragraph the draft already holds under its own id changes nothing:
+ * there is nothing to take, and the matter comes back as it was. A copy that holds a paragraph twice where the
+ * draft holds it once still offers the second: it is counted apart from the first, and taking it adds a second.
  */
 export const takeParagraphIntoSection = (
   m: MatterBodyV1,
@@ -77,7 +78,7 @@ export const takeParagraphIntoSection = (
 ): MatterBodyV1 => {
   const current = revisionInForce(m.sections[sectionId])
   const paragraphs = current === undefined || current === null ? [] : current.paragraphs
-  if (paragraphs.some((held) => held.text === paragraph.text)) return m
+  if (paragraphs.some((held) => held.id === paragraph.id && held.text === paragraph.text)) return m
   const takenIds = new Set(paragraphs.map((held) => held.id))
   const id = takenIds.has(paragraph.id) ? newId() : paragraph.id
   const taken: Paragraph = { id, text: paragraph.text, factIds: [...paragraph.factIds], basis: paragraph.basis }

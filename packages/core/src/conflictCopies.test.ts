@@ -212,9 +212,20 @@ describe('takeParagraphIntoSection', () => {
   })
 
   it('does nothing when the draft already holds that very paragraph', () => {
-    const m = matter({ sections: { grounds: section([rev(1, [para('g1', 'The notice was served.')])], 1) } })
-    expect(takeParagraphIntoSection(m, 'grounds', para('c9', 'The notice was served.'), { at: LATER }, () => 'x')).toBe(m)
-  })
+    const m = matter({ sections: { grounds: section([rev(1, [para('g1', 'The notice was served.')])], 1) } });
+    expect(takeParagraphIntoSection(m, 'grounds', para('g1', 'The notice was served.'), { at: LATER }, () => 'x')).toBe(m);
+  });
+
+  it('takes a second copy of a paragraph the draft holds once under another id', () => {
+    const draft = [para('g1', 'The notice was served.'), para('g2', 'Costs are sought.')];
+    const m = matter({ sections: { grounds: section([rev(1, draft)], 1) } });
+    const next = takeParagraphIntoSection(m, 'grounds', para('c2', 'The notice was served.'), { at: LATER }, () => 'x');
+    expect(next.sections.grounds?.revisions[1]?.paragraphs.map((p) => p.text))
+      .toEqual(['The notice was served.', 'Costs are sought.', 'The notice was served.']);
+    // Taking that same second copy again changes nothing.
+    expect(takeParagraphIntoSection(next, 'grounds', para('c2', 'The notice was served.'), { at: LATER }, () => 'y'))
+      .toBe(next);
+  });
 
   it('keeps a paragraph that differs in any word, even when its id is the same', () => {
     const m = matter({ sections: { grounds: section([rev(1, [para('g1', 'The notice was served.')])], 1) } })
