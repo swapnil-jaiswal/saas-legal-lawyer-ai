@@ -47,7 +47,7 @@ import { citationKey, findCitations, parseIndianKanoonUrl, resolveAuthorities, s
 import { manualAuthorityIds, manualCitationCover } from '@arzi/core/exportGate';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
-  evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
+  evaluateAddedQuotations, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
   quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sameSentenceMarkers, sha256Hex,
   withQuotationFindings, withRowContext,
 } from '@arzi/core/checks';
@@ -806,6 +806,13 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
                 firstDifferenceAt: verdict.firstDifferenceAt });
             }
           }
+        } else if (passageAtHand && candidates.length === 0 && loose.length === 0) {
+          // The old check found no quotation for this citation: only then are added marks read, and an added
+          // quotation can be exact or a doubt, never a difference and never a stop.
+          const verdict = evaluateAddedQuotations(paragraph.text, occurrence.start, passage, core.compareQuotation);
+          quotation = verdict.quotation;
+          firstDifferenceAt = verdict.firstDifferenceAt;
+          doubt = verdict.doubt;
         } else if (!passageAtHand && candidates.length > 0) {
           for (const candidate of candidates) candidateHashes.push(await digest(canonicalQuotationText(candidate.inner)));
           let matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId

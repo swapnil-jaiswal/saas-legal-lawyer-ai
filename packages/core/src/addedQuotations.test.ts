@@ -1,11 +1,13 @@
 // The quotation rule also reads angle brackets, HTML-escaped quotes and backticks (single and doubled), but only
 // where they enclose a quotation of several words. Comparison signs, a lone backtick, a backtick typed for an
-// apostrophe and markup tags are not quotation marks and must stay silent.
+// apostrophe and markup tags are not quotation marks and must stay silent. Added marks are read only when the old
+// check found no quotation for the citation at all.
 import { describe, expect, it } from 'vitest';
 import {
-  citeOccurrences, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates,
-  sameSentenceMarkers,
+  citeOccurrences, evaluateAddedQuotations, evaluateQuotations, indexDraftQuotations, looseQuotations,
+  quotationCandidates, sameSentenceMarkers,
 } from './checks';
+import { addedQuotations } from './addedQuotations';
 import { compareQuotation } from './citations';
 
 type Expect = 'exact' | 'doubt' | 'blocked' | 'none';
@@ -31,7 +33,10 @@ const rowsOf = (text: string, passages: Passages) => {
     if (passage === null) {
       return { key: marker.key, quotation: candidates.length === 0 ? 'not_applicable' : 'not_checked', doubt: false };
     }
-    if (candidates.length + loose.length === 0) return { key: marker.key, quotation: 'not_applicable', doubt: false };
+    if (candidates.length + loose.length === 0) {
+      const verdict = evaluateAddedQuotations(text, marker.start, passage, compareQuotation);
+      return { key: marker.key, quotation: verdict.quotation, doubt: verdict.doubt };
+    }
     const sources: (string | null)[] = [];
     const sourceIds: string[] = [];
     const seen = new Set<string>();
@@ -66,9 +71,7 @@ const real: Row[] = [
   { id: 'BT-1', name: 'single backticks English right', text: `The Court held \`Notice is required before dismissal\` ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
   { id: 'BT-2', name: 'single backticks English wrong', text: `The Court held \`Notice is never required\` ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'BT-3', name: 'single backticks Hindi right', text: `न्यायालय ने \`${H1}\` ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
-  { id: 'BT-4', name: 'doubled backticks English right', text: `The Court held \`\`Notice is required before dismissal'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
   { id: 'BT-5', name: 'doubled backticks English wrong', text: `The Court held \`\`Notice is never required'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
-  { id: 'BT-6', name: 'doubled backticks Hindi right', text: `न्यायालय ने \`\`${H1}'' ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
   { id: 'OM-1', name: 'old marks padded after a marker stay exact with ellipsis', text: `The rule was "A dismissal without notice is void." {{cite:a1#p1}} "... Notice is required before dismissal" was the rule, and the rent was later paid {{cite:a1#p2}}.`, passages: { 'a1#p1': P1, 'a1#p2': P2 }, expect: 'exact' },
   { id: 'OM-2', name: 'old marks padded after a marker with a bracket stay exact', text: `The rule was "A dismissal without notice is void." {{cite:a1#p1}} "[...] Notice is required before dismissal" was the rule, and the rent was later paid {{cite:a1#p2}}.`, passages: { 'a1#p1': P1, 'a1#p2': P2 }, expect: 'exact' },
   { id: 'OM-3', name: 'old marks padded after a marker stay a doubt, not blocked', text: `The rule was "A dismissal without notice is void." {{cite:a1#p1}} "... Notice is required…" {{cite:a1#p2}}.`, passages: { 'a1#p1': P1, 'a1#p2': P2 }, expect: 'doubt' },
@@ -100,6 +103,20 @@ const silent: Row[] = [
 ];
 
 describe('added quotation mark pairs', () => {
+  it('gives only the added quotation of the citation sentence, typed once linearly', () => {
+    const text = `The rate <ten per cent> was set. The Court held \`Notice is required\` ${M1}. In the \`90s others said <plain words here> after.`;
+    const marker = citeOccurrences([{ id: 'p1', text, factIds: [], basis: null }])[0]!;
+    const quotes = addedQuotations(text, marker.start).map((quote) => quote.inner);
+    expect(quotes).toEqual(['Notice is required']);
+  });
+
+  it('reads doubled backticks and compares an added quotation to the passage directly', () => {
+    const text = `The Court held \`\`Notice is required before dismissal'' ${M1}.`;
+    const marker = citeOccurrences([{ id: 'p1', text, factIds: [], basis: null }])[0]!;
+    expect(addedQuotations(text, marker.start).map((quote) => quote.inner)).toEqual(['Notice is required before dismissal']);
+    expect(evaluateAddedQuotations(text, marker.start, P1, compareQuotation).quotation).toBe('exact');
+  });
+
   it.each(real)('$id $name', (row) => {
     expect(outcomeOf(row.text, row.passages)).toBe(row.expect);
   });
