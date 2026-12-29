@@ -317,6 +317,23 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().items.map((item) => item.sectionId)).toContain('grounds');
   });
 
+  it('asks about judgments again after Add judgments when Go on still has no marked passage', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [] }) });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    act(() => { draftAllActions.addJudgments(); });
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    expect(getDraftAll().phase).toBe('paused');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+  });
+
   it('does not ask about judgments for a paper without Grounds', async () => {
     const t = setup({ matter: baseMatter({ authorities: [], docTypeId: 'stay' as never }), docType: 'stay' });
     act(() => { draftAllActions.start(); });

@@ -1246,7 +1246,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const b = batchRef.current;
     if (b === null || running.current || b.askJudgments !== true) return;
     publishBatch({ ...b, phase: 'stopped', current: null, message: t('sections.draft_all.add_judgments_first'),
-      canGoOn: true, askJudgments: false });
+      canGoOn: true, askJudgments: false, judgmentsAsked: false });
   }, [publishBatch, t]);
 
   const withoutJudgmentsDraftAll = useCallback((): void => {
