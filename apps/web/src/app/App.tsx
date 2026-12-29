@@ -2895,7 +2895,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const summary = rows.find((row) => row.id === id && !row.deleted)?.nextSummary;
     const step: NextStep | null = summary === undefined ? null
       : { place: summary.place, stage: summary.stage, focus: summary.focus, count: summary.count,
-        key: summary.key, params: summary.params };
+        key: summary.key, params: summary.params, button: null };
     const go = (): void => {
       if (step !== null) {
         goNonceRef.current += 1;

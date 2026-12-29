@@ -1,12 +1,12 @@
-// The one line "what to do next" for a draft, and the place its button opens. Pure: it reads the small state the
-// screen already holds and returns the first thing that stops the drafting or the download. Open questions are
-// optional, so they are never passed in and never counted. Every word is an i18n key (next_step.*), in both languages.
+// The one line "what to do next" for a draft, and the one button beside it (gf100). Pure: it reads the small state
+// the screen already holds and returns the first thing that is true for this draft and paper type. Every word is an
+// i18n key (next_step.*), in English and Hindi. One line and one button at a time; singular forms where one is meant.
 
-export type NextDocKind = 'petition' | 'application' | 'notice' | 'vakalatnama' | 'other';
+export type NextDocKind = 'petition' | 'application' | 'notice' | 'plaint' | 'vakalatnama' | 'other';
 
 /** The place the main button takes the advocate to; `place` names the item focus lands on. */
 export type NextPlace = 'parties' | 'order' | 'facts' | 'dates' | 'questions' | 'section' | 'review' | 'basis'
-  | 'authorities' | 'revise_grounds' | 'download' | 'done';
+  | 'send' | 'authorities' | 'revise_grounds' | 'download' | 'word_check' | 'done';
 
 export type NextStage = 'brief' | 'draft' | 'check';
 
@@ -16,12 +16,23 @@ export interface NextState {
   /** Parties of the paper named so far. A paper needs the petitioner and the respondent named. */
   petitioners: number;
   respondents: number;
+  /** This paper prints a cause title or has two sides; one side alone is never enough for it. */
+  hasTwoSides?: boolean;
+  /** The app's own words for the two sides, where the paper names them (petitioner/respondent, plaintiff/defendant). */
+  partyFirst?: string;
+  partySecond?: string;
+  /** Further remedies to look at before filing (delay, etc.): writs and appeals only. */
+  extraRemedies?: boolean;
+  /** The choices this paper offers a sworn paragraph's basis, joined for the line. */
+  basisChoices?: string;
+  /** The Word page-number check is switched on: the post-download line carries its button. */
+  wordCheckOn?: boolean;
   /** Order and facts given (the order text and the facts of the paper). */
   orderAndFactsGiven: boolean;
   /** Facts and dates not yet confirmed, counted separately. */
   factsUnconfirmed: number;
   datesUnconfirmed: number;
-  /** Questions of this paper that stop it while unanswered. Optional questions never come in here. */
+  /** Questions of this paper that stop it while unanswered. */
   stoppingQuestions: number;
   /** Sections: how many the paper has, how many are drafted, and the name of the first undrafted one. */
   sections: { total: number; drafted: number; nextName: string | null };
@@ -29,7 +40,7 @@ export interface NextState {
   sectionsToReview: string[];
   /** Drafted sections not yet read and approved, the last drafted first. */
   sectionsAwaiting?: string[];
-  /** Open optional questions of this draft: never the main step, only the quiet second choice. */
+  /** Open optional questions of this draft. */
   openQuestions?: number;
   /** Paragraph numbers in the draft whose basis is not chosen yet (as written, e.g. "6", "8"). */
   basisParagraphs: string[];
@@ -60,8 +71,9 @@ export interface NextStep {
   /** The i18n key of the line, and its parameters. */
   key: string;
   params: Record<string, string | number>;
-  /** A second, quieter choice beside the main button: draft without judgments, or the open optional questions. */
-  alt?: 'draft_without_judgments' | 'questions';
+  /** The i18n key of the button's label, or null when the step has no button. */
+  button: string | null;
+  buttonParams?: Record<string, string | number>;
 }
 
 const listOf = (items: readonly string[]): string =>
@@ -69,99 +81,124 @@ const listOf = (items: readonly string[]): string =>
     : items.length === 2 ? `${items[0]} and ${items[1]}`
       : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
+const MAX_PARAS = 10;
+
 function nextStepCore(state: NextState): NextStep {
-  if (state.petitioners < 1) {
-    return { place: 'parties', stage: 'brief', focus: 'petitioner', count: 1,
-      key: 'next_step.petitioner', params: {} };
-  }
-  if (state.respondents < 1) {
-    return { place: 'parties', stage: 'brief', focus: 'respondent', count: 1,
-      key: 'next_step.respondent', params: {} };
-  }
+  const first = state.partyFirst ?? 'petitioner';
+  const second = state.partySecond ?? 'respondent';
+  // First visit, no draft yet: start with the order, notice or papers the case is about.
   if (!state.orderAndFactsGiven) {
     return { place: 'order', stage: 'brief', focus: 'order', count: 1,
-      key: 'next_step.order', params: {} };
+      key: 'next_step.first_visit', params: {}, button: 'next_step.btn_start_first' };
   }
+  const sides = state.petitioners + state.respondents;
+  // Order and facts given, no party: both sides first, so their names are hidden before anything is sent.
+  if (sides === 0) {
+    return { place: 'parties', stage: 'brief', focus: 'petitioner', count: 2,
+      key: 'next_step.both_sides', params: {}, button: 'next_step.btn_add_parties' };
+  }
+  // One side only: only for papers with a cause title or two sides; the paper's own word for the missing side.
+  if (sides === 1 && (state.hasTwoSides ?? state.docKind !== 'vakalatnama')) {
+    const missing = state.petitioners < 1 ? { word: first, focus: 'petitioner' } : { word: second, focus: 'respondent' };
+    return { place: 'parties', stage: 'brief', focus: missing.focus, count: 1,
+      key: 'next_step.one_side', params: {},
+      button: 'next_step.btn_add_other_side', buttonParams: { side: missing.word } };
+  }
+  // Before the first send: nothing drafted yet, so the next send to the AI is the first.
+  if (state.sections.drafted === 0) {
+    return { place: 'send', stage: 'draft', focus: 'send', count: 1,
+      key: 'next_step.before_send', params: {}, button: 'next_step.btn_review_sending' };
+  }
+  // Facts not confirmed: left out of the draft, said plainly with its count.
   if (state.factsUnconfirmed > 0) {
     const n = state.factsUnconfirmed;
     return { place: 'facts', stage: 'brief', focus: 'facts', count: n,
-      key: n === 1 ? 'next_step.facts_one' : 'next_step.facts_many', params: { n } };
+      key: n === 1 ? 'next_step.facts_one' : 'next_step.facts_many', params: { n },
+      button: n === 1 ? 'next_step.btn_review_facts_one' : 'next_step.btn_review_facts_many', buttonParams: { n } };
   }
-  if (state.datesUnconfirmed > 0) {
-    const n = state.datesUnconfirmed;
-    return { place: 'dates', stage: 'brief', focus: 'dates', count: n,
-      key: n === 1 ? 'next_step.dates_one' : 'next_step.dates_many', params: { n } };
+  // Questions open and nothing else to do first: they never stop the draft, but look at them before filing.
+  const questions = state.stoppingQuestions + (state.openQuestions ?? 0);
+  if (questions > 0) {
+    const remedies = state.extraRemedies ?? state.docKind === 'petition';
+    return { place: 'questions', stage: 'brief', focus: 'questions', count: questions,
+      key: remedies ? 'next_step.questions_remedies' : 'next_step.questions_plain', params: {},
+      button: 'next_step.btn_answer_now' };
   }
-  if (state.stoppingQuestions > 0) {
-    const n = state.stoppingQuestions;
-    return { place: 'questions', stage: 'brief', focus: 'questions', count: n,
-      key: n === 1 ? 'next_step.questions_one' : 'next_step.questions_many', params: { n } };
-  }
-  if (state.sectionsToReview.length > 0) {
-    const name = state.sectionsToReview[0] ?? '';
-    return { place: 'review', stage: 'draft', focus: name, count: state.sectionsToReview.length,
-      key: 'next_step.review', params: { name } };
-  }
-  // A drafted section that has not been read and approved yet: read and approve it before moving on.
   const awaiting = state.sectionsAwaiting ?? [];
-  if (awaiting.length > 0) {
+  const allDrafted = state.sections.drafted >= state.sections.total;
+  // A section drafted, not approved (while drafting goes on): read it, then approve it or ask for changes.
+  if (!allDrafted && awaiting.length > 0) {
     const name = awaiting[0] ?? '';
     return { place: 'review', stage: 'draft', focus: name, count: awaiting.length,
-      key: 'next_step.read_approve', params: { name } };
+      key: 'next_step.read_this_section', params: {}, button: 'next_step.btn_read_approve' };
   }
+  if (state.datesUnconfirmed > 0 && !allDrafted) {
+    const n = state.datesUnconfirmed;
+    return { place: 'dates', stage: 'brief', focus: 'dates', count: n,
+      key: n === 1 ? 'next_step.dates_one' : 'next_step.dates_many', params: { n },
+      button: 'next_step.btn_review_dates' };
+  }
+  // A judgment added, no passage marked: only marked passages are used.
+  const listed = state.authoritiesListed ?? 0;
+  const marked = state.authoritiesMarked ?? 0;
+  if (listed > 0 && marked === 0 && !state.draftWithoutJudgments) {
+    return { place: 'authorities', stage: 'draft', focus: 'authorities', count: listed,
+      key: 'next_step.mark_passage', params: {}, button: 'next_step.btn_open_judgment' };
+  }
+  // A passage marked: it is used only when a section is next drafted or revised.
+  if (marked > 0 || state.markedUnused != null) {
+    const unused = state.markedUnused ?? null;
+    if (unused !== null) {
+      return { place: 'revise_grounds', stage: 'draft', focus: 'Grounds', count: 1,
+        key: 'next_step.marked_passage', params: {}, button: 'next_step.btn_revise_grounds' };
+    }
+    if (state.sections.nextName === 'Grounds') {
+      return { place: 'section', stage: 'draft', focus: 'Grounds', count: 1,
+        key: 'next_step.marked_passage', params: {}, button: 'next_step.btn_draft_grounds' };
+    }
+    if (!allDrafted && state.sections.nextName !== null) {
+      const name = state.sections.nextName;
+      return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
+        key: 'next_step.marked_passage', params: {}, button: 'next_step.btn_go_to_draft' };
+    }
+  }
+  // A sworn paragraph without a basis: name only the choices this paper offers.
   if (state.basisParagraphs.length > 0) {
     const n = state.basisParagraphs.length;
-    const paras = listOf(state.basisParagraphs);
-    return { place: 'basis', stage: 'draft', focus: paras, count: n,
-      key: n === 1 ? 'next_step.basis_one' : 'next_step.basis_many', params: { paras } };
+    const choices = state.basisChoices ?? 'own knowledge, records or legal advice';
+    return { place: 'basis', stage: 'draft', focus: listOf(state.basisParagraphs.slice(0, MAX_PARAS)), count: n,
+      key: 'next_step.basis', params: { choices }, button: 'next_step.btn_choose_basis' };
   }
-  if (state.sections.drafted < state.sections.total && state.sections.nextName !== null) {
+  if (!allDrafted && state.sections.nextName !== null) {
     const name = state.sections.nextName;
-    // A section that takes authorities asks for them first, once per draft: it stops nothing, "Draft without
-    // judgments" goes on and is remembered for this draft. Only judgments with a passage marked travel at all.
-    const takes = state.nextSectionTakesAuthorities !== false;
-    const listed = state.authoritiesListed ?? 0;
-    const marked = state.authoritiesMarked ?? 0;
-    if (takes && !state.draftWithoutJudgments && marked === 0) {
-      const count = state.sections.total - state.sections.drafted;
-      if (listed === 0) {
-        return { place: 'authorities', stage: 'draft', focus: 'authorities', count,
-          key: 'next_step.authorities_add', params: { name }, alt: 'draft_without_judgments' };
-      }
-      return { place: 'authorities', stage: 'draft', focus: 'authorities', count: listed,
-        key: listed === 1 ? 'next_step.authorities_mark_one' : 'next_step.authorities_mark_many',
-        params: { n: listed } };
-    }
     return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
-      key: 'next_step.section', params: { name } };
+      key: 'next_step.section', params: { name }, button: 'next_step.btn_draft_section', buttonParams: { name } };
   }
-  // A passage marked after the Grounds was drafted is not yet in the petition: revise the Grounds with it.
-  if (state.markedUnused != null) {
-    const { title, authorityId } = state.markedUnused;
-    return { place: 'revise_grounds', stage: 'draft', focus: 'Grounds', count: 1,
-      key: 'next_step.revise_grounds', params: { title, authorityId } };
+  // Check and download, sections not approved: said, never stops the download.
+  if (awaiting.length > 0) {
+    const n = awaiting.length;
+    return { place: 'review', stage: 'check', focus: awaiting[0] ?? '', count: n,
+      key: n === 1 ? 'next_step.not_approved_one' : 'next_step.not_approved_many', params: { n },
+      button: 'next_step.btn_go_to_section' };
   }
   if (state.downloadBlockers > 0) {
     const n = state.downloadBlockers;
     return { place: 'download', stage: 'check', focus: 'download', count: n,
-      key: n === 1 ? 'next_step.blocked_one' : 'next_step.blocked_many', params: { n } };
+      key: n === 1 ? 'next_step.blocked_one' : 'next_step.blocked_many', params: { n },
+      button: 'next_step.btn_check_download' };
   }
   if (!state.downloaded) {
     return { place: 'download', stage: 'check', focus: 'download', count: 1,
-      key: 'next_step.download', params: {} };
+      key: 'next_step.download', params: {}, button: 'next_step.btn_download' };
   }
-  const date = state.lastDownloaded;
-  return { place: 'done', stage: 'check', focus: 'done', count: 0,
-    key: date === null ? 'next_step.nothing' : 'next_step.nothing_last', params: date === null ? {} : { date } };
+  // After the download: the Word page-number words; only a button when that tool is switched on.
+  return { place: state.wordCheckOn === true ? 'word_check' : 'done', stage: 'check', focus: 'done', count: 0,
+    key: 'next_step.after_download', params: {}, button: state.wordCheckOn === true ? 'next_step.btn_check_word' : null };
 }
 
-/** The one line: the first step in its order, with the quiet second choice for open optional questions. */
+/** The one line and its one button: the first step that is true for this draft and paper type. */
 export function nextStep(state: NextState): NextStep {
-  const step = nextStepCore(state);
-  if (step.alt === undefined && step.place !== 'done' && (state.openQuestions ?? 0) > 0) {
-    return { ...step, alt: 'questions' };
-  }
-  return step;
+  return nextStepCore(state);
 }
 
 /** The small answer a saved draft carries so the start screen knows its next step without reading the whole draft:

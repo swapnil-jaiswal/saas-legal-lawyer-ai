@@ -1,19 +1,39 @@
-// The one line "what to do next": a table of 20 states over petition, application, notice, vakalatnama and old
-// drafts, each read in English and in Hindi. Only invented names and data.
+// The one line "what to do next" and its one button (gf100): the whole order in one table, state of a draft ->
+// line, button and where it leads, read for a writ petition, a cheque notice, an application and a plaint, in
+// English and in Hindi. Only invented names and data.
 import { describe, expect, it } from 'vitest'
-import { nextStep, nextSummary, savedCardLine, type NextDocKind, type NextState, type NextStep } from './nextStep'
+import { nextStep, nextSummary, savedCardLine, type NextDocKind, type NextState } from './nextStep'
 import { translate } from './i18n'
 
-const base = (docKind: NextDocKind): NextState => ({
-  docKind,
-  petitioners: 1,
-  respondents: 1,
+interface Paper {
+  docKind: NextDocKind
+  first: string
+  second: string
+  remedies: boolean
+}
+
+const papers: Paper[] = [
+  { docKind: 'petition', first: 'petitioner', second: 'respondent', remedies: true },
+  { docKind: 'notice', first: 'complainant', second: 'accused', remedies: false },
+  { docKind: 'application', first: 'applicant', second: 'opposite party', remedies: false },
+  { docKind: 'plaint', first: 'plaintiff', second: 'defendant', remedies: false },
+]
+
+const base = (paper: Paper): NextState => ({
+  docKind: paper.docKind,
+  petitioners: 2,
+  respondents: 2,
+  hasTwoSides: true,
+  partyFirst: paper.first,
+  partySecond: paper.second,
+  extraRemedies: paper.remedies,
   orderAndFactsGiven: true,
   factsUnconfirmed: 0,
   datesUnconfirmed: 0,
   stoppingQuestions: 0,
   sections: { total: 3, drafted: 3, nextName: null },
   sectionsToReview: [],
+  sectionsAwaiting: [],
   basisParagraphs: [],
   downloadBlockers: 0,
   downloaded: false,
@@ -23,105 +43,127 @@ const base = (docKind: NextDocKind): NextState => ({
 
 interface Row {
   name: string
-  docKind: NextDocKind
   patch: Partial<NextState>
-  en: string
-  place: NextStep['place']
-  stage: NextStep['stage']
+  line: (paper: Paper) => string
+  button: (paper: Paper) => string | null
+  place: string
+  stage: string
+  focus?: string
   count: number
 }
 
 const rows: Row[] = [
-  { name: 'petition, no petitioner named', docKind: 'petition', patch: { petitioners: 0 },
-    en: 'Next: name the petitioner', place: 'parties', stage: 'brief', count: 1 },
-  { name: 'petition, no respondent named', docKind: 'petition', patch: { respondents: 0 },
-    en: 'Next: name the respondent', place: 'parties', stage: 'brief', count: 1 },
-  { name: 'application, order and facts not given', docKind: 'application', patch: { orderAndFactsGiven: false },
-    en: 'Next: give the order and the facts', place: 'order', stage: 'brief', count: 1 },
-  { name: 'notice, one fact to check', docKind: 'notice', patch: { factsUnconfirmed: 1 },
-    en: 'Next: check 1 fact', place: 'facts', stage: 'brief', count: 1 },
-  { name: 'petition, three facts to check', docKind: 'petition', patch: { factsUnconfirmed: 3 },
-    en: 'Next: check 3 facts', place: 'facts', stage: 'brief', count: 3 },
-  { name: 'application, one date to check', docKind: 'application', patch: { datesUnconfirmed: 1 },
-    en: 'Next: check 1 date', place: 'dates', stage: 'brief', count: 1 },
-  { name: 'notice, three dates to check', docKind: 'notice', patch: { datesUnconfirmed: 3 },
-    en: 'Next: check 3 dates', place: 'dates', stage: 'brief', count: 3 },
-  { name: 'vakalatnama, earlier fact changed, Grounds to look at again', docKind: 'vakalatnama',
-    patch: { sectionsToReview: ['Grounds'] },
-    en: 'Next: look again at Grounds', place: 'review', stage: 'draft', count: 1 },
-  { name: 'petition, earlier fact changed, two sections to look at again', docKind: 'petition',
-    patch: { sectionsToReview: ['Facts', 'Grounds'] },
-    en: 'Next: look again at Facts', place: 'review', stage: 'draft', count: 2 },
-  { name: 'application, one question stops the paper', docKind: 'application', patch: { stoppingQuestions: 1 },
-    en: 'Next: answer 1 question that stops the paper', place: 'questions', stage: 'brief', count: 1 },
-  { name: 'notice, two questions stop the paper', docKind: 'notice', patch: { stoppingQuestions: 2 },
-    en: 'Next: answer 2 questions that stop the paper', place: 'questions', stage: 'brief', count: 2 },
-  { name: 'petition, Grounds not drafted', docKind: 'petition',
-    patch: { sections: { total: 3, drafted: 2, nextName: 'Grounds' } },
-    en: 'Next: draft the Grounds', place: 'section', stage: 'draft', count: 1 },
-  { name: 'vakalatnama, two sections not drafted', docKind: 'vakalatnama',
-    patch: { sections: { total: 4, drafted: 2, nextName: 'Prayer' } },
-    en: 'Next: draft the Prayer', place: 'section', stage: 'draft', count: 2 },
-  { name: 'petition, basis for paragraphs 6 and 8', docKind: 'petition',
-    patch: { basisParagraphs: ['6', '8'] },
-    en: 'Next: choose the basis for paragraphs 6 and 8', place: 'basis', stage: 'draft', count: 2 },
-  { name: 'application, basis for paragraph 6', docKind: 'application',
-    patch: { basisParagraphs: ['6'] },
-    en: 'Next: choose the basis for paragraph 6', place: 'basis', stage: 'draft', count: 1 },
-  { name: 'notice, one thing stops the download', docKind: 'notice', patch: { downloadBlockers: 1 },
-    en: 'Next: fix 1 thing that stops the download', place: 'download', stage: 'check', count: 1 },
-  { name: 'vakalatnama, three things stop the download', docKind: 'vakalatnama', patch: { downloadBlockers: 3 },
-    en: 'Next: fix 3 things that stop the download', place: 'download', stage: 'check', count: 3 },
-  { name: 'petition, ready to download', docKind: 'petition', patch: {},
-    en: 'Next: download the Word file', place: 'download', stage: 'check', count: 1 },
-  { name: 'old petition draft, downloaded on 5 Dec 1984', docKind: 'petition',
-    patch: { downloaded: true, lastDownloaded: '5 Dec 1984' },
-    en: 'Nothing left to do. Last download 5 Dec 1984', place: 'done', stage: 'check', count: 0 },
-  { name: 'old application draft, downloaded, date not known', docKind: 'application',
-    patch: { downloaded: true, lastDownloaded: null },
-    en: 'Nothing left to do.', place: 'done', stage: 'check', count: 0 },
+  { name: 'first visit, no order or facts', patch: { orderAndFactsGiven: false, petitioners: 0, respondents: 0,
+      sections: { total: 3, drafted: 0, nextName: 'Facts' } },
+    line: () => 'Start with the order, notice or papers your case is about.',
+    button: () => 'Start your first draft', place: 'order', stage: 'brief', count: 1 },
+  { name: 'order and facts, no party', patch: { petitioners: 0, respondents: 0 },
+    line: () => 'Add both sides first, so that their names are hidden before anything is sent.',
+    button: () => 'Add parties', place: 'parties', stage: 'brief', count: 2 },
+  { name: 'one side only', patch: { petitioners: 1, respondents: 0 },
+    line: () => 'Only one side added. The cause title needs both.',
+    button: (paper) => `Add ${paper.second}`, place: 'parties', stage: 'brief', count: 1 },
+  { name: 'before the first send', patch: { sections: { total: 3, drafted: 0, nextName: 'Facts' } },
+    line: () => 'Check exactly what the AI will receive, including any names still visible.',
+    button: () => 'Review before sending', place: 'send', stage: 'draft', count: 1 },
+  { name: 'six facts not confirmed', patch: { factsUnconfirmed: 6 },
+    line: () => '6 facts are not confirmed and will be left out of the draft.',
+    button: () => 'Review the 6 facts', place: 'facts', stage: 'brief', count: 6 },
+  { name: 'one fact not confirmed', patch: { factsUnconfirmed: 1 },
+    line: () => '1 fact is not confirmed and will be left out of the draft.',
+    button: () => 'Review the fact', place: 'facts', stage: 'brief', count: 1 },
+  { name: 'questions open', patch: { stoppingQuestions: 2 },
+    line: (paper) => paper.remedies
+      ? 'You can draft without these. Check delay and other remedies before filing.'
+      : 'You can draft without these. Check them before filing.',
+    button: () => 'Answer now', place: 'questions', stage: 'brief', count: 2 },
+  { name: 'a section drafted, not approved',
+    patch: { sections: { total: 3, drafted: 1, nextName: 'Grounds' }, sectionsAwaiting: ['Facts'] },
+    line: () => 'Read this section, then approve it or ask for changes.',
+    button: () => 'Read and approve', place: 'review', stage: 'draft', focus: 'Facts', count: 1 },
+  { name: 'a judgment added, no passage marked',
+    patch: { sections: { total: 3, drafted: 1, nextName: 'Grounds' }, authoritiesListed: 2, authoritiesMarked: 0 },
+    line: () => 'Only passages you mark are used. Select the words, then press Mark passage.',
+    button: () => 'Open judgment', place: 'authorities', stage: 'draft', count: 2 },
+  { name: 'a passage marked, Grounds not drafted',
+    patch: { sections: { total: 3, drafted: 1, nextName: 'Grounds' }, authoritiesListed: 1, authoritiesMarked: 1 },
+    line: () => 'Marked. It is used only when you next draft or revise a section.',
+    button: () => 'Draft Grounds', place: 'section', stage: 'draft', focus: 'Grounds', count: 1 },
+  { name: 'a passage marked after the Grounds was drafted',
+    patch: { authoritiesListed: 1, authoritiesMarked: 1,
+      markedUnused: { title: 'Sample Judgment', authorityId: 'a1' } },
+    line: () => 'Marked. It is used only when you next draft or revise a section.',
+    button: () => 'Revise Grounds', place: 'revise_grounds', stage: 'draft', focus: 'Grounds', count: 1 },
+  { name: 'a passage marked, a paper without Grounds',
+    patch: { sections: { total: 3, drafted: 1, nextName: 'Prayer' }, authoritiesListed: 1, authoritiesMarked: 1 },
+    line: () => 'Marked. It is used only when you next draft or revise a section.',
+    button: () => 'Go to Draft', place: 'section', stage: 'draft', focus: 'Prayer', count: 2 },
+  { name: 'a sworn paragraph without a basis', patch: { basisParagraphs: ['6', '8'] },
+    line: () => 'Choose how the deponent knows each paragraph: own knowledge, records or legal advice.',
+    button: () => 'Choose the basis', place: 'basis', stage: 'draft', count: 2 },
+  { name: 'check and download, two sections not approved',
+    patch: { sectionsAwaiting: ['Facts', 'Grounds'] },
+    line: () => '2 sections are not approved. Read them before you download.',
+    button: () => 'Go to section', place: 'review', stage: 'check', count: 2 },
+  { name: 'check and download, one section not approved',
+    patch: { sectionsAwaiting: ['Facts'] },
+    line: () => '1 section is not approved. Read it before you download.',
+    button: () => 'Go to section', place: 'review', stage: 'check', count: 1 },
+  { name: 'after the download, Word check off', patch: { downloaded: true, lastDownloaded: '5 Dec 1984' },
+    line: () => 'In Word, press Ctrl+A, then F9 to update page numbers. Then read it through.',
+    button: () => null, place: 'done', stage: 'check', count: 0 },
+  { name: 'after the download, Word check on',
+    patch: { downloaded: true, lastDownloaded: '5 Dec 1984', wordCheckOn: true },
+    line: () => 'In Word, press Ctrl+A, then F9 to update page numbers. Then read it through.',
+    button: () => 'Check my final Word file', place: 'word_check', stage: 'check', count: 0 },
 ]
 
-describe('nextStep', () => {
-  it('holds a table of exactly 20 states', () => {
-    expect(rows).toHaveLength(20)
-  })
-
+describe('nextStep: the whole order in one table', () => {
   it.each(rows.map((row) => [row.name, row] as const))('%s', (_name, row) => {
-    const step = nextStep({ ...base(row.docKind), ...row.patch })
-    expect(translate('en', step.key, step.params)).toBe(row.en)
-    expect(step.place).toBe(row.place)
-    expect(step.stage).toBe(row.stage)
-    expect(step.count).toBe(row.count)
-    // Hindi: the same key fills in Devanagari, never the English words and never the key itself.
-    const hi = translate('hi', step.key, step.params)
-    expect(hi).not.toBe('')
-    expect(hi).not.toBe(step.key)
-    expect(hi).not.toBe(row.en)
-    expect(hi).toMatch(/[\u0900-\u097F]/)
+    for (const paper of papers) {
+      const step = nextStep({ ...base(paper), ...row.patch })
+      expect(translate('en', step.key, step.params), `${paper.docKind} line`).toBe(row.line(paper))
+      expect(step.button === null ? null : translate('en', step.button, step.buttonParams ?? {}),
+        `${paper.docKind} button`).toBe(row.button(paper))
+      expect(step.place).toBe(row.place)
+      expect(step.stage).toBe(row.stage)
+      if (row.focus !== undefined) expect(step.focus).toBe(row.focus)
+      expect(step.count).toBe(row.count)
+      // Hindi: the same key fills in Devanagari, never the English words and never the key itself.
+      const hi = translate('hi', step.key, step.params)
+      expect(hi).not.toBe('')
+      expect(hi).not.toBe(step.key)
+      expect(hi).not.toBe(row.line(paper))
+      expect(hi).toMatch(/[\u0900-\u097F]/)
+      if (step.button !== null) {
+        const hiButton = translate('hi', step.button, step.buttonParams ?? {})
+        expect(hiButton).toMatch(/[\u0900-\u097F]/)
+      }
+    }
   })
 
   it('gives the start card the same count, kind and next words for a saved draft', () => {
-    const state = { ...base('petition'), datesUnconfirmed: 3 }
+    const state = { ...base(papers[0] as Paper), factsUnconfirmed: 3 }
     const summary = nextSummary(state)
-    expect(summary).toMatchObject({ docKind: 'petition', count: 3, place: 'dates',
-      key: 'next_step.dates_many', params: { n: 3 } })
+    expect(summary).toMatchObject({ docKind: 'petition', count: 3, place: 'facts',
+      key: 'next_step.facts_many', params: { n: 3 } })
     const saved = savedCardLine('today', '8:31 pm', '')
     expect(translate('en', saved.key, saved.params)).toBe('Saved today, 8:31 pm.')
-    expect(translate('en', summary.key, summary.params)).toBe('Next: check 3 dates')
+    expect(translate('en', summary.key, summary.params))
+      .toBe('3 facts are not confirmed and will be left out of the draft.')
     expect(translate('hi', saved.key, saved.params)).toMatch(/[\u0900-\u097F]/)
   })
 
   it('never claims the download on the start card, and carries the stage and focus its line names', () => {
-    const ready = nextSummary(base('petition'))
+    const ready = nextSummary(base(papers[0] as Paper))
     expect(ready.place).toBe('download')
     expect(ready.key).toBe('next_step.check_before_download')
     expect(ready.stage).toBe('check')
     expect(ready.focus).toBe('download')
     expect(translate('en', ready.key, ready.params)).toBe('Next: check before download')
     expect(translate('hi', ready.key, ready.params)).toMatch(/[\u0900-\u097F]/)
-    const dates = nextSummary({ ...base('petition'), datesUnconfirmed: 2 })
-    expect(dates).toMatchObject({ stage: 'brief', focus: 'dates' })
+    const facts = nextSummary({ ...base(papers[0] as Paper), factsUnconfirmed: 2 })
+    expect(facts).toMatchObject({ stage: 'brief', focus: 'facts' })
   })
 
   it('says yesterday and an earlier date on the start card in both languages', () => {

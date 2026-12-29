@@ -889,6 +889,11 @@ const mostlyFrom = (part: string, whole: string): boolean => {
   return whole.includes(part) || words.filter((word) => held.has(word)).length * 2 >= words.length;
 };
 
+// What a saved draft keeps for the "what to do next" line on the first screen. One fixed function outside the
+// component: a new one on every draw renews the save handler, and the effects that hold it then never stop running.
+const withNextSummary: NonNullable<Parameters<typeof useMatterAutosave>[0]['onSaveMeta']> = (meta, body) =>
+  ({ ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body) });
+
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose,
@@ -1242,8 +1247,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
   }, [patchMeta]);
-  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved,
-    onSaveMeta: (meta, body) => ({ ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body) }) });
+  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved, onSaveMeta: withNextSummary });
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
@@ -2536,11 +2540,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // The one line "what to do next" under the draft's title, on every stage (gf57 points 2, 7).
   // "Draft without judgments" is remembered for this draft, so the line does not ask again.
-  const [draftWithoutJudgments, setDraftWithoutJudgments] = useState(false);
+  const draftWithoutJudgments = false;
   const nextState = buildNextState({
     docType, matter, definition,
     blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
-    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
+    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, uiLang),
     draftWithoutJudgments,
     openQuestions: groupQuestions(matter.questions.filter((question) => question.status === 'open')).length,
   });
@@ -2992,20 +2996,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The next-step line's press: authorities open the Authorities stage; Grounds revises with its marked passage.
   const onNextGo = useCallback((step: NextStep): void => {
     if (step.place === 'authorities') { setStage('authorities'); return; }
-    if (step.place === 'revise_grounds') { reviseGrounds(String(step.params.title ?? '')); return; }
+    if (step.place === 'revise_grounds') { reviseGrounds(nextState.markedUnused?.title ?? ''); return; }
     goNext(step);
-  }, [reviseGrounds, goNext, setStage]);
-  // The quiet second choice of the next-step line: draft without judgments, or open the optional questions.
-  const onNextAlt = useCallback((step: NextStep): void => {
-    if (step.alt === 'questions') {
-      goNext({ ...step, alt: undefined, place: 'questions', stage: 'brief', focus: 'questions' });
-      return;
-    }
-    setDraftWithoutJudgments(true);
-    const name = nextState.sections.nextName;
-    if (name === null) return;
-    goNext({ ...step, alt: undefined, place: 'section', focus: name, key: 'next_step.section', params: { name } });
-  }, [goNext, nextState.sections.nextName]);
+  }, [reviseGrounds, goNext, nextState.markedUnused, setStage]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
@@ -3841,7 +3834,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('doctype.unconfirmed')}
           </span>
         )}>
-        <NextLine state={nextState} t={t} onGo={onNextGo} onAlt={onNextAlt} />
+        <NextLine state={nextState} t={t} onGo={onNextGo} />
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />

@@ -128,9 +128,9 @@ describe('ContinueCard saved line', () => {
   it('shows the saved time joined to the stored next step, and no party name', () => {
     render(<ContinueCard
       last={{ ...LAST, updatedAt: '2026-12-12T15:01:00.000Z',
-        nextSummary: { docKind: 'petition', count: 3, place: 'dates', stage: 'brief', focus: 'dates', key: 'next_step.dates_many', params: { n: 3 } } }}
+        nextSummary: { docKind: 'petition', count: 3, place: 'facts', stage: 'brief', focus: 'facts', key: 'next_step.facts_many', params: { n: 3 } } }}
       today="2026-12-12" onContinue={vi.fn()} onNew={vi.fn()} />);
-    const line = screen.getByText(/Saved today, .*Next: check 3 dates/);
+    const line = screen.getByText(/Saved today, .*3 facts are not confirmed and will be left out of the draft\./);
     expect(line).toBeVisible();
     expect(line.textContent).not.toMatch(/Invented bail plea/);
   });
