@@ -287,8 +287,8 @@ describe('older variants the code knows', () => {
       'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.');
 
     const notice = gateOf(byId('old-notice'), 'notice_tpa_106');
-    expect(gateItem(notice, 'filed_under_missing')).toMatchObject({ status: 'block', detail: ['Filed under'] });
-    expect(notice.canExport).toBe(false);
+    expect(gateItem(notice, 'filed_under_missing')).toMatchObject({ status: 'pass', detail: [] });
+    expect(notice.blockedBy).not.toContain('filed_under_missing');
 
     const appealTicked = gateOf(byId('old-appeal-ticked'), 'first_appeal');
     expect(gateItem(appealTicked, 'filed_under_missing')).toMatchObject({ status: 'block', detail: ['Filed under'] });
@@ -382,12 +382,13 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(doc.warnings.some((warning) => warning.code === 'verification_empty')).toBe(false);
   });
 
-  it('notice: same text, plus the empty UNDER line and the printed notice date line', () => {
+  it('notice: same text, plus the prefilled UNDER line and the printed notice date line', () => {
     const doc = buildOld(byId('old-notice'), 'notice_tpa_106');
     const lines = printedLines(doc);
-    const under = lines.filter((line) => line.endsWith('|UNDER __________'));
+    const provided = '|UNDER Section 106 of the Transfer of Property Act, 1882';
+    const under = lines.filter((line) => line.endsWith(provided));
     expect(under).toHaveLength(1);
-    const withoutUnder = lines.filter((line) => !line.endsWith('|UNDER __________'));
+    const withoutUnder = lines.filter((line) => !line.endsWith(provided));
     // The fixed notice opening blocks print around the drafted sections, outside them, and the counsel line names
     // the side the notice comes from; the sections' own words are unchanged.
     const fixedLines = withoutUnder.filter((line) => line.startsWith('|paragraph|'));
@@ -407,7 +408,8 @@ describe('the document built from an old draft prints what origin/main printed, 
     // It is printed directly below the opening heading, centred.
     const at = lines.indexOf(under[0]!);
     expect(lines[at - 1]).toBe('|heading|LEGAL NOTICE');
-    expect(doc.warnings).toContainEqual({ code: 'placeholder_missing', detail: 'filed_under' });
+    expect(doc.warnings.some((warning) => warning.code === 'placeholder_missing'
+      && warning.detail === 'filed_under')).toBe(false);
   });
 
   it('notice: a cleared sender label falls back to Sender and prints the same text', () => {
