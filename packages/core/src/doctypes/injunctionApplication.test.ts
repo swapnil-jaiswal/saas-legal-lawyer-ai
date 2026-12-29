@@ -659,7 +659,10 @@ describe('the forum and High Court leftovers', () => {
       substitution_application: '392e43346ffb9e614051274ea9199d03730037c54f7a3a7d8eb6e5c814834fea',
       interim_relief_application: '8b58cceceec57db33dc9cfd9b1fa30f6385cf4212c5789b5e39229bd47cfa230',
       notice_tpa_106: '87aa9d533de86690eb74598933ac5ae50b2d17f3e236502ac812c32460c28b98',
-      notice_ni_138: '41724efc4a83f67dba264b84c77b509df876ccef048e08c864521bf66fa7ab27',
+      // Changed in 4d429301 "Cheque dates: counting, unclaimed and refused notices, the amount demanded"
+      // and bdc7d516 "Cheque dates: received date decides, and the 30-day cap holds": the cheque amount
+      // and demand amount questions are added and the demand guidance names 15 days.
+      notice_ni_138: '13ddb0bb5a46b21c224759334d6c86421c18bb5a993ef7772c54f032573df01c',
       replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',

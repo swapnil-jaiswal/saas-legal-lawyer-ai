@@ -135,13 +135,17 @@ describe('applicant and opposite party labels for the five general applications'
         en: 'e88a84e32432e69a99bddc31e1174a1294ad2acb57dc7ed66c2b9a0c5c379cef',
         hi: '92f6e08922892c8264ae904e1d89e729af4c9e4b3e24a13112a1052d78112f5c',
       },
+      // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
+      // the under line now prints the suggested Order I provision instead of a blank.
       other_party_application: {
-        en: '3d095dee66b02b3a295cefa7e72754329739716f62295f83c1b14d4df0effde9',
-        hi: 'e4af73bcc7300b44016745533fa94d5fef642d55750170b7dfacbf504885089e',
+        en: 'af0ca13f7a04e602799c42e0fa1d0c532a88f00eff88bb9482c96dc860a5de85',
+        hi: '4eb23f7ecf8772f1ce6274d290226d8a91029519fa1ec78d8ddac5ec4ff748b4',
       },
+      // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
+      // its empty under line is no longer printed.
       interim_order_application: {
-        en: '74342a2087ff3081bab5b0a17e1abfbf364bc784e9ad1e899e2069fa0205271c',
-        hi: '2ebf80e7562ab1a6cb45f32efa227a99c03ff38b0533ae2ae7d83a81419d97a1',
+        en: 'c81752dface2f4a0c69e5aeffa9626423a14a46a2c189e9149c3353a29d4953d',
+        hi: '65e45e285744bfeb643dbee519c939e00d64e25e600ecf709f06935915451fff',
       },
       injunction_application: {
         en: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',
