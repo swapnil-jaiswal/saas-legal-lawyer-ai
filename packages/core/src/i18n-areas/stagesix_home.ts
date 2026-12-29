@@ -13,6 +13,10 @@ export const design6HWords: UiCatalogue = {
   'stagesix_home.form.create': { en: 'Create and open draft', hi: 'मसौदा बनाकर खोलें' },
   // Court choice for a new writ petition; the default is the Lucknow Bench template.
   'stagesix_home.court.label': { en: 'Court', hi: 'न्यायालय' },
+  'stagesix_home.court.format_hint': {
+    en: 'Court format. The court’s name is typed in Brief. Lucknow Bench is provisional.',
+    hi: 'न्यायालय प्रारूप। न्यायालय का नाम संक्षेप में लिखा जाता है। लखनऊ बेंच अनंतिम है।',
+  },
   'stagesix_home.court.lucknow': { en: 'Lucknow Bench', hi: 'लखनऊ बेंच' },
   'stagesix_home.court.delhi_hc': { en: 'Delhi High Court', hi: 'दिल्ली उच्च न्यायालय' },
   // Lists as a cause list (item 13): when a draft was last edited, in relative words.

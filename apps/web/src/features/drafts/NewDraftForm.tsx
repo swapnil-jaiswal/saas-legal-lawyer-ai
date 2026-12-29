@@ -514,6 +514,9 @@ export const NewDraftForm = ({
       {showCourt ? (
         <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
           <legend style={{ ...labelStyle, padding: 0 }}>{t('stagesix_home.court.label')}</legend>
+          <p className="muted" style={{ flexBasis: '100%', margin: '0 0 4px', fontSize: 'var(--small-text, 13px)' }}>
+            {t('stagesix_home.court.format_hint')}
+          </p>
           {COURT_CHOICES.map((choice) => (
             <div key={choice.id} style={optionRowStyle}>
               <input
