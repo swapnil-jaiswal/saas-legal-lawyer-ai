@@ -1,5 +1,5 @@
 // Piece N-11-web-settings: the document type picker. A labelled select over the definitions it is
-// given, in the order given, and a badge beside it while the chosen type is unconfirmed. The
+// given, in the order given, and one badge beside it while the list holds an unconfirmed type. The
 // component holds no list of its own: the definitions arrive as props, so a type the owner has
 // confirmed and one that is still a placeholder look different without any code change here.
 import { useId } from 'react';
@@ -32,7 +32,7 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
   // A value that is not one of the choices (a type removed from the registry) shows as nothing chosen: the browser
   // would otherwise display the first option while the badge, which follows the value, said nothing.
   const matched = chosen !== undefined;
-  const unconfirmed = chosen !== undefined && !chosen.confirmed;
+  const unconfirmed = choices.some((choice) => !choice.confirmed);
   const groups = GROUPS.map((group) => ({
     ...group,
     choices: choices.filter((choice) => group.families.includes(choice.family)),
@@ -69,7 +69,7 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
           </option>
         ))}
       </select>
-      {/* One line for the chosen type only: the options carry plain names and the groups carry the headings. */}
+      {/* One line for the list: the options carry plain names and the groups carry the headings. */}
       {unconfirmed ? (
         <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
           {t('doctype.unconfirmed')}
