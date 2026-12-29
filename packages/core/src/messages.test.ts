@@ -77,6 +77,12 @@ describe('messageFor', () => {
     }
   })
 
+  it('the unconfirmed layout is a quiet note about the court registry, never a step that stops the download', () => {
+    expect(messageFor('format_unconfirmed')).toBe(
+      "This court's layout has not been confirmed by its registry. Check the margins and headings against a filed paper.")
+    expect(messageIn('hi', 'format_unconfirmed')).not.toBe(messageFor('format_unconfirmed'))
+  })
+
   it('the message depends only on the key: one parameter, same text every time', () => {
     expect(messageFor.length).toBeLessThanOrEqual(1)
     for (const k of ALL) expect(messageFor(k)).toBe(messageFor(k))
