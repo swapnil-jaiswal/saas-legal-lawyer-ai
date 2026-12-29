@@ -488,7 +488,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
     const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine, document: i.document,
-      ...causeTitleContext }, i.newId);
+      hindiLines: i.hindiLines === true, ...causeTitleContext }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };
@@ -751,7 +751,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         }),
       })),
     ];
-    const out = d.part('index', { matter: m, template: t, labels, values: i.values }, i.newId);
+    const out = d.part('index', { matter: m, template: t, labels, values: i.values, hindiLines: i.hindiLines === true },
+      i.newId);
     warnings.push(...out.warnings);
     // The part carries the template's title; its table is an empty shell, so the plan's rows replace it. Printing both
     // would put the title and a header-only table in the file twice.

@@ -17,6 +17,7 @@ import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
 
@@ -159,6 +160,10 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
   const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
+  // The fixed English lines (VERSUS, Place, Date, ...) in the proposed Hindi, only for a Hindi draft whose switch is
+  // on through the one function in hindiFixedLines.ts; off, every line is the template's own English.
+  const fixed = (line: string): string =>
+    hindiFixedLine(line, { language: hindiDraft ? 'hi' : 'en', hindiLines: ctx.hindiLines });
   // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
@@ -283,7 +288,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     const label = (role: SideRole): string => sideLabel(role);
     const last = side(petitioned, label('petitioner'), 0);
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
-      out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
+      out.push(paragraph(fixed(t.causeTitle.versus), t.causeTitle.align));
     }
     const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent'), 0);
     side(which === 'petitioners' ? [] : register.proforma, label('proforma'), lastRespondent);
@@ -305,7 +310,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : [...register.petitioners, ...onTheOtherSide(register)];
       return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
     }
-    const text = fillLine(raw, values, missing);
+    const text = fillLine(fixed(raw), values, missing);
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
@@ -389,7 +394,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const both = namedParties(register.petitioners)
         && namedParties([...onTheOtherSide(register), ...(hasOtherPersonSide ? register.otherPerson : [])]);
       group(register.petitioners, 'petitioner');
-      if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
+      if (both && c.versus.trim() !== '') blocks.push(paragraph(fixed(c.versus), c.align));
       group(register.respondents, 'respondent');
       group(register.proforma, 'proforma');
       if (hasOtherPersonSide) group(register.otherPerson, 'otherPerson');
