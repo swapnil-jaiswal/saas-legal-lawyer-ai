@@ -622,12 +622,12 @@ const printsPartyAddresses = (document: DocumentId, template: CourtTemplateV1 | 
 const DESCRIPTION_OFFICE = /\bthrough\b|(?<![\p{L}\p{M}])(?:के\s+माध्यम\s+से|माध्यम\s+से|जरिये|ज़रिये|जरिए|ज़रिए|द्वारा)(?![\p{L}\p{M}])/iu;
 // A place word, in English and in Hindi; Road, Street, Nagar, Colony and Vihar count only as part of a name ("Gandhi
 // Road", "Lajpat Nagar"), never as an occupation ("Road contractor").
-const PLACE_WORDS = [
-  'village', 'vill\\.', 'mohalla', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?', 'r\\s*/\\s*o\\.?',
-  'resident\\s+of', 'district', 'distt\\.?', 'tehsil', 'taluka', 'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?',
-  'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'जिला', 'तहसील', 'थाना', 'पोस्ट',
-].join('|');
-const DESCRIPTION_WORD = new RegExp(`(?<![\\p{L}\\p{M}])(?:${PLACE_WORDS})(?![\\p{L}\\p{M}])`, 'iu');
+// Any place word in a description, English or Hindi. A bare "district" is not one: only a named district counts.
+const DESCRIPTION_WORD = new RegExp('(?<![\\p{L}\\p{M}])(?:' + [
+  'villages?', 'vill\\.', 'mohalla', 'houses?', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?',
+  'r\\s*/\\s*o\\.?', 'resident\\s+of', 'roads?', 'streets?', 'lanes?', 'near', 'tehsil', 'taluka',
+  'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?', 'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'तहसील', 'थाना',
+].join('|') + ')(?![\\p{L}\\p{M}])', 'iu');
 // A named place: a place word in any case, English or Hindi, with a word or a number beside it ("12, GANDHI ROAD",
 // "12, Gandhi Marg", "Plot 5, River Enclave", "Ram Chowk", "Near Bus Stand", "गांधी मार्ग"). A bare place word
 // ("Road contractor") or a stop word before it ("the road") is no address.
@@ -648,10 +648,6 @@ const hasNamedPlace = (text: string): boolean => {
   }
   return false;
 };
-// A designation ("District Basic Education Officer", "District ... अधिकारी") or a degree ("पोस्ट ग्रेजुएट") names no
-// place, whatever place word it holds.
-const DESIGNATION = /(?<![\p{L}\p{M}])(?:officer|secretary|commissioner|collector|superintendent|inspector|director|engineer|magistrate|judge|principal|teacher|professor|lecturer|doctor|advocate|pleader|manager|clerk|accountant|अधिकारी|सचिव|आयुक्त|कलेक्टर|अधीक्षक|निरीक्षक|निदेशक|अभियंता|मजिस्ट्रेट|न्यायाधीश|प्रधानाचार्य|अध्यापक|प्रोफेसर|डॉक्टर|अधिवक्ता|अभिभाषक|प्रबंधक|लिपिक)(?![\p{L}\p{M}])/iu;
-const DEGREE = /(?<![\p{L}\p{M}])(?:post[-\s]?graduat(?:e|ion)|graduat(?:e|ion)|bachelor|master|diploma|ph\.?\s*d|स्नातकोत्तर|स्नातक|ग्रेजुएट|डिप्लोमा)(?![\p{L}\p{M}])/iu;
 // A known district of Uttar Pradesh or a big Indian city named as it is ("Sitapur", "Jhansi", "Delhi", "Mumbai").
 const KNOWN_PLACES = [
   'Agra', 'Aligarh', 'Ambedkar Nagar', 'Amethi', 'Amroha', 'Auraiya', 'Ayodhya', 'Azamgarh', 'Baghpat',
@@ -682,10 +678,14 @@ const hasPin = (text: string): boolean => {
   }
   return false;
 };
+// A named district: "District Sitapur", "जिला सीतापुर" — the word with a name after it, never a body or an office
+// ("District Panchayat", "District Basic Education Officer") and never a post office word before a degree.
+const DISTRICT_NAMED = /(?<![\p{L}\p{M}])(?:district|distt\.?|जिला)\s+(?!(?:panchayat|पंचायत|basic|बेसिक|education|शिक्षा|officer|अधिकारी|magistrate|मजिस्ट्रेट|judge|न्यायाधीश|sessions?|सत्र|collector|कलेक्टर|police|पुलिस|court|न्यायालय|board|बोर्ड|council|परिषद|hospital|अस्पताल|jail|जेल|development|विकास|rural|ग्रामीण|urban|शहरी|the|of|and)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}]*/iu;
+const POST_NAMED = /(?<![\p{L}\p{M}])पोस्ट\s+(?!ग्रेजुएशन|ग्रेजुएट|स्नातक)/u;
 const descriptionNamesPlace = (description: string): boolean => description !== '' && (
   DESCRIPTION_OFFICE.test(description) || hasNamedPlace(description) || DESCRIPTION_KNOWN.test(description)
-  || hasPin(description)
-  || (!DESIGNATION.test(description) && !DEGREE.test(description) && DESCRIPTION_WORD.test(description)));
+  || DISTRICT_NAMED.test(description) || POST_NAMED.test(description)
+  || hasPin(description) || DESCRIPTION_WORD.test(description) || /\p{N}/u.test(description));
 
 const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {

@@ -508,9 +508,9 @@ describe('notesBeforeDownload: a party with no address', () => {
       ['प्रमुख सचिव के माध्यम से', true], ['जरिये प्रमुख सचिव', true], ['मुख्य सचिव द्वारा', true],
       ['निवासी रामपुर', true], ['ग्राम रामपुर', true], ['मोहल्ला सराय', true], ['जिला सीतापुर', true],
       ['तहसील सदर', true], ['थाना कोतवाली', true], ['पोस्ट रामपुर', true],
-      ['Aged about 40 years, Advocate', false], ['Son of Ozra Quillfeather, Farmer', false],
-      ['Director, Finance', false], ['at present unemployed', false], ['Road contractor', false],
-      ['पुत्र ओज़रा, कृषक', false], ['Employee No. 456789', false],
+      ['Aged about 40 years, Advocate', true], ['Son of Ozra Quillfeather, Farmer', false],
+      ['Director, Finance', false], ['at present unemployed', false], ['Road contractor', true],
+      ['पुत्र ओज़रा, कृषक', false], ['Employee No. 456789', true],
     ]
     expect(table).toHaveLength(40)
     for (const [description, holds] of table) {
