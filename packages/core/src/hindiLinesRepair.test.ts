@@ -5,6 +5,7 @@ import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { emptyMatter } from './matterOps'
 import { buildPart } from './parts'
+import { affidavitVerificationClauseOf } from './sections'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
@@ -56,5 +57,47 @@ describe('point 2: the injunction default provision line in Hindi', () => {
   })
   it('keeps the English line with the switch off', () => {
     expect(injunction(false)).toContain('UNDER Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908')
+  })
+})
+
+describe('point 4: no slash forms in a sworn line and one or more petitioners', () => {
+  const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string) =>
+    ({ id, role, order, name, aliases: [], description: '' })
+  const sec = (sectionId: string, text: string) => ({
+    sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: '2030-01-10T10:00:00.000Z', instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis: 'records' }] }],
+  })
+  const petition = (petitioners: number): MatterBodyV1 => ({
+    ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
+    parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      ...(petitioners > 1 ? [party('p2', 'petitioner', 2, 'Mirel Tandakar')] : []),
+      party('r1', 'respondent', 1, 'Tavish Cordal')],
+    sections: { facts: sec('facts', 'काल्पनिक तथ्य।'), prayer: sec('prayer', 'काल्पनिक प्रार्थना।'),
+      affidavit: sec('affidavit', 'काल्पनिक बयान।'), verification: sec('verification', 'काल्पनिक सत्यापन।') },
+    caseDetails: { court: 'काल्पनिक न्यायालय', place: 'काल्पनिक नगर', date: '2030-01-10', deponent: 'ज़ोरवन क्विलफ़ेदर',
+      earlierPetition: 'none_filed' },
+  } as unknown as MatterBodyV1)
+  it('prints the affidavit opening without a gender slash', () => {
+    const all = lines(build(petition(2), 'petition', true))
+    expect(all.some((line) => /करता\s*\/\s*करती|मानता\s*\/\s*मानती/.test(line))).toBe(false)
+    expect(all.some((line) => line.includes('कथन है कि निम्नलिखित है'))).toBe(true)
+  })
+  it('prints one petitioner in the singular and several in the plural', () => {
+    const one = lines(build(petition(1), 'petition', true))
+    const two = lines(build(petition(2), 'petition', true))
+    expect(one.some((line) => line.includes('याचिकाकर्ता द्वारा'))).toBe(true)
+    expect(one.some((line) => line.includes('याचिकाकर्ताओं द्वारा'))).toBe(false)
+    expect(two.some((line) => line.includes('याचिकाकर्ताओं द्वारा'))).toBe(true)
+  })
+  it('prints a verification clause with no gender slash', () => {
+    const paragraphs = [
+      { id: 'a', text: 'one', factIds: [], basis: 'personal_knowledge' },
+      { id: 'b', text: 'two', factIds: [], basis: 'legal_advice' },
+    ] as never
+    const labelOf = (p: { id: string }) => ({ a: '1', b: '2' }[p.id] ?? null)
+    const hi = affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: true })
+    expect(hi).not.toMatch(/करता\s*\/\s*करती|मानता\s*\/\s*मानती/)
+    expect(hi).toContain('मेरे निजी ज्ञान में सत्य है')
   })
 })

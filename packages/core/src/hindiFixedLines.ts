@@ -6,12 +6,10 @@
 //
 // Every row is one entry: the English line or key, the Hindi proposed for it, and a short note where a second form
 // is common. A new row is one line. In the proposed Hindi:
-//   {g:पहला|दूसरा}  the deponent's gender: male -> first, female -> second, unknown (or no answer) -> "पहला/दूसरा"
 //   {n:एक|अनेक}     the number of petitioners: one -> first, several (or no count) -> second
 //   {{token}}        a template blank, kept so the same blank is filled or left for the advocate as in English
+// A sworn line names no gender and carries no slash form: an oath commissioner strikes a slash form.
 import type { PrintLanguage } from './hindiPrint';
-
-export type DeponentGender = 'male' | 'female' | 'unknown';
 
 export interface HindiFixedLine {
   /** The English the paper prints today: the whole line, or a stable key for a line built in code. */
@@ -56,19 +54,25 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   },
   {
     en: 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:',
-    hi: 'मैं, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, एतद्द्वारा सशपथ बयान {g:करता|करती} हूँ कि निम्नलिखित है:',
-    note: 'unknown gender keeps करता/करती',
+    // translator: check
+    hi: 'मुझ, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है:',
+    note: 'gender-neutral: the deponent\'s sworn statement is that the following, no करता/करती',
   },
   // Verification clause pieces, built by sections.ts, affidavitVerificationClauseOf.
   {
     en: 'I, the deponent above named, do hereby verify that the contents of paragraph',
-    hi: 'मैं, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित {g:करता|करती} हूँ कि',
+    // translator: check
+    hi: 'मेरे द्वारा, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित किया जाता है कि',
   },
   { en: 'verification.paragraphs_one', hi: 'अनुच्छेद {{from}} की विषय-वस्तु', note: 'one paragraph' },
   { en: 'verification.paragraphs_range', hi: 'अनुच्छेद {{from}} से {{to}} की विषय-वस्तु', note: 'several paragraphs, a range' },
-  { en: 'are true to my personal knowledge', hi: 'मेरी व्यक्तिगत जानकारी के अनुसार सत्य है' },
-  { en: 'are true as per records', hi: 'अभिलेखों के अनुसार सत्य है' },
-  { en: 'are based on legal advice, which I believe to be true', hi: 'विधिक परामर्श पर आधारित है, जिसे मैं सत्य {g:मानता|मानती} हूँ' },
+  // translator: check
+  { en: 'are true to my personal knowledge', hi: 'मेरे निजी ज्ञान में सत्य हैं' },
+  // translator: check
+  { en: 'are true as per records', hi: 'अभिलेखों के अनुसार सत्य हैं' },
+  // translator: check
+  { en: 'are based on legal advice, which I believe to be true',
+    hi: 'विधिक परामर्श पर आधारित हैं, जिसकी सत्यता पर मुझे विश्वास है' },
   { en: 'and', hi: 'तथा' },
   { en: 'Court fee paid on the memo of appeal', hi: 'अपील के ज्ञापन पर दिया गया न्यायालय शुल्क' },
   { en: 'Valuation of the appeal', hi: 'अपील का मूल्यांकन' },
@@ -86,18 +90,12 @@ export interface HindiFixedLineOptions {
   language?: PrintLanguage;
   /** True only when the caller's switch (VITE_HINDI_LINES === 'on') is on. */
   hindiLines?: boolean;
-  /** The deponent's own answer on gender; absent or unknown keeps the neutral करता/करती form. */
-  gender?: DeponentGender;
   /** The number of petitioners the sentence speaks of; one uses the singular form. */
   petitioners?: number;
   /** The one paragraph number, or the first and last of a range, the verification speaks of. */
   from?: string;
   to?: string;
 }
-
-const gender = (text: string, g: DeponentGender | undefined): string =>
-  text.replace(/\{g:([^|}]+)\|([^}]+)\}/g, (_all, male: string, female: string) =>
-    g === 'male' ? male : g === 'female' ? female : `${male}/${female}`);
 
 const count = (text: string, n: number | undefined): string =>
   text.replace(/\{n:([^|}]+)\|([^}]+)\}/g, (_all, one: string, many: string) =>
@@ -117,13 +115,13 @@ export const hindiFixedLine = (english: string, options: HindiFixedLineOptions =
     ?? (options.matter?.draftLanguage === 'hi' ? 'hi' : 'en');
   if (language !== 'hi' || options.hindiLines !== true) return english;
   const exact = BY_EN.get(english);
-  if (exact !== undefined) return blanks(gender(count(exact, options.petitioners), options.gender), options);
+  if (exact !== undefined) return blanks(count(exact, options.petitioners), options);
   // A template line that carries a blank after a fixed label: the label is translated and the blank is kept.
   for (const entry of HINDI_FIXED_LINES) {
     if (!english.startsWith(entry.en)) continue;
     const rest = english.slice(entry.en.length);
     if (!/^\s*\{\{/.test(rest)) continue;
-    return `${gender(count(entry.hi, options.petitioners), options.gender)}${rest}`;
+    return `${count(entry.hi, options.petitioners)}${rest}`;
   }
   return english;
 };

@@ -15,7 +15,6 @@ import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 import { paragraphPrints } from './paragraphPrints'
 import { hindiFixedLine } from './hindiFixedLines'
-import type { DeponentGender } from './hindiFixedLines'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -196,7 +195,6 @@ export interface VerificationClausePart {
 export interface VerificationClauseOptions {
   language?: 'en' | 'hi'
   hindiLines?: boolean
-  gender?: DeponentGender
 }
 export const affidavitVerificationClauseOf = (sections: readonly VerificationClausePart[],
   options: VerificationClauseOptions = {}): string | null => {
@@ -225,7 +223,7 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   for (const run of runs) if (!order.includes(run.basis)) order.push(run.basis)
   const hindi = options.language === 'hi' && options.hindiLines === true
   const fixed = (english: string, extra: { from?: string; to?: string } = {}): string =>
-    hindiFixedLine(english, { language: 'hi', hindiLines: true, gender: options.gender ?? 'unknown', ...extra })
+    hindiFixedLine(english, { language: 'hi', hindiLines: true, ...extra })
   const rangeText = (run: Run): string | null => {
     const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null

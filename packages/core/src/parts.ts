@@ -168,6 +168,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
+  const petitionerCount = register.petitioners.filter((p) => p.name.trim() !== '').length;
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
 
@@ -310,7 +311,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : [...register.petitioners, ...onTheOtherSide(register)];
       return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
     }
-    const text = fillLine(fixed(raw), values, missing);
+    const text = fillLine(fixed(raw, { petitioners: petitionerCount }), values, missing);
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
