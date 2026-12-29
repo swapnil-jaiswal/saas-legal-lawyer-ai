@@ -2905,6 +2905,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const conflictNoteRef = useRef<HTMLParagraphElement | null>(null);
   const unreadableNoticeRef = useRef<HTMLParagraphElement | null>(null);
+  // A refused or failed drafting press is explained up here, and its button can be far down the page: bring the
+  // reason into view. 'nearest' leaves the page where it is when the line is already on screen.
+  useEffect(() => {
+    const line = noticeRef.current;
+    if (drafting.error !== null && line !== null && typeof line.scrollIntoView === 'function') {
+      line.scrollIntoView({ block: 'nearest' });
+    }
+  }, [drafting.error, drafting.refused]);
   // "Not saved, see why" puts the focus on the notice that says why: the autosave notice, the conflict-copy line, or
   // the unreadable-body alert. A ref with nothing drawn for it is skipped.
   const focusSaveWhy = useCallback((): void => {
