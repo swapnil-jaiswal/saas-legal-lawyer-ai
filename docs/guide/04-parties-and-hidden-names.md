@@ -8,7 +8,7 @@ The register sits on the "Brief" step "Parties". It carries one line of its own:
 
 Each party has seven fields.
 
-- "Name as it should appear in court": the name as the cause title should print it.
+- "Name as it should appear on the paper": the name as the cause title should print it.
 - "Other spellings of this name": every other way that party is written in the order or the facts, behind "Address and other details" in the party's sheet.
 - "Choose the role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
 - "Description": who the party is, such as the office the person holds. It prints under the party's name in the memo of parties, where the paper has one, and the drafting request carries it. Do not write a private note here.

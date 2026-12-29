@@ -25,7 +25,7 @@ The court line and the suit number print as typed in place of the template court
 
 ## The parties
 
-Open the step "Parties". Press "Add party" and fill in "Name as it should appear in court". Choose the role you would choose for any draft. On the paper the sides print as "Plaintiff" and "Defendant".
+Open the step "Parties". Press "Add party" and fill in "Name as it should appear on the paper". Choose the role you would choose for any draft. On the paper the sides print as "Plaintiff" and "Defendant".
 
 ## The sections
 

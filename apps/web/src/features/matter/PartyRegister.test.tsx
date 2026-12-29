@@ -119,7 +119,7 @@ describe('PartyRegister', () => {
     expect(name).toHaveValue('Zorvan Quillfeather');
     const described = name.getAttribute('aria-describedby');
     expect(described).not.toBeNull();
-    expect(document.getElementById(described!)?.textContent).toBe('Name as it should appear in court');
+    expect(document.getElementById(described!)?.textContent).toBe('Name as it should appear on the paper');
     expect(within(box).getByRole('combobox', { name: 'Choose the role' })).toHaveValue('petitioner');
     expect(within(box).getByRole('button', { name: 'Address and other details' })).toBeInTheDocument();
   });
