@@ -92,6 +92,18 @@ describe('a change of basis on an approved section', () => {
     expect(out.sections.facts?.staleBecause).toBeNull()
   })
 
+  it('keeps an approved section approved when the stored basis changes and the effective basis does not', () => {
+    const stored = draft(base({ oneBasis: 'records' }), 'facts', [para('f1', 'records', ['fact-1'])], 'approved')
+    const cleared = setParagraphBasis(stored, 'facts', 'f1', null)
+    expect(paras(cleared, 'facts')[0]?.basis).toBeNull()
+    expect(basisOf(cleared, paras(cleared, 'facts')[0]!)).toBe('records')
+    expect(cleared.sections.facts?.status).toBe('approved')
+    const inherited = draft(base({ oneBasis: 'records' }), 'facts', [para('f1', null, ['fact-1'])], 'approved')
+    const stated = setParagraphBasis(inherited, 'facts', 'f1', 'records')
+    expect(paras(stated, 'facts')[0]?.basis).toBe('records')
+    expect(stated.sections.facts?.status).toBe('approved')
+  })
+
   it('leaves approved grounds and prayer approved when the draft-wide choice is set', () => {
     const p: Paragraph = { id: 'p1', text: 'Invented words.', factIds: [], basis: null }
     const drafted = draft(draft(base(), 'grounds', [p], 'approved'), 'prayer', [p], 'approved')
