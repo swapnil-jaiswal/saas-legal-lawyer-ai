@@ -305,6 +305,21 @@ export const ExportPanel: FC<ExportPanelProps & {
         </NotesFramingContext.Provider>
       )}
 
+      {/* The layout nobody has confirmed stands in the open above Download, never behind the fold: a Ready verdict
+          and a Download never stand without the warning in sight. */}
+      {unconfirmed.length > 0 ? (
+        <section className="card" style={{ ...pageStyle, marginBottom: 16, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
+          <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
+            {t('export_panel.unconfirmed_heading')}
+          </h2>
+          <ExportLayoutNote
+            unconfirmed={unconfirmed}
+            templateName={templateName}
+            templateRevision={templateRevision}
+          />
+        </section>
+      ) : null}
+
       {/* The one filled button of the screen, with the receipt of the download just made. */}
       <div className="check-foot" style={pageStyle}>
         {severalPapers === true ? (
@@ -387,19 +402,6 @@ export const ExportPanel: FC<ExportPanelProps & {
           <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}
         {checklist}
-
-        {unconfirmed.length > 0 ? (
-          <section className="card" style={{ ...pageStyle, marginBottom: 16, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
-            <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
-              {t('export_panel.unconfirmed_heading')}
-            </h2>
-            <ExportLayoutNote
-              unconfirmed={unconfirmed}
-              templateName={templateName}
-              templateRevision={templateRevision}
-            />
-          </section>
-        ) : null}
 
         <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
           {t('export_panel.index_heading')}
