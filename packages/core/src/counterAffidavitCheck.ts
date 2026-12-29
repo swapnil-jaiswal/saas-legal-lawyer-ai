@@ -57,7 +57,7 @@ const CHECKED: ReadonlyMap<string, CheckedDocument> = new Map([
   }],
 ]);
 
-const KEYWORD = /(?:paragraphs?|paras?\.?|पैराग्रा(?:फ[\u093C]?|\u095E)|पैरा(?:-?वार)?|अनुच्छेद(?:ों)?)(?![a-z])/gi;
+const KEYWORD = /(?:paragraphs?|paras?\.?|पैराग्रा(?:फ[\u093C]?|\u095E)|पैरा(?:-?वार)?|प्रस्तर(?:ों)?|अनुच्छेद(?:ों)?)(?![a-z])/gi;
 const NUMBER_AT = /^(\d{1,9})(?!\d)/;
 const RANGE_SEP = /^\s*(?:to|through|up\s*to|till|से|लगायत|लगाय|–|—|-)\s*/i;
 const LIST_SEP = /^\s*(?:,\s*(?:(?:and|&|और|एवं|तथा|व)\s+)?|;|and|&|और|एवं|तथा|व(?![\u0900-\u097F]))\s*/i;
@@ -71,7 +71,7 @@ const laterNumber = (text: string): RegExpExecArray | null => {
   if (found === null || /^(?:19|20)\d{2}$/.test(found[1] ?? '')) return null;
   return NO_PARAGRAPH_AFTER.test(text.slice(found[0].length)) ? null : found;
 };
-const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक)?\s*/i;
+const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक|संख्या|सं\.)?\s*/i;
 // A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
 const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)(?![a-z])/i;
 const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस|अभ्यावेदन|(?<!इस\s+)प्रतिवेदन)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
