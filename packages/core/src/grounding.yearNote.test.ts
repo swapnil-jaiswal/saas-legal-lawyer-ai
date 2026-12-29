@@ -1,5 +1,5 @@
 // A note in brackets about where the model took a year from is taken out when the answer is read in, so it can never
-// print. A bracket that tells the event stays.
+// print. Only a bracket whose whole text fits the closed pattern goes; a bracket that tells the event stays.
 import { describe, expect, it } from 'vitest'
 import { parseExtractOutput, withoutYearNote } from './grounding'
 
@@ -10,33 +10,39 @@ const read = (event: string): string => {
 
 describe('a bracket about where the year came from is taken out when the answer is read in', () => {
   const go = [
-    'The order was passed (year stated in the material as 2031)',
     'The order was passed (year taken from the order)',
-    'The order was passed (year from the quote)',
-    'The order was passed (year borrowed from the order)',
-    'The order was passed (year inferred from the record)',
-    'The order was passed (year supplied by the notice)',
-    'The order was passed (year given in the paper)',
-    'The order was passed (year mentioned in the case file)',
-    'The order was passed (year according to the order)',
+    'The order was passed (the year stated in the petition)',
     'The order was passed (year as per the order)',
-    'The order was passed (year of the order)',
-    'The order was passed (year read from the document)',
+    'The order was passed (year given in the notice)',
+    'The order was passed (year stated in the letter)',
+    'The order was passed (year stated in the document)',
+    'The order was passed (year recorded in the notice)',
+    'The order was passed (year was stated in the notice)',
+    'The order was passed (year stated on the deed)',
+    'The order was passed (year stated per the record)',
+    'The order was passed (year stated in the affidavit)',
+    'The order was passed (year stated in the memo)',
     'The order was passed (year 2031 stated in the order)',
     'The order was passed (year: 2031, taken from the record)',
     'The order was passed (2031, taken from the order)',
-    'आदेश पारित हुआ (वर्ष २०३१ सामग्री में बताया गया है)',
+    'The order was passed (2031 mentioned in the cheque)',
+    'The order was passed (1900, taken from the order)',
+    'The order was passed (2031 taken from the order dated 3 March 2031)',
+    'The order was passed (2031 stated in the order dated 3 March 2031).',
+    // a source of up to six words that ends in one of the source words
+    'The order was passed (year stated in the impugned order)',
+    'The order was passed (year noted in the said notice)',
+    'The order was passed (year taken from the trial court record)',
+    'The order was passed (year as per the trial court order)',
+    'The order was passed (year 2031 taken from the impugned order)',
+    'The order was passed (2031 as stated in the impugned order)',
+    "The order was passed (year as recorded in the trial court's order)",
+    'The order was passed (year stated in the sale notice).',
     'आदेश पारित हुआ (वर्ष आदेश से लिया गया)',
     'आदेश पारित हुआ (वर्ष आदेश में उल्लिखित)',
-    'आदेश पारित हुआ (आदेश से लिया गया वर्ष)',
-    'The order was passed (year from the letter)',
-    'The order was passed (2031 mentioned in the cheque)',
-    'The order was passed (year recorded in the notice)',
-    'The order was passed (year was stated in the notice)',
-    'The order was passed (1900, taken from the order)',
-    'The order was passed (as 2200 stated in the notice)',
     'आदेश पारित हुआ (वर्ष पत्र में बताया गया है)',
-    'आदेश पारित हुआ (२०३१ चेक में उल्लिखित)',
+    'आदेश पारित हुआ (वर्ष २०३१ नोटिस में दिया गया है)',
+    'आदेश पारित हुआ (सन् २०३१ आदेश में लिखा है)',
   ]
   it.each(go)('takes it out of "%s"', (event) => {
     const out = read(event)
@@ -49,7 +55,7 @@ describe('a bracket about where the year came from is taken out when the answer 
   it('keeps the words before it whole and leaves no double space', () => {
     expect(read('The order was passed (year taken from the order) on 3 March 2031'))
       .toBe('The order was passed on 3 March 2031')
-    expect(read('The order was passed. (year from the quote)')).toBe('The order was passed.')
+    expect(read('The order was passed. (2031 stated in the notice)')).toBe('The order was passed.')
   })
 })
 
@@ -88,7 +94,44 @@ describe('a bracket that belongs to the event stays as written', () => {
     'The order was passed (year 2201 stated in the order).',
     'The order was passed (year 2031 or 2032 stated in the order).',
     'The order was passed (order of 2031).',
-    'The order was passed (year stated in the sale notice).',
+    // what the closed pattern leaves out: the bracket begins elsewhere, a word is not in the pattern, or the source
+    'The witness was examined (the statement was recorded in 2031).',
+    'The appeal was dismissed (the order was given in 2031).',
+    'The tenant was evicted (the 2031 notice was given).',
+    'The payment was made (the cheque was given in 2031).',
+    'The document was produced (the deed was written in 2031).',
+    'The report was filed (the report was written in 2031).',
+    'The witness was examined (the statement was read in 2031).',
+    'The witness deposed (the report was shown in 2031).',
+    'The court held (the order was adopted in 2031).',
+    'The petition was dismissed (the order is of 2031).',
+    'The petition was dismissed (the order was of 2031).',
+    'आदेश पारित हुआ (आदेश २०३१ में दिया गया)।',
+    'रिपोर्ट दाखिल की गई (रिपोर्ट २०३१ में लिखा गया)।',
+    'भुगतान किया गया (चेक २०३१ में दिया गया)।',
+    'The order was passed (year from the order dated 3 March 2031).',
+    'The order was passed (3 year stated in the order).',
+    'The order was passed (2031 dated 3 March stated in the order).',
+    'The order was passed (2031 stated in the order dated 3 Smarch 2031).',
+    'The order was passed (year stated in the report).',
+    'The order was passed (year stated in the statement).',
+    'The order was passed (year stated in the said notice of the court of the district of the state record).',
+    'The order was passed (year stated in the material as 2031)',
+    'The order was passed (year from the quote)',
+    'The order was passed (year borrowed from the order)',
+    'The order was passed (year inferred from the record)',
+    'The order was passed (year supplied by the notice)',
+    'The order was passed (year given in the paper)',
+    'The order was passed (year mentioned in the case file)',
+    'The order was passed (year according to the order)',
+    'The order was passed (year of the order)',
+    'The order was passed (year read from the document)',
+    'The order was passed (year from the letter)',
+    'The order was passed (as 2200 stated in the notice)',
+    'आदेश पारित हुआ (आदेश से लिया गया वर्ष)',
+    'आदेश पारित हुआ (वर्ष २०३१ सामग्री में बताया गया है)',
+    'आदेश पारित हुआ (वर्ष शपथपत्र में स्पष्ट बताया गया है)',
+    'आदेश पारित हुआ (२०३१ चेक में उल्लिखित)',
   ]
   it.each(stay)('keeps "%s"', (event) => {
     expect(read(event)).toBe(event)

@@ -89,70 +89,97 @@ const readRawQuestions = (raw: unknown): { text: string }[] | null => {
   return questions
 }
 
-// A bracket the model writes about where it took a year from — '(year stated in the material as 2031)', '(year taken
-// from the order)', '(वर्ष आदेश से लिया गया)' — is no part of the event. It is taken out when the answer is read in so
-// it can never print, while a bracket that tells the event ('(Annexure 2)', '(in 2031 the post was abolished)',
-// '(year 2031 batch)') stays.
-// A bracket is a year note only when it says nothing but where a year comes from: take out one year (1900 to 2200),
-// the word 'year' ('वर्ष', 'सन्'), a verb of saying or taking, and a source with its joining word ('in the notice',
-// 'from the order', 'आदेश से'), and no word may be left but an article. A bracket that still holds any other word —
-// 'for Rs 5000 given in the notice', 'the 2031 sale mentioned in the order', '2031 batch stated in the order' — tells
-// the event or the amount and stays.
-const YEAR_NOTE_ARTICLES = new Set(['the', 'a', 'an'])
-const YEAR_NOTE_YEARS = new Set(['year', 'वर्ष', 'सन्'])
-const YEAR_NOTE_CONNECTORS = new Set([
-  'in', 'from', 'by', 'of', 'to', 'as', 'per', 'according', 'into', 'through',
-  'से', 'में', 'के', 'का', 'की', 'द्वारा', 'अनुसार',
+// A bracket the model writes about where it took a year from — '(year taken from the order)', '(वर्ष आदेश से लिया गया)'
+// — is no part of the event. It is taken out when the answer is read in so it can never print, and only when its
+// WHOLE text fits one closed pattern: 'the'?, 'year' with or without a year number (or a year number alone), 'is'/
+// 'was'/'as'?, stated/given/mentioned/noted/taken/recorded or 'as per', in/from/on/per, a source of at most six words
+// ending in notice, order, letter, cheque, record, affidavit, petition, document, memo or deed, then 'dated <date>' if
+// there. Hindi: वर्ष or सन् (with or without a number), the source with में or से, then बताया/दिया/लिखा/उल्लिखित/लिया
+// with गया, गई or है. Any other bracket ('(the statement was recorded in 2031)', '(for Rs 5000 given in the notice)')
+// stays as written.
+const YEAR_NOTE_VERBS = new Set(['stated', 'given', 'mentioned', 'noted', 'taken', 'recorded'])
+const YEAR_NOTE_PREPS = new Set(['in', 'from', 'on', 'per'])
+const YEAR_NOTE_SOURCE_ENDS = new Set([
+  'notice', 'order', 'letter', 'cheque', 'record', 'affidavit', 'petition', 'document', 'memo', 'deed',
 ])
-const YEAR_NOTE_VERBS = new Set([
-  'stated', 'taken', 'derived', 'borrowed', 'inferred', 'read', 'sourced', 'drawn', 'given', 'added', 'supplied',
-  'mentioned', 'found', 'shown', 'noted', 'obtained', 'secured', 'recorded', 'written', 'printed', 'cited', 'quoted',
-  'picked', 'adopted', 'assumed', 'entered', 'seen', 'appearing', 'appears', 'occurring', 'occurs',
-  'was', 'were', 'is', 'are', 'be', 'been', 'being', 'has', 'have', 'had',
-  'बताया', 'लिया', 'लिय', 'ली', 'दिया', 'दी', 'उल्लिखित', 'लिखा', 'कहा', 'निकाला', 'प्राप्त', 'उद्धृत', 'दर्ज', 'साभार',
-  'किया', 'बताई',
-  'गया', 'गई', 'गए', 'है', 'हैं', 'हूँ', 'हुआ', 'हुई', 'हुए', 'था', 'थी', 'थे',
+const YEAR_NOTE_HI_SOURCE_ENDS = new Set([
+  'नोटिस', 'आदेश', 'पत्र', 'चेक', 'रिकॉर्ड', 'अभिलेख', 'शपथपत्र', 'याचिका', 'दस्तावेज़', 'दस्तावेज', 'मेमो', 'विलेख',
 ])
-const YEAR_NOTE_SOURCES = new Set([
-  'material', 'order', 'orders', 'quote', 'quotation', 'text', 'record', 'records', 'document', 'documents', 'notice',
-  'paper', 'papers', 'pleading', 'pleadings', 'judgment', 'judgments', 'judgement', 'judgements', 'annexure', 'file',
-  'source', 'reply', 'petition', 'affidavit', 'statement', 'plaint', 'letter', 'letters', 'cheque', 'cheques', 'deed',
-  'deeds', 'agreement', 'agreements', 'bill', 'bills', 'invoice', 'invoices', 'receipt', 'receipts', 'report', 'reports',
-  'application', 'applications', 'complaint', 'complaints', 'email', 'emails',
-  'सामग्री', 'आदेश', 'उद्धरण', 'पाठ', 'रिकॉर्ड', 'दस्तावेज़', 'दस्तावेज', 'नोटिस', 'कागज़', 'कागज', 'अभिलेख', 'याचिका',
-  'शपथपत्र', 'पत्र', 'चेक', 'रिपोर्ट', 'बिल', 'रसीद', 'समझौता',
-])
-const YEAR_NOTE_NUMBER = /(?<![\d./-])\d{4}(?![\d./-])/gu
+const YEAR_NOTE_HI_PREPS = new Set(['में', 'से'])
+const YEAR_NOTE_HI_VERBS = new Set(['बताया', 'दिया', 'लिखा', 'उल्लिखित', 'लिया'])
+const YEAR_NOTE_HI_AUX = new Set(['गया', 'गई', 'है', 'हैं'])
+const YEAR_NOTE_SOURCE_WORDS = 6
+const YEAR_NOTE_DIGITS = '०१२३४५६७८९'
+const YEAR_NOTE_FIGURES = /^[0-9०-९]+$/u
+
+// A Devanagari vowel sign or virama is a mark, not a letter, so a mark stays inside its word.
+const yearNoteTokens = (inner: string): string[] =>
+  plainForReading(inner).toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter((token) => token !== '')
+
+const yearNoteValue = (run: string): number =>
+  Number([...run].map((figure) => { const at = YEAR_NOTE_DIGITS.indexOf(figure); return at < 0 ? figure : String(at) }).join(''))
+
+const yearNoteNumber = (token: string | undefined): boolean => {
+  if (token === undefined || !YEAR_NOTE_FIGURES.test(token) || token.length !== 4) return false
+  const value = yearNoteValue(token)
+  return value >= FIRST_PLAUSIBLE_YEAR && value <= LAST_PLAUSIBLE_YEAR
+}
+
+// A source is one to six words of letters that ends in one of the source words.
+const yearNoteSource = (words: readonly string[], ends: ReadonlySet<string>): boolean =>
+  words.length > 0 && words.length <= YEAR_NOTE_SOURCE_WORDS
+  && words.every((word) => /^[\p{L}\p{M}]+$/u.test(word))
+  && ends.has(words[words.length - 1] ?? '')
+
+// 'dated 3 March 2031' or 'dated March 2031'.
+const yearNoteDated = (words: readonly string[]): boolean => {
+  const monthAt = words.findIndex((word) => (MONTH_NUMBER[word] ?? 0) > 0)
+  if (monthAt < 0) return false
+  const after = words.slice(monthAt + 1)
+  if (after.length !== 1 || !yearNoteNumber(after[0])) return false
+  const before = words.slice(0, monthAt)
+  if (before.length === 0) return true
+  const day = before.length === 1 && YEAR_NOTE_FIGURES.test(before[0] ?? '') ? yearNoteValue(before[0] ?? '') : 0
+  return day >= 1 && day <= 31
+}
+
+// वर्ष or सन्, with or without a number, then the source with में or से, then the verb with गया, गई or है.
+const isHindiYearNote = (tokens: readonly string[]): boolean => {
+  let at = 1
+  if (yearNoteNumber(tokens[at])) at += 1
+  const prepAt = tokens.findIndex((token, index) => index >= at && YEAR_NOTE_HI_PREPS.has(token))
+  if (prepAt < 0 || !yearNoteSource(tokens.slice(at, prepAt), YEAR_NOTE_HI_SOURCE_ENDS)) return false
+  if (!YEAR_NOTE_HI_VERBS.has(tokens[prepAt + 1] ?? '')) return false
+  return tokens.slice(prepAt + 2).every((token) => YEAR_NOTE_HI_AUX.has(token))
+}
 
 const isYearNote = (inner: string): boolean => {
-  const plain = plainForReading(inner)
-  const years: string[] = []
-  const rest = plain.replace(YEAR_NOTE_NUMBER, (run) => {
-    const value = Number(run)
-    if (value < FIRST_PLAUSIBLE_YEAR || value > LAST_PLAUSIBLE_YEAR) return run
-    years.push(run)
-    return ' '
-  })
-  if (years.length > 1) return false
-  let yearWords = 0
-  let verbs = 0
-  let sources = 0
-  // A Devanagari vowel sign or virama is a mark, not a letter, so a mark stays inside its word.
-  const tokens = rest.split(/[^\p{L}\p{N}\p{M}]+/u).filter((token) => token !== '')
-  for (let at = 0; at < tokens.length; at += 1) {
-    const word = (tokens[at] ?? '').toLowerCase()
-    if (YEAR_NOTE_ARTICLES.has(word)) continue
-    if (YEAR_NOTE_YEARS.has(word)) { yearWords += 1; continue }
-    if (YEAR_NOTE_VERBS.has(word)) { verbs += 1; continue }
-    if (YEAR_NOTE_SOURCES.has(word)) { sources += 1; continue }
-    if (YEAR_NOTE_CONNECTORS.has(word)) continue
-    // 'the case file' names one source; 'case' alone anywhere else is a word of the event and keeps the bracket.
-    if (word === 'case' && (tokens[at + 1] ?? '').toLowerCase() === 'file') { at += 1; sources += 1; continue }
-    // 'नोट किया' is the Hindi of 'noted'; 'नोट' alone (a note) is a word of the event.
-    if (word === 'नोट' && (tokens[at + 1] ?? '').toLowerCase() === 'किया') { at += 1; verbs += 1; continue }
+  const tokens = yearNoteTokens(inner)
+  if (tokens[0] === 'वर्ष' || tokens[0] === 'सन्') return isHindiYearNote(tokens)
+  let at = 0
+  if (tokens[at] === 'the') at += 1
+  if (tokens[at] === 'year') {
+    at += 1
+    if (yearNoteNumber(tokens[at])) at += 1
+  } else if (yearNoteNumber(tokens[at])) {
+    at += 1
+  } else {
     return false
   }
-  return years.length + yearWords > 0 && sources > 0 && (verbs > 0 || yearWords > 0)
+  if (tokens[at] === 'as' && tokens[at + 1] === 'per') {
+    at += 2
+  } else {
+    if (tokens[at] === 'is' || tokens[at] === 'was' || tokens[at] === 'as') at += 1
+    if (!YEAR_NOTE_VERBS.has(tokens[at] ?? '')) return false
+    if (!YEAR_NOTE_PREPS.has(tokens[at + 1] ?? '')) return false
+    at += 2
+  }
+  const rest = tokens.slice(at)
+  const datedAt = rest.indexOf('dated')
+  if (datedAt >= 0) {
+    return yearNoteSource(rest.slice(0, datedAt), YEAR_NOTE_SOURCE_ENDS) && yearNoteDated(rest.slice(datedAt + 1))
+  }
+  return yearNoteSource(rest, YEAR_NOTE_SOURCE_ENDS)
 }
 
 /** The text with any note in brackets about where a year came from taken out; any other words are left as they stand. */
