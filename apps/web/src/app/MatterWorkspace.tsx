@@ -36,7 +36,7 @@ import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize 
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
 import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
-import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
@@ -183,6 +183,7 @@ import { undoneFactDelete } from './undoFactDelete';
 import type { FactDelete } from './undoFactDelete';
 import { useAnswerMarks } from './answerMarks';
 import { usePartyMarks } from './partyMarks';
+import { withOldNamesHeld } from '../drafting/partyNames';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -1760,7 +1761,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Save changes on a revision instruction keeps it with this draft, in this account's part of this browser only.
   const keptInstructionStore = useMemo(() => createKeptInstructionStore(accountKey, safeStorage('local')), [accountKey]);
+  // The register as this draft was opened. A reload forgets it; nothing of it is stored.
+  const [openedParties] = useState(() => realParties(matter.parties));
   const drafting = useDrafting({
+    openedParties,
     matterId: draftId,
     matter,
     docType,
@@ -2497,11 +2501,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         if (draft === undefined) return current;
         // Choosing a version redrafts nothing, so an out-of-date section stays out of date with its reason: the
         // reason is what holds the download after a change in the case register.
-        const status = draft.status === 'stale' ? 'stale' : 'drafted';
-        return { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
+        const status: SectionDraft['status'] = draft.status === 'stale' ? 'stale' : 'drafted';
+        const chosen = { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
+        // An earlier version may bring back a name changed since the draft was opened.
+        return withOldNamesHeld(chosen, sectionId, openedParties);
       });
     }, undefined, sectionEdits(sectionId));
-  }, [guard, autosave]);
+  }, [guard, autosave, openedParties]);
 
   // A paragraph of a conflict copy, added to the section as a new revision: one more revision, nothing removed.
   // Asked about first in the same way. The panel is told when the paragraph is taken: at once (true), or later, after

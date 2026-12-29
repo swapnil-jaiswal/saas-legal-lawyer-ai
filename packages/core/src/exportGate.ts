@@ -1,4 +1,5 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
+import { PARTY_NAME_REASON } from './sections';
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
@@ -32,8 +33,7 @@ import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
-/** SectionDraft.staleBecause of a section that still names a party as the register no longer does. */
-export const PARTY_NAME_REASON = 'a party named here was renamed or removed';
+export { PARTY_NAME_REASON };
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',

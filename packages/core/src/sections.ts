@@ -14,6 +14,9 @@ import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 
+/** SectionDraft.staleBecause of a section that still names a party as the register no longer does. */
+export const PARTY_NAME_REASON = 'a party named here was renamed or removed'
+
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
 
