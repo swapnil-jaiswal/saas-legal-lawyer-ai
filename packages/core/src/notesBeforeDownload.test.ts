@@ -560,6 +560,19 @@ describe('notesBeforeDownload: a party with no address', () => {
       expect(noted.includes('p-2'), description).toBe(!holds)
     }
   })
+
+  it('reads a dotless Vill as a village', () => {
+    for (const description of ['Vill Zorvan', 'Vill. Zorvan']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
 })
 
 describe('notesBeforeDownload: leave it, until the text changes', () => {

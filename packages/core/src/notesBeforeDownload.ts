@@ -624,7 +624,7 @@ const DESCRIPTION_OFFICE = /\bthrough\b|(?<![\p{L}\p{M}])(?:के\s+माध�
 // Road", "Lajpat Nagar"), never as an occupation ("Road contractor").
 // Any place word in a description, English or Hindi. A bare "district" is not one: only a named district counts.
 const DESCRIPTION_WORD = new RegExp('(?<![\\p{L}\\p{M}])(?:' + [
-  'villages?', 'vill\\.', 'mohalla', 'houses?', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?',
+  'villages?', 'vill\\.?', 'mohalla', 'houses?', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?',
   'r\\s*/\\s*o\\.?', 'resident\\s+of', 'roads?', 'streets?', 'lanes?', 'near', 'tehsil', 'taluka',
   'chauraha', 'tiraha', 'purwa', 'kheda', 'kasba', 'qasba', 'katra', 'civil\\s+lines', 'cantt\\.?', 'extension',
   'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?', 'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'तहसील', 'थाना',
