@@ -89,6 +89,31 @@ describe('the bar when the microphone is lost mid-recording', () => {
     expect(barNow().errorText).toBe(MIC_LOST)
   })
 
+  it('shows no microphone line after dictation is switched off and back on', async () => {
+    speech.autoText = ''
+    const view = render(harnessTree({ children: <Box /> }))
+    focusBox('box-Facts')
+    await startFromHeader()
+    await micLost()
+    expect(barNow().phase).toBe('error')
+    expect(barNow().errorKey).toBe('dictation.error.mic_lost')
+
+    view.rerender(harnessTree({ status: { enabled: false, secondsLeftToday: 300 }, children: <Box /> }))
+    await act(async () => {
+      await flush()
+    })
+    expect(barNow().phase).toBe('idle')
+
+    view.rerender(harnessTree({ children: <Box /> }))
+    await act(async () => {
+      await flush()
+    })
+    expect(barNow().phase).toBe('idle')
+    expect(barNow().errorKey).toBeNull()
+    expect(barNow().errorText).toBeNull()
+    expect(screen.queryByText(MIC_LOST)).toBeNull()
+  })
+
   it('has the line in English and Hindi under dictation.error.mic_lost', () => {
     expect(translate('en', 'dictation.error.mic_lost')).toBe(MIC_LOST)
     const hindi = translate('hi', 'dictation.error.mic_lost')

@@ -945,6 +945,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     pendingTailRef.current = null;
     closingTailRef.current = false;
     generationRef.current += 1;
+    // A lost microphone is told once for the recording it happened to: switching dictation off clears it, so
+    // switching it back on starts quiet.
+    micLostRef.current = false;
+    if (aliveRef.current) setMicLost(false);
     const recorder = recorderRef.current;
     recorderRef.current = null;
     if (recorder !== null) void recorder.stop().catch(() => undefined);
