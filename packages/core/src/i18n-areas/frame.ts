@@ -144,6 +144,22 @@ export const frameWords: UiCatalogue = {
     // translator: check
     hi: 'मसौदा सहेजा नहीं जा सका, इसलिए पृष्ठ फिर से लोड नहीं किया गया।',
   },
+  // Reload pressed while the new draft form holds typed words: they are saved nowhere, so Reload asks first.
+  'frame.new_version.typed_heading': {
+    en: 'Words typed in the new draft',
+    // translator: check
+    hi: 'नए मसौदे में लिखे शब्द',
+  },
+  'frame.new_version.typed': {
+    en: 'A new draft has words typed in it. Reloading loses them.',
+    // translator: check
+    hi: 'एक नए मसौदे में शब्द लिखे हैं। फिर से लोड करने पर वे खो जाएँगे।',
+  },
+  'frame.new_version.reload_anyway': {
+    en: 'Reload anyway',
+    // translator: check
+    hi: 'फिर भी फिर से लोड करें',
+  },
   // A change to a draft that was open in this tab could not be saved after the draft closed (the save and its
   // bounded retries all failed). {title} is the draft's own title, quoted.
   'frame.last_change_lost': {

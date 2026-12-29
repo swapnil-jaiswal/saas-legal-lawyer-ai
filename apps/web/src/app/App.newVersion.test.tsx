@@ -12,6 +12,8 @@ const OLD = '/assets/main-old123.js';
 const NEW = '/assets/main-new456.js';
 const READY = 'A new version of Arzi is ready.';
 const UNSAVED = 'The draft could not be saved, so the page was not reloaded.';
+const DOC_READING = 'The document is still being read. If you leave this draft, the answer is lost.';
+const TYPED_TITLE = 'A new draft has words typed in it. Reloading loses them.';
 const TITLE = 'Invented bail plea';
 
 const spy = vi.hoisted(() => ({
@@ -39,10 +41,11 @@ vi.mock('./MatterWorkspace', async () => {
     MatterWorkspace: (p: P) => {
       const [typed, setTyped] = React.useState(false);
       const [due, setDue] = React.useState(false);
+      const [reading, setReading] = React.useState(false);
       const [dictating, setDictating] = React.useState(false);
       const dictatingRef = React.useRef(false);
       dictatingRef.current = dictating;
-      const { edits, choice } = unsaved.useUnsavedGuard(p.unsavedGuardRef as never, due, false);
+      const { edits, choice } = unsaved.useUnsavedGuard(p.unsavedGuardRef as never, due, false, reading);
       const registerFlush = p.registerFlush;
       React.useLayoutEffect(() => {
         if (registerFlush === undefined) return undefined;
@@ -69,6 +72,7 @@ vi.mock('./MatterWorkspace', async () => {
         React.createElement('div', null, `Workspace ${p.draftId}`),
         React.createElement('button', { type: 'button', onClick: () => setTyped((v) => !v) }, 'Typed words'),
         React.createElement('button', { type: 'button', onClick: () => setDue((v) => !v) }, 'Answer on its way'),
+        React.createElement('button', { type: 'button', onClick: () => setReading((v) => !v) }, 'Reading on its way'),
         React.createElement('button', { type: 'button', onClick: () => setDictating((v) => !v) }, 'Dictation waiting'),
         React.createElement(unsaved.UnsavedEditsContext.Provider, { value: edits },
           React.createElement(Editor, { typed }), choice));
@@ -87,8 +91,8 @@ const addMainScript = (): HTMLScriptElement => {
   return el;
 };
 
-const renderApp = () => {
-  const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+const renderApp = (empty = false) => {
+  const fake = fakeStore(empty ? [] : [record({ id: 'd1', title: TITLE }, {})]);
   render(
     <App
       auth={fakeAuth(sessionA).auth}
@@ -223,6 +227,64 @@ describe('the new-version line', () => {
     expect(line()).not.toBeNull();
   }, 30_000);
 
+  it('stays away while a document reading is on its way, and appears once it ends', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await pass(60_000);
+    expect(line()).toBeNull();
+    await pass(10_000);
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+  }, 30_000);
+
+  it('Reload asks before dropping a document reading whose answer is on its way', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    await pass(60_000);
+    await pass(5_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Reading on its way' }));
+    const reload = fakeLocation();
+    spy.flush = vi.fn(async () => true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(screen.getByText(DOC_READING)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave and lose the answer' }));
+    await pass(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(spy.order).toEqual(['save', 'reload']);
+  }, 30_000);
+
+  it('stays away while the new draft form holds typed words, and Reload asks before losing them', async () => {
+    spy.served = NEW;
+    renderApp(true);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+    const title = await screen.findByRole('textbox', { name: 'Case title' });
+    fireEvent.change(title, { target: { value: 'Invented typed title' } });
+    await pass(60_000);
+    await pass(10_000);
+    expect(line()).toBeNull();
+    fireEvent.change(title, { target: { value: '' } });
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    // Typed again: the line stays (it never blinks while typing) and the press is what is guarded.
+    fireEvent.change(title, { target: { value: 'Invented typed title' } });
+    const reload = fakeLocation();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText(TYPED_TITLE)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload anyway' }));
+    await pass(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
   it('Reload saves the open draft first, then reloads once', async () => {
     spy.served = NEW;
     renderApp();
@@ -251,6 +313,10 @@ describe('the new-version line', () => {
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByText(UNSAVED)).toBeTruthy();
     expect(line()).not.toBeNull();
+    // The status holds only its words: the error stands beside it, not inside it.
+    const status = screen.getByText(READY);
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.contains(screen.getByText(UNSAVED))).toBe(false);
   }, 30_000);
 
   it('Later hides the line until the next page load', async () => {
@@ -282,7 +348,11 @@ describe('the new-version line', () => {
     renderApp();
     await pass(60_000);
     await pass(5_000);
-    const banner = screen.getByText(READY).closest('[role="status"]') as HTMLElement;
+    const status = screen.getByText(READY);
+    // role="status" holds only the words: the buttons stand beside it, in the same banner.
+    expect(status.getAttribute('role')).toBe('status');
+    expect(within(status).queryByRole('button')).toBeNull();
+    const banner = status.closest('.app-banner') as HTMLElement;
     expect(banner.className).toBe('app-banner app-banner--info');
     expect(within(banner).getByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(within(banner).getByRole('button', { name: 'Later' })).toBeTruthy();

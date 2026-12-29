@@ -112,6 +112,46 @@ describe('useNewVersion', () => {
     expect(indexCalls).toBe(looks);
   });
 
+  it('switching tabs between the two looks keeps the one-minute second look', async () => {
+    served = NEW;
+    const { result } = renderHook(() => useNewVersion());
+    await flush();
+    expect(indexCalls).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    await act(async () => { setVisible('hidden'); setVisible('visible'); await vi.advanceTimersByTimeAsync(0); });
+    expect(indexCalls).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
+    expect(indexCalls).toBe(2);
+    expect(result.current).toBe(true);
+  });
+
+  it('a look whose body stalls ends after ten seconds and later looks go on', async () => {
+    let stalled = true;
+    const fake = vi.mocked(fetch);
+    fake.mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'HEAD') {
+        return new Response(null, { status: 200, headers: { 'content-type': 'text/javascript' } });
+      }
+      indexCalls += 1;
+      if (stalled) {
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'text/html' }),
+          text: () => new Promise<string>(() => undefined),
+        } as unknown as Response;
+      }
+      return new Response(page(served), { status: 200, headers: { 'content-type': 'text/html' } });
+    });
+    renderHook(() => useNewVersion());
+    await flush();
+    expect(indexCalls).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    stalled = false;
+    await act(async () => { setVisible('hidden'); setVisible('visible'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(NEW_VERSION_MIN_GAP_MS); });
+    expect(indexCalls).toBe(2);
+  });
+
   it('is off without a main script on the page', async () => {
     document.head.querySelectorAll('script').forEach((el) => el.remove());
     renderHook(() => useNewVersion());

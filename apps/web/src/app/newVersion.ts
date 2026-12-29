@@ -51,13 +51,23 @@ export interface NewVersionWatch {
   look(): Promise<LookResult>;
 }
 
-const limited = async (fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> => {
+// One whole look within the ten seconds: the index, its body and the script's HEAD. A body that stalls is given up
+// with the rest and the look answers 'same' silently, so a stalled look never holds a later one back.
+const withinLimit = async <T>(work: (signal: AbortSignal) => Promise<T>, fallback: T): Promise<T> => {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIME_LIMIT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<T>((resolve) => {
+    timer = setTimeout(() => {
+      ctl.abort();
+      resolve(fallback);
+    }, TIME_LIMIT_MS);
+  });
   try {
-    return await fetchImpl(url, { ...init, signal: ctl.signal });
+    return await Promise.race([work(ctl.signal), limit]);
+  } catch {
+    return fallback;
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 };
 
@@ -70,16 +80,19 @@ export function createNewVersionWatch(deps: NewVersionDeps): NewVersionWatch {
     if (!deps.isVisible() || !deps.isOnline()) return 'same';
     const own = ownScript(deps.doc);
     if (own === null) return 'same';
-    try {
-      const index = await limited(deps.fetchImpl, '/', { cache: 'no-store', credentials: 'omit' });
+    return withinLimit<LookResult>(async (signal): Promise<LookResult> => {
+      const index = await deps.fetchImpl('/', { cache: 'no-store', credentials: 'omit', signal });
+      if (signal.aborted) return 'same';
       if (!index.ok) return 'same';
       if (!(index.headers.get('content-type') ?? '').toLowerCase().includes('text/html')) return 'same';
       const next = scriptIn(await index.text());
+      if (signal.aborted) return 'same';
       if (next === null || next === own) {
         pending = null;
         return 'same';
       }
-      const script = await limited(deps.fetchImpl, next, { method: 'HEAD', cache: 'no-store', credentials: 'omit' });
+      const script = await deps.fetchImpl(next, { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal });
+      if (signal.aborted) return 'same';
       const type = (script.headers.get('content-type') ?? '').trim();
       if (!script.ok || !JS_TYPE.test(type)) return 'same';
       const at = deps.now();
@@ -90,9 +103,7 @@ export function createNewVersionWatch(deps: NewVersionDeps): NewVersionWatch {
       }
       if (pending === null || pending.script !== next) pending = { script: next, at };
       return 'seen';
-    } catch {
-      return 'same';
-    }
+    }, 'same');
   };
   return { look };
 }
