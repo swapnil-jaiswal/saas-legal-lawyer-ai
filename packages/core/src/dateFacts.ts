@@ -116,16 +116,19 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
   }
   // The exact cheque amount the advocate typed is a fact the notice body may state, beside the answers line.
   if (definition.id === 'notice_ni_138' && typeof matter.docAnswers?.cheque_amount === 'string') {
+    const id = 'answer:cheque_amount'
     const amount = matter.docAnswers.cheque_amount.trim()
-    if (amount !== '') {
-      const id = 'answer:cheque_amount'
+    const sameId = matter.facts.filter((fact) => fact.id === id)
+    if (amount === '') {
+      // A cleared answer retracts the stored row, as a cleared date field does.
+      for (const fact of sameId) removed.add(fact)
+    } else {
       const label = translate(hindi ? 'hi' : 'en', 'doctype.question.cheque_amount')
       const text = hindi ? `${label}: ${amount}।` : `${label}: ${amount}.`
-      const same = matter.facts.find((fact) => fact.id === id && fact.status === 'confirmed')
-      if (same === undefined) {
-        added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
-      } else if (same.text !== text) {
-        removed.add(same)
+      const matching = sameId.filter((fact) => fact.status === 'confirmed' && fact.text === text)
+      for (const fact of sameId) if (!matching.includes(fact)) removed.add(fact)
+      for (const fact of matching.slice(1)) removed.add(fact)
+      if (matching.length === 0) {
         added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
       }
     }

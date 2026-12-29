@@ -34,4 +34,21 @@ describe('the cheque dates and amount as facts for the drafting request', () => 
     const out = texts(matter({ docAnswers: { cheque_amount: 'Rs 2,50,000 (Rupees two lakh fifty thousand only)' } }))
     expect(out.some((t) => t.includes('Rs 2,50,000 (Rupees two lakh fifty thousand only)'))).toBe(true)
   })
+
+  it('retracts the cheque amount fact when the answer is cleared and replaces a proposed row', () => {
+    const cleared = matter({
+      facts: [{ id: 'answer:cheque_amount', text: 'The amount of the cheque: 1,25,000.', source: 'advocate',
+        status: 'confirmed', quote: null, createdAt: '' }],
+      docAnswers: { cheque_amount: '' },
+    });
+    expect(withDateFacts(cleared, notice()).facts.some((f) => f.id === 'answer:cheque_amount')).toBe(false);
+    const proposed = matter({
+      facts: [{ id: 'answer:cheque_amount', text: 'The amount of the cheque: 1,25,000.', source: 'model',
+        status: 'proposed', quote: null, createdAt: '' }],
+      docAnswers: { cheque_amount: '2,00,000' },
+    });
+    const rows = withDateFacts(proposed, notice()).facts.filter((f) => f.id === 'answer:cheque_amount');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe('confirmed');
+  });
 })
