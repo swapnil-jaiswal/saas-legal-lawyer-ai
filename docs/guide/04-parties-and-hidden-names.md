@@ -1,10 +1,10 @@
 # The parties and the hidden names
 
-This page is about the register of parties and about what the app hides before any text leaves your browser.
+This page is about the register of parties and about what the app hides before your text is sent to the AI model.
 
 ## The register
 
-The register sits on the "Brief" step "Parties". It carries one line of its own: "Every name and alias here is always masked in anything sent out.".
+The register sits on the "Brief" step "Parties". It carries one line of its own: "Party names and aliases in the register are masked before your text is sent to the AI model.".
 
 Each party has seven fields.
 
@@ -18,7 +18,7 @@ Press "Add party" for the next one. "Move up" and "Move down" set the order of t
 
 ## What is hidden
 
-Every name and every alias in the register is replaced by a token before the text leaves your browser. The tokens are put back when the words come home.
+Every name and every alias in the register is replaced by a token before the text is sent to the AI model. The tokens are put back when the words come home.
 
 A name is hidden in the form it has in the register, wherever it stands in the text. Another form, such as the surname alone, the surname first or a nickname, is hidden only when you add it under "Other spellings of this name". Read the masked text before you send it: that is the check that counts.
 

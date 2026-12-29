@@ -145,7 +145,7 @@ export const PAGES: readonly PageSpec[] = [
     subject: 'the parties and the hidden names',
     mustSay: ['Other spellings of this name', 'tokens', 'phone'],
     mustQuote: [
-      'Every name and alias here is always masked in anything sent out.',
+      'Party names and aliases in the register are masked before your text is sent to the AI model.',
       'Masked text',
       'Names not masked',
       'Possible names, please check',

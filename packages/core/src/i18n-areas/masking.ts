@@ -8,8 +8,9 @@ export const maskingWords: UiCatalogue = {
   // The screen.
   'masking.heading': { en: 'Masked text', hi: 'छिपाया गया पाठ' },
   'masking.intro': {
-    en: 'This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.',
-    hi: 'यह ठीक वही पाठ है जो ब्राउज़र से बाहर जाता है। नामों की जगह संकेत रखे जाते हैं और लौटते समय नाम फिर लगा दिए जाते हैं।',
+    en: 'This is the exact text that leaves the browser. Party names from the register are replaced by tokens and restored on the way back.',
+    // translator: check
+    hi: 'यह ठीक वही पाठ है जो ब्राउज़र से बाहर जाता है। रजिस्टर में लिखे पक्षकारों के नामों की जगह संकेत रखे जाते हैं और लौटते समय नाम फिर लगा दिए जाते हैं।',
   },
   'masking.confirm': { en: 'Confirm and send', hi: 'पुष्टि करें और भेजें' },
   'masking.refresh': { en: 'Refresh preview', hi: 'पूर्वावलोकन ताज़ा करें' },
