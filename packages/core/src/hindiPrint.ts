@@ -148,6 +148,19 @@ export const sameEnglishLabel = (a: string, b: string): boolean => {
   return false;
 };
 
+// An English side label with the Hindi word given, keeping the leading ellipsis and the bracketed plural of the
+// court format, with '(s)' or '(ies)' written as '(गण)' so the label of a side still follows the number of parties.
+const labelWithWord = (englishLabel: string, wordHindi: string): string | null => {
+  const label = englishLabel.trim();
+  if (label === '') return null;
+  const plural = /^(.*?)(\s*\([^)]*\))\s*$/.exec(label);
+  const stem = (plural === null ? label : (plural[1] ?? '')).trim();
+  const lead = /^[\s.\u2026]*/.exec(stem)?.[0] ?? '';
+  const bracket = plural === null ? ''
+    : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
+  return `${lead}${wordHindi}${bracket}`;
+};
+
 /**
  * The Hindi form of one English party label, or null when the catalogue holds no exact word for it. The leading
  * ellipsis and the bracketed plural of the court format are kept, with '(s)' or '(ies)' written as '(गण)' so the
@@ -166,9 +179,20 @@ export const hindiPartyLabel = (englishLabel: string, hindiLines = false): strin
   // The fixed-line table is the proposed wording for a Hindi paper and comes before the catalogue's screen word.
   const wordHindi = fromTable !== word ? fromTable : hindiWordForEnglish(word);
   if (wordHindi === null) return null;
-  const bracket = plural === null ? ''
-    : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
-  return `${lead}${wordHindi}${bracket}`;
+  return labelWithWord(englishLabel, wordHindi);
+};
+
+// The Hindi word of the side a paper answers to; the proforma side is named after it with प्रपत्र before it.
+const wordOfHindiLabel = (hindiLabel: string): string =>
+  hindiLabel.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+
+/**
+ * The Hindi form of a proforma side label: प्रपत्र before the word the same paper prints for its respondent side
+ * (प्रपत्र प्रत्यर्थी in petitions and appeals, प्रपत्र विपक्षी in criminal papers), or null when that word is empty.
+ */
+export const hindiProformaLabel = (englishLabel: string, respondentHindiLabel: string): string | null => {
+  const word = wordOfHindiLabel(respondentHindiLabel);
+  return word === '' ? null : labelWithWord(englishLabel, `प्रपत्र ${word}`);
 };
 
 /**

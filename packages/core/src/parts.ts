@@ -16,7 +16,7 @@ import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
-import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
+import { hindiHeading, hindiPartyLabel, hindiProformaLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
 import { hindiFixedLine } from './hindiFixedLines';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -276,6 +276,13 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return `\u2026${word}`
     }
     if (sidesHindi) {
+      // A type that does not name its proforma side (the criminal application) still prints the proforma word the
+      // respondent side gives it: प्रपत्र विपक्षी after विपक्षी. With the switch on the proforma word always follows
+      // the word the paper prints for its respondent side, so a petition says प्रपत्र प्रत्यर्थी.
+      if (role === 'proforma' && ctx.hindiLines === true) {
+        const proforma = hindiProformaLabel(englishSide(role), sideLabel('respondent'));
+        if (proforma !== null) return proforma;
+      }
       const held = hindiSides.get(role);
       if (held !== undefined) return held as string;
       return hindiPartyLabel(englishSide(role), ctx.hindiLines === true) ?? englishSide(role);
