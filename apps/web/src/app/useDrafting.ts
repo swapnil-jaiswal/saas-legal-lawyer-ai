@@ -586,6 +586,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   latest.current = matter;
 
   const stopped = useCallback((): boolean => signal?.aborted === true, [signal]);
+  // A line that says to wait for a call is no longer true once that call has ended.
+  const dropWaitLine = useCallback((): void => {
+    setError((held) => (held === t(WAIT_FOR_SECTION) || held === t(WAIT_FOR_EXTRACTION) ? null : held));
+  }, [t]);
 
   // The `sent` flag is set when call() is entered: only a call that reached the client can have counted. A throw
   // before that point (masking, building, a missing id) leaves the old plain error and no counted notice.
@@ -857,6 +861,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       setBusy(null);
       running.current = false;
+      dropWaitLine();
       return;
     }
     if (givenUp) return;
@@ -864,6 +869,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     refreshMe?.();
     running.current = false;
     setBusy(null);
+    dropWaitLine();
     // Closed or another account: the answer is dropped, never written under a body it does not belong to.
     if (stopped()) return;
     if (result.ok) {
@@ -959,7 +965,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
-    applyGuardedMatter, abortRequest]);
+    applyGuardedMatter, abortRequest, dropWaitLine]);
   confirmSendRef.current = confirmSend;
 
   const extract = useCallback(async (): Promise<void> => {
@@ -1021,6 +1027,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setExtracting(false);
       extractingRef.current = false;
       running.current = false;
+      dropWaitLine();
       return;
     }
     if (givenUp) return;
@@ -1029,6 +1036,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setExtracting(false);
     extractingRef.current = false;
     running.current = false;
+    dropWaitLine();
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
@@ -1061,7 +1069,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus, people, caseBlockedMessage,
-    abortRequest]);
+    abortRequest, dropWaitLine]);
   extractRef.current = extract;
 
   // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the

@@ -1,4 +1,4 @@
-// A facts reading refused by a drafting limit: real client and runners.
+// A facts reading refused by a drafting limit, and the wait line of a call that has ended: real client and runners.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
@@ -8,7 +8,7 @@ import * as K from '@arzi/core/masking';
 import * as S from '@arzi/core/sections';
 import type { LimitStop } from '@arzi/core/limits';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
-import type { DraftingCore, DraftingDeps, OutgoingBody } from '../contract';
+import type { DraftingCore, DraftingDeps } from '../contract';
 import { buildOutgoing } from '../drafting/outgoing';
 import { createModelClient } from '../drafting/modelClient';
 import { runSection } from '../drafting/runSection';
@@ -94,4 +94,22 @@ describe('useDrafting: reading the facts past a drafting limit', () => {
     expect(view.result.current.fault).toBeNull();
     expect(view.result.current.error).toBeNull();
   });
+});
+
+describe('useDrafting: the "wait" line once the other call has ended', () => {
+  for (const status of [200, 503]) {
+    it(`goes when the section that was in the way ends (${status})`, async () => {
+      let answer: (r: Response) => void = () => undefined;
+      const view = setup(vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+      act(() => view.result.current.generate('facts'));
+      await act(async () => { void view.result.current.confirmSend(); });
+      await act(async () => { await view.result.current.extract(); });
+      expect(view.result.current.error).toMatch(/A section is being drafted/);
+      await act(async () => {
+        answer(status === 200 ? json(200, {}) : json(503, { error: { code: 'upstream_unavailable', message: 'busy' } }));
+      });
+      expect(view.result.current.busy).toBeNull();
+      expect(view.result.current.error).toBeNull();
+    });
+  }
 });
