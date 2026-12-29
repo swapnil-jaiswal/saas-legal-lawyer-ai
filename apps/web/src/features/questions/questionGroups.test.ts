@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { translate } from '@arzi/core/i18n';
 import type { Question } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
-import { answerQuestionGroup, dismissQuestionGroup, groupQuestions, questionGroupIds, questionKey }
+import { answerQuestionGroup, dismissQuestionGroup, groupQuestions, questionGroupIds, questionKey, sectionName }
   from './questionGroups';
 
 const at = '2026-03-01T08:00:00.000Z';
@@ -94,6 +95,13 @@ describe('questionGroups', () => {
     expect(next.facts).toHaveLength(1);
     expect(next.facts[0]?.text).toBe('On 3 March');
     expect(answerQuestionGroup(next, 'q1', 'Again', at, () => `new-${++n}`)).toBe(next);
+  });
+
+  it('names the reply section of a replication when no document type is given', () => {
+    const t = ((key: string) => translate('en', key as Parameters<typeof translate>[1])) as Parameters<typeof sectionName>[0];
+    expect(sectionName(t, 'reply')).toBe('Reply to the written statement');
+    expect(sectionName(t, 'reply', 'replication')).toBe('Reply to the written statement');
+    expect(sectionName(t, 'reply', 'rejoinder')).toBe('Reply to the replication');
   });
 
   it('dismisses every open question of the group', () => {

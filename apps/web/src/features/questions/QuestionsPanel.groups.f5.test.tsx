@@ -53,6 +53,11 @@ describe('QuestionsPanel groups one question asked for several sections', () => 
     expect(open.getByText('When did the order come?')).toBeInTheDocument();
   });
 
+  it('names a replication reply section in the replication’s own words', () => {
+    const { open } = setup([q('q1', 'Which reply this answers', 'reply')]);
+    expect(open.getByText('Needed in: Reply to the written statement')).toBeInTheDocument();
+  });
+
   it('reads the sections line in Hindi too', () => {
     const questions = [q('q1', 'When did the notice come?', 'facts'), q('q2', 'When did the notice come?', 'grounds')];
     const props: QuestionsPanelProps = { questions, contradictions: [], limit: null, onAnswer: vi.fn(),
