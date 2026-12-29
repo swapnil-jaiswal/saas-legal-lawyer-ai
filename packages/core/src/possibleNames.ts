@@ -174,7 +174,7 @@ export const HINDI_WORD_LIST: ReadonlySet<string> = new Set(`
 const EXTRA_COMMON: ReadonlySet<string> = new Set(`
  heir heirs widow widower minor minors nominee nominees beneficiary beneficiaries claimant claimants deponent deponents defendant defendants plaintiff plaintiffs appellant appellants respondent respondents petitioner petitioners
  applicant applicants accused complainant informant witness witnesses tribunal tribunals forum forums bench judge judges magistrate magistrates subsection subsections statute statutes ordinance decree decrees suit
- suits revision writ writs summons warrant complaint rejoinder replication quash quashed quashing allowed dismissed rejected pending served issued passed payable rupees rupee inr compensation
+ suits revision writ writs summons warrant complaint rejoinder replication quash quashed quashing allowed dismissed rejected pending served issued passed payable rupees rupee inr rs compensation
  damages costs fee fees hearing hearings proceeding proceedings trial trials testimony deposition sworn affirm affirmed verified verification legal lawful valid invalid void null voidable
  enforceable cause ground grounds synopsis submission submissions argument arguments learned honble honourable shri sri smt kumari mr mrs ms dr prof late master india
  indian delhi mumbai kolkata chennai pune jaipur lucknow kanpur noida allahabad prayagraj uttar pradesh gautam buddh nagar district tehsil village thana police station state
