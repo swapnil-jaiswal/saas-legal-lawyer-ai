@@ -155,6 +155,18 @@ describe('a pending Shusha word when the text is edited elsewhere', () => {
     expect(el.value).toBe('Alpha Beta कम्ल् ')
   })
 
+  it('converts only the letters before a space typed inside the waiting word, and keeps the rest waiting', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    select(el, 13)
+    type(el, ' ')
+    expect(el.value).toBe('Alpha Beta कम् l')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('Alpha Beta कम् ल्')
+  })
+
   it('converts only the waiting word when a key is typed into the old text after it', () => {
     const el = setup('Alpha Beta')
     select(el, 0)

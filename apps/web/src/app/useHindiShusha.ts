@@ -169,6 +169,77 @@ const waitingAfterHistory = (held: Held, text: string): boolean => {
   return pendingEnd - removed.length + added.length > held.start
 }
 
+const convertWords = (run: string, final: boolean): string => {
+  if (run === '') return ''
+  return shushaCommit(run, '', run.length, final ? { final: true } : undefined).text
+}
+
+interface WaitingEdit {
+  text: string
+  caret: number
+  base: string
+  /** Start of the letters still waiting in `text`, or -1 when none is. */
+  pendingStart: number
+}
+
+/**
+ * An edit that lands in or across the waiting word itself (a space typed inside it, a deletion at its first
+ * letter): the word's letters with the edit applied are read on their own, so letters and text around the word are
+ * never part of the run. Finished words in them convert, a trailing unfinished word stays waiting, and the base is
+ * the text with that word left out. Returns null when the edit does not touch the waiting word.
+ */
+const convertWaitingEdit = (text: string, held: Held, caret: number, insert: boolean): WaitingEdit | null => {
+  const pendingEnd = held.value.length - (held.base.length - held.start)
+  if (held.start < 0 || pendingEnd <= held.start || pendingEnd > held.value.length) return null
+  const old = held.value
+  const delta = text.length - old.length
+  const at = Math.min(Math.max(Number.isFinite(caret) ? Math.trunc(caret) : text.length, 0), text.length)
+  const editOldEnd = at - delta
+  if (editOldEnd < 0 || editOldEnd > old.length) return null
+  // One key typed leaves one code point at the caret; a deletion leaves none. Anchoring at the caret keeps
+  // repeated letters around the edit from being read as the wrong stretch.
+  const tries = insert === true ? [1, 2, 0] : [0, 1, 2]
+  let from = -1
+  for (const typed of tries) {
+    if (typed > at) continue
+    const start = at - typed
+    if (start > editOldEnd) continue
+    if (Array.from(text.slice(start, at)).length > 1) continue
+    if (old.slice(0, start) !== text.slice(0, start)) continue
+    if (old.slice(editOldEnd) !== text.slice(at)) continue
+    from = start
+    break
+  }
+  if (from < 0) return null
+  if (from >= pendingEnd || editOldEnd <= held.start) return null
+  const rStart = Math.min(held.start, from)
+  const rEnd = editOldEnd >= pendingEnd ? at : pendingEnd + delta
+  if (rEnd < rStart) return null
+  const material = text.slice(rStart, rEnd)
+  let lastBreak = -1
+  for (let k = material.length - 1; k >= 0; k -= 1) {
+    if (/[ \t\n\r]/.test(material.charAt(k))) {
+      lastBreak = k
+      break
+    }
+  }
+  const head = material.slice(0, lastBreak + 1)
+  const tail = material.slice(lastBreak + 1)
+  const convertedHead = convertWords(head, true)
+  const converted = convertedHead + tail
+  const next = text.slice(0, rStart) + converted + text.slice(rEnd)
+  let newCaret: number
+  if (caret >= rEnd) newCaret = caret + (converted.length - material.length)
+  else if (caret <= rStart) newCaret = caret
+  else newCaret = rStart + convertWords(text.slice(rStart, caret), false).length
+  newCaret = Math.min(Math.max(newCaret, 0), next.length)
+  const pendingStart = tail === '' ? -1 : rStart + convertedHead.length
+  const base = pendingStart < 0
+    ? next
+    : next.slice(0, pendingStart) + next.slice(pendingStart + tail.length)
+  return { text: next, caret: newCaret, base, pendingStart }
+}
+
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
   if (typeof setter === 'function') setter.call(field, text)
@@ -257,6 +328,29 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         if (final === false && held !== undefined && held.base === base && isInsideHeld(sourceText, held, caret)) {
           heldOf.current.set(field, { ...held, value: sourceText })
           return
+        }
+        if (final === false && held !== undefined && held.base === base) {
+          // An edit in or across the waiting word itself: keep the read to the word's own letters.
+          const waiting = convertWaitingEdit(sourceText, held, caret, insert)
+          if (waiting !== null) {
+            baseOf.current.set(field, waiting.base)
+            if (waiting.pendingStart >= 0) {
+              heldOf.current.set(field, { start: waiting.pendingStart, base: waiting.base, value: waiting.text })
+            } else {
+              heldOf.current.delete(field)
+            }
+            if (waiting.text !== sourceText) {
+              undoOf.current.set(field, {
+                before: sourceText,
+                caretBefore: caret,
+                after: waiting.text,
+                afterCaret: waiting.caret,
+                baseBefore: base,
+              })
+              writeField(field, waiting.text, waiting.caret, false)
+            }
+            return
+          }
         }
         // Leaving the box with the caret moved away: the held word is finished all the same, and the caret stays.
         const caretNow = caret
