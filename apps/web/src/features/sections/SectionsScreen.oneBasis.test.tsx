@@ -101,6 +101,13 @@ describe('the draft-wide basis choice', () => {
     expect(covered.getAllByText('Invented words.')).toHaveLength(1);
   });
 
+  it('lists no covered paragraph for a section the open paper does not ask a basis for', () => {
+    const remembered = rememberOneBasis(matter({ oneBasis: 'records' }));
+    render(<SectionsScreen {...screenProps({ catalogue: catalogueOf(ALL_DEFINITIONS), document: 'first_appeal',
+      sections: remembered.sections })} />);
+    expect(screen.queryByRole('list', { name: 'Paragraphs on the draft-wide basis' })).not.toBeInTheDocument();
+  });
+
   it('shows the covered paragraphs and the confirmation line in Hindi', () => {
     const remembered = rememberOneBasis(matter({ oneBasis: 'personal_knowledge' }));
     renderHindi(<SectionsScreen {...screenProps({ sections: remembered.sections })} />);
