@@ -1,6 +1,7 @@
 // The counter affidavit's party sheet offers the petitioner and respondent sides, not a separate deponent role.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import { translate } from '@arzi/core/i18n';
 import type { Party } from '@arzi/core/matter';
 import { UiLangProvider } from '../../i18n/language';
 import { PartySheet } from './PartySheet';
@@ -27,6 +28,14 @@ describe('the counter affidavit party sheet role choice', () => {
     const options = within(screen.getByLabelText('भूमिका चुनें')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual(['याचिकाकर्ता', 'प्रतिवादी']);
     expect(options.map((option) => (option as HTMLOptionElement).value)).toEqual(['petitioner', 'respondent']);
+  });
+
+  it('opens the address and particulars fold for the respondent of a counter affidavit', () => {
+    const respondent: Party = { ...zorvan, role: 'respondent', name: 'Mirel Tandakar' };
+    render(<PartySheet open paper="counter_affidavit" party={respondent} onPatch={() => {}} onClose={() => {}} />);
+    const button = screen.getByRole('button', { name: translate('en', 'stagesix_parties.address_details') });
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: translate('en', 'parties.register.age') })).toBeVisible();
   });
 
   it('asks for a role on an old draft that stored Deponent', () => {

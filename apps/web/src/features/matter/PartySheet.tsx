@@ -382,7 +382,8 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
           ) : null}
         </div>
 
-        <Fold title={t('stagesix_parties.address_details')} level={3}>
+        <Fold title={t('stagesix_parties.address_details')} level={3}
+          defaultOpen={paper === 'counter_affidavit' && party.role === 'respondent'}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
               {descriptionLabel}

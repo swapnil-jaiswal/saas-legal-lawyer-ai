@@ -32,7 +32,7 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentOnRegister } from './filingChoices';
+import { deponentForDocument } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { chequeDemand } from './amountWords';
@@ -611,7 +611,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) {
       // The affidavit's opening line prints the deponent named in the party register when no deponent was typed, so
       // that blank is filled by the register and not named here.
-      const fromRegister = field === 'deponent' ? deponentOnRegister(m) : null;
+      const fromRegister = field === 'deponent' ? deponentForDocument(m, document) : null;
       if (fromRegister !== null && hasVisibleText(fromRegister.name)) continue;
       detail.push(label);
     }

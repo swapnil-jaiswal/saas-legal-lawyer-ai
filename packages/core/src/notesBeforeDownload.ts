@@ -24,7 +24,7 @@ import { definitionFor, printsListOfDates, sectionHasText } from './buildDocumen
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
   chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
-import { deponentEntry, deponentOnRegister } from './filingChoices'
+import { deponentEntry, deponentForDocument } from './filingChoices'
 import { unplacedSigningCapacities } from './parts'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
@@ -691,7 +691,7 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
   const typed = m.caseDetails?.deponent
   const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
-    : deponentOnRegister(m)?.name ?? null
+    : deponentForDocument(m, document)?.name ?? null
   const entry = deponentEntry(m, printedName)
   const row = entry === null ? -1 : register.findIndex((party) => party.id === entry.id)
   const place = row >= 0 ? `Party register, row ${String(row + 1)}` : 'Party register'
