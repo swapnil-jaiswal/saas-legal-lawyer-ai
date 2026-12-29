@@ -117,7 +117,8 @@ import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
-import { answerQuestionGroup, dismissQuestionGroup, groupQuestions } from '../features/questions/questionGroups';
+import { answerQuestionGroup, dismissQuestionGroup, firstGroups, restGroups, visibleOpenGroups }
+  from '../features/questions/questionGroups';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
@@ -3220,9 +3221,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       requestReveal('head');
     } else goStage(target.stage);
   }, [goStage, requestReveal]);
-  // One question asked for several sections is one card in the panel, so it counts once.
-  const openQuestionCount = groupQuestions(matter.questions.filter((question) => question.status === 'open')).length
-    + matterContradictions.length;
+  // One question asked for several sections is one card in the panel, so it counts once. The number on the tab counts
+  // only the questions that stop the paper being complete; the folded ones still open the panel.
+  const visibleGroups = visibleOpenGroups(matter.questions, matter);
+  const openQuestionCount = firstGroups(visibleGroups).length + matterContradictions.length;
+  const foldedQuestionCount = restGroups(visibleGroups).length;
   // The next court date the overview shows: the newest stored meta, with the live diary applied the same way the save
   // applies it, so a hearing added or removed while the draft is open shows at once. A hand-set date is kept as it is.
   const overviewNextDate = useMemo<string | null>(() => {
@@ -3988,10 +3991,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             documentIds={documentChoices.map((choice) => choice.id)}
             onTakeParagraph={onTakeParagraph}
           />
-          <QuestionsInDraft count={openQuestionCount}
+          <QuestionsInDraft count={openQuestionCount} folded={foldedQuestionCount}
             answered={matter.questions.filter((question) => question.status === 'answered').length} open={questionsOpen} onToggle={setQuestionsOpen}>
             <QuestionsPanel
               questions={matter.questions}
+              matter={matter}
               contradictions={matterContradictions}
               placeOf={placeOfContradiction}
               contradictionCoverage={contradictionCoverage}

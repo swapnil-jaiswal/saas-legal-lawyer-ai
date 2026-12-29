@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Question } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
-import { answerQuestionGroup, dismissQuestionGroup, groupQuestions, questionGroupIds, questionKey }
-  from './questionGroups';
+import { alreadyAnswered, answerQuestionGroup, dismissQuestionGroup, firstGroups, groupQuestions, questionGroupIds,
+  questionKey, restGroups, visibleOpenGroups } from './questionGroups';
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, sectionId: Question['sectionId'] = 'facts',
@@ -17,18 +17,26 @@ describe('questionGroups', () => {
     expect(questionKey('Was the sale deed registered?')).toBe(questionKey('WAS THE SALE DEED REGISTERED'));
   });
 
-  it('keeps every word, including articles, prepositions, tense and this or that', () => {
+  it('keeps the words that change what is asked: prepositions, this or that, a different party, date or document', () => {
     for (const [left, right] of [
       ['Was the amount paid to the landlord?', 'Was the amount paid by the landlord?'],
       ['Was the amount sent from the bank?', 'Was the amount sent to the bank?'],
       ['Was the loan issued for the house?', 'Was the loan issued with the house?'],
-      ['Is the tenant in possession?', 'Was the tenant in possession?'],
       ['Did she sign this agreement?', 'Did she sign that agreement?'],
-      ['Was the amount paid?', 'Was amount paid?'],
-      ['Was an order passed?', 'Was order passed?'],
-      ['When did the notice come?', 'When did notice come'],
-      ['What is the date, of the order?', 'What is the date of the order?'],
+      ['Was the amount paid on 3 March?', 'Was the amount paid on 4 March?'],
+      ['When did the notice come to the tenant?', 'When did the notice come to the landlord?'],
+      ['When did the notice come?', 'When did the order come?'],
     ] as const) expect(questionKey(left)).not.toBe(questionKey(right));
+  });
+
+  it('reads the same detail in other words alike: no case, stop words or punctuation, in both languages', () => {
+    expect(questionKey('Was the amount paid?')).toBe(questionKey('Was amount paid?'));
+    expect(questionKey('Was an order passed?')).toBe(questionKey('Was order passed?'));
+    expect(questionKey('When did the notice come?')).toBe(questionKey('When did notice come'));
+    expect(questionKey('Is the tenant in possession?')).toBe(questionKey('Was the tenant in possession?'));
+    expect(questionKey('What is the date, of the order?')).toBe(questionKey('What is the date of the order?'));
+    expect(questionKey('क्या नोटिस 3 मार्च को मिला?')).toBe(questionKey('नोटिस 3 मार्च को मिला'));
+    expect(questionKey('क्या नोटिस 3 मार्च को मिला?')).not.toBe(questionKey('क्या नोटिस 4 मार्च को मिला?'));
   });
 
   it('keeps Hindi vowel signs so two names that differ only by a mark stay apart', () => {
@@ -94,6 +102,49 @@ describe('questionGroups', () => {
     expect(next.facts).toHaveLength(1);
     expect(next.facts[0]?.text).toBe('On 3 March');
     expect(answerQuestionGroup(next, 'q1', 'Again', at, () => `new-${++n}`)).toBe(next);
+  });
+
+  it('puts the same detail asked in other words together, and answering answers all of them', () => {
+    const base = { ...emptyMatter(), questions: [
+      q('q1', 'What is the date, of the sale deed?', 'facts'),
+      q('q2', 'What is the date of the sale deed', 'grounds'),
+      q('q3', 'What is the date of the sale agreement?', 'prayer'),
+    ] };
+    const groups = groupQuestions(base.questions);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.questions.map((row) => row.id)).toEqual(['q1', 'q2']);
+    let n = 0;
+    const next = answerQuestionGroup(base, 'q1', 'On 3 March', at, () => `new-${++n}`);
+    expect(next.questions.map((row) => [row.id, row.status])).toEqual([
+      ['q1', 'answered'], ['q2', 'answered'], ['q3', 'open'],
+    ]);
+  });
+
+  it('puts a question that stops the paper first and the others folded under More questions', () => {
+    const groups = groupQuestions([
+      q('q1', 'When did the notice come?', 'facts'),
+      { ...q('q2', 'A drafted paragraph was left out: "The notice was served." It gave no fact to stand on.', 'facts'),
+        origin: 'grounding', leftOutReason: 'no_fact' },
+      q('q3', 'Who signed the receipt?', 'grounds'),
+    ]);
+    expect(firstGroups(groups).map((g) => g.question.id)).toEqual(['q2']);
+    expect(restGroups(groups).map((g) => g.question.id)).toEqual(['q1', 'q3']);
+  });
+
+  it('does not ask a question already answered in the party sheet, the dates, the case details or an answer', () => {
+    const base = { ...emptyMatter(), caseDetails: { court: 'District Court, Meerut', caseNumber: 'OS 41 of 2031' },
+      facts: [{ id: 'f1', text: 'The notice was served on 3 March 2031.', source: 'advocate', status: 'confirmed',
+        quote: null, createdAt: at }],
+      questions: [
+        q('q1', 'What is the case number?', 'facts'),
+        q('q2', 'When was the notice served?', 'facts'),
+        q('q3', 'Who signed the receipt?', 'facts'),
+        q('q4', 'Was there an appeal?', 'facts', 'answered'),
+      ] };
+    expect(alreadyAnswered(base.questions[0]!, base)).toBe(true);
+    expect(alreadyAnswered(base.questions[1]!, base)).toBe(true);
+    expect(alreadyAnswered(base.questions[2]!, base)).toBe(false);
+    expect(visibleOpenGroups(base.questions, base).map((g) => g.question.id)).toEqual(['q3']);
   });
 
   it('dismisses every open question of the group', () => {

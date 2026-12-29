@@ -48,6 +48,12 @@ export const interviewWords: UiCatalogue = {
   'interview.save_answer': { en: 'Save answer', hi: 'उत्तर सहेजें' },
   'interview.dismiss': { en: 'Dismiss', hi: 'खारिज करें' },
   'interview.answered_questions': { en: 'Answered questions', hi: 'उत्तर दिए गए प्रश्न' },
+  // The folded questions that do not stop the paper being complete, and the one button that leaves them.
+  'interview.more_questions': { en: 'More questions ({count})', hi: 'और प्रश्न ({count})' }, // translator: check
+  'interview.more_questions_label': { en: 'More questions', hi: 'और प्रश्न' }, // translator: check
+  'interview.leave_the_rest': { en: 'Leave the rest', hi: 'बाकी छोड़ दें' }, // translator: check
+  'interview.left_the_rest': { en: 'The rest are left out. Nothing is lost.', hi: 'बाकी प्रश्न छोड़ दिए गए। कुछ भी नहीं खोया।' }, // translator: check
+  'interview.undo_leave_rest': { en: 'Undo', hi: 'वापस लें' }, // translator: check
   'interview.answer_of': { en: 'Answer: {answer}', hi: 'उत्तर: {answer}' },
 
   // The contradictions: the heading, the list name and the answer when none was found.

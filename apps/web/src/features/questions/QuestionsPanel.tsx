@@ -1,12 +1,12 @@
 import type { ContradictionCoverage } from '../sections/SectionsScreen';
 import { useContext, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Contradiction, Question } from '@arzi/core/matter';
+import type { Contradiction, MatterBodyV1, Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
-import { groupQuestions, sectionName } from './questionGroups';
+import { firstGroups, restGroups, sectionName, visibleOpenGroups } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
@@ -156,6 +156,24 @@ const draftScope = (): string => {
 
 const pendingKey = (questionId: string): string => `${draftScope()}\u0000${questionId}`;
 
+// The folded questions stay remembered while the paper is open: whether "More questions" was opened, and whether the
+// advocate pressed Leave the rest. Kept in the browser only, keyed by the open draft; nothing stored is changed.
+const folds = new Map<string, { moreOpen: boolean; left: boolean }>();
+const foldOf = (): { moreOpen: boolean; left: boolean } => {
+  const scope = draftScope();
+  let state = folds.get(scope);
+  if (state === undefined) {
+    state = { moreOpen: false, left: false };
+    folds.set(scope, state);
+  }
+  return state;
+};
+
+/** Clears what the browser remembers of the folded questions. For tests and for a fresh session of the same page. */
+export const resetQuestionFolds = (): void => {
+  folds.clear();
+};
+
 /** Clears unfinished answers held in the browser. For tests and for a fresh session of the same page. */
 export const resetPendingAnswers = (): void => {
   pendingAnswers.clear();
@@ -285,20 +303,29 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full', onOpenParagraph, showHeading = false }: QuestionsPanelProps & {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full', onOpenParagraph, matter, showHeading = false }: QuestionsPanelProps & {
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
   /** How much of the draft the check reads. */
   contradictionCoverage?: ContradictionCoverage;
   /** Opens Sections at that paragraph and focuses it (decision 5); absent shows the finding without the button. */
   onOpenParagraph?(sectionId: string, paragraphId: string): void;
+  /** The whole draft, so a question already answered in the party sheet, the dates, the case details or an answer
+   * is not asked again. Absent: every open question is shown. */
+  matter?: MatterBodyV1;
   /** The Draft stage draws the panel's own h2 "Questions" inside the panel when this is true. */
   showHeading?: boolean;
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
+  // Reading the fold map and bumping this makes a press of More questions or Leave the rest show at once.
+  const [, setFoldTick] = useState(0);
+  const fold = foldOf();
+  const redraw = (): void => setFoldTick((tick) => tick + 1);
 
-  const open = questions.filter((question) => question.status === 'open');
+  const groups = visibleOpenGroups(questions, matter);
+  const open = firstGroups(groups);
+  const folded = restGroups(groups);
   const answered = questions.filter((question) => question.status === 'answered');
   // The limit counts every question of the matter, answered or dismissed ones included.
   const used = questions.length;
@@ -325,16 +352,62 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </p>
       ) : null}
 
-      {open.length === 0 ? <p className="empty-state" style={{ margin: '8px 0 0' }}>{t('interview.no_open_questions')}</p> : null}
+      {open.length === 0 && folded.length === 0 ? <p className="empty-state" style={{ margin: '8px 0 0' }}>{t('interview.no_open_questions')}</p> : null}
       <ul
         aria-label={t('interview.open_questions_label')}
         className={open.length === 0 ? undefined : 'card'}
         style={{ ...listStyle, padding: 16 }}
       >
-        {groupQuestions(open).map((group, index) => (
+        {open.map((group, index) => (
           <OpenQuestion key={group.question.id} group={group} number={index + 1} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
       </ul>
+
+      {folded.length > 0 && !fold.left ? (
+        <div>
+          <button
+            type="button"
+            className="btn-quiet"
+            style={disclosureButtonStyle}
+            aria-expanded={fold.moreOpen}
+            onClick={() => { fold.moreOpen = !fold.moreOpen; redraw(); }}
+          >
+            {t('interview.more_questions', { count: folded.length })}
+          </button>
+          {fold.moreOpen ? (
+            <>
+              <ul aria-label={t('interview.more_questions_label')} className="card" style={{ ...listStyle, padding: 16 }}>
+                {folded.map((group, index) => (
+                  <OpenQuestion key={group.question.id} group={group} number={open.length + index + 1}
+                    onAnswer={onAnswer} onDismiss={onDismiss} />
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="btn-quiet"
+                style={quietButtonStyle}
+                onClick={() => { fold.left = true; fold.moreOpen = false; redraw(); }}
+              >
+                {t('interview.leave_the_rest')}
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {folded.length > 0 && fold.left ? (
+        <p className="muted" style={smallTextStyle} role="status">
+          {t('interview.left_the_rest')}{' '}
+          <button
+            type="button"
+            className="btn-quiet"
+            style={{ ...quietButtonStyle, minHeight: 'var(--tap-min, 44px)' }}
+            onClick={() => { fold.left = false; fold.moreOpen = true; redraw(); }}
+          >
+            {t('interview.undo_leave_rest')}
+          </button>
+        </p>
+      ) : null}
 
       {answered.length > 0 ? (
         <div>
