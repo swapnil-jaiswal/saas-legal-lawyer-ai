@@ -63,9 +63,7 @@ const readable = (stored: DraftRecord): DraftRecord | null => {
   const repaired = repairDraft(stored);
   // A record of another schema version cannot be listed, opened, backed up or synced: repairDraft leaves its form
   // alone, so it is named damaged like any other record this build cannot read.
-  // So is a record whose body is no object: a backup refuses it, and listed as a draft it would stop the whole file.
-  const { schemaVersion, body } = repaired as { schemaVersion?: unknown; body?: unknown };
-  return schemaVersion === 1 && typeof body === 'object' && body !== null && !Array.isArray(body) ? repaired : null;
+  return (repaired as { schemaVersion?: unknown }).schemaVersion === 1 ? repaired : null;
 };
 
 const readableOnes = (records: DraftRecord[]): DraftRecord[] =>

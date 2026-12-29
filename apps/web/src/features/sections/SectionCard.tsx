@@ -291,10 +291,7 @@ export const SectionCard = ({
             value=""
             disabled={busy}
             onChange={(event) => {
-              if (event.target.value === '') return;
-              // This box goes once every paragraph has a basis: the first paragraph's own takes the focus.
-              paragraphsRef.current?.querySelector<HTMLSelectElement>('select')?.focus({ preventScroll: true });
-              onSetBasis(null, event.target.value as Basis);
+              if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
             }}
           >
             <option value="">{t('sections.basis_choose')}</option>
