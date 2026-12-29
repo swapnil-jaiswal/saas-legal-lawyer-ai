@@ -498,9 +498,9 @@ describe('useReading stopped-reading and cost review cases', () => {
     await waitFor(() => expect(day.result.current.reading.busy).toBe(false))
     expect(day.result.current.reading.noticeKey).toBe('reading.limit_stopped_from')
     expect(day.result.current.reading.noticeParams).toEqual({
-      limit: 'आज की आपकी सीमा पूरी हो गई है।', date: '2 जनवरी 2030' })
+      limit: 'आपकी आज की सीमा पूरी हो गई है।', date: '2 जनवरी 2030' })
     expect(translate('hi', 'reading.limit_stopped_from', day.result.current.reading.noticeParams ?? {}))
-      .toBe('रुक गया: आज की आपकी सीमा पूरी हो गई है। आगे बढ़ना 2 जनवरी 2030 से संभव होगा।')
+      .toBe('रुक गया: आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 2 जनवरी 2030 से संभव होगा।')
 
     const hour = setupHindi(fetchFor('hour_dollars', midnight))
     act(() => hour.result.current.reading.onRun({ doc, docHidden: [], task: 'summary' }))

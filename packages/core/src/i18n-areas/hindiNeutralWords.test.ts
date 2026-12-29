@@ -14,7 +14,7 @@ describe('Hindi words that keep the English meaning and do not assume a man', ()
 
   it('says annexure rows have no page number here, as the English does', () => {
     expect(hindiMessageFor('index_pages_by_field')).toBe(
-      'फ़ाइल खुलने पर अनुक्रमणिका का पेज कॉलम खाली रहता है। आख़िरी बदलाव के बाद Word में Ctrl+A और फिर F9 दबाकर उसे भरें। अनुलग्नक की पंक्तियों में यहाँ पेज नंबर नहीं होता, इसलिए उन्हें हाथ से लिखें।',
+      'फ़ाइल खुलने पर अनुक्रमणिका का पेज कॉलम खाली रहता है। आख़िरी बदलाव के बाद Word में Ctrl+A और फिर F9 दबाकर उसे भरें। अनुलग्नक की पंक्तियों में यहाँ पेज नंबर नहीं होता, इसलिए उनके पेज नंबर हाथ से लिखें।',
     )
   })
 
@@ -34,17 +34,18 @@ describe('Hindi words that keep the English meaning and do not assume a man', ()
       .toBe('मॉडल का नया मसौदा आपके लिखे अनुच्छेदों को बदल देगा। क्या आप आगे बढ़ना चाहें?')
     expect(translate('hi', 'workspace.msg.register_moved')).toContain('पूर्वावलोकन देखें और दोबारा भेजें।')
     expect(translate('hi', 'drafts.deleted_elsewhere')).toContain('आपका संस्करण नए ड्राफ़्ट के रूप में रखा जाएगा।')
+    expect(translate('hi', 'drafts.deleted_elsewhere')).toContain('जब तक आप ड्राफ़्ट सूची पर वापस न जाएँ')
   })
 
   it('states the hour and day limits in neutral Hindi', () => {
     expect(translate('hi', 'allowance.hour', { time: 'रात 11:59 बजे' }))
       .toBe('आपकी एक घंटे की सीमा पूरी हो गई है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना रात 11:59 बजे संभव होगा।')
     expect(translate('hi', 'allowance.day', { date: '22 दिसंबर 2026' }))
-      .toBe('आज की आपकी सीमा पूरी हो गई है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
+      .toBe('आपकी आज की सीमा पूरी हो गई है। आपके तैयार हुए भाग सहेजे गए हैं। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
     expect(translate('hi', 'allowance.hour_closed', { time: 'आधी रात को' }))
       .toBe('आपकी एक घंटे की सीमा पूरी हो गई है। आगे बढ़ना आधी रात को संभव होगा।')
     expect(translate('hi', 'allowance.day_closed', { date: '22 दिसंबर 2026' }))
-      .toBe('आज की आपकी सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
+      .toBe('आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
   })
 
   it('states the allowance end, sent request and stopped reading in neutral Hindi', () => {
@@ -55,7 +56,7 @@ describe('Hindi words that keep the English meaning and do not assume a man', ()
     expect(hindiMessageFor('limit_reached'))
       .toBe('आपकी मसौदा बनाने की एक सीमा पूरी हो गई है। आपका पूरा हुआ काम सहेजा गया है। और चाहिए तो अपने व्यवस्थापक से पूछें।')
     expect(translate('hi', 'reading.limit.hour_dollars')).toBe('आपकी एक घंटे की सीमा पूरी हो गई है।')
-    expect(translate('hi', 'reading.limit.day_drafts')).toBe('आज की आपकी सीमा पूरी हो गई है।')
+    expect(translate('hi', 'reading.limit.day_drafts')).toBe('आपकी आज की सीमा पूरी हो गई है।')
     expect(translate('hi', 'reading.limit_stopped_plain')).toBe('आपकी एक सीमा पूरी हो गई है।')
     expect(translate('hi', 'reading.stopped_until', { time: 'आधी रात को' }))
       .toBe('आगे बढ़ना आधी रात को (भारतीय समय) संभव होगा।')
@@ -63,7 +64,7 @@ describe('Hindi words that keep the English meaning and do not assume a man', ()
       .toBe('आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
     expect(translate('hi', 'reading.limit_stopped_until', { limit: 'आपकी एक घंटे की सीमा पूरी हो गई है।', time: 'आधी रात को' }))
       .toBe('रुक गया: आपकी एक घंटे की सीमा पूरी हो गई है। आगे बढ़ना आधी रात को (भारतीय समय) संभव होगा।')
-    expect(translate('hi', 'reading.limit_stopped_from', { limit: 'आज की आपकी सीमा पूरी हो गई है।', date: '22 दिसंबर 2026' }))
-      .toBe('रुक गया: आज की आपकी सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
+    expect(translate('hi', 'reading.limit_stopped_from', { limit: 'आपकी आज की सीमा पूरी हो गई है।', date: '22 दिसंबर 2026' }))
+      .toBe('रुक गया: आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
   })
 })

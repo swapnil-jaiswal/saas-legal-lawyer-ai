@@ -265,11 +265,11 @@ export const readingWords: UiCatalogue = {
   },
   'reading.limit.day_dollars': {
     en: 'You have reached the limit for one day.',
-    hi: 'आज की आपकी सीमा पूरी हो गई है।',
+    hi: 'आपकी आज की सीमा पूरी हो गई है।',
   },
   'reading.limit.day_drafts': {
     en: 'You have reached the limit for one day.',
-    hi: 'आज की आपकी सीमा पूरी हो गई है।',
+    hi: 'आपकी आज की सीमा पूरी हो गई है।',
   },
   'reading.stopped': {
     en: 'Stopped: {limit} What was read is kept ({done} of {of} parts).',

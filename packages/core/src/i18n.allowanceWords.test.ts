@@ -88,8 +88,8 @@ describe('the Hindi words of the allowance and the reading', () => {
       { limit: 'You have reached the limit for one day.', date: '22 December 2026' }))
       .toBe('Stopped: You have reached the limit for one day. You can go on from 22 December 2026.')
     expect(translate('hi', 'reading.limit_stopped_from',
-      { limit: 'आज की आपकी सीमा पूरी हो गई है।', date: '22 दिसंबर 2026' }))
-      .toBe('रुक गया: आज की आपकी सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
+      { limit: 'आपकी आज की सीमा पूरी हो गई है।', date: '22 दिसंबर 2026' }))
+      .toBe('रुक गया: आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।')
   })
 
   it('keeps the hour limit time, with को only in midnight itself, both languages', () => {

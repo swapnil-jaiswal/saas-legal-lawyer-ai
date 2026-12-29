@@ -499,7 +499,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आज की आपकी सीमा पूरी हो गई है। आगे बढ़ना 21 दिसंबर 2026 से संभव होगा।',
+      'आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 21 दिसंबर 2026 से संभव होगा।',
     )).toBeInTheDocument();
   });
 
@@ -513,7 +513,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
   it('shows the day as an India date and never carries Latin am or pm in Hindi', () => {
     const { container, rerender } = drawHi({ kind: 'day', againMs: MIDNIGHT_22 });
     expect(screen.getByText(
-      'आज की आपकी सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।',
+      'आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।',
     )).toBeInTheDocument();
     for (const at of [LATE_21, MIDNIGHT_22, AFTER_UTC_DAY]) {
       rerender(
