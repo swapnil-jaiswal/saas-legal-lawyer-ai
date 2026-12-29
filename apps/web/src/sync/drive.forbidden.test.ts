@@ -22,7 +22,6 @@ describe('403 from Drive', () => {
   it.each([
     ['insufficientPermissions', legacy('insufficientPermissions')],
     ['insufficientScopes', legacy('insufficientScopes')],
-    ['appNotAuthorizedToFile', legacy('appNotAuthorizedToFile')],
     ['a detail reason', JSON.stringify({ error: { details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } })],
     [
       'PERMISSION_DENIED about scopes',
@@ -39,6 +38,8 @@ describe('403 from Drive', () => {
     ['rateLimitExceeded', legacy('rateLimitExceeded')],
     ['dailyLimitExceeded', legacy('dailyLimitExceeded')],
     ['storageQuotaExceeded', legacy('storageQuotaExceeded')],
+    // One file, not the permission: connecting again could not cure it.
+    ['appNotAuthorizedToFile', legacy('appNotAuthorizedToFile')],
     ['domainPolicy', legacy('domainPolicy')],
     ['accessNotConfigured', legacy('accessNotConfigured')],
     ['PERMISSION_DENIED about something else', JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'invented' } })],
