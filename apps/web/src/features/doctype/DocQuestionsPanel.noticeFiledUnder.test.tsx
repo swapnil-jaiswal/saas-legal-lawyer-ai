@@ -39,6 +39,12 @@ describe('the notice Filed under box', () => {
     expect(screen.getByLabelText(LABEL)).toHaveValue('');
   });
 
+  it('does not show the default over a legacy interview answer the box has not stored', () => {
+    render(<DocQuestionsPanel definition={noticeNi} answers={{}} onChange={vi.fn()} />);
+    expect(screen.getByLabelText(LABEL)).not.toHaveValue('Section 138 of the Negotiable Instruments Act, 1881');
+    expect(screen.getByLabelText(LABEL)).toHaveValue('');
+  });
+
   it('pre-fills section 106 on a property notice and keeps the typed words', () => {
     render(<Harness definition={noticeTpa} initial={{ filed_under: 'Section 106 of the Transfer of Property Act, 1882' }} />);
     const box = screen.getByLabelText(LABEL);
