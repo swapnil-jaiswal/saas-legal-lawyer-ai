@@ -5,6 +5,7 @@ import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
 import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
+import { docQuestionAnswerOf } from '@arzi/core/docAnswers';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
@@ -112,7 +113,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
       </h2>
       {questions.map((question) => {
         const label = docQuestionName(definition.id, question, t);
-        const held = answers[question.key];
+        const held = docQuestionAnswerOf(question, answers);
         if (isYesNo(question)) {
           const name = `${prefix}-${question.key}`;
           return (

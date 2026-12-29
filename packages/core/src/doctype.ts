@@ -67,6 +67,8 @@ export interface DocQuestion {
   kind?: DocQuestionKind
   /** Text pre-filled in the question box when no answer is saved, and printed when the question is unanswered. */
   defaultAnswer?: string
+  /** Key of another question whose answer fills this box when this question has no answer of its own. */
+  defaultFromAnswer?: string
   /** A reminder shown beside the question for the advocate. Never printed in the document. */
   guidance?: string
   /** A text question that must be answered before export: an empty answer blocks the download. */
