@@ -83,9 +83,15 @@ const petition = (): MatterBodyV1 => {
 // sworn_basis item under test; no other item is changed.
 const IMPUGNED_ORDER = { id: 'imp', label: 'A-imp', description: 'Impugned order dated 1 January', date: null,
   attached: true, scanned: false, impugned: true }
-const gateOf = (m: MatterBodyV1, documentId: DocumentId = 'petition'): ExportGate => exportGate({
-  matter: requiresImpugnedAnnexure(documentId) ? { ...m, annexures: [IMPUGNED_ORDER] } : m, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-  annexures: { items: [], complete: true }, importPending: false, defects: [], documentId } as ExportGateInput)
+const gateOf = (m: MatterBodyV1, documentId: DocumentId = 'petition'): ExportGate => {
+  const definition = ALL_DEFINITIONS.find((d) => d.id === documentId)
+  const dateValues = { ...Object.fromEntries((definition?.dateFields ?? []).map((field) => [field.key, '2026-02-02'])),
+    ...m.dateValues }
+  const dated = { ...m, dateValues }
+  return exportGate({
+    matter: requiresImpugnedAnnexure(documentId) ? { ...dated, annexures: [IMPUGNED_ORDER] } : dated, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+    annexures: { items: [], complete: true }, importPending: false, defects: [], documentId } as ExportGateInput)
+}
 const itemOf = (g: ExportGate) => g.items.find((i) => i.id === 'sworn_basis')
 const printsVerification = (m: MatterBodyV1, documentId: DocumentId = 'petition'): boolean =>
   printedTexts(m, documentId, template).some((t) => t.sectionId === 'verification')

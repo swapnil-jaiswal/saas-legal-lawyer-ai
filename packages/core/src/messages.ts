@@ -70,7 +70,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   details_missing: 'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   required_answer_missing: 'A required answer for this document type is empty. Fill in the answers named here, then export again.',
-  required_date_missing: 'A required date for this document type is empty. Fill in the dates named here, then export again.',
+  required_date_missing: 'A required date for this document type is empty. Fill in the dates named here. A date of the paper itself prints as a line to fill in by hand.',
   party_role_missing: 'A party has no role chosen yet. Open Brief, choose a role for each party named here, then export again.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
   verification_missing: 'An affidavit has text but its verification is empty, so the file would be sworn without one. Write the verification in its section, then export again.',

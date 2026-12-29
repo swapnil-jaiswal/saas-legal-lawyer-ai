@@ -180,6 +180,7 @@ describe('the export gate of another document type', () => {
   const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
       answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
+    const dateValues = Object.fromEntries(definition.dateFields.map((field) => [field.key, '2026-02-02']))
     // Decision (case-applications): the two applications block when a section or a required answer is empty, so a
     // clean matter of each carries its sections, its required answers and the provision it is filed under.
     if (CASE_APPLICATION_IDS.includes(definition.id)) {
@@ -187,14 +188,14 @@ describe('the export gate of another document type', () => {
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
       const docAnswers = Object.fromEntries(definition.questions.filter((q) => q.required === true)
         .map((q) => [q.key, 'Invented answer.']))
-      return { ...emptyMatter(), docTypeId: definition.id, sections, docAnswers, ...filedUnder }
+      return { ...emptyMatter(), docTypeId: definition.id, sections, docAnswers, dateValues, ...filedUnder }
     }
     // Decision (injunction-app-2): the three Order XXXIX conditions block when empty, and the court and suit number
     // are required answers, so a clean injunction matter carries its sections and those two answers.
     if (definition.id === 'injunction_application') {
       const sections = Object.fromEntries(definition.sections.map((one) => [one.key,
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
-      return { ...emptyMatter(), docTypeId: definition.id, sections,
+      return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues,
         docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
           suit_number: 'Original Suit No. 17 of 2031' } }
     }
@@ -205,7 +206,7 @@ describe('the export gate of another document type', () => {
     if (definition.sections.some((one) => one.blocksWhenEmpty === true)) {
       const written = Object.fromEntries(definition.sections.map((one) => [one.key,
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
-      return { ...emptyMatter(), docTypeId: definition.id, sections: written, ...filedUnder, docAnswers: answers }
+      return { ...emptyMatter(), docTypeId: definition.id, sections: written, dateValues, ...filedUnder, docAnswers: answers }
     }
     // A notice prints its sender and addressee in its fixed opening and closing blocks, so a clean notice matter
     // names both sides; the gate blocks a notice that leaves either side empty.
@@ -216,9 +217,9 @@ describe('the export gate of another document type', () => {
       ],
     } : {}
     return suggestedAnnexuresFor(definition.id).length === 0
-      ? { ...emptyMatter(), ...noticeParties, ...filedUnder, docAnswers: answers }
+      ? { ...emptyMatter(), ...noticeParties, ...filedUnder, docAnswers: answers, dateValues }
       : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...noticeParties,
-        ...filedUnder, docAnswers: answers,
+        ...filedUnder, docAnswers: answers, dateValues,
         annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
           attached: true, scanned: false, impugned: true }] }
   }

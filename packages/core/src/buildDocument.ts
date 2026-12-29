@@ -13,7 +13,8 @@ import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from 
 import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
-import { ALL_DEFINITIONS } from './doctypes';
+import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
+import { isIsoDate } from './drafts';
 import { appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
@@ -1026,10 +1027,33 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
   }
 
-  // Notices: the fixed opening and closing blocks stand outside the model-written sections.
+  // Notices: the fixed opening and closing blocks stand outside the model-written sections. Their fixed Dated line
+  // prints the notice date (or a fill-in line), so the paper-date line below is not added a second time for a notice.
   if (definition.family === 'notice') {
     applyNoticeOpening(body, { matter: m, definition, hindi: hindiDraft, align: t.body.alignment,
       newId: i.newId, warnings });
+  } else {
+    // A date the paper itself is made on, left empty, only warns: the file still carries a line for the advocate to
+    // write it on by hand, in the draft's language, because a notice is often dated when it is posted.
+    const missingPaperDate = definition.dateFields.some((field) => {
+      if (!field.required || requiredDateKind(definition.id, field.key) !== 'paper') return false
+      const value = (m.dateValues?.[field.key] ?? '').trim()
+      return value === '' || !isIsoDate(value)
+    })
+    if (missingPaperDate) {
+      const line: DocParagraph = {
+        kind: 'paragraph', id: i.newId(), label: null,
+        runs: [runFor(hindiDraft ? 'दिनांक: ________' : 'Dated: ________', null, null)],
+        align: t.body.alignment, keepWithNext: false, bookmark: null,
+      }
+      const last = body[body.length - 1]
+      if (last === undefined) {
+        body.push({ id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: [line] })
+      } else {
+        body[body.length - 1] = { ...last, blocks: [...last.blocks, line] }
+      }
+    }
+  }
   }
 
   // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number
