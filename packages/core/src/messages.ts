@@ -42,7 +42,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   invalid_output: 'The draft that came back could not be used. Try again, or make the section shorter.',
 
   // Warnings about the document being built.
-  template_unconfirmed: 'Part of the court format is not confirmed. Confirm it in the template before you export.',
+  template_unconfirmed: 'Part of the court format is not confirmed. Check the printed file against your court\'s format before you export.',
   template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
   index_pages_by_field: 'The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.',
   annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',
@@ -63,7 +63,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
   impugned_order_missing: 'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.',
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
-  format_unconfirmed: 'The format has not been confirmed. Confirm it in the template, then export again.',
+  format_unconfirmed: 'The format has not been confirmed. Check the printed file against your court\'s format before you export.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   cheque_demand_amount: 'Check that the amount demanded in the notice is the same as the cheque amount, with interest or costs apart, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
