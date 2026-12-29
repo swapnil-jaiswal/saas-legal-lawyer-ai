@@ -660,8 +660,11 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
     if ((connector === 'to' || connector === 'से') && !RANGE_TAIL.test(work.slice(end))) break
     const value = Math.round(Number(asAscii(figure).replace(/,/g, '')) * 100)
     if (!Number.isFinite(value) || value <= 0) break
-    // A figure followed by a noun is a count, not another sum of the list: "Rs. 500 and 2 books".
-    if (!RANGE_TAIL.test(work.slice(end))) break
+    // A small figure followed by a plural noun is a count, not another sum of the list: "Rs. 500 and 2 books".
+    // Any other sum of a list counts whatever word follows.
+    const tail = work.slice(end)
+    if (!RANGE_TAIL.test(tail) && asAscii(figure).replace(/[.,]/g, '').length <= 2
+      && /^\s*[\p{L}]+s(?![^\p{L}])/u.test(tail)) break
     out.push({ start: at, end, value, written: work.slice(at, end).trim() })
     cursor = end
   }

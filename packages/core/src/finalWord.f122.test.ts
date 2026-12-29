@@ -48,3 +48,14 @@ describe('3. a line naming a court fee', () => {
     expect(kinds('1. The shop was sealed.', '1. The shop was sealed.\nCourt fee of Rs. 250 affixed.')).toEqual([])
   })
 })
+
+describe('4. a later sum in a list', () => {
+  it.each([
+    ['Rs. 500 and 700 respectively', 'Rs. 500 and 800 respectively', '700', '800'],
+    ['Rs. 10,000 and 15,000 paid in May', 'Rs. 10,000 and 16,000 paid in May', '15,000', '16,000'],
+    ['Rs. 500, 700 and 900 paid by him', 'Rs. 500, 700 and 950 paid by him', '900', '950'],
+  ])('lists the later sum %s whatever word follows', (draft, edited, gone, added) => {
+    expect(kinds(draft, edited)).toEqual([`amount:gone:${gone}`, `amount:added:${added}`])
+    expect(lite(draft, edited)).toEqual([`amount:gone:${gone}`, `amount:added:${added}`])
+  })
+})
