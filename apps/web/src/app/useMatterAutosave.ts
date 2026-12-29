@@ -130,10 +130,19 @@ export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] 
 
 let answerLineSeq = 0;
 
-/** A new petition carries its roman grounds rule beside the body until typed words let it move into the body. */
-const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
-  meta.groundsNumbering === 'roman' && matter.groundsNumbering !== 'roman' && bodyHasTypedWords(matter)
+/**
+ * A new petition carries its roman grounds rule beside the body until typed words let it move into the body. When the
+ * words are cleared again the rule leaves the body too: the store reads a body without typed words back without it
+ * (draftRepair.ts), so a body saved with it would look like another editor's change at the next save.
+ */
+const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 => {
+  if (matter.groundsNumbering !== undefined && !bodyHasTypedWords(matter)) {
+    const { groundsNumbering: _left, ...rest } = matter;
+    return rest;
+  }
+  return meta.groundsNumbering === 'roman' && matter.groundsNumbering !== 'roman' && bodyHasTypedWords(matter)
     ? { ...matter, groundsNumbering: 'roman' } : matter;
+};
 
 // A new general application keeps its Applicant/Opposite party side words in the draft; a draft saved before that
 // rule keeps Petitioner/Respondent until its stored side-words answer is present. Adding, editing or removing a

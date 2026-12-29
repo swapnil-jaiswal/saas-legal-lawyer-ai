@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1 } from '@arzi/core/matter';
+import { repairDraft } from '@arzi/core/draftRepair';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { useMatterAutosave } from './useMatterAutosave';
 
@@ -52,5 +53,29 @@ describe('the grounds rule of a new petition', () => {
     const stored = fake.rows.get('d1') as DraftRecord;
     expect(stored.body).not.toHaveProperty('groundsNumbering');
     expect(stored.body).toEqual({ ...emptyMatter(), pageSettings });
+  });
+
+  it('leaves the body when the words are cleared, so the next save meets no other editor, and comes back with them', async () => {
+    const opening = record({ groundsNumbering: 'roman' }, {});
+    const fake = fakeStore([opening]);
+    const h = renderHook(() =>
+      useMatterAutosave({
+        store: fake.store, deviceId: DEVICE, draftId: 'd1', initial: opening,
+        now: () => NOW, newId: () => 'copy-1',
+      }),
+    );
+    const type = async (bareFacts: string): Promise<void> => {
+      act(() => h.result.current.edit({ ...h.result.current.matter, bareFacts }));
+      await act(async () => { expect(await h.result.current.flush()).toBe(true); });
+      // The store hands every record back through its repair, as the real one does.
+      fake.rows.set('d1', repairDraft(fake.rows.get('d1') as DraftRecord));
+    };
+    await type('Invented words.');
+    await type('');
+    expect(fake.rows.get('d1')?.body).not.toHaveProperty('groundsNumbering');
+    await type('Other invented words.');
+    expect(fake.rows.get('d1')?.body).toMatchObject({ bareFacts: 'Other invented words.', groundsNumbering: 'roman' });
+    expect(h.result.current.conflictCopyId).toBeNull();
+    expect([...fake.rows.keys()]).toEqual(['d1']);
   });
 });
