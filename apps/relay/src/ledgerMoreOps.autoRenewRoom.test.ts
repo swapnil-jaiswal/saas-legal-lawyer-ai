@@ -6,6 +6,7 @@ import type { PeriodPlan, PeriodRecord } from '@arzi/core/period'
 import { planOf } from '@arzi/core/period'
 import { capCheck } from '@arzi/core/capCheck'
 import { applyMoreOp } from './ledgerMoreOps'
+import { readingEstimateRooms } from './ledgerReadingEstimate'
 import { periodOnClaim } from './ledgerPeriod'
 
 const ACC = 'sub-0001'
@@ -84,5 +85,50 @@ describe('allowance read with autoRenew on', () => {
     ])
     const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: off, nowMs: NOW })
     expect((out.result as { leftMicroUsd: number | null }).leftMicroUsd).toBe(500_000)
+  })
+
+  // Finding 7: a plan changed mid-period under autoRenew. The running cap is 10_000_000 with 9_500_000 spent; the
+  // in-force plan may be lowered, raised, unchanged or 0 (no limit). Both reads show the same room the real claim
+  // code accepts: a call of exactly that room passes capCheck, one micro-USD more meets period_dollars.
+  const RUNNING = planOf({ rule: 'on', ...SETTING, drafts: 0, days: 0, perDocumentMicroUsd: 0,
+    perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0, autoRenew: true } as const, {})
+  for (const [label, cap, room] of [
+    ['lowered', 1_000_000, 1_000_000],
+    ['raised', 20_000_000, 20_000_000],
+    ['unchanged', 10_000_000, 10_000_000],
+  ] as const) {
+    it(`autoRenew plan ${label}: both reads show the room the claim accepts to the micro-USD`, () => {
+      const l: Limits = { ...base, draftPeriod: { rule: 'on', microUsd: cap, drafts: 0, days: 0,
+        perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0, autoRenew: true } }
+      const values = new Map<string, unknown>([
+        [`period:${ACC}`, period({ plan: RUNNING, settledMicroUsd: 9_500_000 })],
+      ])
+      const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: l, nowMs: NOW })
+      expect((out.result as { leftMicroUsd: number | null }).leftMicroUsd).toBe(room)
+      expect(readingEstimateRooms(values, ACC, l, NOW)).toEqual([{ limit: room, used: 0 }])
+      for (const max of [room, room + 1]) {
+        const claim = periodOnClaim(values, ACC, { matterId: 'm9', paper: 'other', max }, l, NOW)
+        const checked = capCheck({ period: claim.caps, paper: { reservedMicroUsd: 0, settledMicroUsd: 0 },
+          slots: [], day: null }, { maxMicroUsd: max, matterId: 'm9' }, claim.plan, NOW)
+        expect(checked.first?.limit ?? null).toBe(max === room ? null : 'period_dollars')
+      }
+    })
+  }
+
+  it('autoRenew plan 0: no dollar room in either read, and the claim reads 0 as no limit', () => {
+    const l: Limits = { ...base, draftPeriod: { rule: 'on', microUsd: 0, drafts: 0, days: 0,
+      perDocumentMicroUsd: 0, perHourMicroUsd: 0, perDayMicroUsd: 0, draftsPerDay: 0, autoRenew: true } }
+    const values = new Map<string, unknown>([
+      [`period:${ACC}`, period({ plan: RUNNING, settledMicroUsd: 9_500_000 })],
+    ])
+    const out = applyMoreOp(values, { op: 'allowance', account: ACC, limits: l, nowMs: NOW })
+    expect((out.result as { leftMicroUsd: number | null }).leftMicroUsd).toBeNull()
+    expect(readingEstimateRooms(values, ACC, l, NOW)).toEqual([])
+    for (const max of [50_000_000, 50_000_001]) {
+      const claim = periodOnClaim(values, ACC, { matterId: 'm9', paper: 'other', max }, l, NOW)
+      const checked = capCheck({ period: claim.caps, paper: { reservedMicroUsd: 0, settledMicroUsd: 0 },
+        slots: [], day: null }, { maxMicroUsd: max, matterId: 'm9' }, claim.plan, NOW)
+      expect(checked.first).toBeNull()
+    }
   })
 })
