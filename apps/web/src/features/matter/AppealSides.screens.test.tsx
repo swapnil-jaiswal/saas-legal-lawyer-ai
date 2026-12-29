@@ -59,7 +59,7 @@ describe('side words on the screens', () => {
     expect(en(roleLabelKeyFor('respondent', 'petition'))).toBe('Respondent')
   })
 
-  it('names a revision’s sides in English and Hindi on the screens too', () => {
+  it('names a revision’s sides in English and Hindi', () => {
     const revision = {
       kind: 'arzi-doctype', version: 1, id: 'revision_petition', title: 'Revision', family: 'application',
       forum: 'district_court', confirmed: false, parent: null,

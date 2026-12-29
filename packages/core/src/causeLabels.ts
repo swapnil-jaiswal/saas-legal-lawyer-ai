@@ -34,7 +34,8 @@ export const causeSideLabelsFor = (
   definition: DocTypeDefinition,
 ): CauseSideLabels | undefined => {
   // The sides the definition itself names, when they differ from the court template's Petitioner and Respondent.
-  // A suit's Plaintiff and Defendant and a revision's Revisionist and Opposite party print as the definition says.
+  // A revision's Revisionist and Opposite party print as the definition says; a suit's Plaintiff and Defendant
+  // keep the template's Petitioner and Respondent pair below.
   const own = (): CauseSideLabels | undefined => {
     const p = definition.parties.find((side) => side.role === 'petitioner');
     const r = definition.parties.find((side) => side.role === 'respondent');
