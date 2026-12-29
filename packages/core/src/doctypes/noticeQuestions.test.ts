@@ -48,4 +48,14 @@ describe('the section 138 notice questions', () => {
     expect(printed(notice({ notice_mode: 'Invented by registered post' }))).toBe(plain)
     expect(plain).not.toContain('Invented by registered post')
   })
+
+  it('fills the demand with the cheque amount until a demand is typed, and never overwrites a typed demand', () => {
+    const definition = definitionFor('notice_ni_138')!
+    const filled = docAnswerLines(definition, { cheque_amount: '1,25,000' })
+    expect(filled).toContainEqual({ question: 'The amount demanded in the notice', answer: '1,25,000' })
+    expect(docAnswerLines(definition, { cheque_amount: '1,25,000', demand_amount: '1,30,000' }))
+      .toContainEqual({ question: 'The amount demanded in the notice', answer: '1,30,000' })
+    expect(docAnswerLines(definition, { cheque_amount: '1,25,000', demand_amount: '' })
+      .some((line) => line.question === 'The amount demanded in the notice')).toBe(false)
+  })
 })
