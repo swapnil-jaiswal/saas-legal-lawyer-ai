@@ -6,7 +6,7 @@ import type { CourtTemplate } from './template'
 import { numberGroups, type NumberingGroup } from './numbering'
 import { numberingInput, revisionInForce } from './sections'
 import { definitionFor } from './buildDocument'
-import { showsText } from './visibleText'
+import { showsText } from './printedText'
 
 export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   numbering: Partial<CourtTemplate['numbering']> | null | undefined): ReadonlyMap<string, string> => {
