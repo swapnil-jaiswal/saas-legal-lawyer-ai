@@ -197,11 +197,15 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                 style={controlStyle}
                 type="text"
                 value={number}
+                disabled={chosen === ''}
                 onChange={(event) => {
                   if (chosen === '') return;
                   onChange(question.key, formatSuitCourtAnswer(chosen, event.target.value));
                 }}
               />
+              {chosen !== '' ? null : (
+                <p role="note" style={guidanceStyle}>{t('doctype.court_number_needs_court')}</p>
+              )}
               {guidanceText(definition.id, question) === null ? null : (
                 <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
               )}

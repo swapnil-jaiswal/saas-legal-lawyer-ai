@@ -1,6 +1,7 @@
 // The civil courts a suit is filed in, and the heading a suit's first page prints: BEFORE THE COURT OF, the court,
-// and the court number when there is one. Stored as the English court name, with an optional ', Court No. <n>' after
-// it; any other typed court line (a draft made before this) is left to the cause title builder as it stands.
+// and the court number when there is one. A chosen court is stored as a marked answer (`suit-court:<id>|<number>`),
+// so every plain stored string is a court line typed before the choice and is printed exactly as typed.
+export const SUIT_COURT_MARKER = 'suit-court:'
 
 export interface CivilCourt {
   id: string
@@ -19,17 +20,18 @@ export const CIVIL_COURTS: readonly CivilCourt[] = [
     hi: 'जिला जज' }, // translator: check
 ]
 
-const COURT_NUMBER = /^(.+?),\s*court\s+no\.?\s*(.+)$/i
-
-/** The court of a stored answer: a chosen civil court name and the court number typed after it, if any. */
+/** The court of a stored answer: a chosen civil court name and the court number typed after it, if any. Only a
+ * marked answer is a choice; any plain stored string is a legacy typed line and returns null. */
 export const parseSuitCourtAnswer = (answer: string): { court: CivilCourt; number: string } | null => {
   const text = answer.trim()
-  if (text === '') return null
-  const numbered = COURT_NUMBER.exec(text)
-  const name = (numbered === null ? text : numbered[1] ?? '').trim()
-  const found = CIVIL_COURTS.find((court) => court.id === name || court.en === name)
+  if (!text.startsWith(SUIT_COURT_MARKER)) return null
+  const rest = text.slice(SUIT_COURT_MARKER.length)
+  const separator = rest.indexOf('|')
+  const id = separator === -1 ? rest : rest.slice(0, separator)
+  const number = separator === -1 ? '' : rest.slice(separator + 1).trim()
+  const found = CIVIL_COURTS.find((court) => court.id === id)
   if (found === undefined) return null
-  return { court: found, number: numbered === null ? '' : (numbered[2] ?? '').trim() }
+  return { court: found, number }
 }
 
 /** The stored answer for a chosen civil court and its court number when there is one. */
@@ -37,7 +39,14 @@ export const formatSuitCourtAnswer = (courtId: string, number: string): string =
   const found = CIVIL_COURTS.find((court) => court.id === courtId || court.en === courtId)
   if (found === undefined) return ''
   const n = number.trim()
-  return n === '' ? found.en : `${found.en}, Court No. ${n}`
+  return `${SUIT_COURT_MARKER}${found.id}${n === '' ? '' : `|${n}`}`
+}
+
+/** The words of a stored court answer: a chosen court's English name and number, else the typed line unchanged. */
+export const suitCourtAnswerText = (answer: string): string => {
+  const parsed = parseSuitCourtAnswer(answer)
+  if (parsed === null) return answer
+  return parsed.number === '' ? parsed.court.en : `${parsed.court.en}, Court No. ${parsed.number}`
 }
 
 /**
