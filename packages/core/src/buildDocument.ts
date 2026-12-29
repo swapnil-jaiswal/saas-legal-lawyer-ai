@@ -20,6 +20,8 @@ import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from 
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { isIsoDate } from './drafts';
+import { dateInWords } from './dateWords';
 import { BLANK_DETAIL } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';

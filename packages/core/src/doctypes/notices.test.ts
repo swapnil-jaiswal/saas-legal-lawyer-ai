@@ -118,6 +118,26 @@ describe('the notice sender label question', () => {
     }
   })
 
+  it('prints the dates the advocate entered for the notice, and the gate no longer warns they are left out', () => {
+    const m: MatterBodyV1 = { ...matterFor('notice_tpa_106', { filed_under: 'Section 106 of the Invented Act' }),
+      dateValues: { tenancy_start_date: '2024-01-15', notice_date: '2026-12-20' } }
+    const text = printed(m, 'notice_tpa_106')
+    expect(text).toContain('Date of the notice: 20 December 2026')
+    expect(text).toContain('Date the tenancy began: 15 January 2024')
+    const gate = exportGate({
+      matter: m, template: template(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'notice_tpa_106',
+    })
+    expect(gate.items.find((one) => one.id === 'dates_not_printed')?.status).toBe('pass')
+  })
+
+  it('prints the notice dates in Hindi words on a Hindi draft', () => {
+    const m: MatterBodyV1 = { ...matterFor('notice_tpa_106',
+      { filed_under: 'Section 106 of the Invented Act' }), draftLanguage: 'hi',
+      dateValues: { notice_date: '2026-12-20' } }
+    expect(printed(m, 'notice_tpa_106')).toContain('दिसंबर')
+  })
+
   it('keeps the fixed definition parties as Sender and Addressee', () => {
     for (const definition of NOTICE_DEFINITIONS) {
       expect(definitionFor(definition.id)?.parties).toEqual(definition.parties)
