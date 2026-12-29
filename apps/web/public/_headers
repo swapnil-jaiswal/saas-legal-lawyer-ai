@@ -19,3 +19,12 @@
   Cross-Origin-Opener-Policy: same-origin
   Referrer-Policy: no-referrer
   Cache-Control: no-store
+
+# The main site may be framed only by its own pages. Cloudflare Pages joins the values of a header that several
+# blocks match, so on /admin the frame-ancestors of this block and of /admin's own block are both enforced by the
+# browser (a page is shown only if every policy allows it): 'none' wins and the admin page stays unframed.
+# Google sign-in opens its own window, which a frame policy does not touch, so no Cross-Origin-Opener-Policy is set here.
+
+/*
+  Content-Security-Policy: frame-ancestors 'self'
+  X-Content-Type-Options: nosniff

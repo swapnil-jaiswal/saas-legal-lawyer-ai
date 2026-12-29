@@ -427,12 +427,17 @@ const ANSWERED_PAPER: Readonly<Record<string, string>> = {
   rejoinder: 'replication',
 }
 const ANNEXURE_NUMBER = String.raw`(?:[A-Z]{1,3}[-/ ]?)?[0-9\u0966-\u096F]{1,4}`
+// The written statement is never the document drafted here, so its annexures take no number from this list.
+// "The reply" is not read so: a counter affidavit, a replication or an answer to an application calls itself that, and
+// its own annexure would be missed.
+const OTHER_PAPER = String.raw`written\s+statements?`
 const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceText) => ReferenceText) => {
   const paper = docTypeId === undefined ? undefined : ANSWERED_PAPER[docTypeId]
-  if (paper === undefined) return (reference) => reference
+  // Some High Courts call the respondent's own reply to a writ a written statement.
+  const papers = paper === undefined ? OTHER_PAPER : docTypeId === 'counter_affidavit' ? paper : `${paper}|${OTHER_PAPER}`
   const mark = String.raw`(?<![\p{L}\p{N}])(?:annexures?|annex\.)[\s.:\-\u2013]*(?:(?:nos?|numbers?)[\s.:\-\u2013]*)?`
-    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER})*`
-  const theirs = new RegExp(mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?` + paper
+    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER}|\\s+(?:to|-|\\u2013)\\s+${ANNEXURE_NUMBER})*`
+  const theirs = new RegExp(mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?(?:` + papers + ')'
     + String.raw`(?![\p{L}\p{N}])`, 'giu')
   return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })
 }

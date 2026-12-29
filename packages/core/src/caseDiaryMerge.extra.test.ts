@@ -156,6 +156,13 @@ describe('a damaged list', () => {
     expect(mergeDiary([good], [broken])).toEqual([good])
   })
 
+  it('treats a stamp naming no real day as unreadable, so it never beats a readable one', () => {
+    const broken = entry({ id: 'q3', updatedAt: '2030-02-30T10:00:00.000Z', orderNote: 'broken' })
+    const good = entry({ id: 'q3', updatedAt: T1, orderNote: 'good' })
+    expect(mergeDiary([broken], [good])).toEqual([good])
+    expect(mergeDiary([good], [broken])).toEqual([good])
+  })
+
   it('never shows a damaged removal as a live entry', () => {
     const broken = entry({ id: 'q2', removedAt: 5 as unknown as string, updatedAt: T1, orderNote: 'gone' })
     const live = entry({ id: 'q2', updatedAt: T1, orderNote: 'live' })

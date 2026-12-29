@@ -83,8 +83,7 @@ Deleting is the one step that cannot be undone in the app. A backup taken before
 
 To start another paper in the same matter, open the draft, press "More" and then "New paper from this case". Choose the type of the new paper. Under "Carry into the new paper", leave ticked only what should come along. Hidden words always come along.
 
-If the parties come along, choose a role for each one under "Confirm party roles" and tick "These roles are correct". A case that has a case register shows the register's list in place of some ticks, as [the case register](34-case-register.md) says.
-
+If the parties come along, choose a role for each one under "Confirm party roles" and tick "These roles are correct".
 Read what was carried before you draft. It was written for the earlier paper.
 
 ## Reopening a draft from its address

@@ -10,12 +10,13 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])(?=[^\n]*\S)/u
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
 // fill; a longer rule is a separator of signs.
-const BLANK = /_{2,}|\.{3,}|(?:\.\s+){3,}\.|…+|\[[ \u00A0]*(?:(?:insert[ \u00A0]+)?(?:date|name|amount|place)|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{3,}(?![\p{L}\p{N}])|\*{3,}|\{\{/giu
+const BLANK = /_{2,}|\.{3,}|(?:\.\s+){3,}\.|…+|\[[ \u00A0]*(?:(?:insert[ \u00A0]+)?(?:date|name|amount|place)|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{3,}(?![\p{L}\p{N}])|\*{3,}|\{\{[^{}\n]*\}\}|\{\{/giu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
 const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
-  'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
+  'applicant', 'advocate', 'counsel', 'for', 'the', 'no', 'number', 'through', 'dated', 'verified', 'at', 'on', 'this',
+  'day', 'of', 'and', 's/o',
   'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित',
   'प्रतिवादी', 'आवेदक', 'प्रार्थी', 'शपथकर्ता', 'संख्या'])
 // A number or a parent's name that is still missing ("Petitioner No. ____", "S/o ____"), and a sentence that begins with
@@ -33,7 +34,7 @@ const isSigningChunk = (text: string): boolean => {
 }
 // The label of a side as the court format prints it, behind an ellipsis on a line of its own ("…Petitioner(s)"): the
 // ellipsis leads to the label and is no place to fill.
-const SIDE_LEADER = /^(?:…|\.{3})\s*(?:petitioner|respondent|proforma respondent|appellant|applicant|opposite party|persons? to be added|याचिकाकर्ता|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)\s*(?:\((?:s|es|ies|गण)\))?$/iu
+const SIDE_LEADER = /^(?:…+|\.{3,})\s*(?:petitioner|respondent|proforma respondent|appellant|plaintiff|defendant|complainant|accused|informant|applicant|opposite party|persons? to be added|revisionist|non-applicant|decree holder|judgment debtor|याचिकाकर्ता|प्रार्थी|वादी|परिवादी|अभियुक्त|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|विपक्षी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)(?:s|गण)?\s*(?:\((?:s|es|ies|गण)\))?(?:\s+(?:nos?\.?|संख्या)\s*[0-9\u0966-\u096F]+)?\s*\.?$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
@@ -64,7 +65,29 @@ const ANNEXURE_BEFORE = /\bannexure\b\s*[-:]?\s*(?!at\b|in\b|on\b|from\b|under\b
 const ABOVE_PAPER_EN = /\b(?:judgment|judgement|order|ruling|decree|award|report|decision)\b[^.;]{0,30}\b(?:cited|referred\s+to|mentioned|quoted|discussed|relied\s+on)\b[^.;]{0,15}\b(?:above|aforesaid|aforementioned)\b/i
 const ABOVE_PAPER_HI = /(?:(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s+(?:उल्लिखित|वर्णित|उद्धृत|कथित|लिखित)?\s*(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट|दस्तावेज़|दस्तावेज|शपथपत्र|याचिका|जवाब|नोटिस)|(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट)[^।;]{0,25}(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s*(?:उल्लिखित|वर्णित|उद्धृत|कथित))/u
 // The kind of paper the draft itself is, from its unnumbered title or headings; null when the text does not say.
+// A reply names the paper it answers in its cause title ("WRIT PETITION NO. 5 OF 2030") before its own title, so a short
+// line that is a reply's title settles the kind first.
+// The whole line must be the title: "Counter affidavit filed in the earlier petition" in an index is not one.
+const TITLE_TAIL = '(?:\\s+(?:on\\s+behalf\\s+of|in\\s+reply\\s+to)\\s.+)?\\s*[.:]?$'
+const REPLY_TITLES: [RegExp, string][] = [
+  [new RegExp(`^(?:(?:short|supplementary)\\s+)?counter[\\s-]+affidavit${TITLE_TAIL}`, 'i'), 'counter_affidavit'],
+  [new RegExp(`^(?:supplementary\\s+)?rejoinder(?:\\s+affidavit)?${TITLE_TAIL}`, 'i'), 'rejoinder'],
+  [new RegExp(`^replication${TITLE_TAIL}`, 'i'), 'replication'],
+  [new RegExp(`^written\\s+statement${TITLE_TAIL}`, 'i'), 'written_statement'],
+  [new RegExp(`^(?:reply\\s+affidavit|affidavit\\s+in\\s+reply|para[\\s-]?wise\\s+(?:reply|comments))${TITLE_TAIL}`, 'i'), 'reply'],
+  [/^प्रति\s?-?\s?शपथ\s?-?पत्र$/u, 'counter_affidavit'],
+  [/^प्रत्युत्तर(?:\s+शपथ\s?-?पत्र)?$/u, 'rejoinder'],
+  [/^(?:लिखित\s+कथन|जवाबदावा|जवाब\s?-?दावा)$/u, 'written_statement'],
+]
+// Parts only a petition, plaint or appeal has: with one of them a reply's title in the opening lines is an index entry.
+const PETITION_PART = /^(?:index|grounds|synopsis|(?:synopsis\s+and\s+)?list\s+of\s+dates(?:\s+and\s+events)?|plaint|आधार|संक्षिप्त\s+विवरण|वाद\s?पत्र)\s*[.:]?$|\bpetition\s+under\s+(?:article|section)\b/iu
+const REPLY_KINDS = new Set(['counter_affidavit', 'rejoinder', 'written_statement', 'reply', 'replication'])
 const draftKindOf = (lines: ReadLine[]): string | null => {
+  const heads = lines.slice(0, 40).map((line) => line.display.trim()).filter((text) => text.length <= 120 && !TYPED.test(text))
+  const petition = lines.some((line) => PETITION_PART.test(line.display.trim()))
+  for (const text of petition ? [] : heads) {
+    for (const [title, kind] of REPLY_TITLES) if (title.test(text)) return kind
+  }
   for (const line of lines) {
     const text = line.display.trim()
     if (text === '' || TYPED.test(text)) continue
@@ -283,6 +306,7 @@ const isSigningLineText = (line: string): boolean => {
   if (isNumberedParagraph(line)) return false
   const hits = [...line.matchAll(BLANK)]
   if (hits.length === 0) return false
+  if (isFilledSigningLine(line)) return true
   let prev = 0
   let labels = 0
   for (const hit of hits) {
@@ -300,6 +324,20 @@ const isSigningLineText = (line: string): boolean => {
   const tail = line.slice(prev).trim().replace(/[:.-]+$/u, '').trim()
   if (tail !== '' && !isSigningChunk(tail)) return false
   return labels > 0
+}
+
+// A signing line that holds a filled place name in a fixed shape.
+const FILLED_SIGNING_LINES = [
+  /^place\s*:\s*.+?\s+date\s*:\s*$/iu,
+  /^dated\s*:\s*\S+$/iu,
+  /^dated\s*:\s*(?:day\s+of\s+)?[a-z]+,?\s+[0-9]{4}\.?$/iu,
+  /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[a-z]+,?)?(?:\s+[0-9\u0966-\u096F]{4})?\s*\.?$/iu,
+  /^(?:\S+\s+){0,3}में\s+दिनांक\s+को\s+सत्यापित\s+किया\s+गया$/u,
+]
+const isFilledSigningLine = (line: string): boolean => {
+  if (isNumberedParagraph(line)) return false
+  const bare = line.replace(BLANK, ' ').replace(/\s+/g, ' ').trim()
+  return FILLED_SIGNING_LINES.some((shape) => shape.test(bare))
 }
 
 const readValues = (lines: ReadLine[]): Occurrence[] => {
@@ -514,24 +552,65 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 }
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
-const quoteCount = (text: string): number =>
-  (text.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+const quoteCount = (text: string, open = false): number => {
+  // A paragraph that opens with a quote mark inside an open quotation does not open a second one.
+  const plain = open ? text.replace(/^\s*(?:“|"(?=[\p{L}\p{N}]))/u, '') : text
+  let count = 0
+  for (const mark of plain.matchAll(/["“”]/gu)) {
+    const at = mark.index ?? 0
+    // An inch mark behind a figure ("6\"", "12 \" thick", "5' 6\"") is no quotation mark. Inside a quotation the mark
+    // closes it, and a mark with a word right behind it opens one: 'Section 5 "reads ..."'.
+    if (mark[0] === '"' && ((open ? 1 : 0) + count) % 2 === 0 && /[0-9\u0966-\u096F]\s*$/u.test(plain.slice(Math.max(0, at - 8), at))
+      && !/^[\p{L}\p{N}.…]/u.test(plain.slice(at + 1))) continue
+    count += 1
+  }
+  return count
+}
+
+// Single marks are read inside one line only, and only as a pair: one that opens before a word and one that closes after
+// it. An apostrophe ("the petitioners' land", "in the summer of '29") opens nothing.
+const inSingleQuotes = (line: string, at: number): boolean => {
+  let opened = -1
+  for (const mark of line.matchAll(/['‘’]/gu)) {
+    const place = mark.index ?? 0
+    const before = line.slice(0, place)
+    const after = line.slice(place + 1)
+    if (opened === -1) {
+      if (place > at) return false
+      if (/(?:^|[\s([,:;"“—–-])$/u.test(before) && /^[\p{L}\p{N}.…]/u.test(after) && !/^\d\d(?!\d)/.test(after)) opened = place
+    } else if (/[^\s]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after)) {
+      if (opened < at && at < place) return true
+      opened = -1
+    }
+  }
+  return false
+}
 
 const leavesQuoteOpen = (line: string, open: boolean): boolean =>
-  ((open ? 1 : 0) + quoteCount(line)) % 2 === 1
+  ((open ? 1 : 0) + quoteCount(line, open)) % 2 === 1
+
+// A heading of the paper, where an open quotation ends at the latest.
+const isHeadingLine = (line: string): boolean => {
+  const text = line.trim()
+  if (text === '' || isNumberedParagraph(text)) return false
+  if (/^(?:verification|prayer|synopsis|grounds|facts|contents?|affidavit|सत्यापन|प्रार्थना|आधार|संक्षिप्त\s+विवरण)\b/iu.test(text)) return true
+  // Capitals alone are a heading; a short one ("IPC") is an abbreviation on a line of its own.
+  return /(?:[A-Z][^A-Z]*){5}/.test(text) && !/[a-z]/.test(text)
+}
 
 const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = false): boolean => {
   const hit = line.slice(at, end)
   if (!/^(?:\.(?:\s*\.){2,}|…)$/u.test(hit)) return false
   const before = line.slice(0, at)
-  const quotes = (openAtStart ? 1 : 0) + quoteCount(before)
-  if (quotes % 2 === 1) return true
+  const quotes = (openAtStart ? 1 : 0) + quoteCount(before, openAtStart)
+  if (quotes % 2 === 1 || inSingleQuotes(line, at)) return true
   const window = line.slice(Math.max(0, at - 40), at)
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
 const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
   if ((SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) || SIDE_LEADER.test(line)) return []
+  if (isFilledSigningLine(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
   // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported, and so is a leading blank
@@ -629,6 +708,21 @@ const sentenceFlags = (scan: LineScan, bounds: Span): SentenceFlags => {
 
 // A pointing word standing right after the paragraph number points back to this paper's own paragraph.
 const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\b|^\s*(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+// A reply answers the other side's paragraphs one by one: "in reply to para 20", "the contents of para 25 are denied",
+// "पैरा 12 के कथन असत्य हैं". Those numbers are the other paper's. A sentence that only repeats a paragraph ("the facts
+// stated in para 9 are reiterated") may mean this paper's own, so it is still checked.
+const REPLY_TO = /\b(?:reply|response|answer)\s+to\s+(?:the\s+(?:contents?|averments?|allegations?)\s+(?:of|in)\s+)?(?:the\s+)?$/iu
+const CONTENTS_OF = /\b(?:contents?|averments?|allegations?)\s+(?:(?:made|contained|set\s+out)\s+)?(?:of|in)\s+(?:the\s+)?$/iu
+const DENIED = /^\s*(?:is|are)\s+(?:\S+\s+){0,3}?(?:denied|admitted|disputed|wrong|false|incorrect)\b/iu
+const DENIED_HI = /^\s*के\s+(?:\S+\s+){0,2}?(?:कथन|कथनों|तथ्य|अभिकथन)\s+(?:\S+\s+){0,3}?(?:असत्य|अस्वीकार|स्वीकार|गलत|ग़लत|इनकार|इंकार)(?![\p{L}\p{M}])/u
+const POINTS_HERE = /\b(?:hereinabove|hereinbefore|hereof|herein|supra|above|aforesaid|aforementioned|preceding|foregoing)\b|(?:पूर्व|उपरोक्त|उपर्युक्त|ऊपर)(?![\p{L}\p{M}])/iu
+const isAnswered = (safe: string, at: number, end: number, draftKind: string | null): boolean => {
+  if (draftKind === null || !REPLY_KINDS.has(draftKind)) return false
+  const before = safe.slice(Math.max(0, at - 70), at)
+  const after = safe.slice(end)
+  if (/^\s+of\s/iu.test(after) || POINTS_HERE.test(after.slice(0, 30)) || POINTS_HERE.test(before.slice(-20))) return false
+  return REPLY_TO.test(before) || (CONTENTS_OF.test(before) && DENIED.test(after)) || DENIED_HI.test(after)
+}
 // The key of a Hindi paper named before the reference, or null when it is this paper's own kind.
 const hiBeforeOther = (before: string, draftKind: string | null): string | null => {
   const hit = BEFORE_JUDGMENT.exec(before)
@@ -649,6 +743,7 @@ const standingOf = (scan: LineScan, at: number, end: number, draftKind: string |
   const before = safe.slice(Math.max(0, at - 70), at)
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
   if (!ownBefore && (hiBeforeOther(before, draftKind) !== null || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
+  if (!ownBefore && isAnswered(safe, at, end, draftKind)) return 'other'
   if (flags.ownSentence) return 'own'
   const citations = scan.citations
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
@@ -690,9 +785,13 @@ interface OtherReferencePool {
 
 interface ReferenceContext {
   draftLines: Map<string, number[][]>
+  /** The paragraph references of the draft's lines that answer the other side, by the line without its numbers. */
+  answered: Map<string, Set<string>>
   renumber: Map<number, number>
 }
 
+const numbersOf = (hits: readonly RegExpMatchArray[]): string =>
+  hits.flatMap((one) => (one[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))).join(',')
 const refSkeleton = (norm: string): string => norm.replace(REFERENCE, '#')
 
 const referencesIn = (safe: string, display: string, carried: Set<number>, changedOther?: OtherReferencePool, draftKind: string | null = null, context?: ReferenceContext): FinalWordFinding[] => {
@@ -706,7 +805,11 @@ const referencesIn = (safe: string, display: string, carried: Set<number>, chang
     const end = at + hit[0].length
     const standing = standingOf(scan, at, end, draftKind)
     if (standing === 'other') {
-      if (changedOther) {
+      // The number of an answered paragraph changed while the rest of its line stayed: the reply now answers another one.
+      const before = isAnswered(safe, at, end, draftKind) ? context?.answered.get(refSkeleton(norm(safe))) : undefined
+      if (before) {
+        if (!before.has(numbersOf(hits))) found.push({ kind: 'reference', words: hit[0], line: display })
+      } else if (changedOther) {
         const paper = otherPaperKey(scan, at, end, draftKind)
         if (paper && changedOther.papers.has(paper)) {
           const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => asAscii(digits)).join(',')
@@ -784,9 +887,39 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   })
   // A word that stands on too many lines cannot pair two lines; it is dropped only when pairing large files.
   const skipCommon = editedNorms.length > 1000
+  if (!skipCommon) {
+    // For a file of this size the words of every edited line stay in the index, so the shared words are counted in a
+    // typed array and read out as soon as one edited line shares enough of them.
+    const counts = new Uint32Array(editedNorms.length)
+    const touched: number[] = []
+    for (const entry of rest) {
+      const own = words(entry.line)
+      if (own.length === 0) continue
+      const need = Math.floor((own.length * 7 + 9) / 10)
+      let touchedCount = 0
+      let enough = false
+      for (const word of own) {
+        const list = allWords.get(word)
+        if (!list) continue
+        for (const at of list) {
+          const count = (counts[at] as number) + 1
+          counts[at] = count
+          if (count === 1) touched[touchedCount++] = at
+          if (count >= need) { enough = true; break }
+        }
+        if (enough) break
+      }
+      for (let at = 0; at < touchedCount; at += 1) counts[touched[at] as number] = 0
+      if (enough) {
+        stands += 1
+        if (stands * 10 >= draftNorms.length * 3) return false
+      }
+    }
+    return stands * 10 < draftNorms.length * 3
+  }
   const index = new Map<string, number[]>()
   for (const [word, list] of allWords) {
-    if (skipCommon && list.length > COMMON_LINES) continue
+    if (list.length > COMMON_LINES) continue
     index.set(word, list)
   }
   for (const entry of rest) {
@@ -889,7 +1022,26 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
   let quoteOpen = false
-  for (const line of editedLines) {
+  let ownNumber = 0
+  const numberOf = (line: ReadLine): number | null => {
+    const typed = TYPED.exec(line.safe)
+    return typed ? Number(asAscii(typed[1] ?? '')) : null
+  }
+  // A numbered list that starts again inside an open quotation belongs to the quoted text, if the quotation is closed
+  // before this paper's own next number or a heading.
+  const quotedList = (from: number): boolean => {
+    for (let at = from; at < editedLines.length && at < from + 60; at += 1) {
+      const line = editedLines[at] as ReadLine
+      const number = numberOf(line)
+      if (isHeadingLine(line.display) || (number !== null && number > ownNumber)) return false
+      if (!leavesQuoteOpen(line.display, true)) return true
+    }
+    return false
+  }
+  for (const [at, line] of editedLines.entries()) {
+    const number = numberOf(line)
+    if (quoteOpen && (isHeadingLine(line.display) || (isNumberedParagraph(line.display) && !quotedList(at)))) quoteOpen = false
+    if (!quoteOpen && number !== null) ownNumber = number
     findings.push(...blanksIn(line.display, quoteOpen))
     quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
   }
@@ -907,6 +1059,7 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
     const draftKind = draftKindOf(draftLines)
     const changedOther: OtherReferencePool = { papers: new Set(), seen: new Set() }
     const draftLinesByKey = new Map<string, number[][]>()
+    const answered = new Map<string, Set<string>>()
     for (const line of draftLines) {
       if (!/para|पैरा|प्रस्तर/iu.test(line.safe)) continue
       const hits = [...line.safe.matchAll(REFERENCE)]
@@ -918,6 +1071,10 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
         const end = at + hit[0].length
         const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
         if (standingOf(scan, at, end, draftKind) === 'other') {
+          if (isAnswered(line.safe, at, end, draftKind)) {
+            const key = refSkeleton(line.norm)
+            answered.set(key, (answered.get(key) ?? new Set<string>()).add(numbersOf(hits)))
+          }
           const paper = otherPaperKey(scan, at, end, draftKind)
           if (paper) {
             changedOther.papers.add(paper)
@@ -937,7 +1094,7 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
     for (const [oldNumber, newNumber] of pairNumbers(draftLines, editedLines)) {
       if (newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
     }
-    const context: ReferenceContext = { draftLines: draftLinesByKey, renumber }
+    const context: ReferenceContext = { draftLines: draftLinesByKey, answered, renumber }
     for (const line of editedLines) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context))
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }

@@ -116,6 +116,10 @@ export const workspaceWords: UiCatalogue = {
     en: 'A section is being drafted. Wait for that to finish before the facts are read.',
     hi: 'एक खंड तैयार किया जा रहा है। तथ्य पढ़ने से पहले उसके पूरा होने की प्रतीक्षा करें।',
   },
+  'workspace.msg.wait_to_send': {
+    en: 'A section is being drafted. Wait for that to finish, then send this section.',
+    hi: 'एक खंड तैयार किया जा रहा है। उसके पूरा होने की प्रतीक्षा करें, फिर यह खंड भेजें।',
+  },
   'workspace.msg.section_drafted': { en: 'The section was drafted. Read it before you approve it.', hi: 'खंड तैयार हो गया। स्वीकृति देने से पहले उसे पढ़ लें।' },
   'workspace.msg.section_drafted_stale': {
     en: 'The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.',

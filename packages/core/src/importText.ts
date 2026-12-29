@@ -4,6 +4,7 @@
 // file name or a name: the result holds the kind, the text, a paragraph count, an annexure and a message key.
 import type * as E from './export';
 import type { ClassifyImportFn, ExtractImportTextFn } from './signatures45';
+import { looksLikeLegacyHindi } from './reading/pageText';
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, markPageNumbers, stripPageMarks } from './pageFieldText';
 
 const BOM_CODE = 0xfeff;
@@ -83,11 +84,20 @@ const countParagraphs = (text: string): number =>
 const unreadable = (kind: E.ImportKind): E.ImportResult =>
   ({ kind, text: '', paragraphCount: 0, annexure: null, messageKey: 'unreadable' });
 
-const textOnly = (kind: E.ImportKind, raw: string): E.ImportResult => {
+// Small words that Hindi typed in Kruti Dev and its kin cannot do without (के, का, में, है, और ...). The reading
+// rule alone also takes a list of abbreviations (MoU, DoPT, GoI) for such text; with two of these it is a clear case.
+const OLD_FONT_WORDS = /(?<!\S)(?:ds|dk|dh|dks|esa|ls|gS|gSa|vkSj|fd|ij|rFkk|Fkk|Fkh|ugha|fd;k|x;k|;g)(?![^\s,.:!?)])/g;
+
+const inOldHindiFont = (text: string): boolean =>
+  (text.match(OLD_FONT_WORDS)?.length ?? 0) >= 2 && looksLikeLegacyHindi(text);
+
+const textOnly = (kind: E.ImportKind, raw: string, warnFont = true): E.ImportResult => {
   const text = visibleText(raw);
   const paragraphCount = countParagraphs(text);
   if (paragraphCount === 0) return { kind, text: '', paragraphCount: 0, annexure: null, messageKey: 'empty' };
-  return { kind, text, paragraphCount, annexure: null, messageKey: 'imported' };
+  // Nothing is refused or taken out: the advocate is told, and decides.
+  const oldFont = warnFont && (inOldHindiFont(text) || text.split('\n').some(inOldHindiFont));
+  return { kind, text, paragraphCount, annexure: null, messageKey: oldFont ? 'imported_old_font' : 'imported' };
 };
 
 // A cheap sniff only, for the annexure list: PDF content may be compressed, so this never decides to read the file.
@@ -1011,7 +1021,7 @@ const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn
       if (decoded === null) return unreadable('docx');
       const text = docxText(decoded.text, decoded.encoding, marked);
       if (text === null) return unreadable('docx');
-      return textOnly('docx', text);
+      return textOnly('docx', text, !marked);
     }
     case 'pdf': {
       const bytes = input.bytes;

@@ -93,6 +93,7 @@ const countParagraphs = (text: string): number => text.split('\n').filter((line)
  * A PDF that gave no text, or could not be opened: it is still an annexure, exactly as before this reader existed. The
  * file is never stored, and its text is for the advocate to paste. Nothing about the failure is invented.
  */
+// Each reading gets an object of its own: the panel remembers a discarded result by the object itself.
 const pdfNotRead: E.ImportResult = {
   kind: 'pdf', text: '', paragraphCount: 0,
   annexure: { description: 'PDF attachment', scanned: true },
@@ -106,17 +107,18 @@ const pdfNotRead: E.ImportResult = {
  * `pdf_attached_not_read` words, which offer the paste box beside it.
  */
 export const readImportPdf = async (input: E.ImportInput, deps?: PdfDeps): Promise<E.ImportResult> => {
-  if (input.bytes === null) return pdfNotRead;
+  if (input.bytes === null) return { ...pdfNotRead };
   const outcome = await readDocumentFile(
     { name: input.fileName ?? '', type: input.mime ?? '', bytes: input.bytes },
     { maxPages: IMPORT_PDF_PAGES, maxBytes: MAX_IMPORT_BYTES },
     deps,
   ).catch(() => null);
   // Over the page limit is not a scan: the panel must not say the file gave no text when none of it was looked at.
-  if (outcome !== null && !outcome.ok && outcome.reason === 'too_many_pages') {
+  // Nor is a reader that never loaded: it says nothing about the file.
+  if (outcome !== null && !outcome.ok && (outcome.reason === 'too_many_pages' || outcome.reason === 'reader_missing')) {
     return { ...pdfNotRead, annexure: { description: 'PDF attachment', scanned: false } };
   }
-  if (outcome === null || !outcome.ok) return pdfNotRead;
+  if (outcome === null || !outcome.ok) return { ...pdfNotRead };
   // Only the pages that were really read carry text; a page with no readable text (blank or a picture) is left out.
   const hasText = (page: (typeof outcome.doc.pages)[number]): boolean =>
     page.status === 'read' && page.text.trim() !== '';
@@ -125,7 +127,7 @@ export const readImportPdf = async (input: E.ImportInput, deps?: PdfDeps): Promi
     .map((page) => page.text)
     .join('\n\n');
   const paragraphCount = countParagraphs(text);
-  if (paragraphCount === 0) return pdfNotRead;
+  if (paragraphCount === 0) return { ...pdfNotRead };
   // The pages left out are named by their own numbers, in page order, so the panel can ask for them.
   const noTextPages = outcome.doc.pages.filter((page) => !hasText(page)).map((page) => page.ref.n);
   return { kind: 'pdf', text, paragraphCount, annexure: { description: 'PDF attachment', scanned: false },

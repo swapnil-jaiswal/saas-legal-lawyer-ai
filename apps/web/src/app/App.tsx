@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
-import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup, DAMAGED_FILE, looksLikeArziBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -84,6 +84,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
 import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
@@ -1615,14 +1616,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setRestoreNotice(null);
 
       // A bad password or a file that is not a backup throws before anything is written.
+      const text = await file.text();
       let parsedFile: unknown;
       try {
-        parsedFile = JSON.parse(await file.text());
+        parsedFile = JSON.parse(text);
       } catch {
         // A file whose bytes are not JSON at all is not an Arzi backup; give it the same code the
         // decrypt path uses so the panel names the file instead of sending the advocate to the password.
-        const error = new Error('backup contents are not readable') as Error & { code: string };
+        // A text that starts as an Arzi backup is a cut-off or damaged copy of one, not a foreign file.
+        const error = new Error('backup contents are not readable') as Error & { code: string; reason?: string };
         error.code = 'bad_format';
+        if (looksLikeArziBackup(text)) error.reason = DAMAGED_FILE;
         throw error;
       }
       const payload = await decryptBackup(parsedFile, password);
@@ -3107,7 +3111,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }
 
   const lostHere = sessionSub === null ? [] : (lostChanges[sessionSub] ?? []);
-  const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
+  // Drafts that never arrived from Drive are not "safe on this device": say what was not fetched. A Drive that could not
+  // be reached or checked keeps its own reason.
+  const unfetched = drafts.sync.message === SYNC_FAILED ? (drafts.sync.unfetched ?? 0) : 0;
+  const nothingFetched = !loading && rows.length === 0 && drafts.sync.lastSyncedAt === null
+    && drafts.sync.message === SYNC_FAILED;
+  const fetchProblem = unfetched > 0
+    ? t('frame.sync.unfetched_count', { count: unfetched })
+    : nothingFetched
+      ? t('frame.sync.unfetched')
+      : null;
+  const notice = usageError ?? drafts.notice ?? restoreNotice ?? fetchProblem ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
   const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
@@ -3156,9 +3170,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </div>
     );
 
+  // Nothing to show yet while Drive is being checked: say that, never that there are no drafts.
+  const driveOnly = drafts.driveChecking && rows.every((row) => row.deleted);
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
-      {t('drafts.loading')}
+      {t(driveOnly ? 'frame.sync.checking_drafts' : 'drafts.loading')}
     </p>
   );
   // Drafts on this device that can't be read. The app opens on Due, so they are named there too; the drafts list shows
@@ -3400,6 +3416,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             lastSyncedAt={drafts.sync.lastSyncedAt}
             onSyncNow={drafts.syncNow}
             onConnect={drafts.connectDrive}
+            checking={drafts.driveChecking}
+            problem={fetchProblem}
             pending={drafts.sync.pending === true}
           />
         )}
@@ -3524,8 +3542,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             </button>
           ))}
         </div>
-        {loading || draftView !== 'list' ? damagedNote : null}
-        {loading ? loadingDrafts : draftsBody}
+        {loading || driveOnly || draftView !== 'list' ? damagedNote : null}
+        {loading || driveOnly ? loadingDrafts : draftsBody}
         {/* Every coming date of the drafts above, or the ticked ones, as a calendar file. The list holds no party
             names, so this one saves the case reference alone. */}
         {loading ? null : (
@@ -3541,14 +3559,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : (
       <section aria-labelledby="due-heading">
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
-        <ContinueCard
-          last={continueLast}
-          plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
-          onContinue={continueDraft}
-          onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
-        />
+        {driveOnly ? null : (
+          <ContinueCard
+            last={continueLast}
+            plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
+            onContinue={continueDraft}
+            onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
+          />
+        )}
         {damagedNote}
-        {loading ? loadingDrafts : (
+        {loading || driveOnly ? loadingDrafts : (
           <DueList items={rows} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
             pending={duePending} stageOf={resumeStageOf} />
         )}
@@ -3569,6 +3589,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          checking={drafts.driveChecking}
+          problem={fetchProblem}
           pending={drafts.sync.pending === true}
         />
       ) : (
@@ -3577,6 +3599,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          checking={drafts.driveChecking}
+          problem={fetchProblem}
           pending={drafts.sync.pending === true}
           line
         />

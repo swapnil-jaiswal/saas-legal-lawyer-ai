@@ -32,6 +32,7 @@ import { docAnswerLines } from '@arzi/core/docAnswers';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
+import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
@@ -71,10 +72,10 @@ const BASIS_MISSING = 'workspace.msg.basis_missing';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
 const NO_REGISTER = 'workspace.msg.no_register';
 const PREVIEW_OUT_OF_DATE = 'workspace.msg.preview_out_of_date';
-const STALE_REASON = 'what this section was drafted from changed while it was drafted';
 // One call at a time: a press that cannot run says why instead of doing nothing.
 const WAIT_FOR_EXTRACTION = 'workspace.msg.wait_for_extraction';
 const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
+const WAIT_TO_SEND = 'workspace.msg.wait_to_send';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'workspace.msg.section_drafted';
 const SECTION_DRAFTED_STALE = 'workspace.msg.section_drafted_stale';
@@ -586,6 +587,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   latest.current = matter;
 
   const stopped = useCallback((): boolean => signal?.aborted === true, [signal]);
+  // A line that says to wait for a call is no longer true once that call has ended.
+  const dropWaitLine = useCallback((): void => {
+    setError((held) => ([t(WAIT_FOR_SECTION), t(WAIT_FOR_EXTRACTION), t(WAIT_TO_SEND)].includes(held ?? '') ? null : held));
+  }, [t]);
 
   // The `sent` flag is set when call() is entered: only a call that reached the client can have counted. A throw
   // before that point (masking, building, a missing id) leaves the old plain error and no counted notice.
@@ -734,7 +739,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (sending === null) return;
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
     if (running.current) {
-      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
       return;
     }
     if (caseBlockedMessage !== null) {
@@ -857,6 +862,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       setBusy(null);
       running.current = false;
+      dropWaitLine();
       return;
     }
     if (givenUp) return;
@@ -864,6 +870,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     refreshMe?.();
     running.current = false;
     setBusy(null);
+    dropWaitLine();
     // Closed or another account: the answer is dropped, never written under a body it does not belong to.
     if (stopped()) return;
     if (result.ok) {
@@ -872,7 +879,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // version it is given, so a store that runs it later, or more than once, is reported by its last call.
       const calls: { added: boolean; questions: number; stale: boolean }[] = [];
       const change = (current: MatterBodyV1): MatterBodyV1 => {
-        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON,
+        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, DRAFTED_MEANWHILE_REASON,
             chosenDocType ?? sending.basedOn.docTypeId, passageText);
         if (next === null) {
           calls.push({ added: false, questions: 0, stale: false });
@@ -959,7 +966,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
-    applyGuardedMatter, abortRequest]);
+    applyGuardedMatter, abortRequest, dropWaitLine]);
   confirmSendRef.current = confirmSend;
 
   const extract = useCallback(async (): Promise<void> => {
@@ -1021,6 +1028,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setExtracting(false);
       extractingRef.current = false;
       running.current = false;
+      dropWaitLine();
       return;
     }
     if (givenUp) return;
@@ -1029,6 +1037,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setExtracting(false);
     extractingRef.current = false;
     running.current = false;
+    dropWaitLine();
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
@@ -1051,13 +1060,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } else {
       // N5: a refused extraction is told from its code, in the advocate's words. A cut-off answer is told in the
       // facts cut-off words, not as a general bad answer.
-      if (!stopped()) {
+      // A drafting limit stops a reading of facts as it stops a section: the banner says which, and until when.
+      const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
+      if (stop !== null) {
+        publishLimitStop(stop);
+      } else if (!stopped()) {
         faultCause.current = { kind: 'extract' };
         setFault(relayFault('model', factsFaultCode(result.code, result.message)));
       }
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus, people, caseBlockedMessage,
-    abortRequest]);
+    abortRequest, dropWaitLine]);
   extractRef.current = extract;
 
   // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
@@ -1079,7 +1092,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, fault, retryFault, status,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status,
     statusTab, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),

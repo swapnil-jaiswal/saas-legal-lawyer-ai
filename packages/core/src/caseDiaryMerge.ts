@@ -19,6 +19,7 @@
 // about is kept.
 import { MAX_DIARY_ENTRIES } from './caseDiary'
 import type { DiaryEntry } from './caseDiary'
+import { isIsoDateTime } from './drafts'
 import type { MergeDiaryFn } from './signaturesS4A'
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -39,7 +40,7 @@ const canonicalJson = (value: unknown): string => {
 
 // The instant a stamp names. A stamp this build cannot read is not an instant: a readable stamp is the later change
 // against it, so a damaged copy never beats the good one, and two damaged stamps fall through to rule 3.
-const instant = (value: unknown): number => (typeof value === 'string' ? Date.parse(value) : Number.NaN)
+const instant = (value: unknown): number => (isIsoDateTime(value) ? Date.parse(value) : Number.NaN)
 
 const byStamp = (a: unknown, b: unknown): number => {
   const left = instant(a)

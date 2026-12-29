@@ -48,6 +48,28 @@ const added = <T extends { id: string }>(before: readonly T[], after: readonly T
 const questionKey = (question: Question): string =>
   `${question.sectionId ?? ''}\u0000${question.text.replace(/\s+/g, ' ').trim()}`;
 
+/** Words as a reader compares them: white space and capitals are of no account. Every other difference counts. */
+const sameWords = (text: string | null | undefined): string => (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+const factKey = (fact: Fact): string => JSON.stringify([fact.source, sameWords(fact.text)]);
+const entryKey = (entry: ChronologyEntry): string =>
+  JSON.stringify([entry.date, sameWords(entry.dateText), sameWords(entry.event)]);
+
+/**
+ * The rows that say something no row of `before` says, each once. A second reading of the same facts brings the same
+ * rows under new ids. A row the advocate reworded no longer matches, so the reading's words come back beside it; a row
+ * removed before the reading was asked for is no longer in `before`, so it comes back as proposed.
+ */
+const unsaid = <T extends { id: string }>(before: readonly T[], rows: readonly T[], key: (row: T) => string): T[] => {
+  const seen = new Set(before.map(key));
+  return rows.filter((row) => {
+    const words = key(row);
+    if (seen.has(words)) return false;
+    seen.add(words);
+    return true;
+  });
+};
+
 /**
  * The answer's questions that the newest body does not already hold, by id and by the question itself: the same
  * question for the same section is asked once, so a new draft that doubts the same figure does not add a second copy
@@ -69,8 +91,8 @@ const freshQuestions = (before: readonly Question[], after: readonly Question[])
 /** The extraction answer's new facts, chronology entries and questions. */
 export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDelta => ({
   kind: 'extract',
-  facts: added(sent.facts, answer.facts),
-  chronology: added(sent.chronology, answer.chronology),
+  facts: unsaid(sent.facts, added(sent.facts, answer.facts), factKey),
+  chronology: unsaid(sent.chronology, added(sent.chronology, answer.chronology), entryKey),
   questions: added(sent.questions, answer.questions),
 });
 
@@ -221,15 +243,16 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   };
 };
 
-/** The newest body with the extraction answer's new facts, chronology entries and questions added, by id. */
+/** The newest body with the extraction answer's new facts, chronology entries and questions added, each once. */
 export const withExtractAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1): MatterBodyV1 => {
   const adding = extractDelta(sent, answer);
   if (adding.kind !== 'extract') return current;
   return {
     ...current,
-    facts: [...current.facts, ...adding.facts.filter((fact) => !current.facts.some((row) => row.id === fact.id))],
+    facts: [...current.facts,
+      ...unsaid(current.facts, added(current.facts, adding.facts), factKey)],
     chronology: [...current.chronology,
-      ...adding.chronology.filter((entry) => !current.chronology.some((row) => row.id === entry.id))],
+      ...unsaid(current.chronology, added(current.chronology, adding.chronology), entryKey)],
     questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };

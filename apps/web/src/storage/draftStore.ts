@@ -167,6 +167,10 @@ export const openDraftStore: OpenDraftStore = async (accountKey) => {
       return read;
     },
 
+    async storedBody(id) {
+      return (await withTx('readonly', (tx) => tx.store.get(id)))?.body;
+    },
+
     async put(record) {
       const id = record?.meta?.id;
       if (typeof id !== 'string' || id.trim() === '') {

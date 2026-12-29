@@ -39,7 +39,7 @@ const measureSignIn = (page: Page): Promise<SignInMeasure> => page.evaluate<Sign
   const heading = card.querySelector('h1');
   const paragraphs = Array.from(card.querySelectorAll('p'));
   const sentence = paragraphs.find((p) => p.textContent === 'Use the Google account the office has approved for you.');
-  const note = paragraphs.find((p) => p.textContent === 'Names are masked before anything leaves this device.');
+  const note = paragraphs.find((p) => p.textContent === 'Party names you enter are masked before your text is sent to the AI model.');
   const pages = card.querySelector('.sign-in__pages');
   const button = card.querySelector('button');
   const style = getComputedStyle(card);

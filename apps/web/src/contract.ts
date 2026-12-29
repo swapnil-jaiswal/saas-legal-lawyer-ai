@@ -66,7 +66,9 @@ export interface DraftStore { list(): Promise<DraftMeta[]>; get(id: string): Pro
   replaceIf(id: string, expected: Record<string, number> | null, next: DraftRecord): Promise<boolean>;
   remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]>;
   unreadable?(): Promise<UnreadableDraft[]>; markUnreadableKept?(key: string): Promise<boolean>;
-  setAsideUnreadable?(id: string): Promise<boolean> }
+  setAsideUnreadable?(id: string): Promise<boolean>;
+  // The body exactly as stored: get() gives a missing or null body an empty one, and sync has to know that damage.
+  storedBody?(id: string): Promise<unknown> }
 // One database per Google account: the name is derived from accountKey (the session's sub), never from the email,
 // so two accounts on one browser never see each other's drafts.
 export type OpenDraftStore = (accountKey: string) => Promise<DraftStore>;

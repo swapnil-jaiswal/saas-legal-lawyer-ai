@@ -20,6 +20,7 @@ import type { OneSignIn } from '../contractAuth';
 /** The snapshot the quiet line reads: pending true while a local change waits for Drive. */
 export interface DraftsSyncSnapshot extends SyncSnapshot {
   pending?: boolean;
+  unfetched?: number;
 }
 
 const MAX_WRITE_ATTEMPTS = 3;
@@ -145,6 +146,8 @@ export interface DraftsApi {
   /** A change that was not saved and is kept on screen so it can be copied, else null. */
   unsaved: UnsavedChange | null;
   sync: DraftsSyncSnapshot;
+  /** True while Google Drive is being asked for the first time: drafts of other devices may still be on their way. */
+  driveChecking: boolean;
   openId: string | null;
   open(id: string | null): void;
   retry(): void;
@@ -205,6 +208,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const unsavedOf = useRef<string | null>(null);
   const [sync, setSync] = useState<DraftsSyncSnapshot>(NOT_CONNECTED);
   const [openId, setOpenId] = useState<string | null>(null);
+  // The first answer of Drive: not asked yet, being asked, or answered (well or badly).
+  const [driveAsk, setDriveAsk] = useState<'none' | 'asking' | 'answered'>('none');
   const [attempt, setAttempt] = useState(0);
 
   const accountRef = useRef<Account | null>(null);
@@ -235,6 +240,16 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const dateQueueRef = useRef<Map<string, DateSlot>>(new Map());
 
   const isOpen = useCallback((store: DraftStore): boolean => accountRef.current?.store === store, []);
+
+  // Connect, and note when Drive has answered. A session of a retired account says nothing about the next one.
+  const askDrive = useCallback((session: SyncSession): void => {
+    const generation = generationRef.current;
+    const answered = (): void => {
+      if (generationRef.current === generation) setDriveAsk('answered');
+    };
+    setDriveAsk('asking');
+    void Promise.resolve(session.connect()).then(answered, answered);
+  }, []);
 
   const reload = useCallback(async (): Promise<void> => {
     const current = accountRef.current;
@@ -296,6 +311,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     setNotice(null);
     setUnsaved(null);
     setSync(NOT_CONNECTED);
+    setDriveAsk('none');
     disconnectedRef.current = false;
     for (const slot of dateQueueRef.current.values()) slot.pending?.resolve(false);
     dateQueueRef.current.clear();
@@ -412,7 +428,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       if (fresh() && autoConnectRef.current) {
         autoConnectedRef.current = generation;
         (started as SyncSession & { setAutoDrive?: () => void }).setAutoDrive?.();
-        void started.connect();
+        askDrive(started);
       }
     })();
 
@@ -425,7 +441,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       }
       accountRef.current = null;
     };
-  }, [accountKey, email, attempt, openStore, deviceIdFor, startSync, reload]);
+  }, [accountKey, email, attempt, openStore, deviceIdFor, startSync, reload, askDrive]);
 
   // Drive permission can come while the same account's store is already open (a device-only sign-in that then
   // obtains Drive): turn automatic runs on and connect the existing sync session without reopening the store.
@@ -437,8 +453,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     started.setAutoDrive?.();
     if (autoConnectedRef.current === current.generation) return;
     autoConnectedRef.current = current.generation;
-    void started.connect();
-  }, [autoConnectDrive, account]);
+    askDrive(started);
+  }, [autoConnectDrive, account, askDrive]);
 
   const retry = useCallback((): void => {
     setNotice(null);
@@ -779,8 +795,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
       return;
     }
-    void syncRef.current?.connect();
-  }, []);
+    if (syncRef.current !== null) askDrive(syncRef.current);
+  }, [askDrive]);
 
   const runSyncNow = useCallback((): void => {
     void syncRef.current?.syncNow();
@@ -794,6 +810,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       syncRef.current = null;
     }
     setSync(NOT_CONNECTED);
+    setDriveAsk('answered');
   }, []);
 
   return {
@@ -804,6 +821,10 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     notice,
     unsaved,
     sync,
+    // A first run tried again later (nothing synced yet) counts too.
+    driveChecking: driveAsk === 'asking'
+      || (driveAsk === 'none' && autoConnectDrive && account !== null)
+      || (sync.state === 'syncing' && sync.lastSyncedAt === null),
     openId,
     open: setOpenId,
     retry,

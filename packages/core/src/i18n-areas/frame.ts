@@ -67,6 +67,15 @@ export const frameWords: UiCatalogue = {
     en: 'Sync failed. Your drafts are safe on this device.',
     hi: 'सिंक नहीं हो सका। आपके मसौदे इसी डिवाइस पर सुरक्षित हैं।',
   },
+  // Drafts that did not arrive from Drive: nothing on this device can vouch for them.
+  'frame.sync.unfetched': {
+    en: 'Drafts from Google Drive not fetched yet. Press Sync now.',
+    hi: 'Google Drive से मसौदे अभी नहीं आए। “अभी सिंक करें” दबाएँ।',
+  },
+  'frame.sync.unfetched_count': {
+    en: 'Drafts not fetched from Google Drive: {count}. Press Sync now.',
+    hi: 'Google Drive से न आ सके मसौदे: {count}। “अभी सिंक करें” दबाएँ।',
+  },
   // A change typed for a draft that another device deleted.
   'frame.unsaved.kept': { en: '{label}, kept here so you can copy it:', hi: '{label}, यहाँ रखा गया है ताकि आप इसे कॉपी कर सकें:' },
   'frame.unsaved.field': { en: 'Your change, not saved', hi: 'आपका बदलाव, सहेजा नहीं गया' },
@@ -83,6 +92,11 @@ export const frameWords: UiCatalogue = {
   'frame.sync.syncing': { en: 'Syncing…', hi: 'सिंक हो रहा है…' },
   'frame.sync.now': { en: 'Sync now', hi: 'अभी सिंक करें' },
   // One sign-in: the quiet line that says where drafts are saved. {time} is a time as the clock shows it.
+  'frame.sync.line_checking': { en: 'Checking Google Drive', hi: 'Google Drive जाँचा जा रहा है' },
+  'frame.sync.checking_drafts': {
+    en: 'Checking Google Drive. Drafts from your other devices will appear here.',
+    hi: 'Google Drive जाँचा जा रहा है। आपके दूसरे डिवाइसों के ड्राफ़्ट यहाँ दिखाई देंगे।',
+  },
   'frame.sync.line_saved': { en: 'Saved to Drive {time}', hi: 'Google Drive में सहेजा गया {time}' },
   'frame.sync.line_saved_plain': { en: 'Saved to Drive', hi: 'Google Drive में सहेजा गया' },
   'frame.sync.line_saving': { en: 'Saving to Drive', hi: 'Google Drive में सहेजा जा रहा है' },

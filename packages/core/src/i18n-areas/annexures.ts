@@ -67,8 +67,8 @@ export const annexuresWords: UiCatalogue = {
     hi: 'किसी आदेश का पाठ चिपकाएँ, या फ़ाइल चुनें। फ़ाइल इसी डिवाइस पर रहती है और कहीं नहीं भेजी जाती। .pdf फ़ाइल यहीं, इसी ब्राउज़र में पढ़ी जाती है, और अनुलग्नक के रूप में भी सूची में जुड़ती है; फ़ाइल खुद कभी नहीं रखी जाती।',
   },
   'annexures.import.pdf_scanned': {
-    en: 'This PDF gave no text, so it is probably a scan. Paste the text you need, or check the file yourself.',
-    hi: 'इस PDF से कोई पाठ नहीं मिला, इसलिए यह शायद स्कैन की हुई है। जो पाठ चाहिए वह चिपकाएँ, या फ़ाइल खुद जाँच लें।',
+    en: 'No text could be read from this PDF. It may be a scan, a locked or damaged file, or typed in an old Hindi font. Paste the text you need, or check the file yourself.',
+    hi: 'इस PDF से कोई पाठ पढ़ा नहीं जा सका। यह स्कैन की हुई, लॉक या खराब फ़ाइल हो सकती है, या पुराने हिन्दी फ़ॉन्ट में टाइप की हुई। जो पाठ चाहिए वह चिपकाएँ, या फ़ाइल खुद जाँच लें।',
   },
   // A partly read PDF: these pages gave no readable text. A blank page looks the same as an image of one, so the
   // words say "no readable text" and never "scan". One page and several pages have their own wording.

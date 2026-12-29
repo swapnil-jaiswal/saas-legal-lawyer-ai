@@ -95,3 +95,16 @@ describe('the other words of the export panel', () => {
     }
   });
 });
+
+describe('the places a check line names', () => {
+  it('names every place in English and Hindi, the English word for word with the check', () => {
+    const keys = Object.keys(UI_CATALOGUE).filter((key) => key.startsWith('export_panel.place.'));
+    expect(keys.length).toBeGreaterThan(30);
+    keys.push('export_panel.detail.citation_removed', 'export_panel.detail.marker_left');
+    for (const key of keys) {
+      const entry = UI_CATALOGUE[key];
+      expect(entry?.hi, key).toMatch(DEVANAGARI);
+      expect(entry?.hi, key).not.toBe(entry?.en);
+    }
+  });
+});

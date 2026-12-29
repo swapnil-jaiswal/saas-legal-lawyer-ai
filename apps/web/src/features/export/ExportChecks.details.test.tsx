@@ -10,8 +10,12 @@ import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
 import { exportGate } from '@arzi/core/exportGate'
 import type { MatterBodyV1 } from '@arzi/core/matter'
+import { translate } from '@arzi/core/i18n'
 import { renderHindi } from '../../i18n/testing'
-import { ExportChecks } from './ExportChecks'
+import { ExportChecks, shownLabel } from './ExportChecks'
+
+const hi = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('hi', key, params)
+const en = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('en', key, params)
 
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
 const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: readonly string[] = []): ExportGateItem =>
@@ -78,12 +82,24 @@ describe('the missing case details of the Export tab', () => {
     expect(screen.getByText(words('export_panel.detail.role_not_printed_one', 'hi', { count: '1' }))).toBeInTheDocument()
   })
 
-  it('leaves a place that is not a case detail exactly as it was reported', () => {
-    // A citation's place is not a field of the form: the Hindi screen shows it as the check wrote it, which is data.
-    const gate = gateOf([item('citations', 'block', ['Case details, counsel for', 'List of dates, row 3'])])
-    renderHindi(<ExportChecks gate={gate} gateText={gateText} />)
-    expect(screen.getByText('Case details, counsel for')).toBeInTheDocument()
-    expect(screen.getByText('List of dates, row 3')).toBeInTheDocument()
+  it('reads the place of a check line in Hindi through the catalogue', () => {
+    const detail = ['Case details, counsel for', 'List of dates, row 3', 'Facts, paragraph 1', 'Section heading, facts'];
+    renderHindi(<ExportChecks gate={gateOf([item('citations', 'block', detail)])} gateText={gateText} />);
+    expect(screen.getByText(words('export_panel.place.case_details', 'hi',
+      { detail: words('parties.case.counsel_for', 'hi') }))).toBeInTheDocument();
+    expect(screen.getByText(words('export_panel.place.list_dates_row', 'hi', { n: '3' }))).toBeInTheDocument();
+    expect(screen.getByText(words('export_panel.place.paragraph', 'hi',
+      { section: words('sections.title.facts', 'hi'), n: '1' }))).toBeInTheDocument();
+    expect(screen.getByText(words('export_panel.place.section_heading', 'hi',
+      { section: words('sections.title.facts', 'hi') }))).toBeInTheDocument();
+  })
+
+  it('keeps the place of a check line exactly as reported on the English screen', () => {
+    const detail = ['Case details, counsel for', 'List of dates, row 3', 'Facts, paragraph 1', 'Section heading, facts'];
+    render(<ExportChecks gate={gateOf([item('citations', 'block', detail)])} gateText={gateText} />);
+    for (const line of detail) expect(screen.getByText(line)).toBeInTheDocument();
+    expect(UI_CATALOGUE['export_panel.place.facts_row']?.en).toBe('Facts, row {n}');
+    expect(UI_CATALOGUE['export_panel.place.paragraph']?.en).toBe('{section}, paragraph {n}');
   })
 
   it('keeps a short list of empty case details open, with no fold to press', () => {
@@ -164,10 +180,13 @@ describe('the places where a placeholder is still in the text', () => {
     renderHindi(<ExportChecks gate={gateOf([item('placeholder_left', 'block', detail)])} gateText={gateText} />)
     const list = screen.getByRole('list', { name: words('export_panel.places.placeholder_left', 'hi') })
     const shown = within(list).getAllByRole('listitem').map((row) => row.textContent ?? '')
+    const prefix = `${words('export_panel.place.paragraph', 'hi',
+      { section: words('sections.title.facts', 'hi'), n: '1' })}: `
     for (const row of shown) {
-      expect(row.startsWith('Facts, paragraph 1: ')).toBe(true)
-      expect(row.slice('Facts, paragraph 1: '.length)).not.toMatch(/[A-Za-z]/)
+      expect(row.startsWith(prefix)).toBe(true)
+      expect(row.slice(prefix.length)).not.toMatch(/[A-Za-z]/)
     }
+    expect(shown[0]).not.toContain('Facts, paragraph 1')
     expect(new Set(shown).size).toBe(2)
   })
 
@@ -177,6 +196,33 @@ describe('the places where a placeholder is still in the text', () => {
     const list = screen.getByRole('list', { name: words('export_panel.places.placeholder_left', 'en') })
     expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(detail)
   })
+})
+
+describe('the place words of a check line in Hindi and English', () => {
+  it.each(['court_fee', 'valuation', 'other_proceedings', 'maintainability'])(
+    'names the appeal particular %s in Hindi through the field catalogue', (row) => {
+      expect(shownLabel('hi', hi, `Appeal particulars, ${row}`)).toBe(hi('export_panel.place.appeal_particulars',
+        { row: hi(`doctype.field.${row}`) }))
+      expect(shownLabel('hi', hi, `Appeal particulars, ${row}`)).not.toMatch(/[A-Za-z]/)
+      expect(shownLabel('en', en, `Appeal particulars, ${row}`)).toBe(`Appeal particulars, ${row}`)
+    })
+
+  it.each([['reply', 'export_panel.section_id.reply'], ['index', 'export_panel.section_id.index']])(
+    'names the section heading of %s in Hindi and keeps English word for word', (section, key) => {
+      expect(shownLabel('hi', hi, `Section heading, ${section}`)).toBe(hi('export_panel.place.section_heading',
+        { section: hi(key) }))
+      expect(shownLabel('hi', hi, `Section heading, ${section}`)).not.toMatch(/[A-Za-z]/)
+      expect(shownLabel('en', en, `Section heading, ${section}`)).toBe(`Section heading, ${section}`)
+    })
+
+  it.each([['reply', 'export_panel.section_id.reply'], ['index', 'export_panel.section_id.index']])(
+    'names the section heading of %s inside the placeholder line too', (section, key) => {
+      const line = `Section heading, ${section}: a placeholder is still in the text here. Write the words out, or remove it.`
+      expect(shownLabel('hi', hi, line)).toBe(hi('export_panel.detail.marker_left',
+        { place: hi('export_panel.place.section_heading', { section: hi(key) }) }))
+      expect(shownLabel('hi', hi, line)).not.toMatch(/[A-Za-z]/)
+      expect(shownLabel('en', en, line)).toBe(line)
+    })
 })
 
 describe('the count of broken paragraph references', () => {

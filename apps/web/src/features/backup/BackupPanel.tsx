@@ -2,7 +2,7 @@
 // the browser to keep draft storage safe from cleanup.
 import { useEffect, useId, useState } from 'react';
 import type { CSSProperties, FC } from 'react';
-import { DUPLICATE_DRAFT_ID } from '@arzi/core/backup';
+import { DAMAGED_FILE, DUPLICATE_DRAFT_ID } from '@arzi/core/backup';
 import { indiaDay } from '@arzi/core/indiaTime';
 import type { BackupPanelProps } from '../../contract';
 import { useT } from '../../i18n/language';
@@ -83,8 +83,12 @@ const importErrorMessage = (err: unknown, t: T): Words => {
     case 'bad_format':
     case 'invalid_backup':
       // Two different drafts under one id is a damaged file of its own kind, and the screen says so, naming them.
-      return reasonOf(err) === DUPLICATE_DRAFT_ID
-        ? { key: 'backup.error_duplicate_drafts', params: { titles: namedTitles(titlesOf(err), t) } }
+      if (reasonOf(err) === DUPLICATE_DRAFT_ID) {
+        return { key: 'backup.error_duplicate_drafts', params: { titles: namedTitles(titlesOf(err), t) } };
+      }
+      // A file that starts as an Arzi backup but is cut off or damaged inside is named as that, not as a foreign file.
+      return reasonOf(err) === DAMAGED_FILE
+        ? { key: 'backup.error_damaged_backup' }
         : { key: 'backup.error_invalid_backup' };
     default:
       return { key: 'backup.error_import_failed' };

@@ -75,4 +75,12 @@ describe('the overdue badge of a drafts list row', () => {
     );
     expect(screen.queryByText('Overdue', shown)).not.toBeInTheDocument();
   });
+
+  it('is not shown for a stored date that is not a real day', () => {
+    render(
+      <DraftsList drafts={[meta({ dueDate: '2026-02-30', nextDate: '2026-02-29' })]} today="2026-03-03"
+        onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />,
+    );
+    expect(screen.queryByText('Overdue', shown)).not.toBeInTheDocument();
+  });
 });

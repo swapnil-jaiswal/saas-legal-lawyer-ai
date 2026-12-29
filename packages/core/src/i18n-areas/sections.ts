@@ -123,6 +123,15 @@ export const sectionsWords: UiCatalogue = {
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   // The reason a changed fact leaves in the record, which keeps it in English.
   'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
+  'sections.stale_while_drafted': {
+    en: 'what this section was drafted from changed while it was drafted',
+    hi: 'खंड तैयार होते समय वह सामग्री बदल गई जिससे वह बन रहा था',
+  },
+  // The reason a section goes stale when the case register words it rests on change. The record keeps the English.
+  'sections.stale_words_changed': {
+    en: 'case register: the words this section rests on were changed',
+    hi: 'केस रजिस्टर: जिन शब्दों पर यह खंड टिका है वे बदल दिए गए', // translator: check
+  },
   'sections.generate': { en: 'Generate', hi: 'तैयार करें' },
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },
   // The number is the record's own and is written as it is.

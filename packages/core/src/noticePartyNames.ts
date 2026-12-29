@@ -12,27 +12,56 @@ const EMPTY_WORDS = new Set(('shri shree sri smt mr mrs miss messrs dr prof adv 
   + 'भागीदार प्राइवेट लिमिटेड कंपनी').split(' '))
 
 const DEVANAGARI = /\p{Script=Devanagari}/u
-const ANY_LETTER = /\p{L}/gu
+const ANY_LETTER = /\p{L}/u
+const LATIN_LETTERS = /\p{Script=Latin}/gu
+const DEVANAGARI_LETTERS = /\p{Script=Devanagari}/gu
 
 /** The script every letter of the value is in, or null where there is no letter or more than one script. */
 const scriptOf = (value: string): 'latin' | 'devanagari' | null => {
-  const letters = value.match(ANY_LETTER) ?? []
-  if (letters.length === 0) return null
-  if (letters.every((letter) => /\p{Script=Latin}/u.test(letter))) return 'latin'
-  return letters.every((letter) => DEVANAGARI.test(letter)) ? 'devanagari' : null
+  if (!ANY_LETTER.test(value)) return null
+  if (!ANY_LETTER.test(value.replace(LATIN_LETTERS, ''))) return 'latin'
+  return ANY_LETTER.test(value.replace(DEVANAGARI_LETTERS, '')) ? null : 'devanagari'
 }
 
-const wordsOf = (value: string): string[] =>
-  (value.normalize('NFKD').replace(/[\u0300-\u036f\u093c]/g, '').toLowerCase().replace(/\bm\/s\b/g, ' ').replace(/['’]s(?!\p{L})/gu, '').replace(/['’]/g, '')
-    .match(/[\p{L}\p{M}]+/gu) ?? []).map((word) => (/^(md|mohd|mohamm?[ae]d|muhamm?[ae]d)$/.test(word) ? 'mohammed' : word))
+const wordsOf = (value: string): string[] => {
+  // Plain letters of the English alphabet read the same without a pass of the normal form.
+  const lowered = /^[\s\x20-\x7e]*$/.test(value)
+    ? value.toLowerCase()
+    : value.normalize('NFKD').replace(/[\u0300-\u036f\u093c]/g, '').toLowerCase()
+  return (lowered.replace(/\bm\/s\b/g, ' ').replace(/['’]s(?!\p{L})/gu, '').replace(/['’]/g, '')
+    .match(/[\p{L}\p{M}]+/gu) ?? []).map((word) => (word[0] === 'm' && /^(md|mohd|mohamm?[ae]d|muhamm?[ae]d)$/.test(word)
+      ? 'mohammed' : word))
+}
 
 /** How a word sounds, roughly: Mohammed and Mohd, Aggarwal and Agrawal, Chaudhary and Choudhury read alike. */
-const sound = (word: string): string => (DEVANAGARI.test(word)
-  // A half nasal and the dot above a letter are two ways of writing one sound ("पाण्डेय", "पांडे").
-  ? word.replace(/[ङञणनम]\u094d/g, '').replace(/ेय$/, '').replace(/\p{M}/gu, '').replace(/[शष]/g, 'स').replace(/ब/g, 'व').replace(/ण/g, 'न')
-  : word.replace(/ph/g, 'f').replace(/x/g, 'ks').replace(/ck|[cq]/g, 'k').replace(/z/g, 'j').replace(/b/g, 'v')
-    .replace(/^[aeiou]/, 'a').replace(/(?!^)[aeiouwyh]/g, ''))
-  .replace(/(.)\1+/gu, '$1')
+const sound = (word: string): string => {
+  if (DEVANAGARI.test(word)) {
+    return word.replace(/[ङञणनम]\u094d/g, '').replace(/ेय$/, '').replace(/\p{M}/gu, '').replace(/[शष]/g, 'स')
+      .replace(/ब/g, 'व').replace(/ण/g, 'न').replace(/(.)\1+/gu, '$1')
+  }
+  // The same readings of ph and x, then of ck, cq, z and b, one after another.
+  let sounded = ''
+  for (let at = 0; at < word.length; at += 1) {
+    const letter = word[at]!
+    if (letter === 'p' && word[at + 1] === 'h') { sounded += 'f'; at += 1 } else if (letter === 'x') sounded += 'ks'
+    else sounded += letter
+  }
+  let middle = ''
+  for (let at = 0; at < sounded.length; at += 1) {
+    const letter = sounded[at]!
+    if (letter === 'c' && sounded[at + 1] === 'k') { middle += 'k'; at += 1 } else if (letter === 'c' || letter === 'q') middle += 'k'
+    else if (letter === 'z') middle += 'j'
+    else if (letter === 'b') middle += 'v'
+    else middle += letter
+  }
+  const head = middle.length > 0 && 'aeiou'.includes(middle[0]!) ? 'a' : middle.slice(0, 1)
+  let kept = head
+  for (let at = 1; at < middle.length; at += 1) {
+    const letter = middle[at]!
+    if (!'aeiouwyh'.includes(letter) && !kept.endsWith(letter)) kept += letter
+  }
+  return kept
+}
 
 /** Both readings of a "w": dropped as in "Choudhary", or the "v" it is as often written with ("Tiwari", "Tivari"). */
 const sounds = (word: string): string[] => [...new Set([sound(word), sound(word.replace(/w/g, 'v'))])]
@@ -59,8 +88,8 @@ const LINKS = new Set(['of', 'and', 'the', 'for'])
 const HINDI_INSTITUTION = /बैंक|निगम|बीमा|बोर्ड|प्राधिकरण|परिषद|सरकार|कारपोरेशन|कॉरपोरेशन|कॉर्पोरेशन|कार्पोरेशन|रेलवे|आयोग|विभाग|समिति|संस्थान|विश्वविद्यालय/u
 
 /** A courtesy followed by a word with the first letter of the name: "Mrs. Ray" for Anita Roy. */
-const greetedAlike = (words: readonly string[], telling: readonly string[]): boolean => words.some((word, at) =>
-  COURTESIES.has(word) && words.slice(at + 1, at + 4).some((next) => telling.some((one) => one[0] === next[0])))
+const greetedAlike = (afterCourtesy: ReadonlySet<string>, telling: readonly string[]): boolean =>
+  telling.some((one) => afterCourtesy.has(one[0] ?? ''))
 
 /** The first letters of the words, in a row: they hold "sbi" where the text says "State Bank of India". */
 const firstLetters = (words: readonly string[]): string => words.map((word) => word[0] ?? '').join('')
@@ -70,20 +99,60 @@ const spelledOut = (words: readonly string[]): string[] =>
   words.map((word) => (/^\p{L}\p{M}*$/u.test(word) ? word : ' ')).join('').split(' ').filter((run) => run.length > 1)
 
 // Short sounds with other vowels ("Gita", "Geeta"): alike only where both words are of four letters or more.
-const longSounds = (list: readonly string[]): string[] => list.filter((one) => one.length >= 4).flatMap(sounds)
+const longSounds = (list: readonly string[], of: (word: string) => string[] = sounds): string[] =>
+  list.filter((one) => one.length >= 4).flatMap(of)
+
+/** "LIC" for a name of four words, and "KESCO" with a letter or two more. */
+const stoodFor = (initials: string, longWords: ReadonlySet<string>, shortWords: ReadonlySet<string>): boolean => {
+  for (let at = 3; at <= initials.length; at += 1) if (longWords.has(initials.slice(0, at))) return true
+  return shortWords.has(initials)
+}
 
 const readText = (text: string) => {
   const words = wordsOf(text)
   const pairs = joinedPairs(words)
+  // The same word sounds the same every time it is asked: hold its sounds for the length of this text.
+  const sounded = new Map<string, string[]>()
+  const soundsOf = (word: string): string[] => {
+    const known = sounded.get(word)
+    if (known !== undefined) return known
+    const fresh = sounds(word)
+    sounded.set(word, fresh)
+    return fresh
+  }
+  const longWords = new Set(words.filter((word) => word.length >= 3 && !NO_INITIALS.has(word)))
+  // Each of those words cut short by a letter or two: the initials it could stand for.
+  const shortWords = new Set<string>()
+  for (const word of longWords) {
+    shortWords.add(word)
+    if (word.length > 3) shortWords.add(word.slice(0, -1))
+    if (word.length > 4) shortWords.add(word.slice(0, -2))
+  }
+  // The first letters of the words that follow a courtesy ("Mrs. Ray" for Anita Roy).
+  const afterCourtesy = new Set<string>()
+  words.forEach((word, at) => {
+    if (!COURTESIES.has(word)) return
+    for (const next of words.slice(at + 1, at + 4)) if (next[0] !== undefined) afterCourtesy.add(next[0])
+  })
+  // A single letter and the first letter of the word after it: "S. Ray" for Suresh Rai.
+  const initialPairs = new Set<string>()
+  for (let at = 0; at + 1 < words.length; at += 1) {
+    const word = words[at] ?? ''
+    if (word.length === 1) initialPairs.add(`${word}${words[at + 1]?.[0] ?? ''}`)
+  }
   return {
-    words,
+    script: scriptOf(text),
     said: new Set([...words, ...pairs]),
-    heard: [...new Set(words.filter((word) => !NO_INITIALS.has(word)).flatMap(sounds))],
+    heard: [...new Set(words.filter((word) => !NO_INITIALS.has(word)).flatMap(soundsOf))],
     // Two words read as one ("Ram Kumar", "Ramkumar") count only in full: a part of them is chance ("Sir/Madam").
-    together: new Set(pairs.flatMap(sounds)),
-    longHeard: new Set(longSounds(words)),
+    together: new Set(pairs.flatMap(soundsOf)),
+    longHeard: new Set(longSounds(words, soundsOf)),
     letters: spelledOut(words),
     inFull: [firstLetters(words), firstLetters(words.filter((word) => !LINKS.has(word)))],
+    longWords,
+    shortWords,
+    afterCourtesy,
+    initialPairs,
   }
 }
 // The parties of one notice are looked for one after the other in the same text: it is read once for all of them.
@@ -98,9 +167,10 @@ const heardIn = (text: string): ReturnType<typeof readText> => {
  * False for a name with no telling word, and for a text that is not wholly in the script of the name.
  */
 export const nameIsMissingFrom = (names: readonly string[], text: string): boolean => {
-  const script = scriptOf(text)
+  const read = heardIn(text)
+  const { script, said, heard, together, longHeard, letters, inFull, longWords, shortWords, afterCourtesy,
+    initialPairs } = read
   if (script === null) return false
-  const { words, said, heard, together, longHeard, letters, inFull } = heardIn(text)
   let told = false
   for (const name of names) {
     if (name.trim() === '') continue
@@ -115,13 +185,12 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
     if (own.some((word) => word.length >= 2 && !EMPTY_WORDS.has(word) && said.has(word))) return false
     const telling = own.filter((word) => !EMPTY_WORDS.has(word) && word.length >= (script === 'latin' ? 3 : 2))
     if (telling.length === 0) continue
-    if (greetedAlike(words, telling)) return false
+    if (greetedAlike(afterCourtesy, telling)) return false
     // One telling word alone ("Wasim", "गीता"), or only short ones ("Riya Roy"), have too many spellings to be missed
     // for certain.
     if (telling.length < 2 || !telling.some((word) => word.length >= (script === 'latin' ? 5 : 4))) continue
     // "S. Ray" for Suresh Rai: the first letter alone, and then a word with the first letter of another.
-    if (words.some((word, at) => word.length === 1 && word === telling[0]?.[0]
-      && telling.slice(1).some((one) => one[0] === words[at + 1]?.[0]))) return false
+    if (telling.slice(1).some((one) => initialPairs.has(`${telling[0]?.[0] ?? ''}${one[0] ?? ''}`))) return false
     told = true
     const written = [...telling, ...joinedPairs(own)]
     if (written.some((one) => said.has(one))) return false
@@ -136,8 +205,7 @@ export const nameIsMissingFrom = (names: readonly string[], text: string): boole
       if (initials.length >= 2 && letters.some((run) => run.includes(initials)
         || (run.length >= 3 && initials.startsWith(run)))) return false
       // "LIC" for a name of four words, and "KESCO" with a letter or two more.
-      if (initials.length >= 3 && words.some((word) => word.length >= 3 && !NO_INITIALS.has(word)
-        && (initials.startsWith(word) || (word.startsWith(initials) && word.length <= initials.length + 2)))) return false
+      if (initials.length >= 3 && stoodFor(initials, longWords, shortWords)) return false
     }
   }
   return told

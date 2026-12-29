@@ -884,7 +884,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const wide = useWide();
   // Set from drafting.busy further down, where the drafting hook is made.
   const [answerDue, setAnswerDue] = useState(false);
-  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue);
+  const [factsDue, setFactsDue] = useState(false);
+  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue, factsDue);
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -1432,6 +1433,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   );
   const loadCalendarLatest = async (): Promise<{ cases: readonly CalendarPanelCase[];
     items: readonly CalendarDateItem[] } | null> => {
+    // The base of the diary merge: what this tab last saved or took up. Read before the wait, so it is never newer
+    // than the entries on screen that are compared with it.
+    const saved = autosave.savedRecord();
     let record: DraftRecord | null;
     try {
       record = await store.get(initial.meta.id);
@@ -1441,13 +1445,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     if (record === null || record.meta.deleted) return null;
     const latestMeta = record.meta;
     const initialMatter = readMatter(initial.body);
-    const initialDiary = readDiary(initial.body.diary);
+    const savedDiary = readDiary(saved.body.diary);
     const storedRead = readMatter(record.body);
     const storedDiary = readDiary(record.body.diary);
     // Entry by entry and field by field: a note changed here never drops a date saved elsewhere, and a hand-set
     // next date follows the same rule.
     const diaryForLatest = storedRead.ok
-      ? mergeCalendarDiary(initialDiary, diaryEntries, storedDiary)
+      ? mergeCalendarDiary(savedDiary, diaryEntries, storedDiary)
       : diaryEntries;
     // calendarMeta is the stored record this tab last heard of, never an edit made here: it must not beat the newer
     // stored record read just now, so it is its own base and the newest stored value wins every field.
@@ -1777,8 +1781,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     nameGate: nameQuestions.gate,
     openExtractPreview: () => { setPreviewOpen(true); },
   });
-  const sectionDue = drafting.busy !== null;
-  useEffect(() => { setAnswerDue(sectionDue); }, [sectionDue]);
+  // The reading of facts is a paid call like a section, and leaving loses its answer the same way.
+  const paidDue = drafting.busy !== null || drafting.extracting;
+  useEffect(() => { setAnswerDue(paidDue); }, [paidDue]);
+  useEffect(() => { setFactsDue(drafting.extracting); }, [drafting.extracting]);
 
   const authorities = useAuthorities({
     matterId: draftId,
@@ -3340,7 +3346,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div>
           <CaseDiaryPanel
             entries={diaryEntries}
-            legacy={{ nextDate: initial.meta.nextDate, orderNote: initial.meta.orderNote }}
+            legacy={{ nextDate: calendarMeta.nextDateFrom === 'diary' ? null : calendarMeta.nextDate,
+              orderNote: calendarMeta.orderNote }}
             undoableId={lastRemoved(diaryEntries)?.id ?? null}
             onAdd={onDiaryAdd}
             onChange={onDiaryChange}

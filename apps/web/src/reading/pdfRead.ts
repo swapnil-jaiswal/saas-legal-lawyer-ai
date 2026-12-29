@@ -79,7 +79,7 @@ const byteCap = (limits: { maxBytes: number }): number =>
 const fromImport = (name: string, source: 'docx' | 'text', result: E.ImportResult): ReadOutcome => {
   if (result.messageKey === 'unsupported') return failed('unsupported')
   if (result.messageKey === 'empty') return failed('empty')
-  if (result.messageKey !== 'imported') return failed('damaged')
+  if (result.messageKey !== 'imported' && result.messageKey !== 'imported_old_font') return failed('damaged')
   const doc: ReadDocument = documentFromParagraphs(name, source, result.text.split('\n'))
   // A file of nothing but blank lines is empty, even though the import counted no paragraph to complain about.
   if (doc.pages.length === 0) return failed('empty')
@@ -195,7 +195,9 @@ const readPage = async (doc: PdfDocumentLike, n: number): Promise<ReadPage> => {
       const content = await page.getTextContent()
       const text = orderPageText(textItems(Array.isArray(content.items) ? content.items : []))
       const status = pageStatus(text)
-      return { ref, status, text: status === 'read' ? text : '' }
+      // Characters that cannot be seen are not words of the paper, and Word will not hold them.
+      // eslint-disable-next-line no-control-regex
+      return { ref, status, text: status === 'read' ? text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffe\uffff]/g, '') : '' }
     } finally {
       page.cleanup?.()
     }

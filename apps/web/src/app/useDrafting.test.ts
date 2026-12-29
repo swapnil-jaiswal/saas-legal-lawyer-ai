@@ -1135,3 +1135,20 @@ describe('useDrafting: a section cut at the output limit', () => {
     expect(t.result.current.error).toBe('Confirm at least one fact in the Brief step Facts and dates first.');
   });
 });
+
+describe('useDrafting: a second section while the first is being drafted', () => {
+  it('says beside "Confirm and send" that a section is being drafted, and clears it when that ends', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    act(() => t.result.current.generate('grounds'));
+    const said = /A section is being drafted\. Wait for that to finish, then send this section\./;
+    expect(t.result.current.busyReason).toMatch(said);
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.result.current.error).toMatch(said);
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+    expect(t.result.current.busyReason).toBeNull();
+    expect(t.result.current.error).toBeNull();
+  });
+});

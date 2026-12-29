@@ -159,7 +159,7 @@ describe('withSectionAnswer and withExtractAnswer: a row already on the body is 
     const f2 = { id: 'f2', text: 'The fee was Rs 1,20,000.', source: 'bare_facts' as const, status: 'proposed' as const,
       quote: null, createdAt: AT };
     const sent = base({ facts: [f1], chronology: [entry()] });
-    const answer: MatterBodyV1 = { ...sent, facts: [f1, f2], chronology: [entry(), entry('c2')] };
+    const answer: MatterBodyV1 = { ...sent, facts: [f1, f2], chronology: [entry(), { ...entry('c2'), event: 'The fee was paid' }] };
 
     const delta = extractDelta(sent, answer);
 

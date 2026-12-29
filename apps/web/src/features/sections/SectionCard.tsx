@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { staleWords } from './staleReason';
 import type { Basis, SectionDraft, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
 import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
@@ -321,7 +322,7 @@ export const SectionCard = ({
                 {t('sections.stale')}
               </span>{' '}
               {/* The reason an answer leaves behind names the question by its internal id: the badge alone says it. */}
-              {draft.staleBecause?.startsWith('answered question ') ? null : <span>{draft.staleBecause === 'a fact changed' ? t('sections.stale_fact') : draft.staleBecause}</span>}
+              {draft.staleBecause?.startsWith('answered question ') ? null : <span>{staleWords(draft.staleBecause, t)}</span>}
             </p>
           ) : null}
         </div>

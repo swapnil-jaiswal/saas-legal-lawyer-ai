@@ -21,6 +21,7 @@ export const design6KWords: UiCatalogue = {
   'stagesix_unsaved.discard_all': { en: 'Discard all {count} edits', hi: 'सभी {count} बदलाव छोड़ें' },
   // Leaving while a section is being drafted: the paid answer would be dropped.
   'stagesix_unsaved.drafting': { en: 'A section is still being drafted. If you leave this draft, the answer is lost.', hi: 'एक भाग अभी तैयार हो रहा है। यह ड्राफ़्ट छोड़ने पर उसका उत्तर खो जाएगा।' }, // translator: check
+  'stagesix_unsaved.reading': { en: 'The facts are still being read. If you leave this draft, the answer is lost.', hi: 'तथ्य अभी पढ़े जा रहे हैं। यह ड्राफ़्ट छोड़ने पर उसका उत्तर खो जाएगा।' }, // translator: check
   'stagesix_unsaved.stay': { en: 'Stay here', hi: 'यहीं रहें' }, // translator: check
   'stagesix_unsaved.leave': { en: 'Leave and lose the answer', hi: 'छोड़ें, उत्तर खो जाएगा' }, // translator: check
 }

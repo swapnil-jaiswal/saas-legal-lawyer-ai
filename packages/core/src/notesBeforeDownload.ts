@@ -21,8 +21,8 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
-import { PRINTED_ROLES, AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
-  printedChronology, printedTexts, sectionsOf } from './printedTexts'
+import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
+  printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { hasVisibleText } from './visibleText'
@@ -303,7 +303,10 @@ const hindiPlurals = (word: string): string[] => {
 const sideWordsOf = (role: SideRole, label: string): SideWords => {
   const english = label.trim()
   const englishPlural = pluralLabel(english)
-  const hindi = hindiSideLabel(role, english)
+  const hindiOwn: Readonly<Record<string, string>> = {
+    sender: 'प्रेषक', addressee: 'प्राप्तकर्ता', plaintiff: 'वादी', defendant: 'प्रतिवादी',
+  }
+  const hindi = hindiOwn[english.toLowerCase()] ?? hindiSideLabel(role, english)
   const proforma = /^respondent$/i.test(english) ? '(?<!\\bproforma\\s)(?<!औपचारिक\\s)(?<!प्रपत्र\\s)' : ''
   const wordEdges = (source: string, flags: string): RegExp =>
     new RegExp(`(?<!${REGEX_EDGE})${source}(?!${REGEX_EDGE})`, flags)
@@ -431,7 +434,7 @@ const partNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplat
     slot.kind === 'model' ? [slot.section] : slot.kind === 'part' && slot.sectionId !== null ? [slot.sectionId] : []))
   for (const section of definition.sections) {
     // A required section is the gate's own item; a code section is built from the matter and never drafted.
-    if (section.required || section.source !== 'model' || !drafted.has(section.key)) continue
+    if (section.required || section.source !== 'model' || section.printOnlyWithText === true || !drafted.has(section.key)) continue
     if (sectionHasText(m, section.key)) continue
     out.push(noteOf(document, 'part_missing', section.title, section.key, null, section.key, ''))
   }
@@ -604,7 +607,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
     }
   }
   register.forEach((party, at) => {
-    const shown = PRINTED_ROLES.includes(party.role) && party.name.trim() !== ''
+    const shown = printedRolesFor(document).includes(party.role) && party.name.trim() !== ''
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return
@@ -659,10 +662,12 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
 // it is also a person's name withheld on purpose, and a number in Roman figures (Order XXX).
 const STAND_IN_BLANK = /\[\s*(?:insert\b[^[\]]{0,60}|(?:date|name|amount|place|address)(?:\s+of\b[^[\]]{0,60})?|●|•|दिनांक|तारीख|नाम|राशि|स्थान|पता)\s*\]/iu
 // Three inside a word are a file name or an email address, and a rule before a figure is a number hidden on purpose.
-const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{3}(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
+const RULED_BLANK = /(?<!_)_{4,}(?![\p{N}_])|(?<![\p{L}\p{M}\p{N}_])_{2,}(?![\p{L}\p{N}_])|(?<=[\u0900-\u097F])_{2,}(?![\p{N}_])|(?<!_)_{2,}(?=[\u0900-\u0963\u0970-\u097F])|(?<![\p{L}\p{N}_])_{2,}[./-]_{2,}/u
 // Blanks a paper rightly goes out with, taken out before the ruled blank is looked for: a number the registry has not
 // given yet, a signing line, and the day and month written by hand when the paper is signed.
 const BLANKS_FOR_LATER: readonly RegExp[] = [
+  // The name of a file, whatever rules stand in it.
+  /(?=_{0,20}[\p{L}\p{M}\p{N}()-])[\p{L}\p{M}\p{N}_()-]{1,120}\.(?:pdf|docx?|jpe?g|png|txt|xlsx?|zip)(?![\p{L}\p{N}])/giu,
   /(?:\bnos?\b\.?|\bnumber|संख्या|सं\.|(?<![\p{L}\p{M}])सं[0०]|क्रमांक)\s{0,5}[:：\-–]?\s{0,5}_{2,}/giu,
   /(?<![_/.-])_{2,}\s{0,5}(?:of|\/)\s{0,5}(?:19|20|२०|१९)[0-9०-९]{2}/giu,
   /(?:\bplace|\bdate|\bdated|\bsignature|स्थान|दिनांक|हस्ताक्षर)\s{0,5}[:：]\s{0,5}_{2,}/giu,

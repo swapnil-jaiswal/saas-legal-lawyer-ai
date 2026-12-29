@@ -22,8 +22,9 @@ const INVALID_OUTPUT = 'The model answer is not an extraction this app can read'
 export const NAMES_FIRST = translate('en', 'case_names.answer_first');
 
 /** A refusal before or during the call. The matter is never touched on this path. */
-const failed = (code: ClientErrorCode, message: string, retryable: boolean): DraftingResult =>
-  ({ ok: false, code, message, retryable });
+const failed = (code: ClientErrorCode, message: string, retryable: boolean,
+  stop?: Extract<DraftingResult, { ok: false }>['stop']): DraftingResult =>
+  ({ ok: false, code, message, retryable, ...(stop === undefined ? {} : { stop }) });
 
 /**
  * The pasted order and the bare facts as one text. An empty part is left out, not padded. This is the one place the
@@ -221,7 +222,7 @@ export const runExtract: RunExtract = async (input, deps) => {
 
   const answer = await client.call(body.body);
   if (deps.signal?.aborted) return failed('network', '', false);
-  if (!answer.ok) return failed(answer.code, answer.message, answer.retryable);
+  if (!answer.ok) return failed(answer.code, answer.message, answer.retryable, answer.stop);
 
   // L4: the reply must belong to this very request and task before any of its marks are read, so a cut-off answer
   // meant for another request is refused as a wrong answer, never shown as this request's cut-off.

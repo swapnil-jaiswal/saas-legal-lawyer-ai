@@ -16,15 +16,28 @@ export const formatSyncTime = (iso: IsoDateTime): string => {
   return `${date} ${pad(india.getUTCHours())}:${pad(india.getUTCMinutes())} IST`;
 };
 
-export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean }> = ({
+export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean; checking?: boolean; problem?: string | null }> = ({
   state,
   lastSyncedAt,
   onSyncNow,
   onConnect,
   line,
   pending = false,
+  checking = false,
+  problem = null,
 }) => {
   const t = useT();
+
+  // Drive chosen and not yet answered: neither "this device only" nor a Connect button is true.
+  if (checking && state === 'not_connected') {
+    return (
+      <div className={line ? 'sync-line' : 'sync-status'}>
+        <p role="status" className={line ? 'sync-line__text' : undefined}>
+          {t('frame.sync.line_checking')}
+        </p>
+      </div>
+    );
+  }
 
   // One sign-in: one quiet line that says where drafts are saved, with its next step beside it.
   if (line) {
@@ -101,7 +114,7 @@ export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolea
           <time dateTime={lastSyncedAt}>{t('frame.sync.last_synced', { time: formatSyncTime(lastSyncedAt) })}</time>
         )}
       </p>
-      {state === 'error' && <p role="alert">{t('frame.sync.failed')}</p>}
+      {state === 'error' && <p role="alert">{problem ?? t('frame.sync.failed')}</p>}
       {offline && <p>{t('frame.sync.offline')}</p>}
       <button type="button" onClick={onSyncNow} disabled={syncing || offline}>
         {syncing ? t('frame.sync.syncing') : t('frame.sync.now')}

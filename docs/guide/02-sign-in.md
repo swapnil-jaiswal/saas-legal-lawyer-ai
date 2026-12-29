@@ -9,7 +9,7 @@ The heading is "Sign in to Arzi". Below it you see, in this order:
 - "Use the Google account the office has approved for you."
 - The button "Continue with Google", with the line "Arzi can see and save only its own files in your Google Drive.". One screen of Google's signs you in and connects your Drive.
 - "Save on this device only", for signing in without Drive.
-- "Names are masked before anything leaves this device."
+- "Party names you enter are masked before your text is sent to the AI model."
 
 If the office has not switched that sign-in on, Google's own sign-in button stands there instead.
 
@@ -17,7 +17,7 @@ While the app is reading your earlier session you see "Checking your session..."
 
 ## If the account is not on the list
 
-The screen says "This account is not on the approved list. Ask the office to add it, then sign in again.". It adds "Sign in with another account, or sign out of this one.".
+The screen says "This account is not on the approved list. Ask the office to add it, then sign in again.". It adds "Sign in with another Google account.".
 
 Two ways out:
 
