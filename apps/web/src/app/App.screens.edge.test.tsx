@@ -134,9 +134,16 @@ describe('the screens outside an open draft, at their edges', () => {
     expect(ALL_DEFINITIONS.length - offered.length).toBe(4);
     const others = offered.filter((definition) => definition.id !== 'petition' && definition.id !== 'stay');
     const pickerIds = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
-    // Together the two rows and the picker offer the registry, in its order: nothing invented and nothing left out.
-    expect([...['petition', 'stay'], ...pickerIds]).toEqual(offered.map((definition) => definition.id));
-    expect(pickerIds).toEqual(others.map((definition) => definition.id));
+    // The picker lists the others under the five headings, keeping the registry order inside each heading.
+    const familyGroups = [
+      ['petition'], ['application'], ['appeal'], ['affidavit', 'pleading'], ['notice'],
+    ];
+    const expectedIds = familyGroups.flatMap((families) =>
+      others.filter((definition) => families.includes(definition.family)).map((definition) => definition.id),
+    );
+    // Together the two rows and the picker offer the registry: nothing invented and nothing left out.
+    expect([...['petition', 'stay'], ...pickerIds].sort()).toEqual([...offered.map((definition) => definition.id)].sort());
+    expect(pickerIds).toEqual(expectedIds);
 
     for (const definition of others) {
       await userEvent.selectOptions(picker, definition.id);
