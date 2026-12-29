@@ -315,7 +315,12 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
           })}
           {noteOf('fact', facts.length)}
         </ul>
-        {facts.length === 0 ? <p className="muted">{t('facts.no_facts')}</p> : null}
+        {facts.length === 0 ? (
+          <>
+            <p className="muted">{t('facts.no_facts')}</p>
+            <p className="muted">{t('facts.no_facts_hint')}</p>
+          </>
+        ) : null}
         <button type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addFact}>
           <Icon name="plus" size={16} />
           {t('facts.add_fact')}
