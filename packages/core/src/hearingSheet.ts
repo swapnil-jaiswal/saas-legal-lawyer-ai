@@ -4,6 +4,7 @@ import type { AuthorityEntry } from './citations'
 import { openEntries, readDiary } from './caseDiary'
 import { docAnswerOf } from './docAnswers'
 import { ALL_DEFINITIONS } from './doctypes'
+import { acceptedManualConfirmation } from './exportGate'
 import { scrubExportText } from './exportRefs'
 import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
@@ -15,6 +16,13 @@ import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingDate, HearingGap, HearingSheet, HearingSheetInput } from './hearingSheetTypes'
 import type { IsoDate } from './types'
 import { hasVisibleText } from './visibleText'
+
+/** The plain note beside a judgment in the sheet: '' when found or confirmed, else what the check says. */
+export type HearingSheetCitationNote = '' | 'not_checked' | 'not_found'
+/** The sheet, with the citation note on each judgment. */
+export type HearingSheetWithNotes = Omit<HearingSheet, 'authorities'> & {
+  authorities: (HearingSheet['authorities'][number] & { citationNote: HearingSheetCitationNote })[]
+}
 
 /** The translator of the sheet. The web app's T fits this type, so core needs no import from it. */
 export type HearingSheetT = (key: string, params?: Record<string, string | number>) => string
@@ -113,7 +121,7 @@ export function choosableDates(matter: MatterBodyV1): ChronologyEntry[] {
   return [...rows].sort(byDate)
 }
 
-export function hearingSheet(input: HearingSheetInput): HearingSheet {
+export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const matter = input.matter
   const parties = partiesOf(matter.parties)
   const real = realParties(parties)
@@ -279,6 +287,17 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
 
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
   const seen = new Set<string>()
+  const noteOf = (entry: AuthorityEntry): HearingSheetCitationNote => {
+    try {
+      if (acceptedManualConfirmation(entry) !== null) return ''
+    } catch {
+      // A damaged record counts as no confirmation, never a throw.
+    }
+    const identity = typeof entry.identity === 'string' ? entry.identity : ''
+    if (identity === 'found') return ''
+    if (identity === 'not_found' || identity === 'details_differ' || identity === 'lookup_failed') return 'not_found'
+    return 'not_checked'
+  }
   const authorities = listOf<AuthorityEntry>(matter.authorities)
     .filter((entry) => isRecord(entry) && isRecord(entry.authority))
     .flatMap((entry) => {
@@ -290,7 +309,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheet {
       const record = entry.manualConfirmation
       const confirmed = isRecord(record) && record.affirmed === true && record.authorityId === id
       const paragraph = confirmed ? restoreNames(textOf(record.paragraphNumber)) : ''
-      return [{ title: restoreNames(textOf(entry.authority.title)), citation: restoreNames(textOf(entry.authority.citation)), paragraph }]
+      return [{ title: restoreNames(textOf(entry.authority.title)), citation: restoreNames(textOf(entry.authority.citation)), paragraph, citationNote: noteOf(entry) }]
     })
     .filter((one) => one.title !== '' || one.citation !== '')
 
@@ -361,7 +380,9 @@ export function hearingSheetText(sheet: HearingSheet, t: HearingSheetT): string 
     ? shownText(one.label, t) : `${shownText(one.label, t)}: ${shownText(one.description, t)}`)))
   part('hearing_sheet.authorities', sheet.authorities.map((one) => {
     const paragraph = one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: shownText(one.paragraph, t) })
-    return [shownText(one.title, t), shownText(one.citation, t), paragraph].filter((piece) => piece !== '').join(', ')
+    const note = (one as { citationNote?: HearingSheetCitationNote }).citationNote ?? ''
+    const citationNote = note === '' ? '' : t(`hearing_sheet.citation_${note}`)
+    return [shownText(one.title, t), shownText(one.citation, t), paragraph, citationNote].filter((piece) => piece !== '').join(', ')
   }))
   if (sheet.missing.length > 0) add(t('hearing_sheet.missing', { items: sheet.missing.map((gap) => t(`hearing_sheet.${gap}`)).join(', ') }))
   return lines.join('\n')

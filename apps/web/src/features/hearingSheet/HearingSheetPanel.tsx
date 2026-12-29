@@ -185,12 +185,16 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
           <>
             <h3>{t('hearing_sheet.authorities')}</h3>
             <ul>
-              {sheet.authorities.map((one, index) => (
-                <li key={`${index}-${one.title}`}>
-                  {[shownText(one.title, t), shownText(one.citation, t), one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: shownText(one.paragraph, t) })]
-                    .filter((part) => part !== '').join(', ')}
-                </li>
-              ))}
+              {sheet.authorities.map((one, index) => {
+                const paragraph = one.paragraph === '' ? '' : t('hearing_sheet.paragraph', { number: shownText(one.paragraph, t) });
+                const citationNote = one.citationNote === '' ? '' : t(`hearing_sheet.citation_${one.citationNote}`);
+                return (
+                  <li key={`${index}-${one.title}`}>
+                    {[shownText(one.title, t), shownText(one.citation, t), paragraph, citationNote]
+                      .filter((part) => part !== '').join(', ')}
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}

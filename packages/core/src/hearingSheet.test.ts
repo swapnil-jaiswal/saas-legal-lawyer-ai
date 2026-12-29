@@ -78,7 +78,38 @@ describe('hearingSheet', () => {
     const authority = (id: string, citation: string) => ({ id, ikDocId: '', title: `A${id} v. B`, citation, court: '', date: null, fetchedAt: '' })
     const authorities = [{ authority: authority('1', 'Invented Reports 1'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
       { authority: authority('2', ''), source: 'manual', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { authorityId: '2', paragraphNumber: '14', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }]
-    expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([{ title: 'A1 v. B', citation: 'Invented Reports 1', paragraph: '' }, { title: 'A2 v. B', citation: '', paragraph: '14' }])
+    expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([
+      { title: 'A1 v. B', citation: 'Invented Reports 1', paragraph: '', citationNote: 'not_checked' },
+      { title: 'A2 v. B', citation: '', paragraph: '14', citationNote: 'not_checked' },
+    ])
+  })
+  it('notes a judgment whose citation check is not done or did not come out as found, and leaves a found or confirmed one plain', () => {
+    const authority = (id: string, title: string, citation: string) => ({ id, ikDocId: '', title, citation, court: '', date: null, fetchedAt: '' })
+    const manual = { authorityId: 'm1', paragraphNumber: '7', sourceUrl: 'https://example.com/judgment/7', passageHash: 'a'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' }
+    const authorities = [
+      { authority: authority('n1', 'One v. Two', 'Invented Reports 1'), source: 'search', addedAt: '', identity: 'not_checked', passages: [] },
+      { authority: authority('n2', 'Three v. Four', 'Invented Reports 2'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
+      { authority: authority('n3', 'Five v. Six', 'Invented Reports 3'), source: 'search', addedAt: '', identity: 'not_found', passages: [] },
+      { authority: authority('n4', 'Seven v. Eight', 'Invented Reports 4'), source: 'search', addedAt: '', identity: 'details_differ', passages: [] },
+      { authority: authority('n5', 'Nine v. Ten', 'Invented Reports 5'), source: 'link', addedAt: '', identity: 'lookup_failed', passages: [] },
+      { authority: authority('f1', 'Eleven v. Twelve', 'Invented Reports 6'), source: 'search', addedAt: '', identity: 'found', passages: [] },
+      { authority: authority('m1', 'Thirteen v. Fourteen', 'Invented Reports 7'), source: 'manual', addedAt: '', identity: 'not_checked', passages: [], manualConfirmation: manual },
+      { authority: authority('l1', 'Fifteen v. Sixteen', 'Invented Reports 8'), source: 'search', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { ...manual, authorityId: 'l1' } },
+    ]
+    const sheet = hearingSheet(input({ authorities: authorities as never }))
+    expect(sheet.authorities.map((one) => one.citationNote)).toEqual([
+      'not_checked', 'not_checked', 'not_found', 'not_found', 'not_found', '', '', 'not_checked',
+    ])
+    const enText = hearingSheetText(sheet, en)
+    expect(enText).toContain('Nine v. Ten, Invented Reports 5, Citation not found in the check')
+    expect(enText).toContain('One v. Two, Invented Reports 1, Citation not yet checked')
+    expect(enText).toContain('Thirteen v. Fourteen, Invented Reports 7, paragraph 7')
+    expect(enText).not.toMatch(/Thirteen v\. Fourteen[^\n]*Citation/)
+    expect(enText).not.toMatch(/Eleven v\. Twelve[^\n]*Citation/)
+    const hiText = hearingSheetText(sheet, hiT)
+    expect(hiText).toContain('One v. Two, Invented Reports 1, उद्धरण की जाँच अभी नहीं हुई')
+    expect(hiText).toContain('Nine v. Ten, Invented Reports 5, जाँच में उद्धरण नहीं मिला')
+    expect(hiText).not.toMatch(/Eleven v\. Twelve[^\n]*उद्धरण/)
   })
   it('never throws on a damaged body and does not change the one it reads', () => {
     const matter = { chronology: undefined, parties: null, annexures: undefined, authorities: undefined, stay: undefined, reliefSought: undefined, impugnedOrder: undefined }
@@ -371,7 +402,7 @@ describe('hearingSheet round three', () => {
     expect(sheet.counselFor).toBe('Asha Verma')
     expect(sheet.dates[0]).toMatchObject({ event: 'Asha Verma met Bhanu Rao.', annexure: 'P-1' })
     expect(sheet.annexures[0]).toEqual({ label: 'P-1', description: 'Letter of Asha Verma' })
-    expect(sheet.authorities[0]).toEqual({ title: 'Asha Verma v. Bhanu Rao', citation: 'Reports Asha Verma', paragraph: '' })
+    expect(sheet.authorities[0]).toEqual({ title: 'Asha Verma v. Bhanu Rao', citation: 'Reports Asha Verma', paragraph: '', citationNote: 'not_checked' })
     for (const text of [hearingSheetText(sheet, en), hearingSheetText(sheet, hiT)]) expect(text).not.toContain('[[')
 
     // A stand-in that cannot be put back reads as the line of the sheet's own language, never as the stand-in.
