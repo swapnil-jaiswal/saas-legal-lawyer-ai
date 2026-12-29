@@ -168,7 +168,7 @@ describe('the injunction application definition', () => {
     for (const key of ['prima_facie_case', 'balance_of_convenience', 'irreparable_injury']) {
       expect(d.sections.find((s) => s.key === key)?.blocksWhenEmpty, key).toBe(true)
     }
-    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBeUndefined()
+    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBe(true)
     const urgency = d.sections.find((s) => s.key === 'urgency_and_ex_parte_relief')!
     expect(urgency.required).toBe(false)
     expect(urgency.printOnlyWithText).toBe(true)
