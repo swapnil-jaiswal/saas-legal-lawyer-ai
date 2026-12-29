@@ -229,22 +229,7 @@ const LATIN = /[A-Za-z]/g
 
 const countOf = (text: string, re: RegExp): number => (text.match(re) ?? []).length
 
-// English legal abbreviations and unit forms that old font Hindi must not read as capitals typed in a word. A closed
-// list: each entry is compared as a whole token after the edge punctuation is gone, and a listed token says nothing
-// either way (it is left out of the score and out of the count the score is divided by).
-const ENGLISH_ABBREVIATIONS: ReadonlySet<string> = new Set([
-  // Statutes and reports
-  'Cr.P.C.', 'C.P.C.', 'I.P.C.', 'CrPC', 'CPC', 'IPC', 'INV', 'AIR', 'SCC', 'SLP(C)', 'W.P.(C)', 'C.C.', 'C.M.P.',
-  'I.A.', 'O.A.', 'T.A.', 'K.P.', 'P.F.', 's.', 'ss.', 'r.', 'rr.', 'O.', 'No.', 'NO', 'Exs.', 'Grs.',
-  // Officers, parties and evidence
-  'PWs', 'DWs', 'FIRs', 'LRs', 'Ors.', 'Anr.', 'IO', 'SHO', 'CJM', 'ASJ', 'PO', 'AO', 'TO', 'PF', 'POs', 'AOs', 'TOs',
-  'PFs', 'SOs', 'HODs', 'JEs', 'AEs', 'DEOs', 'UDCs', 'LDCs', 'KWs', 'KFs', 'FIs', 'FKs', 'MOs', 'PSUs', 'LLPs',
-  // Departments, instruments and units
-  'w.e.f.', 'u/s', 'i.e.', 'DoPT', 'MoU', 'MoEF', 'GoI', 'DoT', 'PoA', 'SoS', 'NoC', 'SOPs', 'NHAI', 'kWh', 'LLB',
-  'PhD', 'LtCol',
-])
-
-// Edge punctuation goes in any order: 'Cr.P.C.;' is 'Cr.P.C' as much as 'Cr.P.C.' is, so a listed form matches both.
+// Edge punctuation goes in any order: 'Cr.P.C.;' is 'Cr.P.C' as much as 'Cr.P.C.' is.
 const stripEdges = (raw: string): string => {
   let token = raw
   for (;;) {
@@ -253,11 +238,20 @@ const stripEdges = (raw: string): string => {
     token = next
   }
 }
-const LISTED: ReadonlySet<string> = new Set([...ENGLISH_ABBREVIATIONS].map(stripEdges))
 
-// On a short page the listed forms leave a few words, and a stray 'k' or 'f' in an ordinary English word (affidavit,
-// offence, bookkeeping) must not decide alone. So few words are judged by signs English writing does not have: a
-// letter pair no English word has, a word with no vowel, or a sign or a capital inside the word.
+// Forms that say nothing either way for the old font check: an all capitals word, a capitals word with a small s
+// (plural or possessive), a word with inner dots or a slash (citations like Cr.P.C., B.Com, M/s, S.No.), and a number
+// with a unit (5km, 5kg, 5pm). They are English legal forms on one side and citations, dates and units inside old
+// font text on the other, so they count for neither side. The remaining words are judged alone.
+const ALL_CAPITALS = /^[A-Z]+$/
+const CAPITALS_WITH_S = /^[A-Z]+'?s$/
+const NUMBER_AND_UNIT = /^\d+(?:[.,]\d+)*[A-Za-z]+$/
+const isNeutralWord = (token: string): boolean =>
+  ALL_CAPITALS.test(token) || CAPITALS_WITH_S.test(token) || NUMBER_AND_UNIT.test(token)
+  || (token.length >= 3 && /[./]/.test(token.slice(1, -1)))
+
+// Few words left to judge are judged by signs English writing does not have: a letter pair no English word has, a
+// sign or a capital inside the word, or a word with no vowel letter that carries the stray k or f of an old font.
 const NON_ENGLISH_PAIRS = /q(?!u)|lq|kj|j[bcdfghjklmnpqrstvwxz]|vk|vf|vd|fj|zd|zk|tk|yk/
 const OLD_FONT_SIGNS = /[;{}¼½`="]/             // kept inside a word only; the edges were stripped
 // English titles and units written with no vowel letter, so the vowel test leaves them alone.
@@ -270,9 +264,11 @@ const hasOldFontSign = (token: string): boolean => {
   if (token.length < 2) return false
   const lower = token.toLowerCase()
   if (OLD_FONT_SIGNS.test(token) || /[HF]k/.test(token)) return true
+  if (ENGLISH_CONSONANT_FORMS.has(lower)) return false
   if (!/[a-z]/.test(token)) return NON_ENGLISH_PAIRS.test(lower)
   if (/[A-Z]/.test(token.slice(1))) return true
-  if (!/[aeiouy]/.test(lower) && !ENGLISH_CONSONANT_FORMS.has(lower)) return true
+  // Pvt and Ltd carry no vowel either; only a vowel-less word with k or f is a sign of an old font.
+  if (!/[aeiouy]/.test(lower) && /[kf]/.test(lower)) return true
   return NON_ENGLISH_PAIRS.test(lower)
 }
 
@@ -286,34 +282,18 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   // Unicode Hindi is readable. A little of it beside a page of Latin letters (a stamp, a page number) says nothing
   // about the rest, so it counts only from one Devanagari sign to four Latin letters.
   if (countOf(text, DEVANAGARI) * 4 >= Math.max(1, countOf(text, LATIN))) return false
-  const tokens: string[] = []
-  let words = 0
+  const remaining: string[] = []
   for (const raw of text.split(/\s+/)) {
     if (raw === '') continue
     // English punctuation at the edges goes; ';' at the end of a word is an English semicolon, not a typed य
     const token = stripEdges(raw)
     if (!/[A-Za-z]/.test(token)) continue          // numbers, dates and dots say nothing either way
-    words += 1
-    if (LISTED.has(token)) continue                 // a listed English abbreviation says nothing either way
-    tokens.push(token)
+    if (isNeutralWord(token)) continue              // capitals, inner dots or a slash, unit numbers: neither side
+    remaining.push(token)
   }
-  // A page of fewer than five words is too short to judge. The listed ones count here, so a short page in the old font
-  // stays recognised when most of it is citations; a page of nothing but listed ones is English.
-  if (words < 5 || tokens.length === 0) return false
-  // Fewer than five words are left unlisted: judge that handful by its signs, not by the stray k and f score.
-  if (tokens.length < 5) return tokens.some(hasOldFontSign)
-  let score = 0
-  for (const token of tokens) {
-    const hasLower = /[a-z]/.test(token)
-    for (let i = 0; i < token.length; i++) {
-      const c = token.charAt(i)
-      if (c === '¼' || c === '½' || c === '{' || c === '}') score += 3
-      else if (c === ';') score += 3                 // only kept inside a word; edges were stripped
-      else if (c >= 'A' && c <= 'Z' && i > 0 && hasLower) score += 2
-      else if (c === 'k' || c === 'f') score += 0.5
-    }
-  }
-  return score / tokens.length >= 0.8
+  // With fewer than three words left to judge there is nothing to say: not old font.
+  if (remaining.length < 3) return false
+  return remaining.some(hasOldFontSign)
 }
 
 // A PDF whose Hindi font carries a broken character map gives control characters where matras and conjuncts stood,
