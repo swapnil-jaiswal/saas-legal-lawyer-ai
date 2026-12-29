@@ -11,7 +11,7 @@ import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
 import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
-import { leftoverPlaceholders } from './exportRefs';
+import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
   verificationPrints } from './buildDocument';
@@ -108,14 +108,17 @@ function brokenRevisions(m: MatterBodyV1): string[] {
 // A cross-reference marker, exactly the form the export resolves.
 const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
 const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
-const withoutParaRefs = (text: string): string => text.replace(PARA_REF, '');
-
-// Whether a section holds at least one paragraph with a visible character of its own, once its paragraph reference
-// markers are taken out. The gate's own test, so a paragraph of zero-width marks or NBSP is as empty here as it looks
-// on the page, and a section whose only text is a reference to another paragraph still has no text of its own.
+// Whether a section holds at least one paragraph that prints something: its text is judged after the same resolving
+// of references (a reference prints the label of its paragraph, or the blank the file prints when the paragraph is
+// gone) and the same export clean-up the file applies. So a paragraph of zero-width marks or nothing but brackets is
+// as empty here as it looks on the page, and a paragraph holding a paragraph reference is printed text. The labels
+// and authorities cannot change whether anything is left: any resolved reference prints a visible word or blank.
+const NO_LABELS: ReadonlyMap<string, string> = new Map();
+const NO_AUTHORITIES: readonly AuthorityEntry[] = [];
 const sectionHasVisibleText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
   const revision = revisionInForce(m.sections[sectionId]);
-  return revision !== null && revision.paragraphs.some((p) => printsAfterCleanup(withoutParaRefs(p.text)));
+  return revision !== null && revision.paragraphs.some((p) =>
+    printsAfterCleanup(resolveExportRefs(p.text, NO_LABELS, NO_AUTHORITIES).text));
 };
 
 // The required sections of this document that hold no text yet. A pointer that names no revision is the other item's
