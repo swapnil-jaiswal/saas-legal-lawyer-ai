@@ -1,7 +1,8 @@
-// The civil courts a suit is filed in, and the heading a suit's first page prints: BEFORE THE COURT OF, the court,
-// its place or district and the court number when there is one. A chosen court is stored as a marked answer
-// (`suit-court:<id>|<number>|<place>`), so every plain stored string is a court line typed before the choice and is
-// printed exactly as typed.
+// The civil courts a suit is filed in, and the heading a suit's first page prints: BEFORE THE COURT OF in English,
+// the court, its place or district and court number between the Hindi court heading words, and the court number when
+// there is one. A chosen court is stored as a marked answer (`suit-court:<id>|<number>|<place>`), so every plain
+// stored string is an older typed court line, read for a known court name and otherwise printed under the same
+// heading words, never as the bare line alone.
 export const SUIT_COURT_MARKER = 'suit-court:'
 
 export interface CivilCourt {
@@ -59,23 +60,53 @@ export const suitCourtAnswerText = (answer: string): string => {
   return number === '' ? withPlace : `${withPlace}, Court No. ${number}`
 }
 
+const headingOf = (court: CivilCourt, rest: string, number: string, language: 'en' | 'hi'): string => {
+  const name = language === 'hi' ? court.hi : court.en
+  const tail = rest === '' ? '' : `, ${rest}`
+  if (number === '') {
+    return language === 'hi'
+      ? `${name}${tail} के न्यायालय के समक्ष` // translator: check
+      : `BEFORE THE COURT OF ${name}${tail}`
+  }
+  return language === 'hi'
+    ? `${name}${tail}, कोर्ट नंबर ${number} के न्यायालय के समक्ष` // translator: check
+    : `BEFORE THE COURT OF ${name}${tail}, Court No. ${number}`
+}
+
+// A typed line that starts with one of the four civil courts, with an optional court number or further words (a
+// district or place) after it. Only the heading reads this; parseSuitCourtAnswer still reads marked choices alone.
+const legacyCourt = (text: string): { court: CivilCourt; rest: string; number: string } | null => {
+  for (const court of CIVIL_COURTS) {
+    for (const name of [court.en, court.hi]) {
+      if (text !== name && !text.startsWith(`${name},`)) continue
+      const rest = text.slice(name.length).replace(/^,\s*/, '').trim()
+      const numbered = /^(?:court\s+no\.?\s*|कोर्ट\s+नंबर\s*)(.+)$/iu.exec(rest)
+      return numbered === null
+        ? { court, rest, number: '' }
+        : { court, rest: '', number: (numbered[1] ?? '').trim() }
+    }
+  }
+  return null
+}
+
+const ALREADY_HEADING = /^(?:in\s+(?:the\s+)?court\s+of|before\s+the\s+court\s+of|court\s+of)\b/i
+const ALREADY_HINDI_HEADING = /न्यायालय\s+के\s+समक्ष\s*$/
+
 /**
- * The heading a suit's first page prints for a court answer, or null when the answer is not one of the listed
- * courts (a typed court line from an older draft stays as typed).
+ * The heading a suit's first page prints for a court answer. A chosen court prints its own heading in the draft's
+ * language, with its place or district beside it; a typed line that names one of the four courts gets the same
+ * heading, and any other line is printed under the heading words rather than as the bare line alone. An empty answer
+ * returns null.
  */
 export const suitCourtHeading = (answer: string, language: 'en' | 'hi'): string | null => {
   const parsed = parseSuitCourtAnswer(answer)
-  if (parsed === null) return null
-  const court = language === 'hi' ? parsed.court.hi : parsed.court.en
-  const place = parsed.place.trim()
-  const number = parsed.number.trim()
-  const placed = place === '' ? court : `${court}, ${place}`
-  if (number === '') {
-    return language === 'hi'
-      ? `${placed} के न्यायालय के समक्ष` // translator: check
-      : `BEFORE THE COURT OF ${placed}`
-  }
+  if (parsed !== null) return headingOf(parsed.court, parsed.place.trim(), parsed.number.trim(), language)
+  const text = answer.trim()
+  if (text === '') return null
+  if (ALREADY_HEADING.test(text) || ALREADY_HINDI_HEADING.test(text)) return text
+  const legacy = legacyCourt(text)
+  if (legacy !== null) return headingOf(legacy.court, legacy.rest, legacy.number, language)
   return language === 'hi'
-    ? `${placed}, कोर्ट नंबर ${number} के न्यायालय के समक्ष` // translator: check
-    : `BEFORE THE COURT OF ${placed}, Court No. ${number}`
+    ? `${text} के न्यायालय के समक्ष` // translator: check
+    : `BEFORE THE COURT OF ${text}`
 }

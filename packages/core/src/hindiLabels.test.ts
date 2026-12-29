@@ -135,8 +135,11 @@ describe('Hindi print words', () => {
     expect(hindiPartyLabel('…Respondent(s)')).toBe(`…${respondent}(गण)`)
     expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
     expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
+    // The suit papers' side words have exact Hindi words of their own.
+    expect(hindiPartyLabel('Plaintiff')).toBe(translate('hi', 'parties.side.plaintiff'))
+    expect(hindiPartyLabel('Defendant')).toBe(translate('hi', 'parties.side.defendant'))
     // Words with no exact catalogue key stay English.
-    for (const word of ['Plaintiff', 'Defendant', 'Sender', 'Addressee', 'Witness']) {
+    for (const word of ['Sender', 'Addressee', 'Witness']) {
       expect(hindiPartyLabel(word), word).toBeNull()
     }
     // The bail side words come from the existing vakalatnama pair.
@@ -166,7 +169,7 @@ describe('Hindi print words', () => {
 
   it('refuses a catalogue word that carries its English in brackets for a court paper', () => {
     expect(catalogueHindi('doctype.title.injunction_application')).toBeNull()
-    expect(hindiDocumentTitle('injunction_application')).toBeNull()
+    expect(hindiDocumentTitle('injunction_application')).toBe('अस्थायी निषेधाज्ञा आवेदन')
     expect(hindiDocumentTitle('counter_affidavit')).toBeNull()
     expect(catalogueHindi('doctype.title_variant.substitution_application.setting_aside_abatement.yes')).toBeNull()
     // A plain court word without brackets still prints.
@@ -203,15 +206,15 @@ describe('Hindi parts', () => {
     const t = tpl()
     t.causeTitle.partyLayout = {
       ...(t.causeTitle.partyLayout as NonNullable<CourtTemplateV1['causeTitle']['partyLayout']>),
-      respondentSide: '…Defendant(s)',
+      respondentSide: '…Witness',
     }
     const m = matter({ draftLanguage: 'hi' })
     let n = 0
     const ctx: PartContext = { matter: m, template: t, labels: new Map(), values: VALUES }
     const cause = texts(buildPart('cause_title', ctx, () => `id-${++n}`).blocks)
     expect(cause).toContain('…Petitioner(s)')
-    expect(cause).toContain('…Defendant(s)')
-    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी/)
+    expect(cause).toContain('…Witness')
+    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
   })
 
   it('keeps the English draft exactly as before', () => {
@@ -258,7 +261,8 @@ describe('Hindi buildDocument', () => {
     expect(headingsOf(stay)).toContain('APPLICATION FOR INTERIM RELIEF')
     expect(headingsOf(stay)).not.toContain(translate('hi', 'sections.title.application_for_stay'))
     const injunction = buildType('injunction_application', 'hi')
-    expect(headingsOf(injunction)).toContain('Application for temporary injunction')
+    expect(headingsOf(injunction)).toContain('अस्थायी निषेधाज्ञा आवेदन')
+    expect(headingsOf(injunction)).not.toContain('Application for temporary injunction')
     expect(headingsOf(injunction)).not.toContain(translate('hi', 'doctype.title.injunction_application'))
     expect(allTextsOf(injunction).join('\n')).not.toContain('(Application for temporary injunction)')
   })
@@ -275,7 +279,7 @@ describe('Hindi buildDocument', () => {
     other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     criminal_application: ['Bail application', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
+    injunction_application: ['अस्थायी निषेधाज्ञा आवेदन', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
       'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     notice_tpa_106: ['विधिक नोटिस'],
     notice_ni_138: ['विधिक नोटिस'],
@@ -306,12 +310,12 @@ describe('Hindi buildDocument', () => {
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     criminal_application: ['…आवेदक(गण)', '…प्रत्यर्थी'],
-    injunction_application: ['Plaintiff', 'Defendant'],
+    injunction_application: ['वादी', 'प्रतिवादी'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['Plaintiff', 'Defendant'],
+    replication: ['वादी', 'प्रतिवादी'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    evidence_affidavit: ['Plaintiff', 'Defendant'],
+    evidence_affidavit: ['वादी', 'प्रतिवादी'],
     first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     second_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     fafo: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
@@ -352,7 +356,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|वादी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))

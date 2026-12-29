@@ -1,7 +1,8 @@
 // Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; the five general
 // applications print Applicant and Opposite party while the excluded papers keep the template's Petitioner and
-// Respondent (the main case is not chosen explicitly yet); the injunction, replication and evidence affidavit keep
-// the labels they print today. The existing partyLabelsByCount choice keeps working for the new labels.
+// Respondent (the main case is not chosen explicitly yet); the suit papers (injunction, replication, evidence
+// affidavit) print Plaintiff and Defendant in English and वादी/प्रतिवादी in Hindi. The existing partyLabelsByCount
+// choice keeps working for the new labels.
 import { describe, expect, it } from 'vitest';
 import { buildCaseDocument, definitionFor } from './buildDocument';
 import { causeTitleContextFor } from './causeTitleContext';
@@ -119,22 +120,20 @@ describe('cause-title side labels', () => {
     }
   });
 
-  it('keeps the injunction, replication and evidence affidavit labels exactly as they print today', () => {
-    const injunctionEn = causeTexts(build(matter('injunction_application', 'en',
-      { docAnswers: { court: 'Invented Court', suit_number: 'Invented Suit 1' } }), 'injunction_application'));
-    expect(injunctionEn).toContain('Plaintiff');
-    expect(injunctionEn).toContain('Defendant');
-    for (const id of ['replication', 'evidence_affidavit']) {
-      const en = causeTexts(build(matter(id, 'en'), id));
-      expect(en, id).toContain('…Petitioner(s)');
-      expect(en, id).toContain('…Respondent(s)');
-    }
+  it('prints Plaintiff and Defendant for the suit papers in English and their Hindi words in Hindi', () => {
     for (const id of ['injunction_application', 'replication', 'evidence_affidavit']) {
+      const en = causeTexts(build(id === 'injunction_application'
+        ? matter(id, 'en', { docAnswers: { court: 'Invented Court', suit_number: 'Invented Suit 1' } })
+        : matter(id, 'en'), id));
+      expect(en, id).toContain('Plaintiff');
+      expect(en, id).toContain('Defendant');
+      expect(en, id).not.toContain('…Petitioner(s)');
+      expect(en, id).not.toContain('…Respondent(s)');
       const hi = causeTexts(build(matter(id, 'hi',
         { docAnswers: { court: 'काल्पनिक न्यायालय', suit_number: 'काल्पनिक वाद १' } }), id));
-      expect(hi, id).toContain('Plaintiff');
-      expect(hi, id).toContain('Defendant');
-      expect(hi.join('\n'), id).not.toMatch(/अपीलार्थी|याचिकाकर्ता/);
+      expect(hi, id).toContain('वादी');
+      expect(hi, id).toContain('प्रतिवादी');
+      expect(hi.join('\n'), id).not.toMatch(/Plaintiff|Defendant|अपीलार्थी|याचिकाकर्ता/);
     }
   });
 

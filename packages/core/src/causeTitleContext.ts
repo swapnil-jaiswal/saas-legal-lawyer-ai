@@ -29,7 +29,8 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
       ? noticeSenderLabel(m.docAnswers) : undefined);
   const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
     answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
-  const hindiDraft = printLanguageOf(m) === 'hi';
+  const language = printLanguageOf(m);
+  const hindiDraft = language === 'hi';
   const definitionPartyLabels = {
     petitioner: labelForRole('petitioner') ?? '',
     respondent: labelForRole('respondent') ?? '',
@@ -54,9 +55,11 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {
-        // A chosen civil court prints the suit heading in the language of the draft; a typed court line stays as typed.
-        court: suitCourtHeading(typedAnswer(causeTitleQuestions.court), printLanguageOf(m))
-          ?? typedAnswer(causeTitleQuestions.court),
+        // The court answer prints as a court heading built for the draft's language; an empty answer keeps its blank.
+        court: hasVisibleText(docAnswerOf(m.docAnswers, causeTitleQuestions.court))
+          ? (suitCourtHeading(typedAnswer(causeTitleQuestions.court), language)
+            ?? typedAnswer(causeTitleQuestions.court))
+          : typedAnswer(causeTitleQuestions.court),
         suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
       },
     }),

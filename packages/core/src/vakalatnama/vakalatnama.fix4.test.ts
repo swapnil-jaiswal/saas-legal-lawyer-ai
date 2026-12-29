@@ -53,7 +53,7 @@ describe('the cause title of the vakalatnama is the draft\'s own', () => {
     const m = matter({ docTypeId: 'injunction_application', docAnswers: { court: 'Invented District Court',
       suit_number: 'Invented Suit 7 of 2026' } })
     const doc = build(m, { clients: ['p1', 'p2'] }, 'injunction_application')
-    expect(titleOf(doc)).toContain('Invented District Court')
+    expect(titleOf(doc)).toContain('BEFORE THE COURT OF Invented District Court')
     expect(titleOf(doc)).toContain('Invented Suit 7 of 2026')
     expect(titleOf(doc).join('\n')).toContain('Plaintiff')
     expect(opening(doc)).toContain('the plaintiffs')
