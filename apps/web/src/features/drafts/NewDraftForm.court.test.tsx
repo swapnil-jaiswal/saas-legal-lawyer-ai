@@ -29,7 +29,7 @@ describe('NewDraftForm and the court template', () => {
     const group = screen.getByRole('group', { name: 'Court' });
     expect(within(group).getByText(/Court format/)).toBeInTheDocument();
     expect(within(group).getByText(/typed in Brief/)).toBeInTheDocument();
-    expect(within(group).getByText(/provisional/)).toBeInTheDocument();
+    expect(within(group).getByText(/Lucknow Bench is provisional/)).toBeInTheDocument();
   });
 
   it('hands the Delhi template id when chosen and leaves the default out', async () => {
