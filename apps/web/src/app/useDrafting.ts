@@ -42,7 +42,7 @@ import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
 import type { DraftAllItem, DraftAllPhase, DraftAllView } from './draftAllStore';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { useT } from '../i18n/language';
-import { translate } from '@arzi/core/i18n';
+import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
 import type { UnsavedEdits } from './unsavedEdits';
 import type { KeptInstructionStore } from '../storage/keptInstructions';
@@ -1083,6 +1083,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       basedOn: guardedMatter, omitted: omittedReasons(m, passageText, passageState) } };
   }, [caseBlockedMessage, chosenDocType, core, deps, passageText, passageState, people, requestOf, t]);
 
+  // A section title is a word of the screen: shown in the interface language when the catalogue has it.
+  const titleInLang = useCallback((title: string): string => {
+    const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+    return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : title;
+  }, [t]);
+
   const noteOf = useCallback((m: MatterBodyV1, definition: ReturnType<typeof definitionFor>,
     order: ModelSectionId[], sectionId: ModelSectionId): string | null => {
     const def = definition;
@@ -1094,8 +1100,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       && revisionInForce(m.sections[key as ModelSectionId]) === null);
     if (missing.length === 0) return null;
     const titles = missing.map((key) => def?.sections.find((one) => one.key === key)?.title ?? key);
-    return t('sections.draft_all.note_context', { sections: titles.join(', ') });
-  }, [t]);
+    return t('sections.draft_all.note_context', { sections: titles.map(titleInLang).join(', ') });
+  }, [t, titleInLang]);
 
   const openBatchPreview = useCallback((restrict?: readonly ModelSectionId[]): void => {
     if (running.current) {
@@ -1129,14 +1135,15 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         return;
       }
       const title = definition?.sections.find((one) => one.key === sectionId)?.title ?? sectionId;
-      items.push({ sectionId, title, json: built.preview.json, note: noteOf(m, definition, order, sectionId) });
+      items.push({ sectionId, title: titleInLang(title), json: built.preview.json,
+        note: noteOf(m, definition, order, sectionId) });
       previews.set(sectionId, built.preview);
     }
     const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
     publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
       message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked,
       flaggedNames: batchRef.current?.flaggedNames });
-  }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t]);
+  }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t, titleInLang]);
 
   const startDraftAll = useCallback((): void => {
     batchStop.current = false;
