@@ -137,11 +137,11 @@ describe('applicant and opposite party labels for the five general applications'
         en: '5875b1cf9ffb82e6badba63c0dcbc0469698379a043cfd485556102668d97f06',
         hi: '6cd1c9bd24a7d378cad42b5f3d13d530463e76bd18b042f1698e1690954cae85',
       },
-      // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
-      // the under line now prints the suggested Order I provision instead of a blank.
+      // Changed in "Impleadment: the rule number is asked before download": an untyped rule blank in the suggested
+      // provision prints the blank UNDER line instead of the provision with the untyped rule blank.
       other_party_application: {
-        en: 'af0ca13f7a04e602799c42e0fa1d0c532a88f00eff88bb9482c96dc860a5de85',
-        hi: '4eb23f7ecf8772f1ce6274d290226d8a91029519fa1ec78d8ddac5ec4ff748b4',
+        en: '3d095dee66b02b3a295cefa7e72754329739716f62295f83c1b14d4df0effde9',
+        hi: 'e4af73bcc7300b44016745533fa94d5fef642d55750170b7dfacbf504885089e',
       },
       // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
       // its empty under line is no longer printed.

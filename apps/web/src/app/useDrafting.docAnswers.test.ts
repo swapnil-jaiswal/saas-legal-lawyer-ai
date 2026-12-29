@@ -77,4 +77,23 @@ describe('document-type answers in the drafting request', () => {
     expect(request(injunction({ docAnswers: { court: 'Invented Court' } })).matter.answers).toContainEqual(prefilled);
     expect(request(injunction({ docAnswers: { filed_under: '' } })).matter.answers).toEqual([]);
   });
+
+  it('omits the impleadment provision while it holds the blank rule token, from the request body', () => {
+    const blank = 'Order I Rule __ of the Code of Civil Procedure, 1908';
+    const impleadment = (over: Partial<MatterBodyV1> = {}) => buildDocRequest({
+      matter: matter({ docTypeId: 'other_party_application', ...over }), matterId: 'd1',
+      docType: 'other_party_application', sectionId: 'application', instruction: null, requestId: 'r-1',
+      passageText: () => null,
+    });
+    for (const over of [{}, { docAnswers: { filed_under: blank } }]) {
+      const req = impleadment(over);
+      expect(JSON.stringify(req.matter.answers)).not.toContain('Rule __');
+      expect(req.matter.answers.some((line) => line.question.startsWith('Filed under'))).toBe(false);
+    }
+    const typed = impleadment({ docAnswers: { filed_under: 'Order I Rule 10 of the Code of Civil Procedure, 1908' } });
+    expect(typed.matter.answers).toContainEqual({
+      question: 'Filed under (section, order or rule, and the Act)',
+      answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908',
+    });
+  });
 });
