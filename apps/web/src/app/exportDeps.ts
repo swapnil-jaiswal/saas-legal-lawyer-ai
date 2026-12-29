@@ -113,7 +113,8 @@ export const readImportPdf = async (input: E.ImportInput, deps?: PdfDeps): Promi
     deps,
   ).catch(() => null);
   // Over the page limit is not a scan: the panel must not say the file gave no text when none of it was looked at.
-  if (outcome !== null && !outcome.ok && outcome.reason === 'too_many_pages') {
+  // Nor is a reader that never loaded: it says nothing about the file.
+  if (outcome !== null && !outcome.ok && (outcome.reason === 'too_many_pages' || outcome.reason === 'reader_missing')) {
     return { ...pdfNotRead, annexure: { description: 'PDF attachment', scanned: false } };
   }
   if (outcome === null || !outcome.ok) return pdfNotRead;
