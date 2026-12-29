@@ -207,7 +207,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper }: PartyR
 
   // A party that Add just made and that holds nothing typed yet.
   const blankNew = (party: Party): boolean => party.id === addingId && party.roleChosen === false
-    && [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', ...party.aliases]
+    && [party.name, party.description, party.age ?? '', party.parentage ?? '', party.address ?? '', party.signingFor ?? '', ...party.aliases]
       .every((text) => text.trim() === '');
 
   const openEdit = (id: string) => {

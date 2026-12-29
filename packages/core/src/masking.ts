@@ -1812,8 +1812,8 @@ const addressesIn = (typed: string): string[] =>
   collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
     .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
 
-export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap;
-export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap {
+export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap;
+export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap {
   // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
   // then the hidden words, in the order they were hidden, whatever order number one is stored with, and last the
   // aliases that are a proper part of a party's main name. A hidden word therefore takes a number past every party and
@@ -1849,6 +1849,11 @@ export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'a
   let next = real.length + 1;
   for (const raw of [...real.flatMap(typedOf).flatMap(relativesIn), ...real.flatMap(typedOf).flatMap(throughIn),
     ...real.flatMap(typedOf).flatMap(addressesIn)]) {
+    if (add(raw, tokenFor(next))) next += 1;
+  }
+  // The person a deponent signs for is named in the party's own field: another person like a relative named in the
+  // entry, so masked whole and given a token of its own, and unmask gives the name back as it was typed.
+  for (const raw of real.flatMap((party) => ownNamesIn(party.signingFor ?? ''))) {
     if (add(raw, tokenFor(next))) next += 1;
   }
   // A hidden word is masked whole, word for word as the advocate hid it, and never split into the names it holds: its
@@ -2465,8 +2470,8 @@ const isNameWord = (word: string): boolean => {
  * One pair per party and word, in the order of the text, the word spelled as the register spells it. Local only: the
  * answer is read on screen and never sent, stored or logged.
  */
-export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'hidden'>[]): VisibleNamePart[];
-export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'hidden'>[]): VisibleNamePart[] {
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'hidden'>[]): VisibleNamePart[];
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'hidden'>[]): VisibleNamePart[] {
   if (masked === '') return [];
   // word key -> the parties whose name holds it, each with the register's own spelling of the word
   const owners = new Map<string, Map<string, string>>();
@@ -2474,7 +2479,7 @@ export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'na
     // A hidden word is no name of a person (hiddenWords.ts): it is masked as one whole phrase, so a single word of it
     // left elsewhere in the text ("the Vidyalaya bell") is never offered as the visible part of a name.
     if (party.hidden === true) continue;
-    for (const raw of [party.name, ...party.aliases]) {
+    for (const raw of [party.name, ...party.aliases, party.signingFor ?? '']) {
       for (const match of (raw ?? '').matchAll(WORD_RUN)) {
         const word = match[0];
         if (!isNameWord(word)) continue;

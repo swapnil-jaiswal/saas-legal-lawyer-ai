@@ -76,7 +76,7 @@ const looksLikeCode = (text: string): boolean => CODE_MARKS.test(text) || CODE_N
 // folded too, and a register field that holds more than the name is read as the mask map reads it: "Smt. Kesar Devi" is
 // the party registered as "Kesar Devi w/o ...", who is hidden already and must stay a party.
 const alreadyHeld = (parties: readonly Party[], text: string): boolean =>
-  parties.some((party) => [party.name, ...party.aliases].some((raw) => compareForm(raw ?? '') === compareForm(text)))
+  parties.some((party) => [party.name, ...party.aliases, party.signingFor ?? ''].some((raw) => compareForm(raw ?? '') === compareForm(text)))
   || namesOnly(text, buildMaskMapFromParties([...realParties(parties)]))
 
 /**

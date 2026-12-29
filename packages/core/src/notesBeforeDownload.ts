@@ -650,7 +650,7 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
   const out: Draft[] = []
   ;[...realParties(m.parties)].sort(byRegisterOrder).forEach((party, at) => {
     if (party.roleChosen === false || (party.role !== 'petitioner' && party.role !== 'respondent')) return
-    if (!nameIsMissingFrom([party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])], text)) return
+    if (!nameIsMissingFrom([party.name, ...(Array.isArray(party.aliases) ? party.aliases : []), party.signingFor ?? ''], text)) return
     out.push(noteOf(document, 'party_unnamed', `Party register, row ${String(at + 1)}`, PARTY_REGISTER_PLACE, party.id,
       party.role === 'petitioner' ? 'sender' : 'addressee', `${party.name}\u001f${text}`))
   })
