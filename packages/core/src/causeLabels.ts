@@ -86,9 +86,12 @@ export const causeSideLabelsFor = (
   if (definition.id === 'criminal_application') return { ...APPLICANT_OPPOSITE_PARTY };
   const explicit = own();
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) return { ...explicit };
-  // A suit paper's own Plaintiff and Defendant print as the definition declares, in both languages.
+  // A suit paper's own Plaintiff and Defendant print as the definition declares, in both languages, and its
+  // proforma side is called Proforma defendant as the role list calls it.
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
-    && sameEnglishLabel(explicit.respondent, 'Defendant')) return { ...explicit };
+    && sameEnglishLabel(explicit.respondent, 'Defendant')) {
+    return { ...explicit, proforma: explicit.proforma ?? side('Proforma defendant') };
+  }
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
   // comment at the head of this file). A notice and the writ petition keep their own labels as before.
   if (GENERAL_APPLICATIONS.has(definition.id)) {
