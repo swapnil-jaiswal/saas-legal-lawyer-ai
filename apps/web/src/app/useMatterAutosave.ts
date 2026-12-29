@@ -296,6 +296,7 @@ export const BODY_CHANGE = {
   confirmations: 'setting', // export confirmation marks only
   annexureNumberUsed: 'setting',
   caseDetails: 'setting', // court and file particulars: no request carries them
+  myDetailsFields: 'setting', // the names of My details fields filled once; no request carries them
   docTypeId: 'answer', dateValues: 'answer', // withDateFacts adds typed dates to the prompt matter
   groundsNumbering: 'setting', // how the grounds of the petition print; no request carries it
   draftLanguage: 'answer', draftNumerals: 'answer', // the request's language, and Hindi date facts
