@@ -1,6 +1,7 @@
 // The side labels of the cause title and the memo of parties where a document type names its sides differently from
 // the court template. An appeal names Appellant and Respondent, a bail application Applicant
-// and Opposite party. Every other type keeps the labels it prints today:
+// and Opposite party, and a suit paper (injunction, replication, evidence affidavit) Plaintiff and Defendant.
+// Every other type keeps the labels it prints today:
 // an application keeps the template's Petitioner and Respondent even when it is filed in an appeal, because a draft
 // holds one document type and no reliable record of the case it is filed in (the main-case answer is free text).
 // Choosing the main case explicitly is a later piece.
@@ -34,8 +35,7 @@ export const causeSideLabelsFor = (
   definition: DocTypeDefinition,
 ): CauseSideLabels | undefined => {
   // The sides the definition itself names, when they differ from the court template's Petitioner and Respondent.
-  // A revision's Revisionist and Opposite party print as the definition says; a suit's Plaintiff and Defendant
-  // keep the template's Petitioner and Respondent pair below.
+  // A revision's Revisionist and Opposite party and a suit's Plaintiff and Defendant print as the definition says.
   const own = (): CauseSideLabels | undefined => {
     const p = definition.parties.find((side) => side.role === 'petitioner');
     const r = definition.parties.find((side) => side.role === 'respondent');
@@ -53,12 +53,13 @@ export const causeSideLabelsFor = (
   if (definition.id === 'criminal_application') return { ...APPLICANT_OPPOSITE_PARTY };
   const explicit = own();
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) return { ...explicit };
+  // A suit paper's own Plaintiff and Defendant print as the definition declares, in both languages.
+  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
+    && sameEnglishLabel(explicit.respondent, 'Defendant')) return { ...explicit };
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
   // comment at the head of this file). A notice and the writ petition keep their own labels as before.
   if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
     return undefined;
   }
-  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
-    && sameEnglishLabel(explicit.respondent, 'Defendant')) return undefined;
   return explicit;
 };

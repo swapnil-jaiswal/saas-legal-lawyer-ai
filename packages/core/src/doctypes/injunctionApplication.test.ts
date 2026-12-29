@@ -427,7 +427,8 @@ describe('the three necessary conditions and the court heading', () => {
       // The case applications block an empty section, each of their own sections. The rejoinder affidavit blocks an
       // empty section too (its own tests say which).
       const blocking = CASE_APPLICATION_IDS.includes(definition.id) ? definition.sections.map((section) => section.key)
-        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
+        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise']
+          : definition.id === 'replication' ? ['reply'] : []
       for (const section of definition.sections) {
         if (blocking.includes(section.key)) expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBe(true)
         else expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
@@ -654,7 +655,7 @@ describe('the forum and High Court leftovers', () => {
       interim_relief_application: '8b58cceceec57db33dc9cfd9b1fa30f6385cf4212c5789b5e39229bd47cfa230',
       notice_tpa_106: '87aa9d533de86690eb74598933ac5ae50b2d17f3e236502ac812c32460c28b98',
       notice_ni_138: '41724efc4a83f67dba264b84c77b509df876ccef048e08c864521bf66fa7ab27',
-      replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
+      replication: '4203d9c9ec1f667f606b21be7f6a71b414f8bdf6d8a00494fffc8632c82ad892',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
       first_appeal: '8d04c174981a894f0f87770ddbbbca182c63dea4192c14beb1caf884097b5b58',

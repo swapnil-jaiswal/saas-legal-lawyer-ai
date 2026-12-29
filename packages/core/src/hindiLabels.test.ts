@@ -134,8 +134,11 @@ describe('Hindi print words', () => {
     expect(hindiPartyLabel('…Respondent(s)')).toBe(`…${respondent}(गण)`)
     expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
     expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
+    // The suit papers' side words have exact Hindi words of their own.
+    expect(hindiPartyLabel('Plaintiff')).toBe(translate('hi', 'parties.side.plaintiff'))
+    expect(hindiPartyLabel('Defendant')).toBe(translate('hi', 'parties.side.defendant'))
     // Words with no exact catalogue key stay English.
-    for (const word of ['Plaintiff', 'Defendant', 'Sender', 'Addressee', 'Witness']) {
+    for (const word of ['Sender', 'Addressee', 'Witness']) {
       expect(hindiPartyLabel(word), word).toBeNull()
     }
     // The bail side words come from the existing vakalatnama pair.
@@ -165,7 +168,7 @@ describe('Hindi print words', () => {
 
   it('refuses a catalogue word that carries its English in brackets for a court paper', () => {
     expect(catalogueHindi('doctype.title.injunction_application')).toBeNull()
-    expect(hindiDocumentTitle('injunction_application')).toBeNull()
+    expect(hindiDocumentTitle('injunction_application')).toBe('अस्थायी निषेधाज्ञा आवेदन')
     expect(hindiDocumentTitle('counter_affidavit')).toBeNull()
     expect(catalogueHindi('doctype.title_variant.substitution_application.setting_aside_abatement.yes')).toBeNull()
     // A plain court word without brackets still prints.
@@ -202,15 +205,15 @@ describe('Hindi parts', () => {
     const t = tpl()
     t.causeTitle.partyLayout = {
       ...(t.causeTitle.partyLayout as NonNullable<CourtTemplateV1['causeTitle']['partyLayout']>),
-      respondentSide: '…Defendant(s)',
+      respondentSide: '…Witness',
     }
     const m = matter({ draftLanguage: 'hi' })
     let n = 0
     const ctx: PartContext = { matter: m, template: t, labels: new Map(), values: VALUES }
     const cause = texts(buildPart('cause_title', ctx, () => `id-${++n}`).blocks)
     expect(cause).toContain('…Petitioner(s)')
-    expect(cause).toContain('…Defendant(s)')
-    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी/)
+    expect(cause).toContain('…Witness')
+    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
   })
 
   it('keeps the English draft exactly as before', () => {
@@ -257,7 +260,8 @@ describe('Hindi buildDocument', () => {
     expect(headingsOf(stay)).toContain('APPLICATION FOR INTERIM RELIEF')
     expect(headingsOf(stay)).not.toContain(translate('hi', 'sections.title.application_for_stay'))
     const injunction = buildType('injunction_application', 'hi')
-    expect(headingsOf(injunction)).toContain('Application for temporary injunction')
+    expect(headingsOf(injunction)).toContain('अस्थायी निषेधाज्ञा आवेदन')
+    expect(headingsOf(injunction)).not.toContain('Application for temporary injunction')
     expect(headingsOf(injunction)).not.toContain(translate('hi', 'doctype.title.injunction_application'))
     expect(allTextsOf(injunction).join('\n')).not.toContain('(Application for temporary injunction)')
   })
@@ -274,7 +278,7 @@ describe('Hindi buildDocument', () => {
     other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     criminal_application: ['Bail application', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
+    injunction_application: ['अस्थायी निषेधाज्ञा आवेदन', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
       'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     notice_tpa_106: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
     notice_ni_138: ['नोटिस का विषय', 'नोटिस का मुख्य भाग'],
@@ -305,12 +309,12 @@ describe('Hindi buildDocument', () => {
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     criminal_application: ['…आवेदक(गण)', '…प्रत्यर्थी'],
-    injunction_application: ['Plaintiff', 'Defendant'],
+    injunction_application: ['वादी', 'प्रतिवादी'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['Plaintiff', 'Defendant'],
+    replication: ['वादी', 'प्रतिवादी'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    evidence_affidavit: ['Plaintiff', 'Defendant'],
+    evidence_affidavit: ['वादी', 'प्रतिवादी'],
     first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     second_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     fafo: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
@@ -351,7 +355,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|वादी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -387,12 +391,12 @@ describe('Hindi buildDocument', () => {
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
-      injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
+      injunction_application: 'd8f2175bf1ce8a1a4d7cacd542fb03039866652a27877f90a7a7e1b743e11019',
       notice_tpa_106: '8d29d1c3bade50df30ca0c07e6de7e0006c5a1804e2c7d39c53da6bb4c6ab6d1',
       notice_ni_138: '124b9ba64f92559b6e985ecddfe665759e5ccb9d22e1817256b07989691b34f8',
-      replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
+      replication: '8fb4deeee6b7bc83d0c2d6847151be87616ec82b2b2a65ddda2c952154d0d9a9',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
-      evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
+      evidence_affidavit: '942c9696bcc3f3f077134d184bb0e0996881b28320ef8223ee483b390a7677f5',
       first_appeal: 'cd23a91e7b117f5d40c35be30b9644fe2bd3e3004c50181889d98e922bda9698',
       second_appeal: 'f4abb426f786c59df40cec6c9c71b4af88aa5901c39a8899fd22a0c474aa35a3',
       fafo: '5c8982ca310209b5a8d270776471cb3618cfb87843ffa1cff2a216e0a6f93bb1',

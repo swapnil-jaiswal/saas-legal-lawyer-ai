@@ -51,9 +51,12 @@ const wordFor = (keys: readonly string[]): string | null => {
 export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
 
-/** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */
+/**
+ * The Hindi catalogue title of a document type, or null when the catalogue holds none for print. A type whose screen
+ * title carries an English gloss has its own print-only key without the bracket.
+ */
 export const hindiDocumentTitle = (documentId: string): string | null =>
-  catalogueHindi(`doctype.title.${documentId}`);
+  catalogueHindi(`doctype.print_title.${documentId}`) ?? catalogueHindi(`doctype.title.${documentId}`);
 
 const ROLE_KEY: Readonly<Record<PartyRole, string>> = {
   petitioner: 'parties.role.petitioner',

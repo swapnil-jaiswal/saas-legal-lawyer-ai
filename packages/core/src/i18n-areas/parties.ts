@@ -27,14 +27,15 @@ export const partiesWords: UiCatalogue = {
   'parties.role.other_person': { en: 'Other person', hi: 'अन्य व्यक्ति' },
   // The printed side word of an appeal. It is not a register role, so it has no parties.role key of its own.
   'parties.side.appellant': { en: 'Appellant', hi: 'अपीलार्थी' },
+  // The printed side words of a suit paper (injunction, replication, evidence affidavit).
+  // translator: check
+  'parties.side.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
+  // translator: check
+  'parties.side.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
   // Shown in the party register of a notice only. Not a side word: a side word would also change what a Hindi paper prints.
   'parties.shown.sender': { en: 'Sender', hi: 'प्रेषक' },
   'parties.shown.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
-  // Screen words of a suit and a revision. Kept under parties.shown so a Hindi paper keeps the side word it prints today.
-  // translator: check
-  'parties.shown.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
-  // translator: check
-  'parties.shown.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
+  // Screen word of a revision. Kept under parties.shown so a Hindi paper keeps the side word it prints today.
   // translator: check
   'parties.shown.revisionist': { en: 'Revisionist', hi: 'पुनर्विलोकनार्थी' },
 

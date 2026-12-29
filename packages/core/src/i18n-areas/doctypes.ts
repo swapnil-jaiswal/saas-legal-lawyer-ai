@@ -34,6 +34,11 @@ export const doctypeWords: UiCatalogue = {
     en: 'Application for temporary injunction',
     hi: 'अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction)',
   },
+  // The printed Hindi title alone, without the screen's English gloss.
+  'doctype.print_title.injunction_application': {
+    en: 'Application for temporary injunction',
+    hi: 'अस्थायी निषेधाज्ञा आवेदन', // translator: check
+  },
   'doctype.title.notice_tpa_106': {
     en: 'Notice under section 106 of the Transfer of Property Act',
     hi: 'संपत्ति अंतरण अधिनियम की धारा 106 का नोटिस (Notice under section 106 of the Transfer of Property Act)',

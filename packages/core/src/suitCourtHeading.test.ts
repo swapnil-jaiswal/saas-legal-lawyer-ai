@@ -74,11 +74,17 @@ describe('a suit cause title names its civil court', () => {
     expect(courtLinesOf('injunction_application', matter(typed))).toContain(typed)
   })
 
-  it('keeps a plain stored court name as a typed line in English and Hindi', () => {
-    for (const typed of ['District Judge', 'District Judge, Court No. 3', 'District Judge, court no 3']) {
-      expect(courtLinesOf('injunction_application', matter(typed)), typed).toContain(typed)
+  it('builds a heading for a plain stored court name in English and Hindi', () => {
+    for (const [typed, en, hi] of [
+      ['District Judge', 'BEFORE THE COURT OF District Judge', 'जिला जज के न्यायालय के समक्ष'],
+      ['District Judge, Court No. 3', 'BEFORE THE COURT OF District Judge, Court No. 3',
+        'जिला जज, कोर्ट नंबर 3 के न्यायालय के समक्ष'],
+      ['District Judge, court no 3', 'BEFORE THE COURT OF District Judge, Court No. 3',
+        'जिला जज, कोर्ट नंबर 3 के न्यायालय के समक्ष'],
+    ] as const) {
+      expect(courtLinesOf('injunction_application', matter(typed)), typed).toContain(en)
       expect(courtLinesOf('injunction_application', matter(typed, { draftLanguage: 'hi' })), `hi: ${typed}`)
-        .toContain(typed)
+        .toContain(hi)
     }
   })
 
