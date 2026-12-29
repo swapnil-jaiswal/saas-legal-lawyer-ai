@@ -167,8 +167,15 @@ const OFFICE_KEY = {
   attorney: 'parties.office.attorney',
 } as const;
 type SigningOffice = NonNullable<Party['signingAs']>;
-function deponentOffice(m: MatterBodyV1, printedName: string | null):
-  { phrase(lang: 'en' | 'hi'): string } | null {
+interface OfficeChoice {
+  /** The register entry whose name is the printed deponent name exactly, if any. */
+  exact: Party | null;
+  /** The one signing party whose name matches the printed name by its words or aliases, if any. */
+  namedSigner: Party | null;
+  /** Every party recorded as signing in an office, in register order. */
+  signed: Party[];
+}
+function officeChoice(m: MatterBodyV1, printedName: string | null): OfficeChoice {
   const named = printedName ?? deponentOnRegister(m)?.name ?? null;
   const parties = realParties(m.parties);
   const exact = deponentEntry(m, named);
@@ -188,13 +195,35 @@ function deponentOffice(m: MatterBodyV1, printedName: string | null):
   const namedSigner = named === null || !hasVisibleText(named) ? null
     : signed.filter((p) => ownsName(p, named))
       .sort((a, b) => (a.role === 'deponent' ? 0 : 1) - (b.role === 'deponent' ? 0 : 1) || byRegisterOrder(a, b))[0] ?? null;
-  const entry = exact?.signingAs !== undefined ? exact
-    : namedSigner ?? (signed.length === 1 ? signed[0] : null);
+  return { exact, namedSigner, signed };
+}
+function deponentOffice(m: MatterBodyV1, printedName: string | null):
+  { phrase(lang: 'en' | 'hi'): string } | null {
+  const choice = officeChoice(m, printedName);
+  // Where the register holds the printed name exactly, that entry alone decides the office: an entry that signs in
+  // its own person prints none, and no other party's office is read onto it.
+  const entry = choice.exact !== null ? choice.exact
+    : choice.namedSigner ?? (choice.signed.length === 1 ? choice.signed[0] : null);
   const office: SigningOffice | undefined = entry?.signingAs;
   if (office === undefined) return null;
   const word = (lang: 'en' | 'hi'): string => translate(lang, OFFICE_KEY[office]);
   const forName = office === 'guardian' ? (entry?.signingFor ?? '').trim() : '';
   return { phrase: (lang) => (forName === '' ? word(lang) : `${word(lang)} ${forName}`) };
+}
+
+/**
+ * The offices a paper cannot place beside the deponent's signature: more than one party is recorded as signing in an
+ * office and none of them bears the printed deponent name (exactly, by its words, or as the only signing party). Each
+ * office is given once, in register order; the notes before the download name them. Empty where the office is placed.
+ */
+export function unplacedSigningOffices(m: MatterBodyV1, printedName: string | null): SigningOffice[] {
+  const { exact, namedSigner, signed } = officeChoice(m, printedName);
+  if (exact !== null || namedSigner !== null || signed.length < 2) return [];
+  const out: SigningOffice[] = [];
+  for (const p of signed) {
+    if (p.signingAs !== undefined && !out.includes(p.signingAs)) out.push(p.signingAs);
+  }
+  return out;
 }
 
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
