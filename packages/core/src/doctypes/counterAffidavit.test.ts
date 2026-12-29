@@ -82,9 +82,9 @@ describe('counter affidavit definition', () => {
       // Decision (counter-numbering): one continuous run through the two narrative sections, as the evidence
       // affidavit numbers its sworn sections, so "paragraph 1" in the verification names one paragraph. The
       // verification is a separate sworn model section and keeps its own run.
-      preliminary_submissions: { group: 'counter_affidavit', style: 'arabic' },
-      para_wise_reply: { group: 'counter_affidavit', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
+      preliminary_submissions: { group: 'counter_affidavit', style: 'arabic', prefix: '', suffix: '.' },
+      para_wise_reply: { group: 'counter_affidavit', style: 'arabic', prefix: '', suffix: '.' },
+      verification: { group: 'verification', style: 'arabic', prefix: '', suffix: '.' },
     })
   })
 

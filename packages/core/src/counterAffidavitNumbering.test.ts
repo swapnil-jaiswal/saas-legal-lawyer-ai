@@ -78,10 +78,10 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(['ps1', 'ps2', 'pr1', 'pr2', 'pr3', 'v1', 'v2'].map((id) => labels.get(id)))
       .toEqual(['1', '2', '3', '4', '5', '1', '2'])
     const doc = build('counter_affidavit', m)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1', '2'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3', '4', '5'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1.', '2.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3.', '4.', '5.'])
     // The verification section keeps its own run of arabic numbers, 1.. on its own.
-    expect(paragraphLabelsIn(doc, 'verification')).toEqual(['1', '2'])
+    expect(paragraphLabelsIn(doc, 'verification')).toEqual(['1.', '2.'])
   })
 
   it('carries the same continuous run in a Hindi draft', () => {
@@ -98,8 +98,8 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(['ps1', 'ps2', 'pr1', 'pr2', 'v1'].map((id) => labels.get(id)))
       .toEqual(['1', '2', '3', '4', '1'])
     const doc = build('counter_affidavit', m)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1', '2'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3', '4'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1.', '2.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3.', '4.'])
     expect(paragraphTextsIn(doc, 'para_wise_reply')).toEqual(['काल्पनिक उत्तर एक।', 'काल्पनिक उत्तर दो।'])
   })
 
@@ -114,9 +114,9 @@ describe('counter affidavit numbering: one continuous run through both narrative
       verification: sec('verification', [['v1', 'काल्पनिक सत्यापन, पैरा {{para:pr1}} देखें।']]),
     }, { draftLanguage: 'hi', draftNumerals: 'devanagari' })
     const doc = build('counter_affidavit', m)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['१', '२'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['३'])
-    expect(paragraphLabelsIn(doc, 'verification')).toEqual(['१'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['१.', '२.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['३.'])
+    expect(paragraphLabelsIn(doc, 'verification')).toEqual(['१.'])
     expect(paragraphTextsIn(doc, 'para_wise_reply')).toEqual(['काल्पनिक उत्तर एक, जैसा २ में कहा गया।'])
     expect(paragraphTextsIn(doc, 'verification')).toEqual(['काल्पनिक सत्यापन, पैरा ३ देखें।'])
   })
@@ -165,8 +165,8 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(read.ok).toBe(true)
     if (!read.ok) return
     const doc = build('counter_affidavit', read.matter)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['2'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['2.'])
     // The typed words stay exactly as saved; the app does not rewrite an old range.
     expect(paragraphTextsIn(doc, 'verification')).toEqual([typed])
   })

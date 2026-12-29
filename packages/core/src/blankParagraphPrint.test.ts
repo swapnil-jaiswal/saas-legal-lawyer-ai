@@ -75,9 +75,9 @@ describe('a paragraph empty once the export clean-up has run', () => {
     const doc = build(m, 'counter_affidavit')
     const printed = blocksOf(doc).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
       ? [`${b.label}:${b.runs.map((r) => r.text).join('')}`] : []))
-    expect(printed).toContain('1:Invented first paragraph.')
-    expect(printed).toContain('2:Invented third paragraph.')
-    expect(printed).toContain('3:See __________ and 2.')
+    expect(printed).toContain('1.:Invented first paragraph.')
+    expect(printed).toContain('2.:Invented third paragraph.')
+    expect(printed).toContain('3.:See __________ and 2.')
     expect(printed.some((line) => line.startsWith('3:See') && line.includes(blank))).toBe(false)
   })
 
