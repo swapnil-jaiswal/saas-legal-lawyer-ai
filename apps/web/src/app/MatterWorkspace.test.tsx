@@ -1196,6 +1196,15 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(onStored).toHaveBeenCalled();
   });
 
+  it('the page settings panel reads the margins kept in DraftMeta as this draft own values', async () => {
+    await open(exportable(), { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    expect(screen.queryByText('This draft prints with the standard values.')).toBeNull();
+    expect(screen.getByText('This draft prints with the standard values and the changes made here.')).toBeInTheDocument();
+    expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
+  });
+
   // Review n21 (M3): a stored margin outside 0.25 to 3 in is named on the petition/stay export screen too, as it is
   // on the document type screens, never silently dropped.
   it('names a stored margin outside 0.25 to 3 in on the petition export screen', async () => {

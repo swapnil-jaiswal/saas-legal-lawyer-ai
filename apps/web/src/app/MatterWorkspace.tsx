@@ -35,7 +35,7 @@ import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
-import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
+import { marginsForDocument, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -1527,13 +1527,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return null;
     }
   }, [matter.templateId]);
-  const draftPages = readDraftPageSettings(matter);
-  // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
-  // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
-  // Once the advocate folds or unfolds it, that stands until the draft is closed.
-  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
-  const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
-
   const onAddPartyFromPaste = useCallback((): void => {
     guard(() => {
       setStep('parties');
@@ -1673,6 +1666,24 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const marginOverride = useMemo(() => marginsForDocument(marginStore, document), [marginStore, document]);
   const savedMarginOverride = useMemo(() => marginsForDocument(savedMarginStore, document),
     [savedMarginStore, document]);
+  // The panel reads the page settings of the body; the per-document margins kept in DraftMeta are laid over them just
+  // before the file is built, so when they are set for the document shown the panel gets them as this draft's own
+  // margins too. Without them the panel sees the stored page settings alone.
+  const draftPages = readDraftPageSettings(matter);
+  const panelPages: DraftPageSettings | null = marginOverride === null
+    ? draftPages
+    : (() => {
+        const mm = overrideToMm(marginOverride);
+        const base: DraftPageSettings = draftPages ?? { kind: 'arzi-draft-page', version: 1, setId: null, setName: null,
+          fromSet: {}, own: {} };
+        return { ...base, own: { ...base.own, topMm: mm.topMm, bottomMm: mm.bottomMm, leftMm: mm.leftMm,
+          rightMm: mm.rightMm } };
+      })();
+  // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
+  // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
+  // Once the advocate folds or unfolds it, that stands until the draft is closed.
+  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
+  const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
   // The local margin edits, serialized: each write takes a number, and a pending count says a write is in flight.
   // A reload raced by a margin write (the write flushes the body first, and that save moves storedVersions) must not
   // put the older stored margins back over the optimizer value the advocate just typed.
@@ -3580,7 +3591,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           {pagePanelOpen ? (
             <DraftPagePanel
               t={t}
-              settings={draftPages}
+              settings={panelPages}
               library={pageLibrary}
               standard={pageStandard}
               paperSize={paperSize}
