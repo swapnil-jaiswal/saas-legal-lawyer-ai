@@ -529,6 +529,7 @@
 
   .paper-sheet__outline,
   .paper-sheet__bar,
+  .paper-sheet__label,
   .paper-sheet-layout .fold,
   .paper-sheet__edit,
   .paper-sheet__para-row--editing button,
@@ -596,6 +597,16 @@
 
   /* The reading of an uploaded paper: its result prints without the stage tabs, More and the result's buttons. */
   main:has(.reading-result:not([hidden] *)) :is(.draft-header .stage-stepper, .draft-header__more, .reading-result button) {
+    display: none !important;
+  }
+
+  /* A reading result open in the Brief step prints alone: whatever stands around it (the step's boxes, headings,
+     the other steps, the Back and Continue row) is left out, and so is the follow-up question box inside it. */
+  :is(main, main *):has(.reading-result:not([hidden] *)) > :not(:has(.reading-result:not([hidden] *)), .reading-result, [role='alert']) {
+    display: none !important;
+  }
+
+  main:has(.reading-result:not([hidden] *)) .reading-result > section[aria-labelledby$='-ask-heading'] {
     display: none !important;
   }
 }
