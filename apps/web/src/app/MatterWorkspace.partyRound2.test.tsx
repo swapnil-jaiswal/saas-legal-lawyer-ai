@@ -77,9 +77,9 @@ describe('a draft that lands', () => {
     expect(land(NEW, NEW, 'Mirel came.', OLD, HELD)).toMatchObject({ status: 'drafted', staleBecause: null });
   });
 
-  it('keeps a held mark whose old name is no longer known, while the new text still says it', () => {
+  it('drops a held mark when no old name is known any more', () => {
     const cora = [party('a', 'Cora')];
-    expect(land(cora, cora, 'Ilvar came again.', cora, HELD)).toMatchObject(HELD);
+    expect(land(cora, cora, 'Ilvar came again.', cora, HELD)).toMatchObject({ status: 'drafted', staleBecause: null });
   });
 
   it('takes a name the register stood at in an earlier opening of the sheet', () => {
