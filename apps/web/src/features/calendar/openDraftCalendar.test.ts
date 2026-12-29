@@ -82,6 +82,12 @@ describe('mergeCalendarDiary', () => {
     const stored = [entry({ nextDate: '2027-01-05', orderNote: 'stored note', updatedAt: T2 })]
     expect(mergeCalendarDiary(base, base, stored)).toEqual(stored)
   })
+
+  it('takes a newer stored change to an entry the base did not hold, as after another tab added it', () => {
+    const local = [entry({ id: 'e2', nextDate: '2027-01-05', updatedAt: T2 })]
+    const stored = [entry({ id: 'e2', nextDate: '2027-02-05', updatedAt: '2026-12-03T10:00:00.000Z' })]
+    expect(mergeCalendarDiary([], local, stored)[0]?.nextDate).toBe('2027-02-05')
+  })
 })
 
 describe('mergeCalendarMeta', () => {

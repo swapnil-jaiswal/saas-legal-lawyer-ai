@@ -3339,7 +3339,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div>
           <CaseDiaryPanel
             entries={diaryEntries}
-            legacy={{ nextDate: initial.meta.nextDate, orderNote: initial.meta.orderNote }}
+            legacy={{ nextDate: calendarMeta.nextDateFrom === 'diary' ? null : calendarMeta.nextDate,
+              orderNote: calendarMeta.orderNote }}
             undoableId={lastRemoved(diaryEntries)?.id ?? null}
             onAdd={onDiaryAdd}
             onChange={onDiaryChange}
