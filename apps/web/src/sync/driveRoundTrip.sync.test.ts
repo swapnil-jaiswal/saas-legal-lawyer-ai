@@ -351,6 +351,51 @@ describe('Drive round trip of drafts (fake fetch)', () => {
     await expect(api.remove('file-gone')).resolves.toBeUndefined();
   });
 
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['a string', 'invented words'],
+    ['a number', 7],
+    ['a list', ['invented words']],
+  ])('a Drive copy whose body is %s fails only its draft, keeps its good local copy and lets the others sync', async (_name, body) => {
+    const server = driveServer();
+    const localD1 = rec('d1', { devA: 2 }, 'text typed on this device');
+    const localD2 = rec('d2', { devA: 1 }, 'good words on this device');
+    const untouched = rec('d3', { devA: 1 }, 'untouched text');
+    server.files.set('seed-0001', rec('d1', { devA: 1 }, 'text from another device'));
+    server.files.set('seed-0002', { ...rec('d2', { devA: 2 }, 'damaged words'), body } as unknown as DraftRecord);
+    server.files.set('seed-0003', untouched);
+    const a = fakeStore([localD1, localD2, untouched]);
+
+    const error = await syncOf(a.store, apiOf(server)).then(() => null, (reason: unknown) => reason);
+
+    expect(String(error)).toContain('d2');
+    expect(String(error)).toContain('does not hold a draft record');
+    expect((await a.store.get('d2'))?.body).toEqual(localD2.body);
+    expect(server.files.get('seed-0002')).toMatchObject({ body });
+    // The other two drafts synced in the same run: d1's edit was uploaded, d3 was left as it was.
+    expect([...server.files.values()].filter((record) => record.meta.id === 'd1').map((record) => record.body))
+      .toEqual([localD1.body]);
+    expect(server.files.get('seed-0003')).toEqual(untouched);
+  });
+
+  it('accepts a Drive copy with no body at all, including a deleted-draft marker', async () => {
+    const server = driveServer();
+    const { body: _dropped, ...older } = rec('d1', { devA: 1 }, 'invented words');
+    const deletedBase = rec('d2', { devA: 1, devB: 1 }, 'invented words');
+    const { body: _droppedToo, ...deleted } = deletedBase;
+    server.files.set('seed-0001', older as unknown as DraftRecord);
+    server.files.set('seed-0002', {
+      ...deleted,
+      meta: { ...deletedBase.meta, deleted: true },
+    } as unknown as DraftRecord);
+    const a = fakeStore([rec('d2', { devA: 1 }, 'good words on this device')]);
+
+    await syncOf(a.store, apiOf(server));
+
+    expect((await a.store.get('d1'))?.body).toEqual({});
+    expect((await a.store.get('d2'))?.meta.deleted).toBe(true);
+  });
+
   it('shows the new title in the draft list after a rename, and Drive goes on holding one file', async () => {
     const server = driveServer();
     const oldTitle = 'पुराना शीर्षक';
