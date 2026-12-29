@@ -133,8 +133,8 @@ describe('questionGroups', () => {
 
   it('does not ask a question already answered in the party sheet, the dates, the case details or an answer', () => {
     const base = { ...emptyMatter(), caseDetails: { court: 'District Court, Meerut', caseNumber: 'OS 41 of 2031' },
-      facts: [{ id: 'f1', text: 'The notice was served on 3 March 2031.', source: 'advocate', status: 'confirmed',
-        quote: null, createdAt: at }],
+      facts: [{ id: 'f1', text: 'The notice was served on 3 March 2031.', source: 'advocate' as const,
+        status: 'confirmed' as const, quote: null, createdAt: at }],
       questions: [
         q('q1', 'What is the case number?', 'facts'),
         q('q2', 'When was the notice served?', 'facts'),

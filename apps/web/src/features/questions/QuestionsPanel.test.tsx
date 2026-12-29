@@ -22,7 +22,7 @@ beforeEach(() => {
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, status: Question['status'] = 'open', answer: string | null = null): Question =>
-  ({ id, origin: 'model', sectionId: 'facts', text, factKey: null, status, answer, createdAt: at, answeredAt: answer ? at : null });
+  ({ id, origin: 'grounding', sectionId: 'facts', text, factKey: null, status, answer, createdAt: at, answeredAt: answer ? at : null });
 const open1 = q('q1', 'When did Zorvan Quillfeather receive the order?');
 const answered = q('q2', 'Who signed for Mirel Tandakar?', 'answered', 'The clerk');
 const dismissed = q('q3', 'Was there an appeal?', 'dismissed');

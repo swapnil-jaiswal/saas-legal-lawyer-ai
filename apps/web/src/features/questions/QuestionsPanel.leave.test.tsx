@@ -7,7 +7,7 @@ import { QuestionsPanel, resetPendingAnswers } from './QuestionsPanel';
 import { UnsavedEditsContext, useUnsavedGuard } from '../../app/unsavedEdits';
 
 const at = '2026-03-01T08:00:00.000Z';
-const question: Question = { id: 'q1', origin: 'model', sectionId: 'facts', text: 'When was the order received?',
+const question: Question = { id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When was the order received?',
   factKey: null, status: 'open', answer: null, createdAt: at, answeredAt: null };
 const action = vi.fn();
 const answered = vi.fn();

@@ -39,9 +39,9 @@ beforeEach(() => {
 
 const noop = vi.fn();
 const QUESTIONS: Question[] = [
-  { id: 'q1', origin: 'model', sectionId: 'facts', text: 'When was it passed?', factKey: null, status: 'open',
+  { id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When was it passed?', factKey: null, status: 'open',
     answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null },
-  { id: 'q2', origin: 'model', sectionId: 'grounds', text: 'Where was it filed?', factKey: null, status: 'open',
+  { id: 'q2', origin: 'grounding', sectionId: 'grounds', text: 'Where was it filed?', factKey: null, status: 'open',
     answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null },
 ];
 const props: QuestionsPanelProps = {

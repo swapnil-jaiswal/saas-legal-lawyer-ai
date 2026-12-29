@@ -15,7 +15,7 @@ import { QuestionsPanel } from './QuestionsPanel';
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, status: Question['status'] = 'open', answer: string | null = null): Question =>
-  ({ id, origin: 'model', sectionId: 'facts', text, factKey: null, status, answer, createdAt: at, answeredAt: answer ? at : null });
+  ({ id, origin: 'grounding', sectionId: 'facts', text, factKey: null, status, answer, createdAt: at, answeredAt: answer ? at : null });
 
 // What the advocate or the app put on the screen is data: it stays exactly as it is in both languages.
 const OPEN_TEXT = 'When did Zorvan Quillfeather receive the order?';

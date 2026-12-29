@@ -13,9 +13,11 @@ const leftOut = q('g1', 'A drafted paragraph was left out: "The notice was serve
   { origin: 'grounding', leftOutReason: 'no_fact' });
 
 const setup = (questions: Question[]) => {
-  const props: QuestionsPanelProps = { questions, contradictions: [], limit: null, onAnswer: vi.fn(), onDismiss: vi.fn() };
+  const onAnswer = vi.fn();
+  const onDismiss = vi.fn();
+  const props: QuestionsPanelProps = { questions, contradictions: [], limit: null, onAnswer, onDismiss };
   const view = render(<QuestionsPanel {...props} />);
-  return { ...props, unmount: view.unmount };
+  return { props, onAnswer, onDismiss, unmount: view.unmount };
 };
 
 beforeEach(() => { resetPendingAnswers(); resetQuestionFolds(); });

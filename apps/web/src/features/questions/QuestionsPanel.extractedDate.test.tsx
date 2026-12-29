@@ -11,7 +11,7 @@ const AT = '2026-12-13T10:00:00.000Z';
 const ASKED = 'The extracted entry "Order passed" gives the date 20 April 2026, which its quote does not state. Please confirm it or leave it out.';
 
 const panel = (text: string): void => {
-  const questions: Question[] = [{ id: 'q1', origin: 'extraction', sectionId: null, text, factKey: null,
+  const questions: Question[] = [{ id: 'q1', origin: 'grounding', sectionId: null, text, factKey: null,
     status: 'open', answer: null, createdAt: AT, answeredAt: null }];
   const props: QuestionsPanelProps = { questions, contradictions: [], limit: null, onAnswer: vi.fn(),
     onDismiss: vi.fn() };

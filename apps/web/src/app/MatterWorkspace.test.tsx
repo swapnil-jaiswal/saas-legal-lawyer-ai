@@ -1989,7 +1989,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     });
     expect(screen.getByText(/Nothing new came back/)).toBeTruthy();
     // The Questions tab is the Questions panel of Draft now: opening it hides the section line.
-    fireEvent.click(screen.getByRole('button', { name: 'Questions (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More questions (1)' }));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByText(/Nothing new came back/)).toBeNull();
     await openTab('Check and download');
