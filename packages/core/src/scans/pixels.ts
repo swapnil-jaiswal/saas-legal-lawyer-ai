@@ -151,14 +151,14 @@ const shrink = (data: Uint8Array, w: number, h: number, n: number, side: Side): 
   }
 }
 /** The picture with every dark thing that an n by n square doesn't fit into filled with what is around it. */
-const closing = (source: Uint8Array, w: number, h: number, n: number): Uint8Array => {
+const closing = (source: Uint8Array, w: number, h: number, n: number, open = false): Uint8Array => {
   const data = source.slice()
   const nx = Math.min(n, w)
   const ny = Math.min(n, h)
   spread(data, w, h, nx, 'x')
   spread(data, w, h, ny, 'y')
   // A square that would stick out of the picture is not asked, or a mark at the edge would count as filled by it.
-  for (let y = 0; y < h; y += 1) data.fill(255, y * w + (y > h - ny ? 0 : w - nx + 1), (y + 1) * w)
+  if (!open) for (let y = 0; y < h; y += 1) data.fill(255, y * w + (y > h - ny ? 0 : w - nx + 1), (y + 1) * w)
   shrink(data, w, h, nx, 'x')
   shrink(data, w, h, ny, 'y')
   return data
@@ -223,7 +223,7 @@ export const readGround = (plane: GreyPlane): Ground => {
       means[by * cols + bx] = Math.round(sum / n)
     }
   }
-  const paper = closing(means, cols, rows, Math.max(3, Math.round((0.4 * longer) / scale / block)))
+  const paper = closing(means, cols, rows, Math.max(3, Math.round((0.4 * longer) / scale / block)), true)
   return { scale, width, height, small, under, stroke, block, cols, rows, means, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
 }
 
@@ -293,44 +293,6 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
   return { shadow, inside }
 }
 
-/** A pale mark is darker than the paper by this much, and lighter than the inside of a solid mark. */
-const PALE_SHARE = 0.92
-/** The pixels of flat, pale, round marks, such as a faded stamp. Bands and boxes fill their frame, so they stay out. */
-const paleStamps = (ground: Ground): number => {
-  const { cols, rows, means, paper, block, scale, width, height } = ground
-  const marks = means.map((v, at) => (v < paper[at]! * PALE_SHARE && v >= paper[at]! * SOLID_SHARE ? 1 : 0))
-  const longer = Math.max(width, height) / block
-  let total = 0
-  for (let start = 0; start < marks.length; start += 1) {
-    if (marks[start] !== 1) continue
-    const run = [start]
-    marks[start] = 2
-    let left = cols
-    let right = 0
-    let bottom = 0
-    const top = (start / cols) | 0
-    for (let next = 0; next < run.length; next += 1) {
-      const at = run[next]!
-      const x = at % cols
-      left = Math.min(left, x)
-      right = Math.max(right, x)
-      bottom = Math.max(bottom, (at / cols) | 0)
-      const look = (to: number, ok: boolean): void => { if (ok && marks[to] === 1) { marks[to] = 2; run.push(to) } }
-      look(at - 1, x > 0)
-      look(at + 1, x < cols - 1)
-      look(at - cols, at >= cols)
-      look(at + cols, at + cols < marks.length)
-    }
-    const w = right - left + 1
-    const h = bottom - top + 1
-    if (left === 0 || top === 0 || right === cols - 1 || bottom === rows - 1) continue
-    if (Math.min(w, h) < longer / 40 || Math.max(w, h) > longer / 3 || Math.max(w, h) > 1.6 * Math.min(w, h)) continue
-    const full = run.length / (w * h)
-    if (full > 0.6 && full < 0.9) total += run.length * (block * scale) ** 2
-  }
-  return total
-}
-
 /** Only 0 and 255: writing on whatever it stands on, and the inside of solid marks. */
 export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
   const { width, height, data } = plane
@@ -366,84 +328,121 @@ export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
   return { width, height, data: out }
 }
 
-/** Too faint for writing, but darker than its ground by more than grain is. */
-const FAINT_SHARE = 0.975
-const FAINT_LEVELS = 5
-/** A faint pattern over more of the page than this is the paper's own print, as on stamp paper. */
-const PATTERN_SHARE = 0.2
-const LOST_MIN_RUN = 32
+/** A flat paper's own wobble, such as light JPEG blocks, stays within these levels. */
+const PAPER_MARGIN = 6
+/** Paper noise is counted in whole levels up to this many times its middle step. */
+const NOISE_FACTOR = 4.5
+/** A pixel at or below this tone is already black in the page. */
+const BLACK_MAX = 60
+/** Joined pixels that make an area, rather than paper noise. */
+const MIN_AREA = 24
+/** The paper around a mark is followed this far along the longer side: past a band or letterhead, within half a page. */
+const SHEET_REACH = 0.25
+
+/** Paper noise in levels: the middle step between pixels some way apart, so clumped grain and printed patterns show. */
+const paperNoise = (plane: GreyPlane, sheet: Uint8Array, cols: number, size: number): number => {
+  const { width, height, data } = plane
+  let most = 0
+  for (const apart of [3, 9]) {
+    const counts = new Uint32Array(64)
+    let seen = 0
+    for (let y = 1; y < height - 1; y += 5) {
+      const row = y * width
+      const sheetRow = ((y / size) | 0) * cols
+      for (let x = 1; x + apart < width - 1; x += 3) {
+        const here = sheet[sheetRow + ((x / size) | 0)]!
+        const a = data[row + x]!
+        const b = data[row + x + apart]!
+        if (Math.abs(a - here) > 20 || Math.abs(b - here) > 20) continue
+        counts[Math.min(63, Math.abs(a - b))]! += 1
+        seen += 1
+      }
+    }
+    if (seen === 0) continue
+    const half = seen / 2
+    let sum = 0
+    let level = 0
+    while (sum + counts[level]! < half) { sum += counts[level]!; level += 1 }
+    most = Math.max(most, level / 0.9539)
+  }
+  return most
+}
 
 /**
- * How many pixels of marks black and white had to leave white: strokes too faint to keep, a pale round stamp and light
- * lettering in one, and the ground of a photo or of a solid seal over words. 0 for grain, shadows from an edge,
- * highlighter bands, table shading and the pattern of stamp paper. `plane` is the
- * picture as it came in and `binary` what toBlackWhite returned.
+ * How many pixels of the page its black-and-white copy gets wrong, counted on the full picture against the paper of
+ * that part of the page: a mark left white (faint writing, a pale stamp, a highlighter band, shading), or a joined
+ * area that is not black in the page turned solid black (a blue signature, dark grey shading, a photo). 0 for clean
+ * typing, plain paper, paper grain, light JPEG blocks and a soft shadow, which the paper tone follows.
  */
 export const countLostInk = (plane: GreyPlane, binary: GreyPlane): number => {
+  const { width, height, data } = plane
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return 0
-  const { width, height, small, under, scale, block, cols, paper, stroke } = ground
-  const flipped = small.map((v) => 255 - v)
-  const over = closing(flipped, width, height, stroke)
-  const faint = new Uint8Array(width * height)
-  const letters = new Uint8Array(width * height)
-  let faintAll = 0
-  // The light gaps in and between dark letters are no lettering, so lettering counts only a stroke away from any ink.
-  const reach = 2 * stroke + 1
-  const nearInk = new Uint8Array(width * height)
-  for (let y = 0; y < plane.height; y += 1) {
-    const row = ((y / scale) | 0) * width
-    for (let x = 0; x < plane.width; x += 1) if (binary.data[y * plane.width + x] === 0) nearInk[row + ((x / scale) | 0)] = 1
+  const { means, cols, rows, block, scale } = ground
+  const size = block * scale
+  const longer = Math.max(plane.width, plane.height)
+  const paper = closing(means, cols, rows, Math.max(3, Math.round((SHEET_REACH * longer) / size)), true)
+  const margin = Math.max(PAPER_MARGIN, Math.ceil(NOISE_FACTOR * paperNoise(plane, paper, cols, size)))
+  // 1: a mark the copy left white. 2: black in the copy where the page is not black. 0: agreed.
+  const kind = new Uint8Array(width * height)
+  let any = false
+  const sheetAt = (gx: number, gy: number): number => paper[gy * cols + gx]!
+  const paperTone = (v: number, gx: number, gy: number): number => {
+    const own = sheetAt(gx, gy)
+    if (Math.abs(v - own) <= margin) return own
+    // The paper steps at a sharp shadow; the block on the step holds both tones, so look at the blocks beside it.
+    const around = [gx > 0 ? sheetAt(gx - 1, gy) : own, gx < cols - 1 ? sheetAt(gx + 1, gy) : own,
+      gy > 0 ? sheetAt(gx, gy - 1) : own, gy < rows - 1 ? sheetAt(gx, gy + 1) : own]
+    for (const one of around) if (Math.abs(v - one) <= margin) return one
+    return own
   }
-  spread(nearInk, width, height, reach, 'x')
-  spread(nearInk, width, height, reach, 'y')
-  const kept = (x: number, y: number): boolean => {
-    for (let yy = Math.max(0, (y - 1) * scale); yy < Math.min(plane.height, (y + 2) * scale); yy += 1) {
-      for (let xx = Math.max(0, (x - 1) * scale); xx < Math.min(plane.width, (x + 2) * scale); xx += 1) if (binary.data[yy * plane.width + xx] === 0) return true
-    }
-    return false
-  }
+  // A dark mark that is not near black becomes solid black: a flat dark shading, a blue signature (already well
+  // under half the paper's tone), a dark photo. Light ink that black and white keeps as writing is not counted.
+  const BLUE_SHARE = 0.5
   for (let y = 0; y < height; y += 1) {
+    const row = y * width
+    const gy = Math.min(rows - 1, (y / size) | 0)
+    const underRow = ((y / scale) | 0) * ground.width
     for (let x = 0; x < width; x += 1) {
-      const i = y * width + x
-      const v = small[i]!
-      if (v < under[i]! * FAINT_SHARE && under[i]! - v >= FAINT_LEVELS && !kept(x, y)) { faint[i] = 1; faintAll += 1 }
-      const tone = 255 - over[i]!
-      const sheet = paper[((y / block) | 0) * cols + ((x / block) | 0)]!
-      if (tone > sheet * SOLID_SHARE && tone < sheet * PALE_SHARE && v * WRITING_SHARE > tone
-        && nearInk[Math.max(0, y - stroke) * width + Math.max(0, x - stroke)] === 0) letters[i] = 1
+      const v = data[row + x]!
+      const gx = Math.min(cols - 1, (x / size) | 0)
+      const sheet = paperTone(v, gx, gy)
+      if (binary.data[row + x] === 0) {
+        if (v <= BLACK_MAX) continue
+        const g = ground.under[underRow + (scale === 2 ? x >> 1 : x)]!
+        const asWriting = v < g * WRITING_SHARE && g - v >= WRITING_LEVELS
+        if (!asWriting || v <= sheet * BLUE_SHARE) { kind[row + x] = 2; any = true }
+      } else if (Math.abs(v - sheet) > margin) { kind[row + x] = 1; any = true }
     }
   }
-  if (faintAll > PATTERN_SHARE * faint.length) faint.fill(0)
-  // Joined pixels are counted from LOST_MIN_RUN on. Lettering is small: a long light line is a gap between two bands.
-  const small20 = Math.max(width, height) / 20
-  const joined = (marks: Uint8Array, letter: boolean): number => {
-    let total = 0
-    for (let from = 0; from < marks.length; from += 1) {
-      if (marks[from] !== 1) continue
-      const run = [from]
-      marks[from] = 2
-      let left = width
-      let right = 0
-      let bottom = 0
-      const top = (from / width) | 0
-      for (let next = 0; next < run.length; next += 1) {
-        const at = run[next]!
-        const x = at % width
-        left = Math.min(left, x)
-        right = Math.max(right, x)
-        bottom = Math.max(bottom, (at / width) | 0)
-        const look = (to: number, ok: boolean): void => { if (ok && marks[to] === 1) { marks[to] = 2; run.push(to) } }
-        look(at - 1, x > 0)
-        look(at + 1, x < width - 1)
-        look(at - width, at >= width)
-        look(at + width, at + width < marks.length)
+  if (!any) return 0
+  let total = 0
+  const stack: number[] = []
+  for (let start = 0; start < kind.length; start += 1) {
+    const mark = kind[start]!
+    if (mark === 0) continue
+    kind[start] = 0
+    stack.length = 0
+    stack.push(start)
+    let count = 0
+    for (let next = 0; next < stack.length; next += 1) {
+      const at = stack[next]!
+      count += 1
+      const x = at % width
+      const y = (at / width) | 0
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const yy = y + dy
+        if (yy < 0 || yy >= height) continue
+        const base = yy * width
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const xx = x + dx
+          if (xx < 0 || xx >= width) continue
+          const to = base + xx
+          if (kind[to] === mark) { kind[to] = 0; stack.push(to) }
+        }
       }
-      if (run.length * scale * scale < LOST_MIN_RUN) continue
-      if (letter && (right - left > small20 || bottom - top > small20)) continue
-      total += run.length * scale * scale
     }
-    return total
+    if (count >= MIN_AREA) total += count
   }
-  return joined(faint, false) + joined(letters, true) + paleStamps(ground) + shadowBlocks(plane, ground).inside
+  return total
 }

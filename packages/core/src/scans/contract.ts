@@ -80,10 +80,10 @@ export interface PageFacts {
   hadText: boolean
   undrawnNote?: boolean
   undrawnField?: boolean
-  /** Black and white may have left out pale writing or a pale stamp on this page. Grey keeps them. */
-  lostInk?: boolean
-  /** The page was to be black and white, but it looks like a photo or has writing in the dark, so it stays grey. */
+  /** The page was to be black and white, but its black-and-white copy would lose something, so it stays grey. */
   keptGrey?: boolean
+  /** The page was forced into black and white by the size limit, and that may have lost pale writing or a stamp. */
+  lostInk?: boolean
 }
 
 export interface ScanPdfFacts { bytes: number; pages: readonly PageFacts[]; options: ScanOptions }

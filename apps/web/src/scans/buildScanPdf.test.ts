@@ -159,7 +159,7 @@ describe('stopping and failing', () => {
   })
 })
 
-describe('the pages that may have lost pale writing', () => {
+describe('the pages whose black and white copy would lose something', () => {
   const width = 600
   const height = 840
   const palePlane = (): GreyPlane => {
@@ -174,14 +174,23 @@ describe('the pages that may have lost pale writing', () => {
   }
   const picture = (render: () => GreyPlane) => chosen({ aspect: width / height, nativeLongSide: 840, render: async () => render() })
 
-  it('marks a black and white page that may have lost pale writing, and a clear page not at all', async () => {
+  it('keeps the page grey when its copy loses pale writing, and leaves a clean page black and white', async () => {
     const { facts } = await made([picture(palePlane), picture(darkPlane)])
-    expect(facts.pages.map((p) => p.lostInk === true)).toEqual([true, false])
+    expect(facts.pages.map((p) => p.keptGrey === true)).toEqual([true, false])
+    expect(facts.pages.map((p) => p.lostInk === true)).toEqual([false, false])
   })
 
-  it('never marks a grey page, because grey keeps pale writing and pale stamps', async () => {
+  it('never names a page the advocate chose grey', async () => {
     const { facts } = await made([picture(palePlane)], { colour: 'grey' })
+    expect(facts.pages[0]!.keptGrey).toBeUndefined()
     expect(facts.pages[0]!.lostInk).toBeUndefined()
+  })
+
+  it('forces black and white when the size limit leaves no room, and reports what that may have lost', async () => {
+    const { bytes, facts } = await made([picture(palePlane)], { sizeLimitMb: 0.01 })
+    expect(facts.pages[0]!.keptGrey).toBeUndefined()
+    expect(facts.pages[0]!.lostInk).toBe(true)
+    expect(bytes.length).toBeLessThanOrEqual(10_000)
   })
 })
 
@@ -230,11 +239,16 @@ describe('after the join of the fixes', () => {
   })
 })
 
-describe('a photo with shadow or grain among black and white pages', () => {
+describe('a page that loses something among black and white ones', () => {
   const [width, height] = [510, 840]
   const drawn = (tone: (x: number, y: number) => number) => (): GreyPlane => {
     const data = new Uint8Array(width * height)
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[y * width + x] = y % 40 < 4 && x % 30 < 6 ? tone(x, y) * 0.2 : tone(x, y)
+    return { width, height, data }
+  }
+  const paleStamp = (): GreyPlane => {
+    const data = new Uint8Array(width * height).fill(245)
+    for (let y = 150; y < 400; y += 1) for (let x = 100; x < 300; x += 1) data[y * width + x] = 195
     return { width, height, data }
   }
   const page = (render: () => GreyPlane, edits = NO_EDITS) => chosen({ aspect: width / height, nativeLongSide: height, render: async () => render() }, edits)
@@ -243,24 +257,24 @@ describe('a photo with shadow or grain among black and white pages', () => {
   const bits = (doc: PDFDocument) => doc.getPages().map((one) => one.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict))
     .map((found) => (doc.context.lookup(found.get(found.keys()[0]!)) as PDFRawStream).dict.get(PDFName.of('BitsPerComponent'))?.toString())
 
-  it('stays grey and is named, and the clean page stays one bit a pixel', async () => {
-    const { bytes, facts } = await made([page(clean), page(shaded)])
-    expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, true])
-    expect(facts.pages[1]!.lostInk).toBeUndefined()
-    expect(bits(await PDFDocument.load(bytes))).toEqual(['1', '8'])
+  it('keeps a pale stamp grey and named, while a soft shadow over half the page stays black and white', async () => {
+    const { bytes, facts } = await made([page(clean), page(shaded), page(paleStamp)])
+    expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, false, true])
+    expect(facts.pages[2]!.lostInk).toBeUndefined()
+    expect(bits(await PDFDocument.load(bytes))).toEqual(['1', '1', '8'])
   })
   it('is judged before it is straightened, and a clean page that is straightened stays black and white', async () => {
     const tilted = { ...NO_EDITS, tilt: 3 }
-    const { facts } = await made([page(drawn(() => 200), tilted), page(shaded, tilted)])
+    const { facts } = await made([page(drawn(() => 200), tilted), page(paleStamp, tilted)])
     expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, true])
   })
   it('is not named when the advocate chose grey', async () => {
-    expect((await made([page(shaded)], { colour: 'grey' })).facts.pages[0]!.keptGrey).toBeUndefined()
+    expect((await made([page(paleStamp)], { colour: 'grey' })).facts.pages[0]!.keptGrey).toBeUndefined()
   })
   it('is pressed harder to meet the size limit, and the black and white pages are drawn only once', async () => {
     const plain = page(clean)
     const drawing = vi.spyOn(plain.page, 'render')
-    const { bytes } = await made([plain, ...Array.from({ length: 10 }, () => page(shaded))], { sizeLimitMb: 0.75 })
+    const { bytes } = await made([plain, ...Array.from({ length: 10 }, () => page(paleStamp))], { sizeLimitMb: 0.75 })
     expect(bytes.length).toBeLessThanOrEqual(750_000)
     expect(drawing).toHaveBeenCalledTimes(1)
   })

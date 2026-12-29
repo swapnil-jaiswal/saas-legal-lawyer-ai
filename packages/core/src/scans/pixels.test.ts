@@ -285,7 +285,8 @@ describe('black and white on real papers and marks', () => {
     expect(blackInside(out, (x, y) => band(y) && !text(x, y))).toBeLessThan(0.005)
     expect(blackInside(out, text)).toBeGreaterThan(0.95)
     expect(blackInside(out, (x, y) => !band(y) && !text(x, y))).toBeLessThan(0.002)
-    expect(countLostInk(p, out)).toBe(0)
+    // The highlighter band is a mark black and white leaves white, so the page stays grey.
+    expect(countLostInk(p, out)).toBeGreaterThan(0)
   })
 
   it.each([
@@ -301,7 +302,8 @@ describe('black and white on real papers and marks', () => {
     expect(blackInside(out, (x, y) => inTable(x, y) && !text(x, y))).toBeLessThan(0.005)
     expect(blackInside(out, text)).toBeGreaterThan(0.95)
     expect(blackInside(out, (x, y) => !inTable(x, y))).toBeLessThan(0.002)
-    expect(countLostInk(p, out)).toBe(0)
+    // Flat shading is a marked area black and white loses or turns solid black, so the page stays grey.
+    expect(countLostInk(p, out)).toBeGreaterThan(0)
   })
 
   it('keeps only the words black over a pale stamp and reports the stamp', () => {
@@ -344,7 +346,9 @@ describe('black and white on real papers and marks', () => {
     }
     expect(lost((x, y) => (word(x, y) ? 40 : 246))).toBe(0)
     expect(lost((x, y) => (word(x, y) ? 40 : Math.hypot(x - 640, y - 1000) < 130 ? 95 : 246))).toBeGreaterThan(10000)
-    expect(lost((x, y) => (word(x, y) ? 40 : 246) * (Math.hypot(x - width, y - 900) < 300 ? 0.5 : 1))).toBe(0)
+    // A soft shadow over half the page is paper tone the copy follows, and loses nothing.
+    expect(lost((x, y) => (word(x, y) ? 40 : 246) * (x < width / 2 ? 1 : 0.55))).toBe(0)
+    expect(lost((x, y) => (word(x, y) ? 40 : 246) * (x < width / 2 ? 1 : 1 - 0.45 * ((x - width / 2) / (width / 2))))).toBe(0)
     const photo = made(width, height, (x, y) => (x >= 150 && x < 1100 && y >= 600 && y < 1500 ? 40 + 25 * Math.sin(x / 60) * Math.cos(y / 90) : 246))
     expect(countLostInk(photo, toBlackWhite(photo))).toBeGreaterThan(10000)
   })
@@ -379,27 +383,80 @@ describe('black and white on real papers and marks', () => {
     expect(blackInside(out, (x, y) => x >= 64 && !stroke(x, y))).toBeLessThan(0.01)
   })
 
-  it('stays quiet for paper grain, shadows, a highlighter band and patterned stamp paper', () => {
+  it('stays quiet for paper grain and a soft shadow, but reports a highlighter band and printed stamp paper', () => {
     const shadowWidth = 320
     const shadowHeight = 240
     const isInk = (x: number, y: number): boolean => x % 16 < 3 && y % 32 < 20
     const shadow = made(shadowWidth, shadowHeight, (x, y) => {
       const paper = 225 - (110 * x) / shadowWidth - (20 * y) / shadowHeight + 8 * Math.sin(x / 40)
       const grain = ((x * 7919 + y * 104729) % 7) - 3
-      return paper - (isInk(x, y) ? 60 : 0) + grain
+      return (isInk(x, y) ? 40 : paper) + grain
     })
     expect(countLostInk(shadow, toBlackWhite(shadow))).toBe(0)
     const ramp = made(400, 200, (x, y) => Math.round(240 - (150 * x) / 400) - (x % 20 < 3 && y % 40 < 24 ? 60 : 0))
     expect(countLostInk(ramp, toBlackWhite(ramp))).toBe(0)
     const band = made(1275, 2100, (x, y) => (y >= 1000 && y < 1040 ? greyOf(255, 180, 80) : 245))
-    expect(countLostInk(band, toBlackWhite(band))).toBe(0)
+    expect(countLostInk(band, toBlackWhite(band))).toBeGreaterThan(0)
     const stamp = made(600, 840, (x, y) => {
       if (Math.hypot(x - 300, y - 420) <= 70) return 95
       let base = 215 + Math.round(8 * Math.sin(x / 90) + 5 * Math.sin(y / 130))
       if (Math.sin((x + 6 * Math.sin(y / 14)) / 4.5) > 0.3) base -= 10
       return base
     })
-    expect(countLostInk(stamp, toBlackWhite(stamp))).toBe(0)
+    expect(countLostInk(stamp, toBlackWhite(stamp))).toBeGreaterThan(0)
+  })
+
+  it('keeps grey the pages whose black and white copy loses faint print, bands, stamps, shading and signatures', () => {
+    const width = 1275
+    const height = 2100
+    const lost = (at: (x: number, y: number) => number): number => {
+      const p = made(width, height, at)
+      return countLostInk(p, toBlackWhite(p))
+    }
+    // Faint small print: short strokes of 24 joined pixels, 242 on 250.
+    const shortStroke = (x: number, y: number): boolean => y % 80 === 20 && x % 60 < 24 && x > 60 && x < width - 60
+    expect(lost((x, y) => (shortStroke(x, y) ? 242 : 250))).toBeGreaterThan(0)
+    // A narrow dark highlighter band with words under it.
+    const band = (y: number): boolean => y >= 1000 && y < 1022
+    const underWords = (x: number, y: number): boolean => band(y) && y >= 1006 && y < 1016 && x % 28 < 6
+    expect(lost((x, y) => (underWords(x, y) ? 40 : band(y) ? 130 : 245))).toBeGreaterThan(0)
+    // A pale stamp touching the page edge.
+    const edgeStamp = (x: number, y: number): boolean => Math.hypot((x - 10) / 130, (y - 900) / 180) <= 1
+    expect(lost((x, y) => (edgeStamp(x, y) ? 195 : 245))).toBeGreaterThan(0)
+    // Flat grey shading darker than 62% of the paper.
+    const shaded = (x: number, y: number): boolean => x >= 150 && x < 1100 && y >= 300 && y < 800
+    expect(lost((x, y) => (shaded(x, y) ? 140 : 245))).toBeGreaterThan(0)
+    // A flat pale rectangular stamp.
+    const paleBox = (x: number, y: number): boolean => x >= 400 && x < 800 && y >= 1200 && y < 1500
+    expect(lost((x, y) => (paleBox(x, y) ? 210 : 245))).toBeGreaterThan(0)
+    // Faint preprinted rules, 238 on 245.
+    expect(lost((_x, y) => (y % 70 < 2 ? 238 : 245))).toBeGreaterThan(0)
+    // A blue signature.
+    const blue = greyOf(30, 90, 180)
+    const signature = (x: number, y: number): boolean => x > 250 && x < 900 && Math.abs(y - 1400 - 22 * Math.sin(x / 35)) <= 1
+    expect(lost((x, y) => (signature(x, y) ? blue : 248))).toBeGreaterThan(0)
+  })
+
+  it('keeps a clean typed page black and white at 300 dpi with camera grain 3 and 5 and a soft shadow over half the page', () => {
+    const width = 2550
+    const height = 3300
+    const word = (x: number, y: number): boolean => y % 70 >= 12 && y % 70 < 44 && x % 30 < 6 && x > 90 && x < width - 90
+    const clear = made(width, height, (x, y) => (word(x, y) ? 40 : 246))
+    expect(countLostInk(clear, toBlackWhite(clear))).toBe(0)
+    let seed = 314159
+    const next = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed / 4294967296
+    }
+    for (const grain of [3, 5]) {
+      const noisy = made(width, height, (x, y) => {
+        const noise = Math.floor(next() * (2 * grain + 1)) - grain
+        return (word(x, y) ? 40 : 246) + noise
+      })
+      expect(countLostInk(noisy, toBlackWhite(noisy)), `grain ${grain}`).toBe(0)
+    }
+    const shaded = made(width, height, (x, y) => (word(x, y) ? 40 : 246) * (x < width / 2 ? 1 : 0.58))
+    expect(countLostInk(shaded, toBlackWhite(shaded))).toBe(0)
   })
 
   it('runs an A4 page at 300 dpi within 1.5 times of the earlier window method', () => {

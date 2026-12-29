@@ -2,7 +2,6 @@ import { GREY_QUALITIES } from '@arzi/core/scans/contract'
 import type { GreyPlane, PageEdits, PageFacts, ScanOptions, ScanPage } from '@arzi/core/scans/contract'
 import { dpiOf, drawLongSide, packBits, placePicture } from '@arzi/core/scans/layout'
 import type { PlacedPage } from '@arzi/core/scans/layout'
-import { isPhoto } from '@arzi/core/scans/photo'
 import { applyEdits, countLostInk, toBlackWhite } from '@arzi/core/scans/pixels'
 import type { BuildScanDeps, BuildScanPdf } from './contractScans'
 import { planeCanvas } from './planeCanvas'
@@ -42,8 +41,12 @@ const deflateOf = async (bytes: Uint8Array, deps?: BuildScanDeps): Promise<Uint8
   return deflateOnStream(bytes)
 }
 
-/** One page: drawn once, cleaned up, and pressed. The picture is let go when this returns. */
-const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions, quality: number, deps?: BuildScanDeps): Promise<Pressed> => {
+/**
+ * One page: drawn once, cleaned up, and pressed. A page asked for in black and white stays grey unless its
+ * black-and-white copy loses nothing; `force` makes the copy even when it loses something (the size limit did).
+ * The picture is let go when this returns.
+ */
+const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions, quality: number, deps?: BuildScanDeps, force = false): Promise<Pressed> => {
   const drawn = await page.render(drawLongSide(page.aspect, edits, options.paper))
   const plane = applyEdits(drawn, edits)
   const place = placePicture(plane.width / plane.height, options.paper)
@@ -53,14 +56,21 @@ const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions,
     ...(page.undrawnNote === true ? { undrawnNote: true } : {}),
     ...(page.undrawnField === true ? { undrawnField: true } : {}),
   }
-  // Straightening smooths grain away and adds white corners, so a tilted page is judged as it was before that.
-  if (options.colour === 'black_white' && isPhoto(edits.tilt === 0 ? plane : applyEdits(drawn, { ...edits, tilt: 0 }))) facts.keptGrey = true
-  if (options.colour === 'grey' || facts.keptGrey === true) {
+  if (options.colour === 'grey') {
     const jpeg = await (deps?.encodeJpeg ?? encodeJpegOnCanvas)(plane, quality)
     return { kind: 'grey', place, jpeg, facts }
   }
-  const binary = toBlackWhite(plane)
-  if (countLostInk(plane, binary) > 0) facts.lostInk = true
+  // Straightening smooths grain away and adds white corners, so a tilted page is judged as it was before that.
+  const judged = edits.tilt === 0 ? plane : applyEdits(drawn, { ...edits, tilt: 0 })
+  const judgedBinary = toBlackWhite(judged)
+  const lost = countLostInk(judged, judgedBinary)
+  if (lost > 0 && !force) {
+    facts.keptGrey = true
+    const jpeg = await (deps?.encodeJpeg ?? encodeJpegOnCanvas)(plane, quality)
+    return { kind: 'grey', place, jpeg, facts }
+  }
+  if (lost > 0) facts.lostInk = true
+  const binary = edits.tilt === 0 ? judgedBinary : toBlackWhite(plane)
   const raw = packBits(binary)
   const deflated = await deflateOf(raw, deps)
   return { kind: 'bits', width: plane.width, height: plane.height, place, bytes: deflated ?? raw, deflated: deflated !== null, facts }
@@ -129,6 +139,24 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
       // Each step down is smaller, so the file kept is the smallest made when no step meets the limit.
       if (assembled.length < bytes.length) bytes = assembled
     }
+  }
+  // Where the limit still cannot be met, pages kept grey for black and white are forced into black and white, and
+  // the report says what that may have lost, as before.
+  if (limit !== null && options.colour === 'black_white' && bytes.length > limit && pressed.some((one) => one.kind === 'grey')) {
+    for (const [index, { page, edits }] of pages.entries()) {
+      if (pressed[index]!.kind !== 'grey') continue
+      if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
+      progress.onPage(index + 1)
+      try {
+        pressed[index] = await pressPage(page, edits, options, best, deps, true)
+      } catch {
+        return { ok: false, reason: 'page_failed', page: index + 1 }
+      }
+      if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
+    }
+    const forced = await assemble(pressed)
+    if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
+    if (forced.length < bytes.length) bytes = forced
   }
   return { ok: true, bytes, facts: { bytes: bytes.length, pages: pressed.map((p) => p.facts), options: { ...options } } }
 }
