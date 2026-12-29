@@ -12,9 +12,9 @@ The filters above the table are: "Document type", "Court", "Status", "Due from",
 
 The list is sorted for you. A draft marked urgent comes first. Then the nearer due date, with a draft that has no date last. Then the title.
 
-The list is sorted by the nearer of the two dates the draft carries, "Due date" and "Next date", and that nearer date decides the "Overdue" badge. The "Due" column itself shows the draft's own due date. A draft with neither has no due date and no "Overdue" badge.
+The list is sorted by the nearer of the two dates the draft carries, "Due date" and "Next date", and that nearer date decides which rows are overdue. The "Due" column itself shows the draft's own due date. A draft with neither has no due date and no "Overdue" badge.
 
-When that nearer date has gone, the "Due" cell shows "Overdue", in the alert colour. A "Due date" that is today is picked out in bold.
+When the draft's own due date has gone, the "Due" cell shows "Overdue", in the alert colour. A "Due date" that is today is picked out in bold.
 
 An empty table says "No drafts yet.".
 

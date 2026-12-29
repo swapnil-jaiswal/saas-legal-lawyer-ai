@@ -34,7 +34,7 @@ A heading prints in Hindi when the English heading means exactly one word the ap
 
 The party labels print in Hindi when the English label matches a Hindi word exactly. "Petitioner" prints as "याचिकाकर्ता", "Respondent" as "प्रतिवादी" and "Proforma respondent" as "प्रपत्र प्रतिवादी". A plural label keeps its bracket as "(गण)".
 
-A pair of side labels never prints half in Hindi and half in English. If either side has no exact Hindi word, both sides stay in English. So "Plaintiff" and "Defendant", "Applicant" and "Opposite party", and "Appellant" and "Respondent" stay in English.
+A pair of side labels never prints half in Hindi and half in English. If either side has no exact Hindi word, both sides stay in English. So "Plaintiff" and "Defendant" stay in English, while the pairs "Applicant" and "Opposite party" and "Appellant" and "Respondent" print in Hindi.
 
 A heading with no single exact Hindi word stays in English. A document title stays in English until a certified translator confirms it. The screen titles that carry English in brackets are screen words only and never print in a court paper.
 
