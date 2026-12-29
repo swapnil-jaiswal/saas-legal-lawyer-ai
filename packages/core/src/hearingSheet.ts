@@ -335,9 +335,10 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
       return day !== null && next !== null && day >= draftNext && next > day ? [{ day, next, entry }] : []
     })
     .sort((a, b) => (a.day === b.day ? laterFirst(a.entry, b.entry) : a.day < b.day ? 1 : -1))[0]
-  // The last hearing the diary records: a next date that is not after it would repeat a hearing already held, and a
-  // later hearing with no next date leaves the draft with none.
+  // The last hearing the diary records as held, which is one with an order note: a next date that is not after it would
+  // repeat that hearing. An entry without a note may be the coming hearing itself, written down to prepare it.
   const lastHearing = diaryEntries
+    .filter((entry) => textOf(entry.orderNote) !== '')
     .map((entry) => isoDate(entry.hearingDate))
     .filter((day): day is IsoDate => day !== null)
     .sort()

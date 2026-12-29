@@ -33,7 +33,7 @@ it('shows the sheet with the five newest dates ticked, and names what the draft 
   expect(within(sheet()).queryByText(/Event 1/)).toBeNull();
   expect(within(sheet()).getByText(/Event 6/)).toBeTruthy();
   expect(within(sheet()).getByText('Not in this draft: Case number')).toBeTruthy();
-  expect(within(sheet()).getByText('1 more dates in this draft')).toBeTruthy();
+  expect(within(sheet()).getByText('More dates in this draft: 1')).toBeTruthy();
   expect(box(/Event 1/).checked).toBe(false);
   expect(box(/Event 6/).checked).toBe(true);
 });

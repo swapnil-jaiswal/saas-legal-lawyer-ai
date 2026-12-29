@@ -89,8 +89,8 @@ describe('hearingSheet', () => {
     const sheet = hearingSheet(input({ chronology: six }))
     expect(sheet.dates.map((one) => one.id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5'])
     expect(sheet.moreDates).toBe(1)
-    expect(hearingSheetText(sheet, en)).toContain('1 more dates in this draft')
-    expect(hearingSheetText(sheet, hiT)).toContain('इस मसौदे में 1 और तारीखें')
+    expect(hearingSheetText(sheet, en)).toContain('More dates in this draft: 1')
+    expect(hearingSheetText(sheet, hiT)).toContain('इस मसौदे में और तारीखें: 1')
     expect(hearingSheet(input({ chronology: six.slice(0, 5) })).moreDates).toBeUndefined()
   })
   it('names the sides, without a hidden word or a party whose role is not chosen', () => {
@@ -244,6 +244,12 @@ describe('hearingSheet repairs', () => {
     // A later hearing with its own next date still gives that next date.
     const moved = [...diary.slice(0, 1), entry('d2', '2030-04-01', 'Adjourned.', { nextDate: '2030-05-01', updatedAt: '2031-01-02T00:00:00.000Z' })]
     expect(hearingSheet(input({ diary: moved }, { nextDate: '2030-04-01' })).nextDate).toBe('2030-05-01')
+  })
+  it('keeps the next date when the diary already holds an entry without a note for that coming hearing', () => {
+    const diary = [entry('d1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-01' }), entry('d2', '2030-04-01', '', { nextDate: null })]
+    const sheet = hearingSheet(input({ diary }, { nextDate: '2030-04-01' }))
+    expect(sheet.nextDate).toBe('2030-04-01')
+    expect(sheet.missing).not.toContain('next_date')
   })
   it('chooses the last order and next date across several diary rows', () => {
     const diary = [
