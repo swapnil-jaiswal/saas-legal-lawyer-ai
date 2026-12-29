@@ -51,14 +51,21 @@ describe('phone interview questions', () => {
   for (const lang of ['en', 'hi'] as const) {
     it(`asks each topic's catalogue question on the phone in ${lang}`, async () => {
       show(lang);
+      let visited = 0;
       for (const key of TOPIC_KEYS) {
         expect(screen.getByRole('textbox', {
           name: translate(lang, `stagesix_questions.question.${key}`),
         })).toBeInTheDocument();
+        visited += 1;
         const next = screen.getByRole('button', { name: translate(lang, 'interview.next') });
-        if ((next as HTMLButtonElement).disabled) break;
-        await userEvent.click(next);
+        if (key === TOPIC_KEYS[TOPIC_KEYS.length - 1]) {
+          expect((next as HTMLButtonElement).disabled).toBe(true);
+        } else {
+          expect((next as HTMLButtonElement).disabled).toBe(false);
+          await userEvent.click(next);
+        }
       }
+      expect(visited).toBe(7);
     });
   }
 
