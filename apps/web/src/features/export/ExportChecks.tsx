@@ -18,6 +18,7 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { useS2T } from '../authorities/s2Words';
+import type { OpenPoint } from './notReady';
 import './checkDownload.css';
 
 /**
@@ -611,6 +612,40 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * The red panel names each blocker with its repair button on every screen, laptop and phone alike (final design check,
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
+/**
+ * The sentences the open points say, in order, each one link: shared by the verdict that names them and the deliberate
+ * button that asks once with the same words.
+ */
+const joinedWords = (t: T, items: readonly string[]): string =>
+  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} ${t('export_panel.verdict.and')} ${items[items.length - 1]}`;
+
+export const openPointSentences = (t: T, points: readonly OpenPoint[]): { key: string; text: string }[] =>
+  points.map((point) => {
+    if (point.kind === 'facts') {
+      const facts = point.facts ?? 0;
+      const dates = point.dates ?? 0;
+      const factWords = facts > 0 ? t(facts === 1 ? 'export_panel.verdict.fact_one' : 'export_panel.verdict.fact_many',
+        { count: String(facts) }) : '';
+      const dateWords = dates > 0 ? t(dates === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many',
+        { count: String(dates) }) : '';
+      const what = factWords !== '' && dateWords !== ''
+        ? `${factWords} ${t('export_panel.verdict.and')} ${dateWords}` : factWords || dateWords;
+      const text = t(facts + dates === 1 ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many',
+        { what });
+      return { key: point.key, text };
+    }
+    const sections = joinedWords(t, point.sectionIds.map((id) => sectionKeyWords(t, id)));
+    if (point.kind === 'renamed') {
+      const side = point.side ?? 'party';
+      const one = point.sectionIds.length === 1;
+      return { key: point.key, text: t(`export_panel.verdict.renamed_${side}_${one ? 'one' : 'many'}`, { sections }) };
+    }
+    const why = t(point.why === 'fact' ? 'export_panel.verdict.stale_fact' : 'export_panel.verdict.stale_case');
+    const text = t(point.sectionIds.length === 1 ? 'export_panel.verdict.stale_one' : 'export_panel.verdict.stale_many',
+      { sections, why });
+    return { key: point.key, text };
+  });
+
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks?: () => void;
   gateText?(id: ExportGateItemId): string;
   onRepair?(target: string, fold?: string, fieldId?: string): void;
@@ -619,8 +654,10 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   onOpenSection?(sectionId: string): void;
   /** Facts and dates the advocate has not confirmed: the draft leaves them out, said in the verdict, never a stop. */
   unconfirmedFacts?: number;
-  unconfirmedDates?: number }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
-  unapproved = [], onOpenSection, unconfirmedFacts = 0, unconfirmedDates = 0 }) => {
+  unconfirmedDates?: number;
+  /** What still stands open: the verdict begins "Not ready" and names each point first, each a link. */
+  openPoints?: readonly OpenPoint[] }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
+  unapproved = [], onOpenSection, unconfirmedFacts = 0, unconfirmedDates = 0, openPoints = [] }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -649,7 +686,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   const dates = unconfirmedDates > 0
     ? t(unconfirmedDates === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many',
       { count: String(unconfirmedDates) }) : '';
-  if (facts !== '' || dates !== '') {
+  if (openPoints.length === 0 && (facts !== '' || dates !== '')) {
     const what = facts !== '' && dates !== '' ? `${facts} ${t('export_panel.verdict.and')} ${dates}` : facts || dates;
     const text = t(unconfirmedFacts + unconfirmedDates === 1
       ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many', { what });
@@ -668,6 +705,25 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
       ))}
     </ul>
   );
+  // What still stands open, named first in plain words: a section out of date, a party renamed after a section was
+  // drafted, the facts and dates not confirmed. Each a link to its own place.
+  const openList = openPointSentences(t, openPoints);
+  const openWarning = openList.length === 0 ? null : (
+    <ul className="check-verdict__open" style={{ ...listStyle, marginTop: 6 }} aria-label={t('export_panel.verdict.open_label')}>
+      {openList.map((one, index) => {
+        const point = openPoints[index]!;
+        const act = point.kind === 'facts'
+          ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); }
+          : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); };
+        return (
+          <li key={one.key} style={lineStyle}>
+            {act === undefined ? one.text
+              : <button type="button" style={verdictLinkStyle} onClick={act}>{one.text}</button>}
+          </li>
+        );
+      })}
+    </ul>
+  );
   // "Ready" must be true: a paper with an empty required section or no party at all may still be downloaded, and the
   // verdict says what is missing from it.
   const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
@@ -677,7 +733,8 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
     ? parts === '' ? t('polish_q2.verdict.no_party') : t('polish_q2.verdict.no_party_empty', { parts })
     : parts === '' ? null : t('polish_q2.verdict.empty_parts', { parts });
   const verdict = ready
-    ? lacking !== null ? [lacking, ...(notesCount === 1 ? [t('polish_q2.verdict.also_one')]
+    ? openList.length > 0 ? t('export_panel.verdict.not_ready')
+    : lacking !== null ? [lacking, ...(notesCount === 1 ? [t('polish_q2.verdict.also_one')]
       : notesCount > 1 ? [t('polish_q2.verdict.also_many', { count: String(notesCount) })] : [])].join(' ')
     : notesCount === 1
       ? t('polish_q2.verdict.things_one')
@@ -715,7 +772,8 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   );
   if (ready) {
     return <>
-      <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>
+      <p className={`check-verdict callout callout--${lacking === null && openList.length === 0 ? 'ok' : 'warn'}`}>{verdict}</p>
+      {openWarning}
       {missingWarning}
       {unapprovedWarning}
     </>;
@@ -807,6 +865,8 @@ export const ExportChecks: FC<{
   /** Facts and dates the advocate has not confirmed: named under the verdict, never a stop. */
   unconfirmedFacts?: number;
   unconfirmedDates?: number;
+  /** What still stands open: named first under the verdict, each a link. */
+  openPoints?: readonly OpenPoint[];
 }> = ({
   gate,
   gateText,
@@ -819,6 +879,7 @@ export const ExportChecks: FC<{
   onOpenSection,
   unconfirmedFacts,
   unconfirmedDates,
+  openPoints,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -837,7 +898,7 @@ export const ExportChecks: FC<{
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
       {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair}
         unapproved={unapproved} onOpenSection={onOpenSection}
-        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} />}
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
@@ -1101,32 +1162,73 @@ export const ExportLayoutNote: FC<{
  * The one next step of the panel, and the reason it is off in a line directly under it that the button points at, so a
  * reader who lands on the button hears why it cannot be pressed yet.
  */
-export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport(): void; fileName?: string }> = ({
-  canExport, busy, onExport, fileName,
+export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport(): void; fileName?: string;
+  /** What still stands open on the paper, in the verdict's own words: the button then asks once before downloading. */
+  points?: readonly string[] }> = ({
+  canExport, busy, onExport, fileName, points = [],
 }) => {
   const t = useT();
   const reasonId = useId();
+  const askId = useId();
+  const [asked, setAsked] = useState(false);
   const reason = busy
     ? t('export_panel.download_off_busy')
     : canExport ? null : t('export_panel.download_off_blocked');
+  // A hard block stays a hard block: the button is off, and nothing here offers a way past it.
+  const deliberate = canExport && points.length > 0;
   return (
     <>
-      <button
-        type="button"
-        className="btn-primary"
-        style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-        disabled={!canExport || busy}
-        aria-busy={busy ? true : undefined}
-        aria-describedby={reason === null ? undefined : reasonId}
-        // One press, one file. The file is made before the second click of a double press arrives, so `busy` cannot
-        // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
-        onClick={(event) => { if (event.detail <= 1) onExport(); }}
-        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
-      >
-        <Icon name="file-down" size={18} />
-        {t('stagesix_check.download_button')}
-      </button>
+      {deliberate ? (
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          disabled={busy}
+          aria-busy={busy ? true : undefined}
+          aria-expanded={asked}
+          aria-controls={askId}
+          onClick={() => { setAsked(true); }}
+        >
+          <Icon name="file-down" size={18} />
+          {t('export_panel.download_anyway')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          disabled={!canExport || busy}
+          aria-busy={busy ? true : undefined}
+          aria-describedby={reason === null ? undefined : reasonId}
+          // One press, one file. The file is made before the second click of a double press arrives, so `busy` cannot
+          // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
+          onClick={(event) => { if (event.detail <= 1) onExport(); }}
+          onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+        >
+          <Icon name="file-down" size={18} />
+          {t('stagesix_check.download_button')}
+        </button>
+      )}
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}
+      {deliberate && asked ? (
+        <div id={askId} role="region" aria-label={t('export_panel.download_anyway_ask')}
+          className="callout callout--warn" style={{ ...pageStyle, marginTop: 8, padding: 12 }}>
+          <p style={{ ...lineStyle, fontWeight: 600 }}>{t('export_panel.download_anyway_points')}</p>
+          <ul style={{ ...listStyle, marginBottom: 8 }}>
+            {points.map((point) => <li key={point} style={lineStyle}>{point}</li>)}
+          </ul>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button type="button" className="btn-primary" style={buttonStyle} disabled={busy}
+              onClick={() => { setAsked(false); onExport(); }}>
+              {t('export_panel.download_anyway_yes')}
+            </button>
+            <button type="button" className="btn-quiet" style={buttonStyle} disabled={busy}
+              onClick={() => { setAsked(false); }}>
+              {t('export_panel.download_anyway_no')}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {/* The file name goes with the button: 13 px, grey, quiet (Fable 2). */}
       {fileName === undefined || fileName === ''
         ? null

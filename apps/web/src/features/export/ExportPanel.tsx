@@ -10,7 +10,8 @@ import type { MarginOverride } from '@arzi/core/margins';
 import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
-import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField } from './ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField, openPointSentences } from './ExportChecks';
+import type { OpenPoint } from './notReady';
 import { NotesFramingContext } from './NotesBeforeDownloadPanel';
 import type { NotesFraming } from './NotesBeforeDownloadPanel';
 import { DownloadReceipt } from './DownloadReceipt';
@@ -122,6 +123,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   /** Facts and dates the advocate has not confirmed: named under the verdict, never a stop. */
   unconfirmedFacts?: number;
   unconfirmedDates?: number;
+  /** What still stands open: the verdict begins "Not ready", names each point first, and the button asks once. */
+  openPoints?: readonly OpenPoint[];
 }> = ({
   documentId,
   onDocument,
@@ -161,6 +164,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   onOpenSection,
   unconfirmedFacts,
   unconfirmedDates,
+  openPoints,
 }: ExportPanelProps & {
   /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
   severalPapers?: boolean
@@ -186,6 +190,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   onOpenSection?(sectionId: string): void;
   unconfirmedFacts?: number;
   unconfirmedDates?: number;
+  openPoints?: readonly OpenPoint[];
 }) => {
   const ids = {
     document: useId(),
@@ -217,6 +222,9 @@ export const ExportPanel: FC<ExportPanelProps & {
     button.focus({ preventScroll: true });
   };
   const noteCount = notesCount ?? 0;
+  // The open points in plain words, the same sentences the verdict names: the deliberate button asks with them.
+  const openPointsList = openPoints ?? [];
+  const openTexts = openPointSentences(t, openPointsList).map((one) => one.text);
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
   const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
   const previousExport = useRef(lastExportAt);
@@ -241,7 +249,7 @@ export const ExportPanel: FC<ExportPanelProps & {
           items to review, then the download. Everything else is in one fold, closed until asked for. */}
       <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} gateText={gateText} onRepair={onRepair}
         unapproved={unapprovedSections} onOpenSection={onOpenSection}
-        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} />
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPointsList} />
 
       {exportWarnings.length > 0 ? (
         <Fold
@@ -293,7 +301,8 @@ export const ExportPanel: FC<ExportPanelProps & {
             {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
           </p>
         ) : null}
-        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview} />
+        <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} fileName={fileNamePreview}
+          points={openTexts} />
         <p className="backup-line muted" style={{ ...lineStyle, marginTop: 12, fontSize: 15 }}>
           {/* The panel has no word from the sync of this revision, so neither line claims a Drive save. */}
           {t(synced ? 'design_u.backup_line_drive_granted' : 'polish_q2.backup_line')}{' '}

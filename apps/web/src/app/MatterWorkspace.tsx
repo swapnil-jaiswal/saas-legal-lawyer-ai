@@ -126,9 +126,11 @@ import { IkCredit, IkNotConnected } from '../features/authorities/IkNotice';
 import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
 import { draftedNotApproved } from '../features/export/unapprovedSections';
+import { openPoints } from '../features/export/notReady';
+import type { OpenPoint } from '../features/export/notReady';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
-import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField, openPointSentences } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { moveRowToItsPlace, IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
@@ -695,13 +697,14 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
 function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes,
-  unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates }: { t: T;
+  unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates, openPoints }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
   onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[];
   unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void;
-  unconfirmedFacts?: number; unconfirmedDates?: number }) {
+  unconfirmedFacts?: number; unconfirmedDates?: number; openPoints?: readonly OpenPoint[] }) {
   const lang = useUiLang();
+  const openTexts = openPointSentences(t, openPoints ?? []).map((one) => one.text);
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
@@ -737,7 +740,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         </h2>
         <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair}
           unapproved={unapprovedSections} onOpenSection={onOpenSection}
-          unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} />
+          unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -767,7 +770,8 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <button type="button" onClick={exporter.onBackup} style={downloadButtonStyle}>
           {t('workspace.export.backup_first')}
         </button>
-        <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport} />
+        <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport}
+          points={openTexts} />
       </div>
       {exporter.lastExportAt === null ? null : (
         <p style={{ margin: '0 0 6px' }}>{t('workspace.export.last_export', { when: exportTimeText(exporter.lastExportAt, lang) })}</p>
@@ -3336,6 +3340,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // request, dates from the list's own rule. Said on Draft, on What will be sent and under the verdict; never a stop.
   const unconfirmedFacts = factsLeftOut(matter);
   const unconfirmedDates = unconfirmedChronology(matter).length;
+  // What still stands open before the download: a section out of date, a party renamed after a section was drafted,
+  // or facts and dates not confirmed. The verdict begins "Not ready" and the button asks once before downloading.
+  const openPointsNow: readonly OpenPoint[] = openPoints(matter, definitionFor(document) ?? definition, knownParties);
 
   // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
   // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
@@ -4264,6 +4271,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
               unconfirmedFacts={unconfirmedFacts}
               unconfirmedDates={unconfirmedDates}
+              openPoints={openPointsNow}
               notesCount={openNotes.length}
               notes={notesPanel}
               fileTools={exportFileTools}
@@ -4279,7 +4287,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 unapprovedSections={unapprovedSections}
                 onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
                 unconfirmedFacts={unconfirmedFacts}
-                unconfirmedDates={unconfirmedDates} />
+                unconfirmedDates={unconfirmedDates} openPoints={openPointsNow} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}

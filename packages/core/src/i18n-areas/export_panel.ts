@@ -284,6 +284,46 @@ export const exportPanelWords: UiCatalogue = {
     en: '{what} are not confirmed and are left out of the draft',
     hi: '{what} पुष्ट नहीं हैं और मसौदे से छोड़ दिए गए हैं',
   },
+  // translator: check
+  // What stands open on a paper that is otherwise ready: the verdict begins "Not ready" and names each point first, in
+  // plain words with a link, and the button asks once before downloading.
+  'export_panel.verdict.not_ready': { en: 'Not ready. Look at these first:', hi: 'तैयार नहीं। पहले इन्हें देखें:' },
+  'export_panel.verdict.open_label': { en: 'What needs a look first', hi: 'पहले क्या देखना है' },
+  'export_panel.verdict.stale_one': { en: '{sections} is out of date: {why}', hi: '{sections} पुराना है: {why}' },
+  'export_panel.verdict.stale_many': { en: '{sections} are out of date: {why}', hi: '{sections} पुराने हैं: {why}' },
+  'export_panel.verdict.stale_fact': { en: 'a fact they rest on changed', hi: 'जिस तथ्य पर वे टिके हैं वह बदल गया' },
+  'export_panel.verdict.stale_case': { en: 'the case register changed', hi: 'केस रजिस्टर बदल गया' },
+  'export_panel.verdict.renamed_petitioner_one': {
+    en: '{sections} was drafted before the petitioner\'s name changed',
+    hi: '{sections} याचिकाकर्ता का नाम बदलने से पहले बना था',
+  },
+  'export_panel.verdict.renamed_petitioner_many': {
+    en: '{sections} were drafted before the petitioner\'s name changed',
+    hi: '{sections} याचिकाकर्ता का नाम बदलने से पहले बने थे',
+  },
+  'export_panel.verdict.renamed_respondent_one': {
+    en: '{sections} was drafted before the respondent\'s name changed',
+    hi: '{sections} प्रतिवादी का नाम बदलने से पहले बना था',
+  },
+  'export_panel.verdict.renamed_respondent_many': {
+    en: '{sections} were drafted before the respondent\'s name changed',
+    hi: '{sections} प्रतिवादी का नाम बदलने से पहले बने थे',
+  },
+  'export_panel.verdict.renamed_party_one': {
+    en: '{sections} was drafted before a party\'s name changed',
+    hi: '{sections} किसी पक्ष का नाम बदलने से पहले बना था',
+  },
+  'export_panel.verdict.renamed_party_many': {
+    en: '{sections} were drafted before a party\'s name changed',
+    hi: '{sections} किसी पक्ष का नाम बदलने से पहले बने थे',
+  },
+  // translator: check
+  // The deliberate button beside the open points, and the one question it asks before the file is made.
+  'export_panel.download_anyway': { en: 'Download anyway', hi: 'फिर भी डाउनलोड करें' },
+  'export_panel.download_anyway_ask': { en: 'Download anyway?', hi: 'फिर भी डाउनलोड करें?' },
+  'export_panel.download_anyway_points': { en: 'This paper still stands open:', hi: 'यह कागज़ अभी खुला है:' },
+  'export_panel.download_anyway_yes': { en: 'Yes, download anyway', hi: 'हाँ, फिर भी डाउनलोड करें' },
+  'export_panel.download_anyway_no': { en: 'Cancel', hi: 'रद्द करें' },
   // The one warning over the drafted sections nobody has approved yet; the section links follow the colon. translator: check
   'export_panel.unapproved_one': { en: '1 section is not approved yet:', hi: '1 खंड अभी स्वीकृत नहीं है:' },
   'export_panel.unapproved_many': { en: '{count} sections are not approved yet:', hi: '{count} खंड अभी स्वीकृत नहीं हैं:' },
