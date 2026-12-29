@@ -209,11 +209,14 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
         ? { ...e, status: 'confirmed' } : e)),
     });
   };
+  // A date and the facts that came from the same sentence are confirmed by one press; a linked fact the press
+  // would hold back (doubtful or in conflict) is left open here too, as Confirm on a fact leaves a held date open.
   const confirmDateRow = (id: string): void => {
     const entry = chronology.find((e) => e.id === id);
     const linked = entry === undefined ? [] : entry.factIds;
     onChange({
-      facts: facts.map((f) => (linked.includes(f.id) && f.status === 'proposed' ? { ...f, status: 'confirmed' } : f)),
+      facts: facts.map((f) => (linked.includes(f.id) && f.status === 'proposed' && !heldFact(f)
+        ? { ...f, status: 'confirmed' } : f)),
       chronology: chronology.map((e) => (e.id === id ? { ...e, status: 'confirmed' } : e)),
     });
   };
