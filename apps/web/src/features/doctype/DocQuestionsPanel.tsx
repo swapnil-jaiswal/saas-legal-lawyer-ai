@@ -221,7 +221,10 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                     style={controlStyle}
                     type="text"
                     value={typed ?? ''}
-                    onChange={(event) => onChange(question.key, event.target.value)}
+                    onChange={(event) => {
+                      setOther(true);
+                      onChange(question.key, event.target.value);
+                    }}
                   />
                 </>
               ) : null}
