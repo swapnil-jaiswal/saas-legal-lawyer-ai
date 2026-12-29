@@ -388,6 +388,82 @@ test.describe('the people of a case and the questions of a paper', () => {
       .toBeChecked();
   });
 
+  test('words chosen for hiding: the first preview stays and is what the reading request holds', async ({ page }) => {
+    test.setTimeout(240_000);
+    const world = await fakeWorld(page);
+    await fakeDrive(page);
+    await fakeReading(page);
+    await page.goto('/');
+    await signIn(page);
+    const hideWords = ['Kavya', 'Nandwani', 'Dilip', 'Baghel'];
+    const notice = 'Kavya Nandwani wrote to Dilip Baghel about the invented shop.';
+    await openNewDraft(page, 'Invented petition draft');
+    await addParty(page, 'Kavya Nandwani', 'Petitioner');
+    await addParty(page, 'Dilip Baghel', 'Respondent');
+    await openStep(page, 'The order and the facts');
+    await openAddToCase(page);
+    await page.getByLabel('Name of the case', { exact: true }).fill('Invented case Alpha');
+    await page.getByRole('button', { name: 'Start a new case', exact: true }).click();
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(cancel).toBeVisible({ timeout: 10_000 });
+    await cancel.click();
+    await showDrafts(page);
+    const plus = page.getByRole('button', { name: '+ New draft', exact: true });
+    if (await plus.isVisible()) await plus.click();
+    await page.getByRole('textbox', { name: 'Case title' }).fill('Invented stay application draft');
+    await page.getByRole('button', { name: 'Create and open draft' }).click();
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
+    await openAddToCase(page);
+    await page.getByRole('radio', { name: 'Invented case Alpha', exact: true }).click();
+    await page.getByRole('button', { name: /^Join/ }).click();
+    const cancel2 = page.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(cancel2).toBeVisible({ timeout: 10_000 });
+    await cancel2.click();
+
+    await openCasePage(page);
+    const section = page.locator('section.case-page__people');
+    await expect(section.getByRole('heading', { name: 'People and spellings' })).toBeVisible({ timeout: 10_000 });
+    for (const word of hideWords) {
+      const group = section.getByRole('group', { name: word, exact: true }).first();
+      const choiceSaved = page.waitForResponse((r) =>
+        r.url().includes('/upload/drive/v3/files') && r.request().method() === 'POST', { timeout: 15_000 });
+      await group.getByRole('radio', { name: 'Hide wherever it stands alone' }).click();
+      await choiceSaved;
+      await expect(group.getByRole('radio', { name: 'Hide wherever it stands alone' })).toBeChecked();
+    }
+    await page.getByRole('button', { name: 'Back to this paper', exact: true }).click();
+    await openStep(page, 'The order and the facts');
+    await page.getByRole('button', { name: 'Read a document', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Read a document', exact: true })).toBeVisible();
+    await page.getByLabel('Document to read').setInputFiles({
+      name: 'Kavya Nandwani notice.txt', mimeType: 'text/plain', buffer: Buffer.from(notice, 'utf8'),
+    });
+    await expect(page.getByText('Kavya Nandwani notice.txt', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Reading the file', { exact: true })).toHaveCount(0, { timeout: 30_000 });
+    const summary = page.getByRole('button', { name: 'Summary', exact: true });
+    await expect(summary).toBeEnabled({ timeout: 30_000 });
+    await summary.click();
+    await page.getByRole('button', { name: 'See what will be sent', exact: true }).click();
+    const region = page.getByRole('region', { name: 'What will be sent' });
+    await expect(region).toBeVisible({ timeout: 15_000 });
+    const shown = await region.locator('li p').nth(1).textContent();
+    expect(shown).toContain('[[PARTY_');
+    for (const word of hideWords) expect(shown ?? '', `the preview shows no "${word}"`).not.toContain(word);
+    const confirm = page.getByRole('button', { name: 'Confirm and send', exact: true }).last();
+    const tick = page.getByRole('checkbox', { name: 'I have checked this' });
+    if (await tick.isVisible().catch(() => false)) await tick.check();
+    await expect(confirm).toBeEnabled({ timeout: 10_000 });
+    await confirm.click();
+    await expect.poll(() => readingSent.length, { timeout: 15_000 }).toBe(1);
+    const sent = JSON.parse(readingSent[0] as string) as { pages?: { text?: string }[] };
+    expect(sent.pages?.map((page) => page.text ?? '').join('')).toBe(shown ?? '');
+    const allBodies = [...readingSent, ...bodiesOf(world, '/v1/model')];
+    for (const body of allBodies) {
+      for (const word of hideWords) expect(body, `the request body carries no "${word}"`).not.toContain(word);
+    }
+  });
+
   test('the notice opens the people, and a finished check is kept after a reload', async ({ page }) => {
     test.setTimeout(240_000);
     await setUp(page);

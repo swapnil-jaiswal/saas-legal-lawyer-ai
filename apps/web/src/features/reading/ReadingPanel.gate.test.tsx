@@ -1,5 +1,6 @@
 // The shown preview and its tick belong to the register and the hidden words they were made with. A change to either
 // ends both: Confirm needs a new preview and a new tick. Invented names only.
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -56,6 +57,43 @@ describe('ReadingPanel, a preview that no longer matches its input', () => {
     expect(again.checked).toBe(false)
     expect((screen.getByRole('button', { name: 'reading.confirm' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(again)
+    expect((screen.getByRole('button', { name: 'reading.confirm' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('keeps the preview when its own update changes the preview prop', async () => {
+    const Harness = () => {
+      const [rev, setRev] = useState(0)
+      const first = () => { setRev((was) => was + 1); return masked() }
+      const second = () => masked()
+      return <ReadingPanel {...props({ preview: rev === 0 ? first : second })} />
+    }
+    render(<Harness />)
+    await userEvent.upload(screen.getByLabelText('reading.file'), new File(['x'], 'notice.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'reading.preview' }))
+    const region = screen.getByRole('region', { name: 'reading.what_is_sent' })
+    expect(region.textContent).toContain('Notice to [[PARTY_1]] was served.')
+    const box = screen.getByRole('checkbox', { name: 'masking.checked' }) as HTMLInputElement
+    await userEvent.click(box)
+    expect(box.checked).toBe(true)
+    expect((screen.getByRole('button', { name: 'reading.confirm' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('shows the new guarded text and waits for a fresh tick when it differs', async () => {
+    const Harness = () => {
+      const [rev, setRev] = useState(0)
+      const first = () => { setRev((was) => was + 1); return masked() }
+      const second = () => masked('Notice to [[PARTY_1]] was served at the shop.')
+      return <ReadingPanel {...props({ preview: rev === 0 ? first : second })} />
+    }
+    render(<Harness />)
+    await userEvent.upload(screen.getByLabelText('reading.file'), new File(['x'], 'notice.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'reading.preview' }))
+    const region = screen.getByRole('region', { name: 'reading.what_is_sent' })
+    expect(region.textContent).toContain('Notice to [[PARTY_1]] was served at the shop.')
+    const box = screen.getByRole('checkbox', { name: 'masking.checked' }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect((screen.getByRole('button', { name: 'reading.confirm' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(box)
     expect((screen.getByRole('button', { name: 'reading.confirm' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
