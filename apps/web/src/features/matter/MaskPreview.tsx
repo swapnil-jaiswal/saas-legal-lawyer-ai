@@ -372,6 +372,7 @@ export const HiddenWordsNotice = ({ hiddenWords = [], onShowWord }: HiddenWordsP
 export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps> = ({
   preview,
   suggestedNotInRegister,
+  docType,
   suggestedPlaces = [],
   hiddenWords = [],
   onConfirm,
@@ -425,7 +426,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   const wordWaits = word.trim() !== '';
   const blocked = stale || leaks || checked.waits || wordWaits;
   const partyList = parties ?? NO_PARTIES;
-  const labels = useMemo(() => tokenLabels(partyList, t), [partyList, t]);
+  const labels = useMemo(() => tokenLabels(partyList, t, docType === '' ? undefined : docType), [partyList, t, docType]);
 
   // The preview is made again by itself as soon as the text or the register changes, so the usual case needs no
   // press. Only when this same out-of-date preview is still here after that try does "Try again" appear.

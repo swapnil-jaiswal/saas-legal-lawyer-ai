@@ -30,6 +30,13 @@ export const partiesWords: UiCatalogue = {
   // Shown in the party register of a notice only. Not a side word: a side word would also change what a Hindi paper prints.
   'parties.shown.sender': { en: 'Sender', hi: 'प्रेषक' },
   'parties.shown.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
+  // Screen words of a suit and a revision. Kept under parties.shown so a Hindi paper keeps the side word it prints today.
+  // translator: check
+  'parties.shown.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
+  // translator: check
+  'parties.shown.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
+  // translator: check
+  'parties.shown.revisionist': { en: 'Revisionist', hi: 'पुनर्विलोकनार्थी' },
 
   // The case details form: one label and one line of help for each detail.
   'parties.case.heading': { en: 'Case details', hi: 'मुकदमे का विवरण' },

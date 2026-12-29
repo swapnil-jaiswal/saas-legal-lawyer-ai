@@ -83,8 +83,9 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
     const stripped = named.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
     if (lang === 'hi') {
       const ownHindi = hindiPartyLabel(named);
-      if (ownHindi !== null) return ownHindi;
-      return sameEnglishLabel(named, usual) ? t(key) : stripped;
+      // Never an English side word on a Hindi screen: the paper's own Hindi word when the catalogue has one, else the
+      // screen's own Hindi role word, as before a paper's label was shown.
+      return ownHindi ?? t(key);
     }
     return sameEnglishLabel(named, usual) ? t(key) : stripped.toLowerCase();
   };
