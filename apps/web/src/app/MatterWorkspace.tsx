@@ -125,6 +125,8 @@ import { IkCredit, IkNotConnected } from '../features/authorities/IkNotice';
 import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
+import { NextLine } from '../features/next/NextLine';
+import { buildNextState, useNextGo } from '../features/next/useNextState';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
@@ -408,7 +410,6 @@ const draftHeaderToolsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap'
 const draftMetaStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', margin: 0, fontSize: '0.875rem', minWidth: 0 };
 const draftMetaTextStyle: CSSProperties = { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' };
 const draftMenuStyle: CSSProperties = { position: 'absolute', insetInlineEnd: 0, top: '100%', zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, minWidth: 180, maxWidth: 'min(280px, calc(100vw - 32px))', padding: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius-card)', overflowWrap: 'anywhere' };
-const continueFootStyle: CSSProperties = { marginTop: 16, display: 'flex', flexWrap: 'wrap' };
 // Decision 19: the page settings and the e-filing PDF triggers sit in one row, wrapping on phones.
 const exportToolsRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start', marginBottom: 0, minWidth: 0 };
 // Decision 3: the parts beside Download (back up) and Download itself share one row, wrapping on phones.
@@ -592,20 +593,6 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-/** The quiet next-step button at the foot of Draft and Authorities: Continue: <next stage>. */
-function ContinueFoot({ current, t, onContinue }: { current: Stage; t: T; onContinue(next: Stage): void }) {
-  const next = nextStage(current);
-  if (next === null) return null;
-  const key = STAGES.find((entry) => entry.id === next)?.labelKey ?? next;
-  return (
-    <div style={continueFootStyle}>
-      <button type="button" className="btn-quiet" onClick={() => onContinue(next)}>
-        {t('design_w.continue_to', { tab: t(key) })}
-      </button>
     </div>
   );
 }
@@ -2532,6 +2519,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   rawOnExportByDocRef.current[document] = rawExporter.onExport;
   const exporter: ExportState = { ...rawExporter, margins: marginOverride, onExport: requestExport };
 
+  // The one line "what to do next" under the draft's title, on every stage (gf57 points 2, 7).
+  const nextState = buildNextState({
+    docType, matter, definition,
+    blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
+    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
+  });
+  const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
+
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
   // are written through the workspace's own autosave, so undo and the Drive sync behave as they do everywhere else.
@@ -3810,6 +3805,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('doctype.unconfirmed')}
           </span>
         )}>
+        <NextLine state={nextState} t={t} onGo={goNext} />
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
@@ -3964,8 +3960,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <FirstDraftNote />
       </StagePanel>
 
-      <StagePanel id="draft" shown={stage === 'draft'}
-        foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
+      <StagePanel id="draft" shown={stage === 'draft'}>
         <div>
           {/* Final design check, item 4: in the reading view on a phone the paper draws the one 48 px row above
               itself (the "Reading | Edit" switch and the Outline button), and "View citations" lives in the outline
@@ -4134,8 +4129,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         </div>
       </StagePanel>
 
-      <StagePanel id="authorities" shown={stage === 'authorities'}
-        foot={<ContinueFoot current="authorities" t={t} onContinue={goStage} />}>
+      <StagePanel id="authorities" shown={stage === 'authorities'}>
         <div style={sectionStyle}>
           {authorities.ikNotConnected ? <IkNotConnected /> : null}
           <AuthoritiesPanel
