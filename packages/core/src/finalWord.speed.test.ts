@@ -47,4 +47,20 @@ describe('a long file is compared quickly', () => {
     expect(result.tooLong).not.toBe(true)
     expect(elapsed).toBeLessThan(2000)
   }, 30000)
+  it('compares a file whose paragraphs hold 1,000 paragraph references in total under 1,500 ms', () => {
+    const make = (flip: boolean): string => Array.from({ length: 1000 }, (_, at) => {
+      const n = at + 1
+      return `${n}. The record of Meerpur states that the notice was ${flip ? 'delivered' : 'served'} on the shop of the petitioner and that para ${n} of the reply records the answer given by the steward of the board at the hall and that the petitioner waited for many days for a reply from the hall of the board and kept a copy of the papers in a file at the shop and that the clerk told the petitioner to come again on the next day of the week and the petitioner came again at the hall of the board and asked the steward for a copy of the order.`
+    }).join('\n')
+    const draft = make(false)
+    const edited = make(true)
+    const references = (draft.match(/para [0-9]+/g) ?? []).length
+    expect(references).toBe(1000)
+    const started = performance.now()
+    const result = checkFinalWord(draft, edited)
+    const elapsed = Math.round(performance.now() - started)
+    console.log(`checkFinalWord on paragraphs with 1,000 references: ${elapsed} ms`)
+    expect(result.referencesChecked).toBe(true)
+    expect(elapsed).toBeLessThan(1500)
+  }, 30000)
 })
