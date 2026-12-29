@@ -123,10 +123,6 @@ export const sectionsWords: UiCatalogue = {
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   // The reason a changed fact leaves in the record, which keeps it in English.
   'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
-  'sections.stale_party': {
-    en: 'a party named here was renamed or removed',
-    hi: 'यहाँ लिखे किसी पक्षकार का नाम बदला गया या उसे हटाया गया', // translator: check
-  },
   'sections.stale_while_drafted': {
     en: 'what this section was drafted from changed while it was drafted',
     hi: 'खंड तैयार होते समय वह सामग्री बदल गई जिससे वह बन रहा था',

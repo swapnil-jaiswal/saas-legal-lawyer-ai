@@ -65,7 +65,6 @@ import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { CONTRADICTION_SECTIONS, findContradictions } from '@arzi/core/consistency';
 import { listOfDates, markStale } from '@arzi/core/matterOps';
-import { withRenamedPartiesStale } from '../features/sections/renamedParties';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
@@ -2066,7 +2065,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // number is shared.
   const writeRegister = useCallback((real: readonly Party[]): void => {
     const next = withRealParties(matter.parties, real);
-    edit({ ...matter, sections: withRenamedPartiesStale(matter, realParties(matter.parties), real), parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
+    edit({ ...matter, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
   }, [edit, matter]);
 
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
