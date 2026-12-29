@@ -682,7 +682,7 @@ describe('the forum and High Court leftovers', () => {
       second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
       fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
       special_appeal: 'e2391b96495bbb87c7ab7e4e1ea974d6b1acaeb37d41d51da1e06f92a003257a',
-      counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
+      counter_affidavit: 'c209bf7a25ec2d128b594bdf3725bcdec941e3216349ba03d8fdaabee7555297',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
       other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',

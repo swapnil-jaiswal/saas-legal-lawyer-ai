@@ -409,7 +409,7 @@ describe('Hindi buildDocument', () => {
       special_appeal: 'd70d7942ab16aa85dff6fb112b6954152a238661c55a8edc7e0e367fa872d2ef',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
-      counter_affidavit: 'f99fc9a1bf347e27cd6fa65ab3d16d43efa0294ba2199fbd5be22c93dcda03d3',
+      counter_affidavit: '726a9c5be8bf1731681d06469ad4f9758bd37a4eb8eb6e61900aa0c1d6fe4edc',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
       writ_rejoinder_affidavit: '4605e80ff8f65df31c1ce3ac23d3e14f2d9986a7b0e80b347583db560ffb5286',
     }
