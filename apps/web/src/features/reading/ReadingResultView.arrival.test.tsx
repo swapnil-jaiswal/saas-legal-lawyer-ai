@@ -145,6 +145,14 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     expect(document.activeElement).toBe(heading())
   })
 
+  it('does not move for a result whose createdAt is in the future', () => {
+    render(<ReadingResultView {...props(record({
+      createdAt: new Date(Date.now() + 86_400_000).toISOString(),
+    }))} />)
+    expect(scrolled).toEqual([])
+    expect(document.activeElement).not.toBe(heading())
+  })
+
   it('does not move once the arrival window has passed while the move waited', async () => {
     const t0 = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(t0)
