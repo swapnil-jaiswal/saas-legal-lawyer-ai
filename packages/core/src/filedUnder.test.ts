@@ -22,6 +22,8 @@ import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import type { DocTypeDefinition, DocQuestion } from './doctype'
 import { INJUNCTION_FILED_UNDER_DEFAULT } from './doctypes/applications'
 import type { AnnexureReport, ExportGateItemId, PartValues } from './export'
+import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS } from '../test-support/provisionBlanks'
+import { asksFiledUnder } from './filedUnder'
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const LABEL = 'Filed under (section, order or rule, and the Act)'
@@ -269,5 +271,46 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
     expect(gateItem(g, 'filed_under_missing')).toEqual({
       id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
     })
+  })
+
+  it('blocks a stay or stay-vacation application whose provision holds a blank, instead of dropping the line', () => {
+    for (const id of ['stay', 'interim_order_application']) {
+      for (const blank of BLANK_PROVISION_TEXTS) {
+        for (const over of [
+          { docAnswers: { filed_under: blank } },
+          { interview: [{ key: 'filed_under' as const, answer: blank, notApplicable: false, answeredAt: NOW }] },
+        ]) {
+          const m = filled(def(id), over)
+          const g = gateOf(m, id)
+          expect(gateItem(g, 'filed_under_missing'), `${id} ${blank}`).toEqual({
+            id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
+          })
+          const doc = build(m, id)
+          const texts = parasOf(doc).map(textOf)
+          expect(texts.some((t) => t.startsWith('UNDER ')), `${id} ${blank}`).toBe(true)
+          expect(texts, `${id} ${blank}`).not.toContain(`UNDER ${blank}`)
+          expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'),
+            `${id} ${blank}`).toBe(true)
+        }
+      }
+      for (const typed of TYPED_PROVISION_TEXTS) {
+        const m = filled(def(id), { docAnswers: { filed_under: typed } })
+        expect(gateItem(gateOf(m, id), 'filed_under_missing')?.status, `${id} ${typed}`).toBe('pass')
+        expect(parasOf(build(m, id)).map(textOf), `${id} ${typed}`).toContain(`UNDER ${typed}`)
+      }
+    }
+  })
+
+  it('blocks every paper that asks Filed under when its provision holds a blank', () => {
+    for (const d of ALL_DEFINITIONS.filter(asksFiledUnder)) {
+      for (const blank of BLANK_PROVISION_TEXTS) {
+        const m = filled(d, { docAnswers: { filed_under: blank } })
+        const g = gateOf(m, d.id)
+        expect(gateItem(g, 'filed_under_missing')?.status, `${d.id} ${blank}`).toBe('block')
+        expect(g.blockedBy, `${d.id} ${blank}`).toContain('filed_under_missing')
+        const texts = parasOf(build(m, d.id)).map(textOf)
+        expect(texts, `${d.id} ${blank}`).not.toContain(`UNDER ${blank}`)
+      }
+    }
   })
 })

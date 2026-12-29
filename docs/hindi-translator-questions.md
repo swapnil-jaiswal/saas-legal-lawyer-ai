@@ -15,7 +15,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |
 | Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |
 | Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |
-| Early hearing application | Early hearing application document title | शीघ्र सुनावाई आवेदन — printed on a Hindi paper, translator: check | |
+| Early hearing application | Early hearing application document title | शीघ्र सुनवाई आवेदन — printed on a Hindi paper, translator: check | |
 | Amendment application | Amendment application document title | संशोधन आवेदन — printed on a Hindi paper, translator: check | |
 | Substitution application | Substitution application document title | प्रतिस्थापन आवेदन — printed on a Hindi paper, translator: check | |
 | INDEX | Index page heading | none | |

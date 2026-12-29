@@ -88,16 +88,22 @@ describe('a first complaint day after the last complaint day', () => {
       notice_received_date: '2026-10-25', notice_return_date: '2026-11-27' };
     const { container, unmount } = renderBox({ values });
     expect(container.textContent).toContain(en('cheque.warning.receipt_dates_order'));
+    expect(screen.getByRole('alert')).toHaveTextContent(en('cheque.warning.receipt_dates_order'));
+    expect(screen.getByRole('alert')).not.toHaveTextContent(en('cheque.date_problem'));
     for (const name of [en('cheque.step.complaint_from'), en('cheque.step.complaint_by')]) {
       expect(stepRow(name).querySelector('time')).toBeNull();
+      expect(stepRow(name)).toHaveTextContent(en('cheque.status.held_dates_order'));
     }
     expect(container.textContent).not.toContain(words('2026-12-13'));
     expect(container.textContent).not.toContain(words('2026-12-10'));
     unmount();
-    render(<ChequeDatesBox t={hi} lang="hi" values={values} today={TODAY} stamp={STAMP} draftId="draft-1"
+    const hiBox = render(<ChequeDatesBox t={hi} lang="hi" values={values} today={TODAY} stamp={STAMP} draftId="draft-1"
       rules={chequeDates} onChange={vi.fn()} />);
-    expect(screen.getByText(hi('cheque.warning.receipt_dates_order'))).toBeInTheDocument();
+    expect(hiBox.container.querySelector('.cheque__warnings')).toHaveTextContent(hi('cheque.warning.receipt_dates_order'));
+    expect(screen.getByRole('alert')).toHaveTextContent(hi('cheque.warning.receipt_dates_order'));
+    expect(screen.getByRole('alert')).not.toHaveTextContent(hi('cheque.date_problem'));
     expect(stepRow(hi('cheque.step.complaint_by')).querySelector('time')).toBeNull();
+    expect(stepRow(hi('cheque.step.complaint_by'))).toHaveTextContent(hi('cheque.status.held_dates_order'));
   });
 
   it('shows no firm complaint days or calendar events when a refusal date makes the first day fall after the last', () => {
@@ -109,16 +115,16 @@ describe('a first complaint day after the last complaint day', () => {
       expect(container.textContent).toContain(en('cheque.warning.receipt_dates_order'));
       for (const name of [en('cheque.step.complaint_from'), en('cheque.step.complaint_by')]) {
         expect(stepRow(name).querySelector('time')).toBeNull();
-        expect(stepRow(name)).toHaveTextContent(en('cheque.status.held_date_problem'));
+        expect(stepRow(name)).toHaveTextContent(en('cheque.status.held_dates_order'));
       }
+      expect(screen.getByRole('alert')).toHaveTextContent(en('cheque.warning.receipt_dates_order'));
+      expect(screen.getByRole('alert')).not.toHaveTextContent(en('cheque.date_problem'));
       expect(container.textContent).not.toContain(words('2026-12-13'));
       expect(container.textContent).not.toContain(words('2026-12-10'));
-      const button = screen.queryByRole('button', { name: en('cheque.calendar') });
-      if (button !== null) {
-        fireEvent.click(button);
-        const text = save.mock.calls[0]?.[1] ?? '';
-        expect(text).not.toContain('s138-complaint');
-      }
+      fireEvent.click(screen.getByRole('button', { name: en('cheque.calendar') }));
+      expect(save).toHaveBeenCalled();
+      const text = save.mock.calls[0]?.[1] ?? '';
+      expect(text).not.toContain('s138-complaint');
       unmount();
     }
   });

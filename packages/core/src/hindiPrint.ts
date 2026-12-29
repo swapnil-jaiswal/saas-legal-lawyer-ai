@@ -60,7 +60,7 @@ const PRINT_DOCUMENT_TITLES: Readonly<Record<string, string>> = {
   // translator: check
   condonation_application: 'विलंब की क्षमा',
   // translator: check
-  early_hearing_application: 'शीघ्र सुनावाई आवेदन',
+  early_hearing_application: 'शीघ्र सुनवाई आवेदन',
   // translator: check
   amendment_application: 'संशोधन आवेदन',
   // translator: check

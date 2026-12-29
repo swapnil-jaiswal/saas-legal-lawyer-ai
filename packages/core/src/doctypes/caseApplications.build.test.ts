@@ -14,6 +14,7 @@ import { resolveSlots } from '../doctypeRegistry'
 import type { DocTypeDefinition } from '../doctype'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { AnnexureReport, ExportGateInput, PartValues } from '../export'
+import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS } from '../../test-support/provisionBlanks'
 import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from '../matter'
 import type { CaseDocument } from '../document'
 
@@ -214,6 +215,27 @@ describe('the provision line of the two applications', () => {
       expect(found?.kind === 'paragraph' ? found.align : null).toBe('center')
       expect(gate('interim_order_application', typedM).canExport).toBe(true)
       expect(gate('interim_order_application', typedM).blockedBy).not.toContain('filed_under_missing')
+    }
+  })
+
+  it('prints the blank provision line and blocks the download for every blank form in both applications', () => {
+    for (const id of ['other_party_application', 'interim_order_application'] as const) {
+      const definition = def(id)
+      const required = filled(definition, { interview: [] }).docAnswers
+      for (const blank of BLANK_PROVISION_TEXTS) {
+        const m = filled(definition, { interview: [], docAnswers: { ...required, filed_under: blank } })
+        const doc = build({ m, document: id })
+        expect(underLines(doc), `${id} ${blank}`).toEqual([`UNDER ${BLANK_DETAIL}`])
+        expect(allTexts(doc).some((t) => t.includes(blank)), `${id} ${blank}`).toBe(false)
+        const g = gate(id, m)
+        expect(g.canExport, `${id} ${blank}`).toBe(false)
+        expect(g.blockedBy, `${id} ${blank}`).toContain('filed_under_missing')
+      }
+      for (const typed of TYPED_PROVISION_TEXTS) {
+        const m = filled(definition, { interview: [], docAnswers: { ...required, filed_under: typed } })
+        expect(underLines(build({ m, document: id })), `${id} ${typed}`).toEqual([`UNDER ${typed}`])
+        expect(gate(id, m).canExport, `${id} ${typed}`).toBe(true)
+      }
     }
   })
 })
