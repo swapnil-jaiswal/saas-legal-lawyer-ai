@@ -96,6 +96,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   checklist?: ReactNode
   /** A repair link on a blocked check calls back with the workspace tab that fixes it. */
   onRepair?(target: string): void
+  /** Links to the switched-on draft tools, drawn in the receipt beside Download started. */
+  afterDownload?: ReactNode
   /** The notes open before the download, counted in the verdict line. */
   notesCount?: number
   /** The notes panel, drawn directly under the verdict line. */
@@ -135,6 +137,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   selfChecked,
   checklist,
   onRepair,
+  afterDownload,
   notesCount,
   notes,
   fileTools,
@@ -157,6 +160,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   notes?: ReactNode
   /** The PDF and page settings links, drawn as text links under the download. */
   fileTools?: ReactNode
+  afterDownload?: ReactNode
   /** True when the sign-in granted Google Drive (not proof of a sync); absent, read from the stored sign-in record. */
   driveSynced?: boolean
   margins?: MarginOverride | null
@@ -236,7 +240,7 @@ export const ExportPanel: FC<ExportPanelProps & {
             {t('polish_q2.backup_action')}
           </button>
         </p>
-        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
+        {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} after={afterDownload} />}
         {lastExportAt !== null ? (
           <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
         ) : null}

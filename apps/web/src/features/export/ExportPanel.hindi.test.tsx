@@ -61,6 +61,8 @@ const dataOf = (p: ExportPanelProps): string[] => [
   // The unit of a paper size and the word Word are fixed signs, not words: the sentence around them reads in Hindi.
   'mm',
   'Word',
+  'Ctrl+A',
+  'F9',
   'Downloads',
 ]
 

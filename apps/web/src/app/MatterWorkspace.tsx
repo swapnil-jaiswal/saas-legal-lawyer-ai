@@ -3696,6 +3696,18 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     .filter((item) => item.status === 'block'
       && (item.id === 'sections_missing' || item.id === 'verification_missing' || item.id === 'sworn_basis'))
     .flatMap((item) => item.detail);
+  const afterDownloadTools = (['final_word', 'hearing_sheet', 'client_questions'] as const)
+    .filter((tool) => draftTools.includes(tool));
+  const afterDownload = afterDownloadTools.length === 0 ? undefined : (
+    <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: 0 }}>
+      {afterDownloadTools.map((tool) => (
+        <button key={tool} type="button" className="btn-quiet"
+          style={{ minHeight: 44, fontSize: 15, color: 'var(--accent)', background: 'transparent', border: 0,
+            textDecoration: 'underline', textUnderlineOffset: '0.15em', padding: '8px 0' }}
+          onClick={() => { openDraftTool(tool); }}>{t(`${tool}.open`)}</button>
+      ))}
+    </p>
+  );
   const notesPanel = (
     <NotesBeforeDownloadPanel
       notes={openNotes}
@@ -4211,6 +4223,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               notesCount={openNotes.length}
               notes={notesPanel}
               fileTools={exportFileTools}
+              afterDownload={afterDownload}
             />
           ) : (
             <>
