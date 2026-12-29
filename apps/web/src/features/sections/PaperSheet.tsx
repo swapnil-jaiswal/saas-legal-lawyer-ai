@@ -38,6 +38,7 @@ import type { DraftView } from '../../app/stages';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
+import { sheetBackPending, whenSheetSettled } from '../../app/navHistory';
 import { paperCitationStyle, paperCitationText } from '../authorities/paperCitation';
 import type { PaperCitationLinkProps } from '../authorities/paperCitation';
 import { SectionParagraphEditor } from './ParagraphEditor';
@@ -322,10 +323,12 @@ export function PaperSheet({
     const jump = (): void => jumpToSection(sheetRef.current, jumpTo);
     jump();
     // The closed sheet steps back over its history entry a moment later, and the browser then puts the page where it
-    // was before the sheet: jump once more after that step. A later Back of the advocate's own is left alone.
-    const again = (): void => { globalThis.requestAnimationFrame(jump); };
-    globalThis.addEventListener('popstate', again, { once: true });
-    globalThis.setTimeout(() => globalThis.removeEventListener('popstate', again), 1000);
+    // was before the sheet: jump once more once that step has landed. A Back or Forward of the advocate's own in the
+    // same second is not that step and leaves the paper alone.
+    globalThis.setTimeout(() => {
+      if (!sheetBackPending()) return;
+      whenSheetSettled(() => { globalThis.requestAnimationFrame(jump); });
+    }, 0);
   }, [jumpTo, outlineOpen]);
   // The screen became wide while the phone's sheet was open (review 22, m1): the sheet closes for good, so it never
   // comes back unasked on a phone again, any jump it held is dropped, and the focus, left on the sheet that went, is

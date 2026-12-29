@@ -72,6 +72,17 @@ const laterNumber = (text: string): RegExpExecArray | null => {
   return NO_PARAGRAPH_AFTER.test(text.slice(found[0].length)) ? null : found;
 };
 const SKIP_WORDS = /^\s*(?:[.:-]\s*)?(?:nos?\.?|no\.?|क्रमांक|संख्या|सं\.)?\s*/i;
+// A sub-paragraph after its paragraph number, like "(a)", "(ii)", "(3)" or "(क)": it names the same paragraph.
+const SUB_SUFFIX = /^\s*\(\s*(?:[A-Za-z]{1,4}|\d{1,2}|[\u0900-\u097F]{1,3})\s*\)/;
+const skipSubParts = (text: string, at: number): number => {
+  let pos = at;
+  for (let count = 0; count < 8; count += 1) {
+    const sub = SUB_SUFFIX.exec(text.slice(pos));
+    if (sub === null) break;
+    pos += sub[0].length;
+  }
+  return pos;
+};
 // A number of an Act, rule, order, section, annexure or another pleading is not a paragraph number of this document.
 const OTHER_THING = /^\s*(?:of|in|under|from)\s+(?:the\s+)?(?:[^.;:\n]{0,60}?\s+)?(?:act|code|rules?|orders?|sections?|articles?|schedule|annexures?|notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|judgments?|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस)(?![a-z])/i;
 const OTHER_DOCUMENT_BEFORE = /(?:\b(?:notices?|writ\s+petitions?|petitions?|plaints?|complaints?|suits?|written\s+statements?|orders?|judgments?)\b|(?:रिट\s+)?याचिका|वाद\s*पत्र|परिवाद|आदेश|निर्णय|नोटिस|अभ्यावेदन|(?<!इस\s+)प्रतिवेदन)\s*(?:of|in|under|from|के|की|का|में|से)?[\s,:-]*$/i;
@@ -138,7 +149,7 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
     if (found === null) break;
     const first = Number(found[1]);
     if (!Number.isSafeInteger(first) || first < 1) break;
-    cursor += found[0].length;
+    cursor = skipSubParts(rest, cursor + found[0].length);
     let span: Span = { lo: first, hi: first };
     const range = RANGE_SEP.exec(rest.slice(cursor));
     if (range !== null) {
@@ -147,7 +158,7 @@ const parseAfter = (rest: string, before: string, checked: CheckedDocument): Men
         const other = Number(second[1]);
         if (Number.isSafeInteger(other) && other >= 1) {
           span = { lo: Math.min(first, other), hi: Math.max(first, other) };
-          cursor += range[0].length + second[0].length;
+          cursor = skipSubParts(rest, cursor + range[0].length + second[0].length);
         }
       }
     }

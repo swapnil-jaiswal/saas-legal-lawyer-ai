@@ -32,6 +32,14 @@ describe('the name of every export check', () => {
     }
   });
 
+  it('names the check for leftover name codes as a check, so that Pass beside it never reads as codes left or names right', () => {
+    const entry = UI_CATALOGUE['export_panel.check.token_unknown'];
+    expect(entry?.en).toMatch(/^check for leftover name codes$/i);
+    expect(entry?.en).not.toMatch(/\bnames\b/i);
+    expect(entry?.hi).toContain('कूट');
+    expect(entry?.hi).toMatch(/बचे.*जाँच/);
+  });
+
   it('names what is checked and never repeats the id it is filed under', () => {
     for (const id of IDS) {
       const en = UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? '';

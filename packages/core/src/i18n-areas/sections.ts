@@ -166,8 +166,9 @@ export const sectionsWords: UiCatalogue = {
   // The send preview. The masked body, the reason a send waits and the omitted passages come from elsewhere.
   'sections.preview.heading': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },
   'sections.preview.masked_note': {
-    en: 'Party names are masked. Nothing is sent until you press Confirm and send.',
-    hi: 'पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।',
+    en: 'Party names from the register are masked. Nothing is sent until you press Confirm and send.',
+    // translator: check
+    hi: 'रजिस्टर में लिखे पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।',
   },
   'sections.preview.out_of_date': {
     en: 'The matter changed after this preview was made. Make the preview again before sending.',

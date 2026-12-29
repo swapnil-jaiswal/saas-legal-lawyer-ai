@@ -582,10 +582,10 @@ describe('deleting the open draft', () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
     renderApp({ fake });
     await openDraft();
-    // The draft changed after it was opened, so the store refuses the versions the advocate saw.
-    fake.rows.set('d1', record({ id: 'd1', title: TITLE, versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2 }, {}));
-
     await userEvent.click(await deleteButton());
+    // The draft changes while the question is open, so the store refuses the versions the advocate saw. Changed any
+    // earlier, a slow machine gives the open editor the time to show the newer version, and then it may be deleted.
+    fake.rows.set('d1', record({ id: 'd1', title: TITLE, versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2 }, {}));
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
 
     expect(await screen.findByText(/then delete again/i)).toBeVisible();

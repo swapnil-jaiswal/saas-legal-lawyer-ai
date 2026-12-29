@@ -3,11 +3,12 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const partiesWords: UiCatalogue = {
-  // The party register. Every name and alias is masked; the label the masker gives a party is a token, not a word,
-  // so it is not in the catalogue.
+  // The party register. Every name and alias is masked before text goes to the AI model; the label the masker gives
+  // a party is a token, not a word, so it is not in the catalogue.
   'parties.register.mask_note': {
-    en: 'Every name and alias here is always masked in anything sent out.',
-    hi: 'यहाँ का हर नाम और उपनाम बाहर भेजी जाने वाली हर चीज़ में हमेशा छिपाया जाता है।',
+    en: 'Party names and aliases in the register are masked before your text is sent to the AI model.',
+    // translator: check
+    hi: 'रजिस्टर में लिखे पक्षकारों के नाम और उपनाम एआई मॉडल को पाठ भेजने से पहले छिपा दिए जाते हैं।',
   },
   'parties.register.empty': { en: 'No parties yet', hi: 'अभी कोई पक्षकार नहीं है' },
   'parties.register.add': { en: 'Add party', hi: 'पक्षकार जोड़ें' },
