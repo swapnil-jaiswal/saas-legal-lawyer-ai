@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import type { MatterBodyV1, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
+import { takesReason, withReason } from '@arzi/core/staleReasons';
 import { answersSentTo } from '../drafting/answerDelta';
 
 // The reason a changed fact stores too: it has its words in both languages, and an answer is a fact of the case.
@@ -37,14 +38,14 @@ export const markForAnswers = (held: HeldAnswers | null, from: MatterBodyV1, to:
     if (!section.revisions.some((revision) => revision.model !== null || revision.promptVersion !== null)) continue;
     const sent = answersSentTo(to, id, docType);
     const was = before[id];
-    if (section.status !== 'stale') {
+    if (takesReason(section)) {
       const base = answersSentTo(from, id, docType);
       if (base === sent) continue;
       before[id] = { section, base };
-      sections[id] = { ...section, status: 'stale', staleBecause: REASON };
+      sections[id] = withReason(section, REASON);
       touched = true;
     } else if (was !== undefined && was.base === sent
-      && same(section, { ...was.section, status: 'stale', staleBecause: REASON })) {
+      && same(section, withReason(was.section, REASON))) {
       sections[id] = was.section;
       delete before[id];
       touched = true;
