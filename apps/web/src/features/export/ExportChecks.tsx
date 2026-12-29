@@ -377,8 +377,28 @@ interface Repair {
   fold?: string;
 }
 
+/**
+ * A placeholder or a name code is taken out where it stands, so its repair follows the place the check names, not the
+ * check: a party's address is mended in the party register and a paragraph in Draft. A place with no screen named
+ * here keeps the check's own stage.
+ */
+const PLACE_REPAIRS: readonly (readonly [RegExp, Repair])[] = [
+  [/^(?:Facts|List of dates), row /, { target: 'entry', fold: 'facts' }],
+  [/^(?:Party register, row |Affidavit opening, )/, { target: 'entry', fold: 'parties' }],
+  [/^(?:Case details, |Cause title, (?:court line|suit number)|Appeal particulars, )/, { target: 'entry', fold: 'case' }],
+  [/^Annexure list, row /, { target: 'entry', fold: 'annexures' }],
+  [/^(?:Filed under, provision|Answered questions, row |.+, written answer)/, { target: 'entry', fold: 'questions' }],
+  [/^(?:Impugned order|Bare facts), typed text/, { target: 'entry', fold: 'import' }],
+  [/^(?:Section heading, |.+, paragraph \d+)/, { target: 'sections' }],
+];
+
 /** The repair of a blocked check, shared by the checks row and the phone's red verdict panel. */
-export const repairOf = (id: ExportGateItemId): Repair | undefined => {
+export const repairOf = ({ id, detail }: ExportGateItem): Repair | undefined => {
+  if (id === 'placeholder_left' || id === 'token_unknown') {
+    const place = detail[0] ?? '';
+    const found = PLACE_REPAIRS.find(([re]) => re.test(place));
+    if (found !== undefined) return found[1];
+  }
   const target = REPAIR_TARGET[id];
   if (target === undefined) return undefined;
   return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
@@ -484,7 +504,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
-  const repair = item.status === 'block' ? repairOf(item.id) : undefined;
+  const repair = item.status === 'block' ? repairOf(item) : undefined;
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
       {item.detail.map((label) => (
@@ -617,7 +637,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
-          const repair = repairOf(item.id);
+          const repair = repairOf(item);
           return (
             <li key={item.id} style={blockerItemStyle}>
               <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
