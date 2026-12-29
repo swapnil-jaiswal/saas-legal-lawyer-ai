@@ -123,6 +123,12 @@ describe('a document type other than version 1 comes from its definition', () =>
       const ranked = at.map((i) => laid[i] as PaperOrderKey)
         .sort((a, b) => DEFAULT_PAPER_ORDER.indexOf(a) - DEFAULT_PAPER_ORDER.indexOf(b))
       at.forEach((slot, i) => { parts[slot] = ranked[i] ?? null })
+      // The title heading stands directly after the cause title and moves with it wherever the cause title lands.
+      const titleAt = parts.indexOf(null)
+      if (titleAt >= 0) {
+        parts.splice(titleAt, 1)
+        parts.splice(parts.indexOf('cause_title') + 1, 0, null)
+      }
       expect(doc.sections.map((s) => s.part)).toEqual(parts)
       // Each required section is named once, in layout order, and nothing else is missing.
       const missing = doc.warnings.filter((w) => w.code === 'section_missing').map((w) => w.detail)
