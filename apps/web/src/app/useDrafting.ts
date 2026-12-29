@@ -37,6 +37,7 @@ import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
+import { hasDemand } from '@arzi/core/noticeDemand';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -911,6 +912,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (where !== 'gone') publishSectionSuccess(matterId);
       const last = calls.at(-1) ?? null;
       const added = last?.added === true;
+      const bodyOf = (m: MatterBodyV1): string[] => revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? [];
+      const demandAdded = added && (chosenDocType ?? sending.basedOn.docTypeId) === 'notice_ni_138'
+        && sending.sectionId === 'notice_body' && hasDemand(bodyOf(answer)) && !hasDemand(bodyOf(sending.basedOn));
       const removedCitations = citationsTakenOut(sending.basedOn, answer);
       const leftOut = leftOutKeys(sending.basedOn, answer);
       if (where === 'gone') {
@@ -931,7 +935,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           // A part of the answer left out is said beside the part that came: the section is shorter than it was written.
           // The count of removed citations already speaks of its own kind.
           const parts = leftOutKeys(sending.basedOn, answer, count > 0);
-          setStatus([text, ...parts.map((key) => t(key))].join(' '));
+          setStatus([text, ...(demandAdded ? [t('workspace.msg.demand_added')] : []),
+            ...parts.map((key) => t(key))].join(' '));
           setStatusTab(count > 0 || parts.length > 0 ? 'questions' : null);
         } else if (leftOut.length > 0) {
           // Every paragraph was left out: say the reason that stands on the Questions tab, instead of only that

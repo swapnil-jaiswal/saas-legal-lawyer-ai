@@ -121,6 +121,8 @@ export const workspaceWords: UiCatalogue = {
     hi: 'एक खंड तैयार किया जा रहा है। उसके पूरा होने की प्रतीक्षा करें, फिर यह खंड भेजें।',
   },
   'workspace.msg.section_drafted': { en: 'The section was drafted. Read it before you approve it.', hi: 'खंड तैयार हो गया। स्वीकृति देने से पहले उसे पढ़ लें।' },
+  // translator: check
+  'workspace.msg.demand_added': { en: 'The app added the demand for payment within 15 days.', hi: 'ऐप ने 15 दिन के भीतर भुगतान की माँग वाला अनुच्छेद जोड़ा है।' },
   'workspace.msg.section_drafted_stale': {
     en: 'The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.',
     hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। उसे जाँच लें, या फिर से तैयार करें।',

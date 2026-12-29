@@ -10,6 +10,7 @@ import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
+import { demandParagraph, hasDemand } from '@arzi/core/noticeDemand';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
@@ -174,7 +175,17 @@ export const runSection: RunSection = async (input, deps) => {
   // Real names come back only here, after every check has run on the masked text. A paragraph the clean-up left with
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
-  const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map);
+  let savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map);
+  // A section 138 notice without a demand for payment within 15 days of receipt is worth nothing: the app adds the
+  // paragraph itself as an ordinary paragraph, before a closing paragraph that keeps a copy or reserves rights.
+  if (draftType === 'notice_ni_138' && sectionId === 'notice_body' && savedParagraphs.length > 0
+      && !hasDemand(savedParagraphs.map((p) => p.text))) {
+    const closing = /\b(?:keep(?:s|ing)?\s+a\s+copy|copy\s+of\s+this\s+notice|file\s+copy|for\s+(?:your\s+)?records?|reserv(?:e|es|ing)\s+(?:the\s+)?right|all\s+rights?\s+reserved)\b|प्रति|अधिकार/iu;
+    const at = savedParagraphs.length > 0 && closing.test(savedParagraphs[savedParagraphs.length - 1]?.text ?? '')
+      ? savedParagraphs.length - 1 : savedParagraphs.length;
+    const added = { id: deps.newId(), text: demandParagraph(matter), factIds: [], basis: null };
+    savedParagraphs = [...savedParagraphs.slice(0, at), added, ...savedParagraphs.slice(at)];
+  }
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
   // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.
