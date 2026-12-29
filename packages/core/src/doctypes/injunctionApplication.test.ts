@@ -120,23 +120,15 @@ describe('the injunction application definition', () => {
     expect(d.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' })
     expect(d.questions.find((q) => q.key === 'ex_parte_ad_interim')?.kind).toBe('yes_no')
     expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
-    // The injunction application's filed_under, each notice's filed_under (the section it is issued under), the
-    // impleadment's filed_under and the two notices' sender_label carry a defaultAnswer: the notices' optional
-    // sender label (decision notice-sender-label) defaults to Sender, the lawyer asked for an editable Order I
-    // suggestion on the impleadment, and the notices pre-fill their own section.
+    // The injunction application's filed_under, the impleadment's filed_under and the two notices' sender_label
+    // carry a defaultAnswer: the notices' optional sender label (decision notice-sender-label) defaults to Sender,
+    // and the lawyer asked for an editable Order I suggestion on the impleadment. Each notice's filed_under carries
+    // a screenDefault instead, offered in the box and saved when a new draft is created.
     for (const definition of ALL_DEFINITIONS) {
       for (const q of definition.questions) {
         if (definition.id === ID) continue
         if (definition.family === 'notice' && q.key === 'sender_label') {
           expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Sender')
-          continue
-        }
-        if (definition.id === 'notice_tpa_106' && q.key === 'filed_under') {
-          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Section 106 of the Transfer of Property Act, 1882')
-          continue
-        }
-        if (definition.id === 'notice_ni_138' && q.key === 'filed_under') {
-          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Section 138 of the Negotiable Instruments Act, 1881')
           continue
         }
         if (definition.id === 'other_party_application' && q.key === 'filed_under') {
@@ -675,12 +667,13 @@ describe('the forum and High Court leftovers', () => {
       substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
       interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
-      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. The notices'
-      // filed_under pre-fills the section each is issued under (e66ae609).
-      notice_tpa_106: 'db466821479efbbec03ed871a68c931000576f54c90a99854e13e8d6736849c3',
+      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
+      // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
+      // notice gained cheque_amount and demand_amount in bde2abaa.
+      notice_tpa_106: '17765f73a6e31df368ac2d870ce09d066c0202a1a62fd31983b9d516ee4aba0b',
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
-      notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
+      notice_ni_138: '63bb088494c1bdd31a30c3f7c21b882d1a94441639b0cc6fd5f34dbcb2fb0eb3',
       replication: '2731bcd63ddc6c6f899b7983e51952be0cb7e612cd90faa3c7cc950b8bffd585',
       rejoinder: '4042b69671ff9ecf48d31a5521677737f30de2f51154f2852be008bee92860c1',
       evidence_affidavit: 'd81db32489c931b18c73e5a4499a2a1ce1ce1b2036aefb706e0f43ed16cc6e35',
