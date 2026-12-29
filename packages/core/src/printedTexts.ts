@@ -598,9 +598,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The paragraphs in force of this document's own sections.
-  // The label map names one label per paragraph id, so two printed paragraphs that share an id would collide in it.
-  // Where this document prints a duplicate id, ask for labels again under a temporary id per paragraph, keeping the
-  // printed order and text, so each place names its own paragraph's printed number.
+  // The label map names one label per paragraph id, so two printed paragraphs that share an id collide in it, and the
+  // id's label is the one the paper prints on both copies. Where this document prints a duplicate id, ask for labels
+  // again under a temporary id per paragraph, keeping the printed order and text, so each place carries its own
+  // paragraph's number in the run rather than both taking the one collided label.
   const printedIds = new Set<string>();
   let sharedIdPrinted = false;
   for (const sectionId of sectionsOf(document)) {
@@ -633,12 +634,16 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   for (const sectionId of sectionsOf(document)) {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
+    let printedAt = 0;
     revision.paragraphs.forEach((paragraph) => {
       if (!showsText(paragraph.text)) return;
+      printedAt += 1;
       // The place names the number the paragraph prints as, which skips a paragraph the builder leaves out.
       const label = labelsByParagraph === null ? paragraphLabelsHere.get(paragraph.id) : labelsByParagraph.get(paragraph);
+      // With no template there is no numbering rule to read, so the paragraph's visible position is its number.
+      const placed = label ?? (template === null ? String(printedAt) : undefined);
       const title = titleOf(document, sectionId);
-      const place = label === undefined ? `${title}, paragraph` : `${title}, paragraph ${label}`;
+      const place = placed === undefined ? `${title}, paragraph` : `${title}, paragraph ${placed}`;
       out.push({ place, section: title, text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
