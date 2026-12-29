@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event'
 import type { Annexure } from '@arzi/core/matter'
 import type { CourtTemplate } from '@arzi/core/template'
 import { AnnexureList } from './AnnexureList'
-import { englishLeft, renderHindi } from '../../i18n/testing'
+import { renderHindi, englishLeft } from '../../i18n/testing'
+import { translate } from '@arzi/core/i18n';
 
 const template: CourtTemplate = { id: 'test-only', defaultPaperSize: 'A4',
   annexure: { pattern: 'Exhibit Q-{n}', style: 'arabic' }, numbering: {} };
@@ -59,6 +60,7 @@ describe('AnnexureList, the impugned order or decree', () => {
   it('speaks the tick in Hindi', () => {
     renderHindi(<AnnexureList annexures={[a1]} onChange={vi.fn()} template={template} docType="first_appeal" />);
     expect(within(items()[0]!).getByRole('checkbox', { name: 'यह आक्षेपित आदेश या डिक्री है' })).toBeTruthy();
-    expect(englishLeft(document.body, ['Exhibit Q-1', 'Invented receipt', '2025'])).toEqual([]);
+    expect(englishLeft(document.body, ['Exhibit Q-1', 'Invented receipt', '2025',
+      translate('hi', 'doctype.title.first_appeal')])).toEqual([]);
   });
 });
