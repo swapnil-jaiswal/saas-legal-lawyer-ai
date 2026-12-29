@@ -142,6 +142,14 @@ export const dictationWords: UiCatalogue = {
     hi: 'पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।',
   },
 
+  // The microphone track ended or the device went away while recording: the recording stops, the words already
+  // sent are kept, and this says plainly what happened and what to do.
+  'dictation.error.mic_lost': {
+    en: 'The microphone was lost. Check it, then press Dictate again.',
+    // translator: check
+    hi: 'माइक्रोफ़ोन काम नहीं कर रहा। उसे जाँचें, फिर “बोलकर लिखें” दबाएँ।',
+  },
+
   // A recording ended with nothing heard: no text and no failed part (Firefox for Android, a muted microphone).
   'dictation.error.no_speech': {
     en: 'Nothing was heard. Check that the microphone is not muted or used by another app, then press Dictate to try again.',

@@ -130,6 +130,109 @@ const PLACEHOLDER_KEY: readonly (readonly [string, string])[] = [
   [`: ${PLACEHOLDER_TEXT.marker}`, 'export_panel.detail.marker_left'],
 ];
 
+/** The subject of each written answer of the interview, as its catalogue key ends. */
+const ANSWER_SUBJECT_KEY: Readonly<Record<string, string>> = {
+  'Earlier proceedings': 'answer_earlier_proceedings',
+  'Alternative remedy': 'answer_alternative_remedy',
+  'Maintainability and alternative remedy': 'answer_maintainability_alternative_remedy',
+  'Territorial jurisdiction': 'answer_territorial_jurisdiction',
+  Delay: 'answer_delay',
+  'Necessary parties': 'answer_necessary_parties',
+  Urgency: 'answer_urgency',
+  "Deponent's authority": 'answer_deponent_authority',
+  'Filed under': 'answer_filed_under',
+  'Late appeal': 'answer_late_appeal',
+};
+
+/** The catalogue key of each place a check line names (printedTexts.ts, annexures.ts), with its parameters. */
+const PLACE_RULES: readonly { re: RegExp; catalog: string;
+  params(m: RegExpExecArray, t: T): Record<string, string> }[] = [
+  { re: /^Facts, row (\d+)$/, catalog: 'export_panel.place.facts_row', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^List of dates, row (\d+)$/, catalog: 'export_panel.place.list_dates_row', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Annexure list, row (\d+)$/, catalog: 'export_panel.place.annexure_list_row', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Earlier proceedings, row (\d+)$/, catalog: 'export_panel.place.earlier_row', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Answered questions, row (\d+), question$/, catalog: 'export_panel.place.answered_question', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Answered questions, row (\d+), answer$/, catalog: 'export_panel.place.answered_answer', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Section heading, (.+)$/, catalog: 'export_panel.place.section_heading',
+    params: (m, t) => ({ section: sectionKeyWords(t, m[1] ?? '') }) },
+  { re: /^Document title, heading$/, catalog: 'export_panel.place.document_title', params: () => ({}) },
+  { re: /^Template heading, line (\d+)$/, catalog: 'export_panel.place.template_heading', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Stay title, line (\d+), application number$/, catalog: 'export_panel.place.stay_title_app_number', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Stay title, line (\d+)$/, catalog: 'export_panel.place.stay_title_line', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Party register, row (\d+), name$/, catalog: 'export_panel.place.party_row_name', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Party register, row (\d+), address$/, catalog: 'export_panel.place.party_row_address', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Party register, row (\d+), description$/, catalog: 'export_panel.place.party_row_description', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Affidavit opening, line (\d+), deponent age$/, catalog: 'export_panel.place.affidavit_age', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Affidavit opening, line (\d+), deponent parentage$/, catalog: 'export_panel.place.affidavit_parentage', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Affidavit opening, line (\d+), deponent address$/, catalog: 'export_panel.place.affidavit_address', params: (m) => ({ n: m[1] ?? '' }) },
+  { re: /^Cause title, court line$/, catalog: 'export_panel.place.cause_title_court', params: () => ({}) },
+  { re: /^Cause title, suit number$/, catalog: 'export_panel.place.cause_title_suit', params: () => ({}) },
+  { re: /^Filed under, provision$/, catalog: 'export_panel.place.filed_under_provision', params: () => ({}) },
+  { re: /^Bare facts, typed text$/, catalog: 'export_panel.place.bare_facts', params: () => ({}) },
+  { re: /^Impugned order, typed text$/, catalog: 'export_panel.place.impugned_order', params: () => ({}) },
+  { re: /^Relief sought, typed text$/, catalog: 'export_panel.place.relief_sought', params: () => ({}) },
+  { re: /^Interim relief, typed text$/, catalog: 'export_panel.place.interim_relief', params: () => ({}) },
+  { re: /^Table of particulars$/, catalog: 'export_panel.place.table_of_particulars', params: () => ({}) },
+  { re: /^Appeal particulars, (.+)$/, catalog: 'export_panel.place.appeal_particulars',
+    params: (m, t) => ({ row: fieldWords(t, m[1] ?? '') }) },
+  { re: /^(.+), written answer$/, catalog: '', params: (m) => ({ key: ANSWER_SUBJECT_KEY[m[1] ?? ''] ?? '' }) },
+  { re: /^(.+), paragraph (\d+)$/, catalog: 'export_panel.place.paragraph',
+    params: (m, t) => ({ section: sectionWords(t, m[1] ?? ''), n: m[2] ?? '' }) },
+];
+
+/** The words of a document-type field, when the catalogue names it; a row key the catalogue does not name stays as it is. */
+const fieldWords = (t: T, key: string): string => {
+  const catalogKey = `doctype.field.${key}`;
+  return Object.hasOwn(UI_CATALOGUE, catalogKey) ? t(catalogKey) : key;
+};
+
+/** The words of a section key: the key's own heading when the catalogue has one, else its single title's words. */
+const sectionKeyWords = (t: T, key: string): string => {
+  for (const direct of [`export_panel.section_id.${key}`, `sections.title.${key}`]) {
+    if (Object.hasOwn(UI_CATALOGUE, direct)) return t(direct);
+  }
+  return sectionWords(t, SECTION_TITLE_OF_KEY.get(key) ?? key);
+};
+
+/** The words of a section title in the reader's language, when the catalogue names it. */
+const sectionWords = (t: T, name: string): string => {
+  const key = sectionTitleKey(name);
+  return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : name;
+};
+
+/** The words of one case detail of the Entry form, and of a date or question label, in the reader's language. */
+const detailWords = (t: T, label: string): string => {
+  const key = DETAIL_WORD.get(label);
+  if (key !== undefined) return t(key);
+  const dateKey = DATE_WORD_KEY.get(label);
+  if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const questionKey = QUESTION_WORD_KEY.get(label);
+  if (questionKey !== undefined) return t(questionKey);
+  return label;
+};
+
+/**
+ * The place a check line names, read on a Hindi screen through the catalogue; the English screen keeps the check's own
+ * phrase word for word. The words of a place are never a value from the matter.
+ */
+export const shownPlace = (lang: UiLang, t: T, place: string): string => {
+  if (lang === 'en') return place;
+  const details = /^Case details, (.+)$/.exec(place);
+  if (details !== null) return t('export_panel.place.case_details', { detail: detailWords(t, details[1] ?? '') });
+  for (const rule of PLACE_RULES) {
+    const match = rule.re.exec(place);
+    if (match === null) continue;
+    const params = rule.params(match, t);
+    if (rule.catalog === '') {
+      const key = `export_panel.place.${params.key ?? ''}`;
+      if (Object.hasOwn(UI_CATALOGUE, key)) return t(key);
+      continue;
+    }
+    return t(rule.catalog, params);
+  }
+  return place;
+};
+
 /** One line of the broken references check: the section it stands in and the count. */
 const REFERENCE_COUNT = /^(.+): (\d+) references?$/;
 
@@ -140,9 +243,12 @@ const REFERENCE_COUNT = /^(.+): (\d+) references?$/;
  */
 export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   const heading = SECTION_TITLE_OF_KEY.get(label);
-  if (lang === 'en') return heading ?? label;
   const placeholder = PLACEHOLDER_KEY.find(([sentence]) => label.endsWith(sentence));
-  if (placeholder !== undefined) return t(placeholder[1], { place: label.slice(0, -placeholder[0].length) });
+  if (placeholder !== undefined) {
+    const place = shownPlace(lang, t, label.slice(0, -placeholder[0].length));
+    return t(placeholder[1], { place });
+  }
+  if (lang === 'en') return heading ?? label;
   const count = ROLE_NOT_PRINTED.exec(label);
   if (count !== null) {
     return t(Number(count[1]) === 1 ? 'export_panel.detail.role_not_printed_one' : 'export_panel.detail.role_not_printed_many',
@@ -166,6 +272,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
   const questionKey = QUESTION_WORD_KEY.get(label);
   if (questionKey !== undefined) return t(questionKey);
+  const placed = shownPlace(lang, t, label);
+  if (placed !== label) return placed;
   // A sworn_basis detail names a section by its title: the heading reads in the reader's words, as on the card.
   const titleKey = sectionTitleKey(heading ?? label);
   return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : heading ?? label;

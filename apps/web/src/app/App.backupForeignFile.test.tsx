@@ -1,8 +1,9 @@
-// A file that is not JSON at all (a foreign file, or one cut short before its JSON closed) is named as not an Arzi
-// backup, not sent back to the password. Made-up data only; the password is assembled at runtime.
+// A foreign file keeps its own message, while a real backup cut off or damaged says so in words:
+// damaged or incomplete, drafts on this device unchanged, try another copy. Made-up data only.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { encryptBackup } from '@arzi/core/backup';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { App } from './App';
 import type { ApprovalStore } from './approval';
@@ -64,16 +65,48 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('a foreign or cut-short JSON file on the backup screen', () => {
+const realBackupText = async (): Promise<string> => {
+  const file = await encryptBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [] }, PASSWORD, { iterations: 1000 });
+  return JSON.stringify(file);
+};
+
+describe('a foreign, cut-short or damaged JSON file on the backup screen', () => {
   it('names a foreign file as not an Arzi backup, not as a password to check', async () => {
     const alert = await importText('invented words, not a backup');
     expect(alert).toHaveTextContent(/not an Arzi backup/i);
     expect(alert).not.toHaveTextContent(/password/i);
   });
 
-  it('names a file cut short inside its JSON as not an Arzi backup, not as a password to check', async () => {
-    const alert = await importText('{"format":"arzi-backup","version":1');
-    expect(alert).toHaveTextContent(/not an Arzi backup/i);
+  it('names a real backup cut in half as damaged or incomplete, saying the drafts here are unchanged', async () => {
+    const whole = await realBackupText();
+    const alert = await importText(whole.slice(0, Math.floor(whole.length / 2)));
+    expect(alert).toHaveTextContent(/damaged or incomplete/i);
+    expect(alert).toHaveTextContent(/drafts on this device are unchanged/i);
+    expect(alert).toHaveTextContent(/try another copy/i);
+    expect(alert).not.toHaveTextContent(/not an Arzi backup/i);
+    expect(alert).not.toHaveTextContent(/password/i);
+  });
+
+  it('names a file with a valid start and broken JSON as damaged or incomplete, not as not a backup', async () => {
+    const alert = await importText('{"format":"arzi-backup","version":1,"kdf":{"name":"PBKDF2"');
+    expect(alert).toHaveTextContent(/damaged or incomplete/i);
+    expect(alert).toHaveTextContent(/drafts on this device are unchanged/i);
+    expect(alert).toHaveTextContent(/try another copy/i);
+    expect(alert).not.toHaveTextContent(/not an Arzi backup/i);
+    expect(alert).not.toHaveTextContent(/password/i);
+  });
+
+  it('names a backup whose inside is damaged as damaged or incomplete, not as not a backup', async () => {
+    const damaged = JSON.stringify({
+      format: 'arzi-backup', version: 1,
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 1000, salt: 'not base64!!' },
+      cipher: { name: 'AES-GCM', iv: 'AAAA' }, data: 'AAAA',
+    });
+    const alert = await importText(damaged);
+    expect(alert).toHaveTextContent(/damaged or incomplete/i);
+    expect(alert).toHaveTextContent(/drafts on this device are unchanged/i);
+    expect(alert).toHaveTextContent(/try another copy/i);
+    expect(alert).not.toHaveTextContent(/not an Arzi backup/i);
     expect(alert).not.toHaveTextContent(/password/i);
   });
 });

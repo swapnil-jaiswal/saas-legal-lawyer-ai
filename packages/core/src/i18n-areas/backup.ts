@@ -133,6 +133,11 @@ export const backupWords: UiCatalogue = {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',
   },
+  // A file that starts as an Arzi backup but is cut off or damaged inside: nothing on this device was written.
+  'backup.error_damaged_backup': {
+    en: 'This backup file is damaged or incomplete. The drafts on this device are unchanged. Try another copy of the backup.',
+    hi: 'यह बैकअप फ़ाइल खराब या अधूरी है। इस डिवाइस पर आपके मसौदे वैसे ही हैं। बैकअप की दूसरी प्रति चुनकर कोशिश करें।',
+  },
   'backup.error_import_failed': {
     en: 'The backup could not be imported. Check the file and the password.',
     hi: 'बैकअप आयात नहीं हो सका। फ़ाइल और पासवर्ड जाँचें।',

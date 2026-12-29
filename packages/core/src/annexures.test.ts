@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { annexureReferences, annexuresToRead, checkAnnexures, highestNumber, numberAnnexures, renumberInOrder } from './annexures'
+import { formatNumber } from './numbering'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { Annexure, ChronologyEntry, Fact, MatterBodyV1, SectionDraft, SectionId } from './matter'
@@ -930,5 +931,65 @@ describe('a number written in Devanagari digits is the number the template write
   it('leaves a complete list of Devanagari digits alone on the screen and in the file', () => {
     const list = [stored('b', 'Annexure No. २'), stored('a', 'Annexure No. १')]
     expect(annexuresToRead(list, [], digits)).toBe(list)
+  })
+})
+
+describe('a list, a Hindi mark and another paper\'s annexure in the check', () => {
+  const realTpl = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+  const checked = (text: string, docTypeId?: string): string[] => checkAnnexures(
+    matter([], {}, { bareFacts: text, ...(docTypeId === undefined ? {} : { docTypeId }) }), realTpl, formatNumber,
+  ).items.map((one) => one.label)
+  it.each([
+    ['Annexure Nos. 4 and 5', ['Annexure No. 4', 'Annexure No. 5']],
+    ['Annexures 4 & 5', ['Annexure No. 4', 'Annexure No. 5']],
+    ['Annexure No. 4 to 6', ['Annexure No. 4', 'Annexure No. 5', 'Annexure No. 6']],
+    ['अनुलग्नक 2', ['Annexure No. 2']],
+    ['अनुलग्नक संख्या २', ['Annexure No. 2']],
+  ] as const)('reads every number in %j', (text, labels) => {
+    expect(checked(text).sort()).toEqual([...labels].sort())
+  })
+  it.each([
+    'Annexure 7 of the written statement',
+    'Annexure Nos. 4 and 5 of the written statement',
+    'Annexure 7 to the said replies',
+  ])('gives no report for another paper\'s annexure: %j', (text) => {
+    expect(checked(text)).toEqual([])
+  })
+})
+
+describe('a replication and a rejoinder refer to their own reply', () => {
+  const realTpl = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+  const labels = (m: MatterBodyV1): string[] =>
+    checkAnnexures(m, realTpl, formatNumber).items.map((one) => one.label)
+  it.each([
+    ['replication', 'Annexure 7 of the reply is filed herewith.'],
+    ['replication', 'Annexure 7 to the reply'],
+    ['rejoinder', 'Annexure 7 to the reply'],
+  ])('reads Annexure No. 7 as this paper\'s own in a %s: %j', (docTypeId, text) => {
+    expect(labels(matter([], {}, { bareFacts: text, docTypeId }))).toEqual(['Annexure No. 7'])
+  })
+  it('keeps a listed Annexure 7 attached when a replication\'s text names the reply', () => {
+    const annexure: Annexure = { id: 'a7', label: 'Annexure No. 7', description: 'Invented document', date: null,
+      attached: true, scanned: false }
+    const result = checkAnnexures(
+      matter([annexure], {}, { bareFacts: 'A copy of Annexure 7 of the reply is filed.', docTypeId: 'replication' }),
+      realTpl, formatNumber,
+    )
+    expect(result.items.map((one) => one.status)).toEqual(['attached'])
+  })
+})
+
+describe('another paper\'s annexure in range or plural wording', () => {
+  const realTpl = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+  const checked = (text: string): string[] => checkAnnexures(
+    matter([], {}, { bareFacts: text }), realTpl, formatNumber,
+  ).items.map((one) => one.label)
+  it.each([
+    'Annexure 4 to 6 of the written statement',
+    'Annexure Nos. 4 to 6 of the written statement',
+    'Annexure 7 to the written statements',
+    'Annexure 7 to the said replies',
+  ])('gives no report: %j', (text) => {
+    expect(checked(text)).toEqual([])
   })
 })

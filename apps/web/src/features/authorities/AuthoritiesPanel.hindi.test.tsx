@@ -92,7 +92,7 @@ describe('AuthoritiesPanel in Hindi', () => {
     const { view } = setup({ onAddLink: vi.fn(async () => ({ ok: true, message: '', alreadyListed: true })) });
     fireEvent.change(screen.getByRole('textbox', { name: 'इंडियन कानून लिंक' }), { target: { value: 'https://indiankanoon.org/doc/1234/' } });
     await userEvent.click(screen.getByRole('button', { name: 'लिंक जोड़ें' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('यह निर्णय पहले से सूची में है।');
+    expect(await screen.findByText('यह निर्णय पहले से सूची में है।', { selector: '[role="status"]' })).toBeInTheDocument();
     nothingInEnglish(view);
   });
 
@@ -123,7 +123,7 @@ describe('AuthoritiesPanel in Hindi', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'इंडियन कानून लिंक' }), { target: { value: 'https://example.com/x' } });
     await userEvent.click(screen.getByRole('button', { name: 'लिंक जोड़ें' }));
     expect(p.onAddLink).toHaveBeenCalledWith('https://example.com/x');
-    expect(await screen.findByRole('status')).toHaveTextContent('प्राधिकार जोड़ दिया गया।');
+    expect(await screen.findByText('प्राधिकार जोड़ दिया गया।', { selector: '[role="status"]' })).toBeInTheDocument();
   });
 
   it('opens and removes an authority by id in Hindi', async () => {
