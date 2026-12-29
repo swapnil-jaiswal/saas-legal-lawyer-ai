@@ -64,6 +64,32 @@ describe('the draft-wide basis choice', () => {
     expect(screen.getByRole('combobox', { name: 'पूरे प्रारूप का आधार' })).toHaveValue('personal_knowledge');
     expect(screen.getByText('सत्यापन में लिखा जाएगा: मेरी निजी जानकारी के अनुसार सत्य हैं')).toBeInTheDocument();
   });
+
+  it('shows the full text of each paragraph the choice covers and asks to confirm with the deponent', () => {
+    const longText = 'Invented paragraph one rests on the draft-wide choice and its whole text is shown here without '
+      + 'any shortening at all.';
+    const mixed: SectionDraft = { ...facts, revisions: [{ ...facts.revisions[0]!, paragraphs: [
+      { id: 'f1', text: longText, factIds: ['fact-1'], basis: null },
+      { id: 'f2', text: 'Invented paragraph with its own basis.', factIds: [], basis: 'legal_advice' },
+      { id: 'f3', text: '   ', factIds: [], basis: null },
+    ] }] };
+    const remembered = rememberOneBasis(matter({ oneBasis: 'records', sections: { facts: mixed } }));
+    render(<SectionsScreen {...screenProps({ sections: remembered.sections,
+      labels: new Map([['f1', '1'], ['f2', '2']]) })} />);
+    const covered = within(screen.getByRole('list', { name: 'Paragraphs on the draft-wide basis' }));
+    expect(covered.getByText(longText)).toBeInTheDocument();
+    expect(covered.queryByText('Invented paragraph with its own basis.')).not.toBeInTheDocument();
+    expect(covered.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('Confirm this with the deponent')).toBeInTheDocument();
+  });
+
+  it('shows the covered paragraphs and the confirmation line in Hindi', () => {
+    const remembered = rememberOneBasis(matter({ oneBasis: 'personal_knowledge' }));
+    renderHindi(<SectionsScreen {...screenProps({ sections: remembered.sections })} />);
+    const covered = within(screen.getByRole('list', { name: 'पूरे प्रारूप के आधार वाले पैराग्राफ़' }));
+    expect(covered.getByText('Invented fact paragraph.')).toBeInTheDocument();
+    expect(screen.getByText('शपथकर्ता से इसकी पुष्टि करें')).toBeInTheDocument();
+  });
 });
 
 describe('a paragraph without its own basis reads the draft-wide choice everywhere', () => {

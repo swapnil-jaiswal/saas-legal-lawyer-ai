@@ -2,6 +2,8 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
+import { revisionInForce } from '@arzi/core/sections';
+import { sectionAsksBasis } from '@arzi/core/buildDocument';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
@@ -167,6 +169,20 @@ export const SectionsScreen = ({
   const t = useT();
   const draftBasisId = useId();
   const oneBasis = oneBasisOfSections(sections);
+  // Every paragraph the draft-wide choice covers: those in a section that asks for a basis and that state none of
+  // their own. Its full text is shown beside the choice so the advocate can confirm the basis with the deponent.
+  const covered = oneBasis === null ? [] : catalogue.flatMap((spec) => {
+    if (!sectionAsksBasis(spec.document, spec.id)) return [];
+    const current = revisionInForce(sections[spec.id]);
+    if (current === null) return [];
+    return current.paragraphs
+      .filter((paragraph) => paragraph.basis === null && paragraph.text.trim() !== '')
+      .map((paragraph) => ({
+        key: `${spec.id}-${paragraph.id}`,
+        label: labels.get(paragraph.id),
+        text: render(paragraph.text),
+      }));
+  });
   const basisOptions: readonly { value: Basis; labelKey: string }[] = [
     { value: 'personal_knowledge', labelKey: 'sections.basis.personal_knowledge' },
     { value: 'records', labelKey: 'sections.basis.records' },
@@ -312,9 +328,23 @@ export const SectionsScreen = ({
           ))}
         </select>
         {oneBasis === null ? null : (
-          <p style={{ margin: '4px 0 0', fontSize: 13 }}>
-            {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${oneBasis}`) })}
-          </p>
+          <>
+            <p style={{ margin: '4px 0 0', fontSize: 13 }}>
+              {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${oneBasis}`) })}
+            </p>
+            {covered.length === 0 ? null : (
+              <ul aria-label={t('sections.basis_draft_paragraphs')}
+                style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 13 }}>
+                {covered.map((entry) => (
+                  <li key={entry.key}>
+                    {entry.label === undefined ? null : <span style={{ marginRight: 4 }}>{entry.label}</span>}
+                    <span>{entry.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p style={{ margin: '4px 0 0', fontSize: 13 }}>{t('sections.basis_draft_confirm')}</p>
+          </>
         )}
       </div>
 
