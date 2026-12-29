@@ -222,8 +222,10 @@ describe('a Word file as Word writes it: text in every place it can sit', () => 
       : null))
     const r = await extractImportText(file('invented-order.docx', PK), { unzip })
     expect(r.text).toBe('The order was read')
-    // The note parts are opened only to say that notes were left out; their words never come in.
-    expect(unzip.mock.calls.map((call) => call[1])).toEqual(['word/document.xml', 'word/footnotes.xml', 'word/endnotes.xml'])
+    // The note parts are opened only to say that notes were left out; their words never come in. The styles part
+    // is opened to see whether the default paragraph style carries a list; the numbering part is not, as none is used.
+    expect(unzip.mock.calls.map((call) => call[1]))
+      .toEqual(['word/document.xml', 'word/styles.xml', 'word/footnotes.xml', 'word/endnotes.xml'])
   })
 })
 
