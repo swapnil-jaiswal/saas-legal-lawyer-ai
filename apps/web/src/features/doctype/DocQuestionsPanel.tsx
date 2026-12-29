@@ -1,7 +1,7 @@
 // The questions one document type asks on the "Questions about the case" step. A yes/no question is two radio
 // options; any other question is a text box. The questions that reuse a version 1 interview topic (interviewKey) are
 // asked by the interview itself and are not repeated here. Answers and their saving belong to the workspace.
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
 import { useT } from '../../i18n/language';
@@ -10,7 +10,8 @@ import { docQuestionName } from './docTypeName';
 export interface DocQuestionsPanelProps {
   definition: DocTypeDefinition;
   answers: Readonly<Record<string, string | boolean>>;
-  onChange(key: string, value: string | boolean): void;
+  // An undefined value takes the answer back to "not answered": the key is removed, as an untouched question has none.
+  onChange(key: string, value: string | boolean | undefined): void;
 }
 
 const panelStyle: CSSProperties = {
@@ -65,12 +66,30 @@ const radioLabelStyle: CSSProperties = {
 
 const radioStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
 
+// A quiet text button: its words carry the line, beside the answered yes/no question only.
+const clearButtonStyle: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 'var(--tap-min, 44px)',
+  margin: '2px 0 0',
+  padding: 0,
+  background: 'none',
+  border: 'none',
+  color: 'var(--accent)',
+  textDecoration: 'underline',
+  cursor: 'pointer',
+  fontSize: 14,
+  overflowWrap: 'anywhere',
+};
+
 const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 
 export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
   const t = useT();
   const prefix = useId();
+  // The first choice (Yes) of each question, so clearing an answer puts the focus there.
+  const firstChoices = useRef(new Map<string, HTMLInputElement>());
   const questions = definition.questions.filter((question) => question.interviewKey === null);
   if (questions.length === 0) return null;
 
@@ -101,6 +120,10 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                     name={name}
                     style={radioStyle}
                     checked={held === true}
+                    ref={(node) => {
+                      if (node === null) firstChoices.current.delete(question.key);
+                      else firstChoices.current.set(question.key, node);
+                    }}
                     onChange={() => onChange(question.key, true)}
                   />
                   {t('doctype.answer.yes')}
@@ -116,6 +139,20 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                   {t('doctype.answer.no')}
                 </label>
               </div>
+              {held === true || held === false ? (
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  style={clearButtonStyle}
+                  aria-label={`${t('doctype.answer.clear')}: ${label}`}
+                  onClick={() => {
+                    onChange(question.key, undefined);
+                    firstChoices.current.get(question.key)?.focus();
+                  }}
+                >
+                  {t('doctype.answer.clear')}
+                </button>
+              ) : null}
               {guidanceText(definition.id, question) === null ? null : (
                 <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
               )}

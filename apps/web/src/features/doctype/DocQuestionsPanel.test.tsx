@@ -25,7 +25,13 @@ const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) 
 const PanelHarness = ({ onChange }: { onChange(answers: Record<string, string | boolean>): void }) => {
   const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
   return <DocQuestionsPanel definition={firstAppeal} answers={answers}
-    onChange={(key, value) => { const next = { ...answers, [key]: value }; setAnswers(next); onChange(next); }} />;
+    onChange={(key, value) => {
+      const next = { ...answers };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      setAnswers(next);
+      onChange(next);
+    }} />;
 };
 const AppealPanelHarness = ({ initialMatter, onMatter }: {
   initialMatter: MatterBodyV1;
@@ -34,7 +40,10 @@ const AppealPanelHarness = ({ initialMatter, onMatter }: {
   const [matter, setMatter] = useState(initialMatter);
   return <DocQuestionsPanel definition={firstAppeal} answers={matter.docAnswers ?? {}}
     onChange={(key, value) => {
-      const next = { ...matter, docAnswers: { ...(matter.docAnswers ?? {}), [key]: value } };
+      const docAnswers = { ...(matter.docAnswers ?? {}) };
+      if (value === undefined) delete docAnswers[key];
+      else docAnswers[key] = value;
+      const next = { ...matter, docAnswers };
       setMatter(next);
       onMatter(next);
     }} />;

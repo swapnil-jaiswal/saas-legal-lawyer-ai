@@ -3308,10 +3308,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DocQuestionsPanel
               definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
-              onChange={(key, value) => editAnswer((current) => ({
-                ...current,
-                docAnswers: { ...(current.docAnswers ?? {}), [key]: value },
-              }))}
+              onChange={(key, value) => editAnswer((current) => {
+                const docAnswers = { ...(current.docAnswers ?? {}) };
+                // A cleared answer leaves no key, exactly as a question the advocate never answered.
+                if (value === undefined) delete docAnswers[key];
+                else docAnswers[key] = value;
+                return { ...current, docAnswers };
+              })}
             />
           )}
         </>
