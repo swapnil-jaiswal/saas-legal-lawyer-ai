@@ -189,3 +189,16 @@ describe('a sub-paragraph whose main number changed', () => {
     expect(found(['2. That the contents of para 3(a) are denied as the wall is old.'], [after])).toEqual([at('para 4', after)])
   })
 })
+
+describe('a number added inside the answered list', () => {
+  const line = (list: string): string => `3. That the contents of ${list} are denied as the wall is old.`
+  it.each([['para 15', 'paras 15 and 61'], ['para 15', 'paras 15 to 18'], ['paras 15 and 16', 'paras 15, 16 and 71']])('is reported: %s to %s', (from, to) => {
+    expect(found([line(from)], [line(to)])).toEqual([at(to, line(to))])
+  })
+  it('is reported after "in reply to" and in Hindi', () => {
+    const reply = '3. That in reply to paras 15 and 61, the wall is old.'
+    expect(found([swap(reply, 'paras 15 and 61', 'para 15')], [reply])).toEqual([at('paras 15 and 61', reply)])
+    const hindi = '3. यह कि याचिका के पैरा १५ और ६१ के कथन असत्य हैं।'
+    expect(found([swap(hindi, '१५ और ६१', '१५')], [hindi], 'प्रति शपथपत्र')).toEqual([at('पैरा १५ और ६१', hindi)])
+  })
+})
