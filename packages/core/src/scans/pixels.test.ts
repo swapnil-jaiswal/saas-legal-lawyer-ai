@@ -118,6 +118,47 @@ describe('black and white', () => {
     const black = toBlackWhite(p).data.filter((v) => v === 0).length
     expect(black / 40000).toBeLessThan(0.001)
   })
+  it.each([0, 90, 180, 270] as const)('keeps a dark seal in or cut by any corner or edge at %i degrees, at three sizes', (deg) => {
+    const W = 420
+    const H = 600
+    const places: ((x: number, y: number, r: number) => boolean)[] = [
+      (x, y, r) => Math.hypot(x, y) <= r,
+      (x, y, r) => Math.hypot(x - (W - 1), y) <= r,
+      (x, y, r) => Math.hypot(x, y - (H - 1)) <= r,
+      (x, y, r) => Math.hypot(x - (W - 1), y - (H - 1)) <= r,
+      (x, y, r) => Math.hypot(x - (W >> 1), y) <= r,
+      (x, y, r) => Math.hypot(x - (W - 1), y - (H >> 1)) <= r,
+      (x, y, r) => Math.hypot(x - (W >> 1), y - (H - 1)) <= r,
+      (x, y, r) => Math.hypot(x, y - (H >> 1)) <= r,
+    ]
+    for (const r of [40, 70, 100]) {
+      for (const inside of places) {
+        const p = made(W, H, (x, y) => (inside(x, y, r) ? 90 : 235))
+        const turned = turnPlane(p, deg)
+        const out = toBlackWhite(turned)
+        // The share of the seal's own dark pixels that stays black is every one of them.
+        let all = 0
+        let black = 0
+        for (let i = 0; i < turned.data.length; i += 1) {
+          if (turned.data[i]! >= 150) continue
+          all += 1
+          if (out.data[i] === 0) black += 1
+        }
+        expect(black / all, `radius ${r}`).toBe(1)
+      }
+    }
+  })
+  it('cleans a scanner’s thin black border to solid black and keeps the paper and print clean', () => {
+    const W = 600
+    const H = 900
+    const border = 12
+    const edge = (x: number, y: number): boolean => x < border || y < border || x >= W - border || y >= H - border
+    const word = (x: number, y: number): boolean => !edge(x, y) && y % 40 < 12 && x % 24 < 4
+    const out = toBlackWhite(made(W, H, (x, y) => (edge(x, y) ? 25 : word(x, y) ? 40 : 235)))
+    expect(blackInside(out, edge)).toBeGreaterThan(0.99)
+    expect(blackInside(out, word)).toBeGreaterThan(0.95)
+    expect(blackInside(out, (x, y) => !edge(x, y) && !word(x, y))).toBeLessThan(0.01)
+  })
   it('keeps a solid black block, such as a seal or a thumb mark, black inside', () => {
     const p: GreyPlane = { width: 300, height: 300, data: new Uint8Array(90000).fill(230) }
     for (let y = 100; y < 200; y += 1) for (let x = 100; x < 200; x += 1) p.data[y * 300 + x] = 20

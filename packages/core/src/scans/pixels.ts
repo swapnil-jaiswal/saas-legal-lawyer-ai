@@ -150,14 +150,14 @@ const shrink = (data: Uint8Array, w: number, h: number, n: number, side: Side): 
   }
 }
 /** The picture with every dark thing that an n by n square doesn't fit into filled with what is around it. */
-const closing = (source: Uint8Array, w: number, h: number, n: number, open = false): Uint8Array => {
+const closing = (source: Uint8Array, w: number, h: number, n: number): Uint8Array => {
   const data = source.slice()
   const nx = Math.min(n, w)
   const ny = Math.min(n, h)
   spread(data, w, h, nx, 'x')
   spread(data, w, h, ny, 'y')
   // A square that would stick out of the picture is not asked, or a mark at the edge would count as filled by it.
-  if (!open) for (let y = 0; y < h; y += 1) data.fill(255, y * w + (y > h - ny ? 0 : w - nx + 1), (y + 1) * w)
+  for (let y = 0; y < h; y += 1) data.fill(255, y * w + (y > h - ny ? 0 : w - nx + 1), (y + 1) * w)
   shrink(data, w, h, nx, 'x')
   shrink(data, w, h, ny, 'y')
   return data
@@ -222,7 +222,7 @@ export const readGround = (plane: GreyPlane): Ground => {
       means[by * cols + bx] = Math.round(sum / n)
     }
   }
-  const paper = closing(means, cols, rows, Math.max(3, Math.round((0.4 * longer) / scale / block)), true)
+  const paper = closing(means, cols, rows, Math.max(3, Math.round((0.4 * longer) / scale / block)))
   return { scale, width, height, small, under, stroke, block, cols, rows, means, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
 }
 
