@@ -22,7 +22,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { isIsoDate } from './drafts';
 import { dateInWords } from './dateWords';
-import { BLANK_DETAIL } from './parts';
+import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
@@ -267,11 +267,13 @@ const SHARED_OPENING: Partial<Record<SectionId, StandardPartId>> = {
 };
 
 // What the file of a document type has a line for, so the download gate names no blank the file does not have. The
-// deponent's name is printed by the opening line of an affidavit only; the court, the case number and the parties by a
-// cause title, a stay title or a memo of parties, none of which a notice holds.
-export const printsDeponentName = (definition: DocTypeDefinition): boolean => resolveSlots(definition).some(
-  (slot) => slot.kind === 'model'
-    && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
+// deponent's name is printed by the opening line of an affidavit and above the DEPONENT line of a sworn verification;
+// the court, the case number and the parties by a cause title, a stay title or a memo of parties, none of which a
+// notice holds.
+export const printsDeponentName = (definition: DocTypeDefinition): boolean =>
+  printsDeponentSignature(definition) || resolveSlots(definition).some(
+    (slot) => slot.kind === 'model'
+      && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
 
 // The template line that closes a drafted model section when it prints: the line SECTION_LINES names, shared by the
 // builder and printsDeponentSignature so the gate and the file read one rule.
@@ -553,6 +555,27 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return out.blocks.map(blockReferenced);
   };
 
+  // A paper whose verification is the only place the deponent is named (no affidavit opening line names them, as in a
+  // replication): there the verification prints the deponent's name above DEPONENT and a blank line sets the
+  // advocate's block apart.
+  const verificationNamesDeponent = !resolveSlots(definition).some((slot) => slot.kind === 'model'
+    && (SECTION_LINES[slot.section]?.lead ?? SHARED_OPENING[slot.section]) === 'affidavit_opening');
+
+  // The deponent's name printed above the template's DEPONENT line: the same name the parts print (typed detail,
+  // then the deponent-role party, then a replication's plaintiff), aligned with the signature line it stands over.
+  const namedSignature = (): DocBlock[] => {
+    const blocks = partBlocks('deponent_signature');
+    const first = blocks[0];
+    const name = printedDeponentFor(m, i.values, i.document);
+    if (first === undefined || first.kind !== 'paragraph' || name === BLANK_DETAIL || !hasVisibleText(name)) return blocks;
+    const nameLine: DocParagraph = {
+      kind: 'paragraph', id: i.newId(), label: null,
+      runs: [runFor(name, null, null)],
+      align: first.align, keepWithNext: true, bookmark: null,
+    };
+    return [nameLine, ...blocks];
+  };
+
   // What the advocate wrote in answer to a question, trimmed, or the empty string when the question was left alone or
   // marked not applicable. Nothing is stated here that the matter does not hold.
   const table = (columns: readonly TableColumnSpec[], rows: readonly { cells: readonly DocCell[]; header: boolean }[]): DocTable => ({
@@ -727,9 +750,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
+    // The verification's closing signature names the deponent above the template's DEPONENT line.
     const close = partClosingLine(definition, sectionId);
     if (draftedCount > 0 && close !== undefined) {
-      blocks.push(...partBlocks(close));
+      blocks.push(...(verificationNamesDeponent && part === 'verification_block'
+        && close === 'deponent_signature' ? namedSignature() : partBlocks(close)));
       keepSignatureTogether(blocks, lastDrafted);
     }
     return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
@@ -1027,7 +1052,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       }
     }
     const section = slotSection(slot);
-    if (section !== null) body.push(section);
+    if (section !== null) {
+      const apart = verificationNamesDeponent && slot.kind === 'part' && slot.part === 'advocate_block'
+        && body[body.length - 1]?.part === 'verification_block';
+      // A blank line stands between the verification's signature and the advocate's block, so the advocate's name
+      // and enrolment never read as the deponent's signature.
+      body.push(apart ? { ...section, blocks: [{ kind: 'paragraph', id: i.newId(), label: null,
+        runs: [runFor('\u200B', null, null)],
+        align: t.body.alignment, keepWithNext: false, bookmark: null }, ...section.blocks] } : section);
+    }
     if (slot.kind === 'part' && slot.part === 'memo_of_parties') {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);

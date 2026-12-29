@@ -6,10 +6,10 @@
 // placeholder_missing and printed as the same blank, never as matter text.
 import type { BuildPartFn } from './signatures45';
 import type { BlockAlign, BlockSpec, CourtTemplateV1, EmphasisUse } from './courtFormat';
-import type { CaseDetails } from './matter';
+import type { CaseDetails, DocumentId } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
-import type { PartContext } from './export';
+import type { PartContext, PartValues } from './export';
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
@@ -112,6 +112,23 @@ export const memoParticularsMissing = (m: MatterBodyV1): boolean => {
 // Proforma respondents are printed with the respondents where one list is asked for.
 const onTheOtherSide = (r: Register): Party[] => [...r.respondents, ...r.proforma];
 
+// The name the deponent signs under: the typed detail, else the value handed in, else the first party with the role
+// 'deponent' in register order, else in a replication (verified by its plaintiff) the first plaintiff, else the blank.
+export const printedDeponentFor = (m: MatterBodyV1, v: PartValues, document?: DocumentId): string => {
+  const d: CaseDetails = m.caseDetails ?? {};
+  if (typeof d.deponent === 'string' && hasVisibleText(d.deponent)) return d.deponent;
+  const kept = v.deponent;
+  if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
+  const registered = deponentOnRegisterFor(m, ALL_DEFINITIONS.find((one) => one.id === document) ?? null);
+  if (registered !== null && hasVisibleText(registered.name)) return registered.name;
+  if (document === 'replication') {
+    const plaintiff = realParties(m.parties).filter((p) => p.role === 'petitioner' && p.roleChosen !== false)
+      .sort(byRegisterOrder)[0];
+    if (plaintiff !== undefined && hasVisibleText(plaintiff.name)) return plaintiff.name;
+  }
+  return BLANK_DETAIL;
+};
+
 // The value of every placeholder a template line may hold, taken from the case details the advocate typed. A field
 // they left blank, and a detail the part values do not carry either, prints as the blank. The deponent's particulars
 // are the register entry of the name the file prints, read through deponentEntry so the parts and the gate agree; a
@@ -125,10 +142,7 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
-  const registered = deponentOnRegisterFor(c.matter, ALL_DEFINITIONS.find((one) => one.id === c.document) ?? null);
-  const deponent = hasVisibleText(d.deponent) ? (d.deponent as string)
-    : hasVisibleText(v.deponent) ? (v.deponent as string)
-      : registered !== null && hasVisibleText(registered.name) ? registered.name : BLANK_DETAIL;
+  const deponent = printedDeponentFor(c.matter, v, c.document);
   const entry = deponentEntry(c.matter, deponent);
   const held = (value: string | undefined): string =>
     hasVisibleText(value) ? (value as string) : BLANK_DETAIL;

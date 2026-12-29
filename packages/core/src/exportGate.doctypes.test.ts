@@ -85,21 +85,20 @@ describe('the blanks the gate names are blanks the file has', () => {
 
   // The filing side is named as the paper's own cause title names it.
   it.each([['first_appeal', 'appellant', 'respondent'], ['second_appeal', 'appellant', 'respondent'],
-    ['fafo', 'appellant', 'respondent'], ['special_appeal', 'appellant', 'respondent']])('names no deponent for %s, whose file never prints the typed name', (id, filing, other) => {
+    ['fafo', 'appellant', 'respondent'], ['special_appeal', 'appellant', 'respondent']])('names no deponent for %s, whose file prints no deponent name', (id, filing, other) => {
     expect(missing(id)).not.toContain('deponent')
     expect(missing(id)).toEqual(expect.arrayContaining(['court', 'case number', filing, other]))
   })
 
   it('names the replication’s plaintiff and defendant blanks, not petitioner and respondent', () => {
     const blanks = missing('replication')
-    expect(blanks).not.toContain('deponent')
     expect(blanks).toEqual(expect.arrayContaining(['court', 'case number', 'plaintiff', 'defendant']))
     expect(blanks).not.toContain('petitioner')
     expect(blanks).not.toContain('respondent')
   })
 
   it.each(['petition', 'stay', 'misc_application', 'rejoinder', 'evidence_affidavit', 'criminal_application',
-    'injunction_application', 'writ_rejoinder_affidavit', 'counter_affidavit'])('still names the deponent for %s, which swears an affidavit', (id) => {
+    'injunction_application', 'writ_rejoinder_affidavit', 'counter_affidavit', 'replication'])('still names the deponent for %s, which prints the deponent name', (id) => {
     expect(missing(id)).toContain('deponent')
   })
 })

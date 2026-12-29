@@ -12,9 +12,10 @@ describe('neededCaseDetailsFor', () => {
     expect(ALL_DEFINITIONS).toHaveLength(23)
   })
 
-  // Notices carry no cause title and no oath; appeals and the replication print no typed name of a deponent.
+  // Notices carry no cause title and no oath; appeals print no name of a deponent. A replication prints the deponent's
+  // name above DEPONENT (its plaintiff, or the typed detail).
   const NOTICES = ['notice_tpa_106', 'notice_ni_138']
-  const NO_DEPONENT = [...NOTICES, 'replication', 'first_appeal', 'second_appeal', 'fafo', 'special_appeal']
+  const NO_DEPONENT = [...NOTICES, 'first_appeal', 'second_appeal', 'fafo', 'special_appeal']
 
   it('names the details a file has no place for', () => {
     for (const { id } of ALL_DEFINITIONS) {
