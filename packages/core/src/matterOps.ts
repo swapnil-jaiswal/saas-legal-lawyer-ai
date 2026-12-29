@@ -219,11 +219,16 @@ const parseParties = (value: unknown, errors: string[], inCase = false): Party[]
     }
     const hidden = readHidden(raw.hidden, `${at}.hidden`, errors)
     const roleChosen = readRoleChosen(raw.roleChosen, `${at}.roleChosen`, errors)
+    const signingAs = raw.signingAs === undefined ? undefined
+      : readEnum(raw.signingAs, `${at}.signingAs`, ['guardian', 'next_friend', 'attorney'] as const, errors, 'guardian')
+    const signingFor = readParticular(raw.signingFor, `${at}.signingFor`, errors)
     parties.push({
       id, role, order, name,
       aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
+      ...(signingAs === undefined ? {} : { signingAs }),
+      ...(signingFor === undefined ? {} : { signingFor }),
       ...(hidden === true ? { hidden: true as const } : {}),
       // The case register's mark on a hidden word (hiddenWords.ts), kept only while the paper belongs to a case.
       ...(inCase && hidden === true && raw.guard === true ? { guard: true as const } : {}),
