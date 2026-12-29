@@ -7,7 +7,7 @@ import { ALL_DEFINITIONS } from '../doctypes'
 import { buildCaseDocument } from '../buildDocument'
 import { buildIndexPlan } from '../indexPlan'
 import { resolveExportRefs } from '../exportRefs'
-import { buildPart } from '../parts'
+import { buildPart, BLANK_DETAIL } from '../parts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import { emptyMatter } from '../matterOps'
 import { exportGate } from '../exportGate'
@@ -59,19 +59,29 @@ const texts = (doc: ReturnType<typeof build>): string[] => doc.sections.flatMap(
   .map((block) => block.runs.map((run) => run.text).join(''))
 
 describe('a notice pre-fills the section it is issued under', () => {
-  it.each(Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[])('%s carries the editable default', (id) => {
+  it.each(Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[])('%s carries a screen default for a new draft', (id) => {
     const q = def(id).questions.find((one) => one.key === 'filed_under')
-    expect(q?.defaultAnswer).toBe(DEFAULTS[id])
+    expect(q?.screenDefault).toBe(DEFAULTS[id])
+    expect(q?.defaultAnswer).toBeUndefined()
     expect(q?.interviewKey).toBeNull()
   })
 
-  it.each(Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[])('%s prints the default and passes the gate untouched', (id) => {
-    const m = filled(def(id))
+  it.each(Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[])('%s prints a saved prefilled answer and passes the gate', (id) => {
+    const m = filled(def(id), { docAnswers: { filed_under: DEFAULTS[id] } })
     expect(filedUnderAnswer(m, def(id))).toBe(DEFAULTS[id])
     expect(texts(build(m, id))).toContain(`UNDER ${DEFAULTS[id]}`)
     const gate = gateOf(m, id)
     expect(gate.items.find((one) => one.id === 'filed_under_missing')?.status).toBe('pass')
     expect(gate.blockedBy).not.toContain('filed_under_missing')
+  })
+
+  it.each(Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[])('%s leaves an old draft without a saved answer blank and blocked', (id) => {
+    const m = filled(def(id))
+    expect(filedUnderAnswer(m, def(id))).toBe('')
+    expect(texts(build(m, id))).toContain(`UNDER ${BLANK_DETAIL}`)
+    const gate = gateOf(m, id)
+    expect(gate.items.find((one) => one.id === 'filed_under_missing')?.status).toBe('block')
+    expect(gate.canExport).toBe(false)
   })
 
   it('keeps a typed value, a cleared box and an old draft stored value over the default', () => {

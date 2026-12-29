@@ -67,6 +67,9 @@ export interface DocQuestion {
   kind?: DocQuestionKind
   /** Text pre-filled in the question box when no answer is saved, and printed when the question is unanswered. */
   defaultAnswer?: string
+  /** Text offered in the question box when no answer is saved; never printed or sent until saved. A new draft of the
+   * type stores it in docAnswers when the draft is created. */
+  screenDefault?: string
   /** Key of another question whose answer fills this box when this question has no answer of its own. */
   defaultFromAnswer?: string
   /** A reminder shown beside the question for the advocate. Never printed in the document. */
