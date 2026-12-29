@@ -16,6 +16,11 @@ export interface FilingItem {
 export const FILING_HEADING_KEY = 'filing.heading' as const
 export const FILING_NOTICE_KEY = 'filing.not_checked' as const
 
+/** A notice is sent, not filed, so its list is headed "Before sending"; every other list is headed "Before filing". */
+export const filingHeadingKey = (docTypeId: string): string =>
+  ALL_DEFINITIONS.find((definition) => definition.id === docTypeId)?.family === 'notice'
+    ? 'filing.heading_notice' : FILING_HEADING_KEY
+
 // The points every document type needs. Order is the order the panel shows them in.
 const BASE_IDS = [
   'signed_by_advocate',

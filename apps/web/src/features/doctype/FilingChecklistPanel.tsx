@@ -4,7 +4,7 @@
 // the next list to onChange. The words come from the catalogue through useT, so it reads in the chosen language.
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
-import { FILING_HEADING_KEY, FILING_NOTICE_KEY, filingChecklistFor } from '@arzi/core/filingChecklist';
+import { FILING_NOTICE_KEY, filingChecklistFor, filingHeadingKey } from '@arzi/core/filingChecklist';
 import type { OwnDefectCheck } from '@arzi/core/defectSettings';
 import { enabledOwnChecks, ownDefectTickId } from '@arzi/core/defectSettings';
 import { useDefectSettings } from '../../lib/defectSettingsStore';
@@ -76,7 +76,7 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
   return (
     <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={headingId}>
       <h2 className="section-title" style={headingStyle} id={headingId}>
-        {t(FILING_HEADING_KEY)}
+        {t(filingHeadingKey(docTypeId))}
       </h2>
       {documentName === undefined ? null : (
         <p style={{ ...noticeStyle, fontSize: 16, fontWeight: 600 }}>{t('filing.for_document', { document: documentName })}</p>
