@@ -1274,10 +1274,15 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       date: hit.date,
       fetchedAt: at,
     };
-    const entry: AuthorityEntry = { authority, source: 'search', addedAt: at, identity: 'pending', passages: [] };
+    const entry: AuthorityEntry = { authority, source: 'search', addedAt: at,
+      // The search answer is Indian Kanoon's own record of the judgment, so the badge is decided from it here and
+      // the row never waits at "Checking" for a lookup nothing starts.
+      identity: core.identityFromMeta(authority, { kind: 'found', meta: { docId: wanted, title: hit.title,
+        court: hit.court, date: hit.date, citations: hit.citation === null ? [] : [hit.citation] } }, at).identity,
+      passages: [] };
     editWith((current) => (alreadyListed(current.authorities, authority.ikDocId) ? current
       : { ...current, authorities: [...current.authorities, entry] }));
-  }, [now, newId, editWith, matter]);
+  }, [now, newId, editWith, matter, core]);
 
   const addLink = useCallback(async (url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode; alreadyListed?: boolean }> => {
     const parsed = parseIndianKanoonUrl(url);
