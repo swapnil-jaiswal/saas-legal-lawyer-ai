@@ -1,6 +1,8 @@
 # L2 ready pieces
 
 ## USE THIS INSTEAD OF l2/ready-req-dates AND l2/ready-batch-more
+**21:00Z: a first-visit walk of the cheque notice on l2/ready-dates-and-batch found a HIGH: the printed notice can hold two unfilled blanks while the check screen says "Ready to download"; also a raw "Date: 2026-11-10" at the foot beside the head "Dated:" line (against the one-date rule), and the signature date asked again. A repair (rp-fv2-n138) is running; it will be added ON TOP of this branch (fast-forward) and this line updated. The demand paragraph wording and the delay topic are left to L1.**
+
 | l2/ready-dates-and-batch | 62961d31 | l2/ready-n-notice-parties (8ff489db content, with the Hindi opening) + req-dates + batch-more, joined. Notices print ONE date line, "Dated: ..." at the head (noticeParties); the required-date line of req-dates prints only for papers that are not notices | 299 test files, 4401 passed, 2 todo; typecheck OK; eslint OK; privacy 0 findings (56 commits) | buildDocument.ts, exportGate.ts, ExportChecks.tsx (required_date entries only), noticeParties.ts, parts.ts | must |
 
 ## Notes for L1 (newest first, 29 Dec 20:25Z)
