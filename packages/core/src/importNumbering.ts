@@ -244,6 +244,9 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
   const { styles, numbering, fallback } = readStyles(stylesXml);
   // Counters belong to the abstract list: two w:num of one list count on, unless one of them says where to start.
   const counters = new Map<string, (number | undefined)[]>();
+  // The start value the last parent paragraph gave each level it restarted: its own w:num override, else the
+  // level's start.
+  const restarts = new Map<string, (number | undefined)[]>();
   const started = new Set<string>();
 
   const fromStyle = (id: string | null): { numId: string | null; level: string | null } => {
@@ -312,18 +315,34 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
 
     let count = counters.get(key);
     if (count === undefined) { count = []; counters.set(key, count); }
+    let restartAt = restarts.get(key);
+    if (restartAt === undefined) { restartAt = []; restarts.set(key, restartAt); }
     const override = num.starts[index];
     const once = `${numId}:${index}`;
-    // An override holds when the level first starts and again each time it restarts under a new parent. A w:num
-    // that names its own start may also take it when another w:num of the same list has already counted.
-    if (override !== undefined && (count[index] === undefined || !started.has(once))) {
+    // A level restarted by a parent paragraph of another w:num of the same list counts from that parent
+    // paragraph's start value; otherwise an override holds when the level first starts and again each time it
+    // restarts under a new parent. A w:num that names its own start may also take it when another w:num of the
+    // same list has already counted.
+    const restarted = restartAt[index];
+    restartAt[index] = undefined;
+    if (restarted !== undefined) {
+      count[index] = restarted;
+      started.add(once);
+    } else if (override !== undefined && (count[index] === undefined || !started.has(once))) {
       started.add(once);
       count[index] = override;
     } else count[index] = count[index] === undefined ? level.start : (count[index] as number) + 1;
-    for (let i = 0; i < index; i += 1) count[i] ??= levels(i)?.start ?? 0;
+    for (let i = 0; i < index; i += 1) {
+      const fromParent = restartAt[i];
+      restartAt[i] = undefined;
+      count[i] ??= fromParent ?? levels(i)?.start ?? 0;
+    }
     for (let i = index + 1; i < LEVELS; i += 1) {
       const restart = levels(i)?.restart ?? null;
-      if (restart === null || (restart > 0 && index < restart)) count[i] = undefined;
+      if (restart === null || (restart > 0 && index < restart)) {
+        count[i] = undefined;
+        restartAt[i] = num.starts[i] ?? levels(i)?.start ?? 0;
+      }
     }
 
     if (level.hidden || level.format === 'bullet') return null;
