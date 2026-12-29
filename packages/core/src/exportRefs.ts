@@ -68,16 +68,15 @@ export const scrubExportText = (text: string): ScrubResult => {
 
 const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAPE : TOKEN_SHAPE);
 
-// A paragraph of the verification prints without a number. An old draft that links to one, alone or in a list
-// joined by commas, "and", "or", "to", "read with", "&" or Hindi "से/या/और/तथा/एवं", prints ONE phrase "the
-// verification" (Hindi "सत्यापन") for the whole list when every mark in it is a verification paragraph. A following
-// "of the verification" or a leading "सत्यापन (के) अनुच्छेद" is part of the phrase, even with no space. A mixed list
-// prints the other paragraphs with their numbers and the verification once ("paragraph 1 and the verification").
-// A sentence this rule cannot put right is left as typed and its marks are reported in `unusual`, so the reference
-// check stops the download with its usual message.
+// A paragraph of the verification prints without a number. Only a sentence holding one of a closed list of whole
+// phrases is rewritten, to ONE word "the verification" (Hindi "सत्यापन"): English "paragraph X of the/this
+// verification" and "paragraphs X, Y and Z / X to Y / X and Y of the/this verification" where every X, Y, Z is a
+// verification paragraph; Hindi "सत्यापन (के) अनुच्छेद X" and "सत्यापन (के) अनुच्छेद X और Y / X से Y". A sentence
+// holding any other link to a verification paragraph stays as typed and its marks are reported in `unusual`, so the
+// reference check stops the download with its usual message. A rewrite whose result repeats "the verification" or
+// "सत्यापन", or is followed directly by an "of ..." phrase, is taken back and blocked too.
 export interface VerificationRefRewrite { readonly text: string; readonly unusual: readonly string[] }
-// The language of each sentence, so a Hindi name in an English sentence never makes the mark Hindi.
-interface SentenceSpan { readonly from: number; readonly to: number; readonly hindi: boolean }
+interface SentenceSpan { readonly from: number; readonly to: number }
 const sentenceSpans = (text: string): SentenceSpan[] => {
   const spans: SentenceSpan[] = [];
   let cursor = 0;
@@ -85,8 +84,7 @@ const sentenceSpans = (text: string): SentenceSpan[] => {
     const at = text.indexOf(sentence, cursor);
     if (at < 0) continue;
     const to = at + sentence.length;
-    const hindi = (sentence.match(/[\u0900-\u097F]/gu) ?? []).length > (sentence.match(/[A-Za-z]/gu) ?? []).length;
-    spans.push({ from: at, to, hindi });
+    spans.push({ from: at, to });
     cursor = to;
   }
   return spans;
@@ -101,52 +99,39 @@ const atSentenceStart = (full: string, offset: number): boolean => {
   // A full stop after an abbreviation ("para. {{para:v1}}") is not the end of a sentence.
   return !ABBREVIATION_END.test(before) && raw !== before;
 };
-const PARA_WORD_SRC = 'paragraphs?|paras?\.?|अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ';
 const MARK_SRC = '\\{\\{para:[A-Za-z0-9_-]+\\}\\}';
 const TAIL_SRC = '\\s*of\\s+(?:this|the(?:\\s+(?:said|above|same))?)\\s+verification(?![\\p{L}\\p{M}])';
-const JOIN_SRC = '(?:\\s*,\\s*(?:(?:and|or|to|read\\s+with|या|और|तथा|एवं|से)\\s+)?|\\s+(?:and|or|to|read\\s+with|या|और|तथा|एवं|से)\\s+|\\s*&\\s*)';
-const ITEM_SRC = `(?:(?:a|an|the)\\s+)?(?:said\\s+)?(?:(?:(?:sub|counter)[-\\s]?)?(?:${PARA_WORD_SRC})\\s*)?${MARK_SRC}(?:${TAIL_SRC})?`;
-const LIST_SRC = `${ITEM_SRC}(?:${JOIN_SRC}${ITEM_SRC})*`;
-const TAIL_TEST = new RegExp(TAIL_SRC, 'iu');
-const LEADING_HINDI = new RegExp(`(?<![\\p{L}\\p{M}])(?:(?:इस|उक्त|कथित)\\s+)?सत्यापन\\s*(?:(?:के|का|की)\\s*)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\\s*${LIST_SRC}`, 'gu');
-const LISTED = new RegExp(`(?<![\\p{L}\\p{M}-])${LIST_SRC}`, 'giu');
-const PARA_LEAD = /^(?:(?:a|an|the|said)\s+|(?:(?:sub|counter)[-\s]?))*(?:paragraphs?|paras?\.?|अनुच्छेद|पैरा|पैराग्राफ)(?![\p{L}\p{M}])/iu;
-const HINDI_WORD = /सत्यापन|अनुच्छेद|पैरा|पैराग्राफ/;
+const PARA_WORD_SRC = '(?:(?:(?:sub|counter)[-\\s]?)?(?:paragraphs?|paras?\\.?))';
+const EN_ITEM_SRC = `(?:${PARA_WORD_SRC}\\s*)?${MARK_SRC}`;
+const EN_LIST_SRC = `${PARA_WORD_SRC}\\s*${MARK_SRC}`
+  + `(?:\\s+and\\s+${EN_ITEM_SRC}|\\s+to\\s+${EN_ITEM_SRC}|(?:\\s*,\\s*${EN_ITEM_SRC})+\\s+and\\s+${EN_ITEM_SRC})?`;
+const EN_FORM = new RegExp(`(?<![\\p{L}\\p{M}-])(?:(?:a|an|the)\\s+)?(?:said\\s+)?${EN_LIST_SRC}${TAIL_SRC}`, 'giu');
+const HI_FORM = new RegExp(`(?<![\\p{L}\\p{M}])सत्यापन\\s*(?:के\\s*)?अनुच्छेद\\s*${MARK_SRC}(?:\\s*(?:और|से)\\s*${MARK_SRC})?`, 'gu');
 const idsIn = (text: string): string[] =>
   [...text.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1] ?? '');
-const listedReplacement = (whole: string, offset: number, full: string, hindi: boolean,
-  isVerification: (id: string) => boolean): string | null => {
-  const ids = idsIn(whole);
-  const verification = ids.filter(isVerification);
-  if (verification.length === 0) return null;
-  const leadingHindi = /^(?:(?:इस|उक्त|कथित)\s+)?सत्यापन/.test(whole);
-  const anchored = leadingHindi || PARA_LEAD.test(whole) || TAIL_TEST.test(whole) || ids.length > 1;
-  if (!anchored) return null;
-  const hindiOut = hindi || leadingHindi || HINDI_WORD.test(whole.replace(/\{\{para:[^{}]*\}\}/g, ''));
-  if (verification.length === ids.length) {
-    if (hindiOut) return 'सत्यापन';
-    return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
-  }
-  const others = ids.filter((id) => !isVerification(id)).map((id) => `{{para:${id}}}`);
-  const opener = hindiOut ? 'अनुच्छेद' : (atSentenceStart(full, offset) ? 'Paragraph' : 'paragraph');
-  const join = hindiOut ? 'और' : 'and';
-  const target = hindiOut ? 'सत्यापन' : 'the verification';
-  const determiner = /^(?:a|an|the)\s+/i.exec(whole)?.[0] ?? '';
-  const listed = others.length > 1 ? `${others.slice(0, -1).join(', ')}, ${join} ${others[others.length - 1]}` : (others[0] ?? '');
-  return `${determiner}${opener} ${listed} ${join} ${target}`;
-};
-const rewriteSentence = (sentence: string, hindi: boolean, isVerification: (id: string) => boolean):
+const rewriteSentence = (sentence: string, isVerification: (id: string) => boolean):
   { readonly text: string; readonly unusual: readonly string[] } => {
-  const apply = (text: string, pattern: RegExp, thai: boolean): string =>
-    text.replace(pattern, (whole: string, offset: number, full: string) => {
-      const next = listedReplacement(whole, offset, full, thai, isVerification);
-      return next === null ? whole : next;
+  let out = sentence;
+  let rejected = false;
+  const apply = (pattern: RegExp, targetOf: (full: string, offset: number) => string): void => {
+    out = out.replace(pattern, (whole: string, offset: number, full: string) => {
+      const ids = idsIn(whole);
+      if (ids.length === 0 || !ids.every(isVerification)) return whole;
+      if (/^\s*of\s+/iu.test(full.slice(offset + whole.length))) {
+        rejected = true;
+        return whole;
+      }
+      return targetOf(full, offset);
     });
-  let out = apply(sentence, LEADING_HINDI, true);
-  out = apply(out, LISTED, hindi);
-  out = apply(out, LISTED, hindi);
+  };
+  apply(EN_FORM, (full, offset) => (atSentenceStart(full, offset) ? 'The verification' : 'the verification'));
+  apply(HI_FORM, () => 'सत्यापन');
+  const doubled = (out.match(/the\s+verification/giu) ?? []).length > 1
+    || (out.match(/सत्यापन/gu) ?? []).length > 1;
   const leftover = idsIn(out).filter(isVerification);
-  if (leftover.length > 0) return { text: sentence, unusual: leftover };
+  if (rejected || doubled || leftover.length > 0) {
+    return { text: sentence, unusual: idsIn(sentence).filter(isVerification) };
+  }
   return { text: out, unusual: [] };
 };
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
@@ -157,7 +142,7 @@ export const rewriteVerificationRefs = (text: string, isVerification: (id: strin
   let cursor = 0;
   for (const span of spans) {
     out += text.slice(cursor, span.from);
-    const done = rewriteSentence(text.slice(span.from, span.to), span.hindi, isVerification);
+    const done = rewriteSentence(text.slice(span.from, span.to), isVerification);
     for (const id of done.unusual) if (!unusual.includes(id)) unusual.push(id);
     out += done.text;
     cursor = span.to;

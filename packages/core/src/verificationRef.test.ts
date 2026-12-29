@@ -111,28 +111,48 @@ describe('a reference to the verification paragraph of an old draft', () => {
     }
   })
 
-  it('a sentence the rule puts right prints the verification with no note and no block', () => {
-    const cases: readonly (readonly [string, string])[] = [
-      ['As sworn in paragraph {{para:v1}} above.', 'As sworn in the verification above.'],
-      ['The paragraph {{para:v1}} says so.', 'The verification says so.'],
-      ['See para.{{para:v1}} above.', 'See the verification above.'],
-      ['As sworn in paragraph {{para:v1}} above, the deponent राम said.',
-        'As sworn in the verification above, the deponent राम said.'],
-      ['See {{para:v1}} of the verification.', 'See the verification.'],
-      ['The facts are as stated in para. {{para:v1}} above.',
-        'The facts are as stated in the verification above.'],
+  it('every sentence outside the closed list stays as typed, prints the blank and blocks', () => {
+    const withV = (reply: string): MatterBodyV1 => matter(reply, {
+      sections: {
+        preliminary_submissions: sec('preliminary_submissions', [['ps1', 'Invented preliminary one.']]),
+        para_wise_reply: sec('para_wise_reply', [['pr1', reply]]),
+        verification: sec('verification', [['v1', 'I verify.'], ['v2', 'I also verify.']]),
+      },
+    })
+    const replies: readonly string[] = [
+      'As sworn in paragraph {{para:v1}} above.',
+      'The paragraph {{para:v1}} says so.',
+      'See para.{{para:v1}} above.',
+      'As sworn in paragraph {{para:v1}} above, the deponent राम said.',
+      'See {{para:v1}} of the verification.',
+      'The facts are as stated in para. {{para:v1}} above.',
+      'As sworn in paragraph {{para:v1}} and in paragraph {{para:v2}} of the verification.',
+      'As sworn in paragraph {{para:v1}} as well as paragraph {{para:v2}} of the verification.',
+      'As sworn in paragraph {{para:v1}} or in paragraph {{para:v2}} of the verification.',
+      'As sworn in paragraph {{para:v1}} and also paragraph {{para:v2}} of the verification.',
+      'As sworn in paragraphs {{para:v1}} or {{para:v2}} of the verification.',
+      'As sworn in paragraphs {{para:v1}} read with {{para:v2}} of the verification.',
+      'As sworn in paragraph {{para:v1}} & {{para:v2}} of the verification.',
+      'As sworn in paragraphs {{para:v1}} and {{para:ps1}} of the petition.',
+      'See paragraph {{para:v1}} of the verification and {{para:v2}} of the same.',
+      'See paragraph {{para:v1}} of the verification of the same.',
+      'As sworn in paragraph {{para:v1}} of the verification and paragraph {{para:v2}} of the verification.',
+      'The verification states what paragraph {{para:v1}} of the verification states.',
+      'सत्यापन में अनुच्छेद {{para:v1}} के अनुसार।',
+      'सत्यापन के अनुसार अनुच्छेद {{para:v1}} देखें।',
+      'सत्यापन के अनुच्छेद {{para:v1}} के अनुसार सत्यापन देखें।',
+      'अनुच्छेद {{para:v1}} और {{para:v2}} देखें।',
+      'Zorvan Quillfeather Limited का {{para:v1}} देखें।',
     ]
-    for (const [reply, expected] of cases) {
-      const m = matter(reply)
+    for (const reply of replies) {
+      const m = withV(reply)
       const text = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
-      expect(text, reply).toContain(expected)
-      expect(text, reply).not.toContain('{{para:')
-      expect(text, reply).not.toContain(BLANK_DETAIL)
+      expect(text, reply).toContain(BLANK_DETAIL)
       const g = gate(m)
-      expect(g.items.find((one) => one.id === 'refs_missing')?.status, reply).not.toBe('block')
-      expect(g.blockedBy, reply).not.toContain('refs_missing')
+      expect(g.items.find((one) => one.id === 'refs_missing')?.status, reply).toBe('block')
+      expect(g.blockedBy, reply).toContain('refs_missing')
       const notes = notesBeforeDownload({ matter: m, document: 'counter_affidavit', template: tpl() })
-      expect(notes.some((one) => one.kind === 'verification_reference'), reply).toBe(false)
+      expect(notes.some((one) => one.kind === 'verification_reference'), reply).toBe(true)
     }
   })
 
@@ -163,27 +183,34 @@ describe('a reference to the verification paragraph of an old draft', () => {
 
   it('replaces a joined list of verification paragraphs as one grammatical phrase', () => {
     for (const reply of ['As sworn in paragraphs {{para:v1}} and {{para:v2}} of the verification.',
-      'As sworn in paragraph {{para:v1}} and paragraph {{para:v2}} of the verification.']) {
+      'As sworn in paragraph {{para:v1}} and paragraph {{para:v2}} of the verification.',
+      'As sworn in paragraphs {{para:v1}} to {{para:v2}} of the verification.',
+      'As sworn in paragraphs {{para:v1}}, {{para:v2}} and {{para:v3}} of the verification.',
+      'सत्यापन के अनुच्छेद {{para:v1}} और {{para:v2}} के अनुसार कहा गया है।',
+      'सत्यापन अनुच्छेद {{para:v1}} से {{para:v2}} तक।']) {
       const m = matter(reply, {
         sections: {
           preliminary_submissions: sec('preliminary_submissions', [['ps1', 'Invented preliminary one.']]),
           para_wise_reply: sec('para_wise_reply', [['pr1', reply]]),
-          verification: sec('verification', [['v1', 'I verify.'], ['v2', 'I also verify.']]),
+          verification: sec('verification', [['v1', 'I verify.'], ['v2', 'I also verify.'], ['v3', 'I verify too.']]),
         },
       })
       const text = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
-      expect(text, reply).toContain('As sworn in the verification.')
+      const hindi = /[\u0900-\u097F]/u.test(reply)
+      expect(text, reply).toContain(hindi ? 'सत्यापन' : 'the verification')
       expect(text, reply).not.toContain('{{para:')
       expect(text, reply).not.toContain(BLANK_DETAIL)
+      expect(text, reply).not.toContain('सत्यापन सत्यापन')
       const g = gate(m)
       expect(g.items.find((one) => one.id === 'refs_missing')?.status, reply).toBe('pass')
     }
   })
 
-  it('replaces every mark in a mixed text, never half leaving one as typed', () => {
-    const m = matter('As sworn in paragraph {{para:v1}} of the verification and see paragraph {{para:v1}} above.')
+  it('keeps a listed link in place beside a link to a numbered paragraph', () => {
+    const m = matter('As sworn in paragraph {{para:v1}} of this verification and paragraph {{para:ps1}} of the petition.')
     const built = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
-    expect(built).toContain('As sworn in the verification and see the verification above.')
+    expect(built).toContain('As sworn in the verification and paragraph')
     expect(built).not.toContain('{{para:')
+    expect(built).not.toContain(BLANK_DETAIL)
   })
 })
