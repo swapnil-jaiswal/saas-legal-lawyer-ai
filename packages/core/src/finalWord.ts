@@ -862,7 +862,11 @@ const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> =
 // Words before or after a number that make it this paper's own paragraph: "for the reasons given in para 10".
 const OWN_CUE = /\b(?:stated|submitted|given|mentioned|explained|set\s+out|discussed|detailed|narrated|shown|reasons?)\b[^.;]{0,30}\b(?:in|at)\s+$/iu
 const OWN_CUE_HI = /^\s*में\s+(?:\S+\s+){0,2}?(?:दिए|दिये|दिया|कहा|बताए|बताया|वर्णित|उल्लिखित|स्पष्ट|कथित)(?![\p{L}\p{M}])/u
+// ... unless the line answers what is stated there: "the facts stated in para 12 are denied", "in reply to ...".
+const ANSWERS_IT = /\b(?:denied|disputed|admitted|incorrect|false|wrong|untrue|baseless|misconceived|misleading|matters?\s+of\s+record)\b|असत्य|अस्वीकार|स्वीकार|इनकार|इन्कार|गलत|ग़लत|मिथ्या|निराधार|खंडन|खण्डन|अभिलेख/iu
+const REPLYING_TO = /\b(?:reply|response|answer)\s+to\b[^.;]*$/iu
 // The other side's paragraph is not a paragraph of a judgment or an order that the line cites.
+const CITED_BEFORE = /(?:\b(?:judge?ment|order|award|decree|report)\b|\(\d{4}\)|\b(?:19|20)\d{2}\b)[^.;]{0,25}$/iu
 const CITED_AFTER = /^\s+of\s+(?!(?:the\s+)?(?:said\s+)?(?:writ\s+)?(?:petition|plaint|appeal|application|counter|rejoinder|affidavit))/iu
 
 interface ParagraphRef { asked: boolean; mine: boolean; sub: string; words: string; at: number; written: number[]; numbers: number[]; answered: boolean; pointsHere: boolean }
@@ -886,8 +890,9 @@ const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
     const pointsHere = POINTS_HERE.test(safe.slice(end, end + 30)) || POINTS_HERE.test(safe.slice(Math.max(0, at - 20), at))
     const other = answered || (!article && standingOf(scan, at, end, draftKind) === 'other')
     const before = safe.slice(Math.max(0, at - 70), at)
-    const mine = !other && (pointsHere || OWN_CUE.test(before) || OWN_CUE_HI.test(safe.slice(end)))
-    const asked = other && !CITED_AFTER.test(safe.slice(end)) && !/(?:निर्णय|आदेश|रिपोर्ट)\s+के\s+$/u.test(before)
+    const answersIt = ANSWERS_IT.test(/^[^.;।]*/u.exec(safe.slice(end))?.[0] ?? '') || REPLYING_TO.test(before)
+    const mine = !other && (pointsHere || (!answersIt && (OWN_CUE.test(before) || OWN_CUE_HI.test(safe.slice(end)))))
+    const asked = other && !CITED_AFTER.test(safe.slice(end)) && !CITED_BEFORE.test(before) && !/(?:निर्णय|आदेश|रिपोर्ट)\s+के\s+$/u.test(before)
     const sub = /^\s*\(([\p{L}\p{M}]{1,2})\)/u.exec(safe.slice(end))?.[1] ?? ''
     return [{ asked, mine, sub, words: hit[0], at, written, numbers, pointsHere, answered: other }]
   })
