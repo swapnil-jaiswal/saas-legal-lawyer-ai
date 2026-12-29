@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FC, ReactNode } from 'react';
 import type { OpenNameWord } from '@arzi/core/caseNameDecisions';
 import { useT } from '../../i18n/language';
+import { isTopModalLayer, pushModalLayer } from '../../ui/modalStack';
 import './nameQuestionsCard.css';
 
 export interface NameQuestionsCardProps {
@@ -86,34 +87,23 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
     words?.[Math.min(at, words.length - 1)]?.focus();
   }, [open]);
 
-  // The card is the one modal in front while the questions are open: the page behind it, a preview sheet included, is
-  // inert, the title takes the focus and gets it back from anywhere behind, Tab stays inside, Escape means Cancel
-  // from wherever the focus is, and the focus goes back where it was when the card closes.
+  // The card joins the modal stack while the questions are open: only the top layer is reachable, so the page behind
+  // it, a preview sheet included, is inert and the title takes the focus. Tab stays inside, Escape means Cancel from
+  // wherever the focus is, and the focus goes back where it was when the card closes.
   useEffect(() => {
     if (!hasRows) return undefined;
-    const opener = document.activeElement;
     const root = rootRef.current;
-    const changed: HTMLElement[] = [];
-    if (root !== null) {
-      let node: HTMLElement | null = root;
-      while (node !== null && node !== document.body && node.parentElement !== null) {
-        const parent: HTMLElement = node.parentElement;
-        for (const sibling of Array.from(parent.children)) {
-          if (sibling === node || !(sibling instanceof HTMLElement)) continue;
-          if (sibling.hasAttribute('aria-live')) continue;
-          if (!sibling.hasAttribute('inert')) {
-            sibling.setAttribute('inert', '');
-            changed.push(sibling);
-          }
-        }
-        node = parent;
-      }
-    }
-    titleRef.current?.focus();
+    const handle = root === null ? null : pushModalLayer({
+      element: root,
+      heading: () => titleRef.current,
+      restoreFocus: (opener) => {
+        if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
+      },
+    });
     // A focus that lands behind the card is brought back: inert holds in a browser, and this holds where it does not.
     const onFocusIn = (event: FocusEvent): void => {
       const card = rootRef.current;
-      if (card === null) return;
+      if (card === null || !isTopModalLayer(card)) return;
       const target = event.target;
       if (target instanceof Node && card.contains(target)) return;
       // A dialog standing in front of this card keeps its own focus; what sits behind is inert and gets none.
@@ -122,11 +112,13 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
       titleRef.current?.focus();
     };
     const onKeyDown = (event: KeyboardEvent): void => {
+      const top = rootRef.current;
+      if (top === null || !isTopModalLayer(top)) return;
       if (event.key === 'Escape') {
         if (event.isComposing || event.keyCode === 229) return;
         // A dialog standing in front of the card closes by its own Escape.
         const at = document.activeElement;
-        if (at instanceof HTMLElement && rootRef.current?.contains(at) !== true
+        if (at instanceof HTMLElement && top.contains(at) !== true
           && at.closest('[inert]') === null && at.closest('[role="dialog"][aria-modal="true"]') !== null) return;
         event.preventDefault();
         event.stopPropagation();
@@ -134,16 +126,17 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
         return;
       }
       if (event.key !== 'Tab') return;
-      // The card owns Tab while it is open: a sheet behind it must not pull the focus back.
+      const active = document.activeElement;
+      // A dialog standing in front of the card keeps its own Tab; the card behind must not pull the focus back.
+      if (active instanceof HTMLElement && !top.contains(active)
+        && active.closest('[inert]') === null && active.closest('[role="dialog"][aria-modal="true"]') !== null) return;
+      // The card owns Tab while it is on top: a sheet behind it must not pull the focus back.
       event.stopPropagation();
-      const card = rootRef.current;
-      if (card === null) return;
-      const items = focusableIn(card);
+      const items = focusableIn(top);
       if (items.length === 0) return;
       const first = items[0]!;
       const last = items[items.length - 1]!;
-      const active = document.activeElement;
-      const inside = active !== null && card.contains(active);
+      const inside = active !== null && top.contains(active);
       if (event.shiftKey) {
         // From a heading that stands before the first button, Tab backwards would leave the card.
         const beforeFirst = active !== null
@@ -162,8 +155,7 @@ export const NameQuestionsCard: FC<NameQuestionsCardProps> = ({ open, storageRef
     return () => {
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('keydown', onKeyDown, true);
-      for (const element of changed) element.removeAttribute('inert');
-      if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
+      handle?.close();
     };
   }, [hasRows]);
 
