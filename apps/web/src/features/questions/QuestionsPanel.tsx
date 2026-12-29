@@ -19,12 +19,18 @@ import './questionsInDraft.css';
 // language, so a Hindi screen asks the question in Hindi. A question of any other kind reads as it was stored.
 const DOUBTFUL_ONE = /^This paragraph says (.+)\. Your facts do not show this figure\. Please check it\.$/;
 const DOUBTFUL_MANY = /^This paragraph says (.+)\. Your facts do not show these figures\. Please check it\.$/;
+// The question about an extracted entry whose date its quote does not state (grounding.ts), in the words of
+// sections.extracted_entry_date. The entry and the date stay exactly as written; only the sentence around them is
+// read in the screen's language.
+const EXTRACTED_DATE = /^The extracted entry "(.+)" gives the date (.+), which its quote does not state\. Please confirm it or leave it out\.$/;
 
 const questionWords = (t: T, text: string): string => {
   const one = DOUBTFUL_ONE.exec(text);
   if (one !== null) return t('sections.doubtful_amount_one', { figure: one[1] ?? '' });
   const many = DOUBTFUL_MANY.exec(text);
   if (many !== null) return t('sections.doubtful_amount_many', { figures: many[1] ?? '' });
+  const dated = EXTRACTED_DATE.exec(text);
+  if (dated !== null) return t('sections.extracted_entry_date', { event: dated[1] ?? '', date: dated[2] ?? '' });
   return text;
 };
 

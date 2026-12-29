@@ -107,6 +107,14 @@ export const sectionsWords: UiCatalogue = {
     en: 'This paragraph says {figures}. Your facts do not show these figures. Please check it.',
     hi: 'इस अनुच्छेद में {figures} लिखे हैं। आपके तथ्यों में ये आंकड़े नहीं हैं। कृपया इन्हें जाँच लें।',
   },
+  // The question about an extracted date row whose quote states another date (grounding.ts). The entry and the date
+  // are the advocate's own words, placed in and never translated; the panel reads the stored sentence back, so a
+  // Hindi screen asks it in Hindi.
+  'sections.extracted_entry_date': {
+    en: 'The extracted entry "{event}" gives the date {date}, which its quote does not state. Please confirm it or leave it out.',
+    // translator: check
+    hi: 'निकाली गई प्रविष्टि "{event}" में दी गई तिथि {date} उसके उद्धरण में नहीं है। कृपया इसकी पुष्टि करें या इसे छोड़ दें।',
+  },
 
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
   // translator: check

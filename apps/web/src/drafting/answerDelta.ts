@@ -14,6 +14,7 @@ import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1Def
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { EXTRACT_NOTICES } from '@arzi/core/clientQuestions';
+import { questionKey } from '../features/questions/questionGroups';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -47,11 +48,12 @@ const added = <T extends { id: string }>(before: readonly T[], after: readonly T
 };
 
 /**
- * The words of a question, as one key: the section it stands in and its text, with white space made one space. A
- * question the matter already holds is the same question, whether it is open, answered or dismissed.
+ * The key of a question: the section it stands in and the key questionGroups.ts gives its words (case, white space
+ * and a final question mark, full stop or danda are of no account). A question the matter already holds is the same
+ * question, whether it is open, answered or dismissed.
  */
-const questionKey = (question: Question): string =>
-  `${question.sectionId ?? ''}\u0000${question.text.replace(/\s+/g, ' ').trim()}`;
+const questionKeyOf = (question: Question): string =>
+  `${question.sectionId ?? ''}\u0000${questionKey(question.text)}`;
 
 /** Words as a reader compares them: white space and capitals are of no account. Every other difference counts. */
 const sameWords = (text: string | null | undefined): string => (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -95,11 +97,11 @@ const READING_NOTES: readonly string[] = Object.values(EXTRACT_NOTICES);
  */
 const freshQuestions = (before: readonly Question[], after: readonly Question[]): Question[] => {
   // A note about what one reading left out or cut off is about that reading: only one still open stands for it.
-  const seen = new Set(before.filter((row) => row.status === 'open' || !READING_NOTES.includes(row.text)).map(questionKey));
+  const seen = new Set(before.filter((row) => row.status === 'open' || !READING_NOTES.includes(row.text)).map(questionKeyOf));
   const kept: Question[] = [];
   for (const question of after) {
     if (before.some((row) => row.id === question.id)) continue;
-    const key = questionKey(question);
+    const key = questionKeyOf(question);
     if (seen.has(key)) continue;
     seen.add(key);
     kept.push(question);
