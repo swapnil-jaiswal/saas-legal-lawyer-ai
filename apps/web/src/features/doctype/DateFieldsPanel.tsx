@@ -3,9 +3,10 @@
 import { LAST_DATE } from '../shared/lastDate';
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
-import type { DateFieldRow } from '@arzi/core/signaturesNext';
+import type { DateFieldRow, DateFieldsView } from '@arzi/core/signaturesNext';
 import type { DateFieldsPanelProps } from '../../contractNext';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { Fold } from '../../ui/Fold';
 import { dateFieldName } from './docTypeName';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -36,43 +37,57 @@ const problemFor = (row: DateFieldRow, missingRequired: readonly string[]): stri
   return null;
 };
 
+// The optional date the section 138 notices panel keeps out of the way; the row carries no group of its own.
+const MORE_DETAILS_KEYS = new Set(['presentation_date']);
+
 export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => {
   // One prefix per panel, so two panels on one page still give every input and message its own id.
   const prefix = useId();
+  const more = view.rows.filter((row) => MORE_DETAILS_KEYS.has(row.key));
+  const main = view.rows.filter((row) => !MORE_DETAILS_KEYS.has(row.key));
+
+  const renderRow = (row: DateFieldsView['rows'][number], index: number) => {
+    const inputId = `${prefix}-date-${index}`;
+    const messageId = `${prefix}-date-message-${index}`;
+    const problem = problemFor(row, view.missingRequired);
+    return (
+      <li key={row.key} style={itemStyle}>
+        <label style={labelStyle} htmlFor={inputId}>
+          {dateFieldName(row.key, row.label, t)}
+        </label>
+        <input
+          id={inputId}
+          type="date"
+          max={LAST_DATE}
+          style={controlStyle}
+          value={row.value}
+          required={row.required}
+          aria-describedby={dateBoxDescribedBy(inputId, row.value, problem === null ? null : messageId)}
+          onChange={(event) => onChange(row.key, event.target.value)}
+        />
+        <DateWords id={inputId} value={row.value} />
+        {problem === null ? null : (
+          <p id={messageId} style={messageStyle}>
+            {t(problem)}
+          </p>
+        )}
+      </li>
+    );
+  };
 
   return (
     <section style={{ maxWidth: '100%' }}>
-      {view.rows.length === 0 ? null : (
+      {main.length === 0 ? null : (
         <ul style={listStyle}>
-          {view.rows.map((row, index) => {
-            const inputId = `${prefix}-date-${index}`;
-            const messageId = `${prefix}-date-message-${index}`;
-            const problem = problemFor(row, view.missingRequired);
-            return (
-              <li key={row.key} style={itemStyle}>
-                <label style={labelStyle} htmlFor={inputId}>
-                  {dateFieldName(row.key, row.label, t)}
-                </label>
-                <input
-                  id={inputId}
-                  type="date"
-                  max={LAST_DATE}
-                  style={controlStyle}
-                  value={row.value}
-                  required={row.required}
-                  aria-describedby={dateBoxDescribedBy(inputId, row.value, problem === null ? null : messageId)}
-                  onChange={(event) => onChange(row.key, event.target.value)}
-                />
-                <DateWords id={inputId} value={row.value} />
-                {problem === null ? null : (
-                  <p id={messageId} style={messageStyle}>
-                    {t(problem)}
-                  </p>
-                )}
-              </li>
-            );
-          })}
+          {main.map((row) => renderRow(row, view.rows.indexOf(row)))}
         </ul>
+      )}
+      {more.length === 0 ? null : (
+        <Fold title={t('doctype.more_details')} defaultOpen={false}>
+          <ul style={listStyle}>
+            {more.map((row) => renderRow(row, view.rows.indexOf(row)))}
+          </ul>
+        </Fold>
       )}
       {view.showLimitationNotice ? (
         <p role="note" style={noticeStyle}>
