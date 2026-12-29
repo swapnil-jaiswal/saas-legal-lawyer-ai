@@ -1,0 +1,81 @@
+// The live Draft all controller of the open drafting hook, read by the Sections screen. The workspace hands the
+// screen no draft-all props, so the screen reads this module store instead.
+import type { ModelSectionId } from '@arzi/core/matter';
+
+/** One request of the Draft all preview list: the words as built now, and the plain note of what is still missing. */
+export interface DraftAllItem {
+  sectionId: ModelSectionId;
+  json: string;
+  /** Null when nothing will be added to this body before it is sent. */
+  note: string | null;
+}
+
+export type DraftAllPhase = 'idle' | 'preview' | 'running' | 'paused' | 'stopped' | 'done';
+
+export interface DraftAllView {
+  phase: DraftAllPhase;
+  items: readonly DraftAllItem[];
+  /** The section whose call is on the way, else null. */
+  current: ModelSectionId | null;
+  done: number;
+  total: number;
+  /** Plain words said beside the panel, e.g. why the run stopped. */
+  message: string | null;
+  /** True when a stopped or failed run can be resumed from where it stopped. */
+  canGoOn: boolean;
+  canStop: boolean;
+}
+
+export const IDLE_DRAFT_ALL: DraftAllView = {
+  phase: 'idle', items: [], current: null, done: 0, total: 0, message: null, canGoOn: false, canStop: false,
+};
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+let view: DraftAllView = IDLE_DRAFT_ALL;
+
+export const getDraftAll = (): DraftAllView => view;
+
+export const subscribeDraftAll = (listener: Listener): (() => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+export const setDraftAll = (next: DraftAllView): void => {
+  view = next;
+  for (const listener of Array.from(listeners)) listener();
+};
+
+/** What the panel's buttons ask of the live hook. */
+export interface DraftAllControl {
+  start(): void;
+  stop(): void;
+  goOn(): void;
+  cancel(): void;
+}
+
+let control: DraftAllControl | null = null;
+
+/** Registers the live hook's control; the returned function unregisters it when the hook goes away. */
+export const registerDraftAll = (next: DraftAllControl): (() => void) => {
+  control = next;
+  return () => {
+    if (control === next) control = null;
+  };
+};
+
+export const draftAllActions = {
+  start(): void { control?.start(); },
+  stop(): void { control?.stop(); },
+  goOn(): void { control?.goOn(); },
+  cancel(): void { control?.cancel(); },
+};
+
+export const isDraftAllRegistered = (): boolean => control !== null;
+
+/** Resets the store for a fresh test. */
+export const resetDraftAllStore = (): void => {
+  control = null;
+  view = IDLE_DRAFT_ALL;
+  for (const listener of Array.from(listeners)) listener();
+};
