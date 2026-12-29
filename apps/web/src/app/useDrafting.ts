@@ -220,7 +220,8 @@ export interface SendPreview {
 export interface DraftingOptions {
   matterId: string;
   matter: MatterBodyV1;
-  /** The register as the draft was opened, held in memory: a new draft that says a name since changed is held. */
+  /** The register as the draft was opened, with the names the party sheet stood at in earlier openings, held in
+   *  memory: a new draft that says a name since changed is held. */
   openedParties?: readonly Party[];
   /** The document type of the open draft, as DraftMeta names it; absent falls back on the matter's own type. */
   docType?: DocTypeId;

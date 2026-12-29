@@ -1777,8 +1777,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Sections already marked for a name when the draft was opened: what they were marked for is not known any more.
   const [heldAtOpen] = useState(() => new Set(Object.entries(matter.sections)
     .filter(([, section]) => section?.status === 'stale' && namesParty(section.staleBecause)).map(([id]) => id)));
+  // The register as the draft opened, with the names it stood at in earlier openings of the party sheet: the typed
+  // text and a landed draft are handed the same names. `seen()` changes in place, so the memo renews with the matter.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const knownParties = useMemo(() => [...openedParties, ...partyMarks.seen()], [openedParties, partyMarks, matter]);
   const drafting = useDrafting({
-    openedParties,
+    openedParties: knownParties,
     matterId: draftId,
     matter,
     docType,

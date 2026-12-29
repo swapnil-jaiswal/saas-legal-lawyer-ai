@@ -4,7 +4,7 @@
 // snapshot plus the new part. Copying it back would drop everything the advocate typed while the call ran. These
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
-import { withParty } from '@arzi/core/staleReasons';
+import { namesParty, withParty } from '@arzi/core/staleReasons';
 import { oldNamesFor, saysAny, wrongNames } from './partyNames';
 import type { Party, ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
@@ -270,8 +270,12 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     || inputsMoved(sent, current, docType, sectionId, passageText);
   // The text may say a name changed while it was drafted, or one the draft was opened with that facts still hold. A
   // side changed before the request is in the request, so the opening register is read for names alone.
-  const named = saysAny(incoming.paragraphs,
-    [...wrongNames(sent.parties, current.parties), ...oldNamesFor(opened, current.parties, existing, false)]);
+  const old = [...wrongNames(sent.parties, current.parties), ...oldNamesFor(opened, current.parties, existing, false)];
+  const named = saysAny(incoming.paragraphs, old);
+  // A section already held for a name that is no longer known keeps its mark: the text may still say it, as a hand
+  // edit does (MatterWorkspace's heldAtOpen). A clean new text whose old names are known still ends the mark.
+  const kept = existing !== undefined && existing.status === 'stale' && namesParty(existing.staleBecause)
+    && old.length === 0;
   const landed: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',
@@ -279,7 +283,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     staleBecause: stale ? reason : null,
     revisions: capRevisions([...(existing?.revisions ?? []), { ...incoming, rev }], inForce),
   };
-  const draft = named ? withParty(landed) : landed;
+  const draft = named || kept ? withParty(landed) : landed;
   return {
     ...current,
     sections: { ...current.sections, [sectionId as SectionId]: draft },
