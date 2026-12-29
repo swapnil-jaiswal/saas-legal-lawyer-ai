@@ -662,6 +662,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
+  // A counter affidavit names the respondent it answers for in its cause title and heading; with no respondent
+  // printed (for example an old draft whose only other party is stored as Deponent) the file cannot be downloaded.
+  const noCounterRespondent = document === 'counter_affidavit'
+    && !realParties(input.matter.parties).filter((party) => party.roleChosen !== false)
+      .some((party) => party.role === 'respondent' && party.name.trim() !== '');
   const partyRoles = partyRoleRepairs(input.matter);
   const refs = missingReferences(input.matter, document, input.template, printed());
   const tokens = tokenPlaces(printed());
@@ -688,7 +693,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // The court fee on a memo of appeal is required: missing it stops the download.
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
-    details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
+    details_missing: { status: details.length > 0 ? (noCounterRespondent ? 'block' : 'warn') : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
