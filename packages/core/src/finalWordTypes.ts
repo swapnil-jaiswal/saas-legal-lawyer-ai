@@ -29,6 +29,8 @@ export type FinalWordFinding =
   | { kind: 'blank'; words: string; line: string }
   /** The edited file points to a paragraph number that no paragraph of it carries. */
   | { kind: 'reference'; words: string; line: string }
+  /** A name code (such as [[PARTY_3]]) is left in the finished file, whole or damaged. */
+  | { kind: 'namecode'; change: 'added'; words: string; line: string; elsewhere: false }
 
 export interface FinalWordReport {
   /** Gone and added values, then blanks, then references; within each group in the order of the text. */

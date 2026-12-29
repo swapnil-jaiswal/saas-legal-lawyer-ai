@@ -23,10 +23,43 @@ const bareNumbering = (lines: readonly string[]): boolean => {
 }
 // A day before a month name ("2 May 2099") is no paragraph label.
 const DAY_MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\p{L}\p{M}])/iu
-const withNumberedLabels = (lines: string[], bare = bareNumbering(lines)): string[] => bare
-  ? lines.map((line) => line.replace(BARE_LABEL, (whole, lead: string, digits: string, stop: string | undefined, _gap: string, offset: number, source: string) =>
-    stop === undefined && !DAY_MONTH.test(source.slice(offset + whole.length)) ? `${lead}${digits}. ` : whole))
-  : lines
+// A line that begins with a stated date, a sum or a citation is always compared, whatever the numbering of the paper.
+const beginsWithValue = (tail: string): boolean => {
+  const hit = tail.replace(/^\s+/, '')
+  if (hit === '') return false
+  if (findCitations(hit).some((cite) => cite.start === 0)) return true
+  const folded = foldForReading(hit).folded
+  const first = statedDates(hit)[0]
+  if (first) {
+    const found = locate(folded, first.written, 0)
+    if (found && found.index === 0) return true
+  }
+  const sum = statedSums(hit)[0]
+  if (sum) {
+    const found = locate(folded, sum.written, 0)
+    if (found && found.index === 0) return true
+  }
+  return false
+}
+// A bare figure is a paragraph label only when it is the next number of the running count, the run starting at one.
+// A figure at the start of a line that is a date, an amount or a citation keeps its place and is compared.
+const withNumberedLabels = (lines: string[], bare = bareNumbering(lines)): string[] => {
+  if (!bare) return lines
+  let next = 1
+  return lines.map((line) => {
+    const hit = BARE_LABEL.exec(line)
+    if (!hit) { next = 1; return line }
+    const digits = hit[2] ?? ''
+    const n = Number(asAscii(digits))
+    if (hit[3] !== undefined) { next = n + 1; return line }
+    const tail = line.slice((hit.index ?? 0) + hit[0].length)
+    if (n === next && !DAY_MONTH.test(tail) && !beginsWithValue(tail)) {
+      next = n + 1
+      return `${hit[1] ?? ''}${digits}. ${tail}`
+    }
+    return line
+  })
+}
 // Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
@@ -226,6 +259,16 @@ const CITE_GAP = /^\s*[,;:—–-]?\s*(?:(?:at|in|on|to|of|from|under|vide|per)\
 // Words that show the cited judgment is speaking in that sentence.
 const ATTR_CUE = /(?:\b(?:held|holds?|observed|observes|discussed|discusses|stated|states|noted|notes|laid\s+down|laid|dealt\s+with|dealt|deals?|considered|considers|decided|decides|ruled|rules|found|finds|referred|refers?|explained|explains|clarified|clarifies|mentioned|mentions|relied|relies|speaks?|spoke|addressed|addresses?|provided|provides?|says?|said|reads?|discussing|governs?|treats?|interprets?|construed|declared|concluded|directed)\b|\b(?:court|bench|judge|judges|tribunal|chamber|hon(?:’|')?ble)\b|न्यायालय|अदालत|न्यायाधीश|पीठ|माननीय|कहा|कहता|कहती|उल्लेख|विचार|अवलोकन|निर्णय|माना|पाया|स्पष्ट|समझाया|टिप्पणी|हवाला|आधार|लिखा|बताया|वर्णन|चर्चा|निष्कर्ष)/iu
 const KINDS: FinalWordValueKind[] = ['citation', 'date', 'amount', 'number']
+// The kinds this smaller check reports. A leftover name code is its own finding kind ('namecode') and comes first.
+// Blanks, other numbers and paragraph references are read further down but are not reported here.
+export const REPORTED_KINDS: readonly FinalWordValueKind[] = ['citation', 'date', 'amount']
+// A name code the exporter writes for a hidden name ("[[PARTY_3]]"), left in the finished file: in small letters,
+// with spaces inside, with a bracket missing, or with a full-width bracket.
+const NAME_CODE = new RegExp([
+  '[\\[［]{1,2}[ \\t\\u00A0]*(?:PARTY|ＰＡＲＴＹ)[ \\t\\u00A0_＿]*(?:[0-9０-９]+)[ \\t\\u00A0]*[\\]］]{1,2}',
+  '[\\[［]{0,2}[ \\t\\u00A0]*(?:PARTY|ＰＡＲＴＹ)[ \\t\\u00A0]*[_＿][ \\t\\u00A0]*(?:[0-9０-９]+)[ \\t\\u00A0]*[\\]］]{0,2}',
+  '(?:PARTY|ＰＡＲＴＹ)(?:[0-9０-９]+)',
+].join('|'), 'giu')
 
 // One stated value, with the line it stands on. `pos` is its place in that line.
 interface Occurrence {
@@ -489,9 +532,9 @@ const skeletonOf = (occs: Occurrence[]): string | null => {
 }
 
 // Values that changed places on a matched line: the same values in the same words, but in another order.
-const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFinding[] => {
+const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: readonly FinalWordValueKind[] = KINDS): FinalWordFinding[] => {
   const found: FinalWordFinding[] = []
-  for (const kind of KINDS) {
+  for (const kind of kinds) {
     const linesOf = (list: Occurrence[]): { occs: Occurrence[]; skeleton: string; sig: string }[] => {
       const byLine = new Map<number, Occurrence[]>()
       for (const one of list) {
@@ -566,9 +609,9 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[]): FinalWordFi
   return found
 }
 
-const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>): FinalWordFinding[] => {
+const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>, kinds: readonly FinalWordValueKind[] = KINDS): FinalWordFinding[] => {
   const findings: FinalWordFinding[] = []
-  for (const kind of KINDS) {
+  for (const kind of kinds) {
     const inDraft = group(draft, kind)
     const inEdited = group(edited, kind)
     for (const one of surplus(inDraft, inEdited, editedNorms)) {
@@ -578,8 +621,23 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
       findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: inDraft.has(one.key) })
     }
   }
-  findings.push(...swappedFindings(draft, edited))
+  findings.push(...swappedFindings(draft, edited, kinds))
   return findings
+}
+
+// A leftover name code in the finished file, each place its own finding, read in the order of the text.
+const nameCodeFindings = (lines: readonly ReadLine[]): FinalWordFinding[] => {
+  const found: FinalWordFinding[] = []
+  for (const line of lines) {
+    const seen = new Set<string>()
+    for (const hit of line.display.matchAll(NAME_CODE)) {
+      const words = hit[0].trim()
+      if (words === '' || seen.has(words)) continue
+      seen.add(words)
+      found.push({ kind: 'namecode', change: 'added', words, line: line.display, elsewhere: false })
+    }
+  }
+  return found
 }
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
@@ -1312,7 +1370,8 @@ const pairNumbers = (draft: ReadLine[], edited: ReadLine[]): [number, number][] 
   return pairs
 }
 
-export const checkFinalWord: CheckFinalWord = (draft, edited) => {
+// The larger check, with its blank and paragraph reference readers, kept for later and not called by the screen.
+export const checkFinalWordFull: CheckFinalWord = (draft, edited) => {
   const draftClean = cleanLines(draft)
   const bare = bareNumbering(draftClean)
   const draftLines = withNumberedLabels(draftClean, bare).map(readLine)
@@ -1408,4 +1467,25 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
     }
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
+}
+
+// The smaller first version an advocate can trust: it reports only the kinds in REPORTED_KINDS (citations, dates and
+// amounts) and a leftover name code, which comes first and is never listed as a number. Blanks, other numbers and
+// paragraph references are read above but not reported here.
+export const checkFinalWord: CheckFinalWord = (draft, edited) => {
+  const draftClean = cleanLines(draft)
+  const bare = bareNumbering(draftClean)
+  const draftLines = withNumberedLabels(draftClean, bare).map(readLine)
+  const editedLines = withNumberedLabels(cleanLines(edited), bare).map(readLine)
+  // A file far too long to compare in the panel's time is refused at once, rather than a freeze; nothing is checked.
+  if (draftLines.length + editedLines.length > 40000) {
+    return { findings: [], unlike: false, referencesChecked: false, tooLong: true }
+  }
+  const draftNorms = draftLines.map((line) => line.norm)
+  const editedNorms = editedLines.map((line) => line.norm)
+  const findings: FinalWordFinding[] = [
+    ...nameCodeFindings(editedLines),
+    ...valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS),
+  ]
+  return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked: true }
 }
