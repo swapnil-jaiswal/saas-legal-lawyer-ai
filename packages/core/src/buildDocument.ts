@@ -25,6 +25,7 @@ import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } fro
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints } from './paragraphPrints';
+import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
