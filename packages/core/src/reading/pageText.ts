@@ -82,9 +82,6 @@ function lineText(line: Line): string {
   return out
 }
 
-const NARROW_GAP = 0.025
-const NARROW_MIN_LINES = 4
-
 /** Where the largest gap sits inside a line, when that gap is wide enough to be a gutter. */
 function widestGap(line: Line, minGap: number): number | null {
   let best: number | null = null
@@ -128,62 +125,21 @@ function findGutter(lines: Line[], pageWidth: number): number | null {
   return best.count * 2 > lines.length ? best.x : null
 }
 
-/**
- * A law report sets its two columns closer than 5 percent of the page. A narrower gap counts only when it stands near
- * the middle of the text and most lines that have it carry a long run of words on BOTH sides, so a list of dates, a
- * label and its value or a small table is still read line by line.
- */
-function findNarrowGutter(lines: Line[], pageWidth: number): number | null {
-  const startX = lines.reduce((min, line) => Math.min(min, line.items[0]?.x ?? min), pageWidth)
-  const textWidth = pageWidth - startX
-  // a candidate is the middle of one line's gap; every line with a real gap across it counts for it
-  const middle = (startX + pageWidth) / 2
-  for (const line of lines) {
-    const x = widestGap(line, pageWidth * NARROW_GAP)
-    if (x === null || Math.abs(x - middle) > textWidth * 0.12) continue
-    let across = 0
-    let full = 0
-    for (const other of lines) {
-      const cut = gapAcross(other, x, pageWidth * NARROW_GAP)
-      if (cut === 0) continue
-      across += 1
-      const first = other.items[0]
-      const last = other.items[other.items.length - 1]
-      if (first && last && x - first.x > textWidth * 0.38 && endOf(last) - x > textWidth * 0.38) full += 1
-    }
-    if (across * 2 > lines.length && full >= NARROW_MIN_LINES && full * 3 >= across * 2) return x
-  }
-  return null
-}
-
-/** The index of the item that starts after a gap of at least this width lying across x, or 0 when there is none. */
-function gapAcross(line: Line, x: number, minGap: number): number {
-  for (let i = 1; i < line.items.length; i++) {
-    const prev = line.items[i - 1]
-    const cur = line.items[i]
-    if (prev && cur && endOf(prev) <= x && cur.x >= x && cur.x - endOf(prev) >= minGap) return i
-  }
-  return 0
-}
-
 /** Splits the lines at the gutter: left part, right part, and the lines that cross it whole. */
-function splitAtGutter(lines: Line[], gutter: number, pageWidth: number, narrow: boolean):
+function splitAtGutter(lines: Line[], gutter: number, pageWidth: number):
   { left: Line[]; right: Line[]; spanning: Line[] } {
   const tol = pageWidth * 0.05
   const left: Line[] = []
   const right: Line[] = []
   const spanning: Line[] = []
   for (const line of lines) {
-    // a short last line of a paragraph leaves a long gap whose middle is far from the gutter: it still lies across it
-    let cut = gapAcross(line, gutter, pageWidth * (narrow ? NARROW_GAP : 0.05))
-    if (cut === 0 && !narrow) {
-      for (let i = 1; i < line.items.length; i++) {
-        const prev = line.items[i - 1]
-        const cur = line.items[i]
-        if (!prev || !cur) continue
-        const mid = (endOf(prev) + cur.x) / 2
-        if (Math.abs(mid - gutter) <= tol) { cut = i; break }
-      }
+    let cut = -1
+    for (let i = 1; i < line.items.length; i++) {
+      const prev = line.items[i - 1]
+      const cur = line.items[i]
+      if (!prev || !cur) continue
+      const mid = (endOf(prev) + cur.x) / 2
+      if (Math.abs(mid - gutter) <= tol) { cut = i; break }
     }
     if (cut > 0) {
       left.push({ ...line, items: line.items.slice(0, cut) })
@@ -210,10 +166,9 @@ export const orderPageText: OrderPageTextFn = (items) => {
   let sections: Line[][] = [lines]
   const pageWidth = lines.reduce((max, line) => line.items.reduce((m, item) => Math.max(m, endOf(item)), max), 0)
   if (pageWidth > 0) {
-    const wide = findGutter(lines, pageWidth)
-    const gutter = wide ?? findNarrowGutter(lines, pageWidth)
+    const gutter = findGutter(lines, pageWidth)
     if (gutter !== null) {
-      const { left, right, spanning } = splitAtGutter(lines, gutter, pageWidth, wide === null)
+      const { left, right, spanning } = splitAtGutter(lines, gutter, pageWidth)
       if (left.length > 0 && right.length > 0) {
         // a title or a note that runs across both columns keeps its own place; the two columns are read one by one
         const columnTop = Math.max(...[...left, ...right].map((line) => line.y))
