@@ -137,12 +137,52 @@ export const exportPanelWords: UiCatalogue = {
   // check's own, word for word (exportGate.ts PLACEHOLDER_TEXT).
   'export_panel.detail.citation_removed': {
     en: '{place}: a citation was taken out here. Write the sentence without it, or add the judgment.',
-    hi: '{place}: यहाँ से एक उद्धरण हटाया गया है। वाक्य उसके बिना लिखें, या निर्णय जोड़ें।',
+    hi: '{place}: यहाँ से एक उद्धरण हटाया गया है। वाक्य उसके बिना लिखें, या निर्णय जोड़ें।', // translator: check
   },
   'export_panel.detail.marker_left': {
     en: '{place}: a placeholder is still in the text here. Write the words out, or remove it.',
-    hi: '{place}: यहाँ पाठ में अब भी एक रिक्त-चिह्न है। शब्द पूरे लिखें, या इसे हटा दें।',
+    hi: '{place}: यहाँ पाठ में अब भी एक रिक्त-चिह्न है। शब्द पूरे लिखें, या इसे हटा दें।', // translator: check
   },
+  // The place a check line names. The English is the check's own phrase, word for word (printedTexts.ts, annexures.ts
+  // and exportGate.ts); the numbers and the section names are parameters.
+  'export_panel.place.facts_row': { en: 'Facts, row {n}', hi: 'तथ्य, पंक्ति {n}' }, // translator: check
+  'export_panel.place.list_dates_row': { en: 'List of dates, row {n}', hi: 'तारीखों की सूची, पंक्ति {n}' }, // translator: check
+  'export_panel.place.annexure_list_row': { en: 'Annexure list, row {n}', hi: 'अनुलग्नक सूची, पंक्ति {n}' }, // translator: check
+  'export_panel.place.earlier_row': { en: 'Earlier proceedings, row {n}', hi: 'पूर्व कार्यवाही, पंक्ति {n}' }, // translator: check
+  'export_panel.place.answered_question': { en: 'Answered questions, row {n}, question', hi: 'उत्तरित प्रश्न, पंक्ति {n}, प्रश्न' }, // translator: check
+  'export_panel.place.answered_answer': { en: 'Answered questions, row {n}, answer', hi: 'उत्तरित प्रश्न, पंक्ति {n}, उत्तर' }, // translator: check
+  'export_panel.place.paragraph': { en: '{section}, paragraph {n}', hi: '{section}, अनुच्छेद {n}' }, // translator: check
+  'export_panel.place.section_heading': { en: 'Section heading, {section}', hi: 'खंड शीर्षक, {section}' }, // translator: check
+  'export_panel.place.document_title': { en: 'Document title, heading', hi: 'दस्तावेज़ का शीर्षक, शीर्षक' }, // translator: check
+  'export_panel.place.template_heading': { en: 'Template heading, line {n}', hi: 'टेम्पलेट शीर्षक, पंक्ति {n}' }, // translator: check
+  'export_panel.place.stay_title_line': { en: 'Stay title, line {n}', hi: 'स्थगन शीर्षक, पंक्ति {n}' }, // translator: check
+  'export_panel.place.stay_title_app_number': { en: 'Stay title, line {n}, application number', hi: 'स्थगन शीर्षक, पंक्ति {n}, आवेदन संख्या' }, // translator: check
+  'export_panel.place.party_row_name': { en: 'Party register, row {n}, name', hi: 'पक्षकार रजिस्टर, पंक्ति {n}, नाम' }, // translator: check
+  'export_panel.place.party_row_address': { en: 'Party register, row {n}, address', hi: 'पक्षकार रजिस्टर, पंक्ति {n}, पता' }, // translator: check
+  'export_panel.place.party_row_description': { en: 'Party register, row {n}, description', hi: 'पक्षकार रजिस्टर, पंक्ति {n}, विवरण' }, // translator: check
+  'export_panel.place.affidavit_age': { en: 'Affidavit opening, line {n}, deponent age', hi: 'शपथपत्र की शुरुआत, पंक्ति {n}, शपथकर्ता की आयु' }, // translator: check
+  'export_panel.place.affidavit_parentage': { en: 'Affidavit opening, line {n}, deponent parentage', hi: 'शपथपत्र की शुरुआत, पंक्ति {n}, शपथकर्ता के पिता का नाम' }, // translator: check
+  'export_panel.place.affidavit_address': { en: 'Affidavit opening, line {n}, deponent address', hi: 'शपथपत्र की शुरुआत, पंक्ति {n}, शपथकर्ता का पता' }, // translator: check
+  'export_panel.place.cause_title_court': { en: 'Cause title, court line', hi: 'वाद-शीर्षक, न्यायालय की पंक्ति' }, // translator: check
+  'export_panel.place.cause_title_suit': { en: 'Cause title, suit number', hi: 'वाद-शीर्षक, वाद संख्या' }, // translator: check
+  'export_panel.place.case_details': { en: 'Case details, {detail}', hi: 'मुकदमे की जानकारी, {detail}' }, // translator: check
+  'export_panel.place.filed_under_provision': { en: 'Filed under, provision', hi: 'जिसके अंतर्गत दायर, उपबंध' }, // translator: check
+  'export_panel.place.bare_facts': { en: 'Bare facts, typed text', hi: 'सीधे तथ्य, लिखा हुआ पाठ' }, // translator: check
+  'export_panel.place.impugned_order': { en: 'Impugned order, typed text', hi: 'आक्षेपित आदेश, लिखा हुआ पाठ' }, // translator: check
+  'export_panel.place.relief_sought': { en: 'Relief sought, typed text', hi: 'माँगा गया अनुतोष, लिखा हुआ पाठ' }, // translator: check
+  'export_panel.place.interim_relief': { en: 'Interim relief, typed text', hi: 'अंतरिम राहत, लिखा हुआ पाठ' }, // translator: check
+  'export_panel.place.table_of_particulars': { en: 'Table of particulars', hi: 'विवरण की तालिका' }, // translator: check
+  'export_panel.place.appeal_particulars': { en: 'Appeal particulars, {row}', hi: 'अपील का विवरण, {row}' }, // translator: check
+  'export_panel.place.answer_earlier_proceedings': { en: 'Earlier proceedings, written answer', hi: 'पूर्व कार्यवाही, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_alternative_remedy': { en: 'Alternative remedy, written answer', hi: 'वैकल्पिक उपाय, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_maintainability_alternative_remedy': { en: 'Maintainability and alternative remedy, written answer', hi: 'ग्राह्यता और वैकल्पिक उपाय, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_territorial_jurisdiction': { en: 'Territorial jurisdiction, written answer', hi: 'क्षेत्रीय अधिकारिता, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_delay': { en: 'Delay, written answer', hi: 'विलंब, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_necessary_parties': { en: 'Necessary parties, written answer', hi: 'आवश्यक पक्षकार, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_urgency': { en: 'Urgency, written answer', hi: 'तात्कालिकता, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_deponent_authority': { en: "Deponent's authority, written answer", hi: 'शपथकर्ता का अधिकार, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_filed_under': { en: 'Filed under, written answer', hi: 'जिसके अंतर्गत दायर, लिखित उत्तर' }, // translator: check
+  'export_panel.place.answer_late_appeal': { en: 'Late appeal, written answer', hi: 'देर से अपील, लिखित उत्तर' }, // translator: check
   // One line of the broken references check: the section and how many of its references would print blank.
   'export_panel.detail.references_one': { en: '{section}: {count} reference', hi: '{section}: {count} संदर्भ' },
   'export_panel.detail.references_many': { en: '{section}: {count} references', hi: '{section}: {count} संदर्भ' },
