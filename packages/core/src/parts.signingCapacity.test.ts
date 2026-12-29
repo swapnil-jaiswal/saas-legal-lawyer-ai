@@ -40,16 +40,17 @@ const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
 })
 
 const CASES = [
-  ['guardian', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }, 'Ram Prakash (guardian of the minor Zorvan Minor)',
+  ['guardian', { signingAs: 'guardian', signingFor: 'Zorvan Minor' },
+    ['DEPONENT', 'Ram Prakash (guardian of the minor Zorvan Minor)'],
     'as guardian of the minor Zorvan Minor.'],
-  ['next friend', { signingAs: 'next_friend' }, 'Ram Prakash (next friend)', 'as next friend.'],
-  ['attorney', { signingAs: 'attorney' }, 'Ram Prakash (attorney)', 'as attorney.'],
+  ['next friend', { signingAs: 'next_friend' }, ['DEPONENT', 'Ram Prakash (next friend)'], 'as next friend.'],
+  ['attorney', { signingAs: 'attorney' }, ['DEPONENT', 'Ram Prakash (attorney)'], 'as attorney.'],
 ] as const
 
 describe('a signatory who acts in a capacity', () => {
-  it.each(CASES)('prints %s in the signature and the affidavit paragraph', (_name, over, signature, authority) => {
+  it.each(CASES)('keeps DEPONENT with the capacity for %s in the signature and the affidavit paragraph', (_name, over, signature, authority) => {
     const m = matter(over)
-    expect(texts(run('deponent_signature', m).blocks)).toEqual([signature])
+    expect(texts(run('deponent_signature', m).blocks)).toEqual([...signature])
     const opening = texts(run('affidavit_opening', m).blocks)
     expect(opening).toHaveLength(2)
     expect(opening[0]).toContain('I, Ram Prakash, aged about 40 years')
@@ -68,7 +69,8 @@ describe('a signatory who acts in a capacity', () => {
 
   it('keeps the capacity in Hindi in a Hindi draft', () => {
     const m = matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }, { draftLanguage: 'hi' })
-    expect(texts(run('deponent_signature', m).blocks)).toEqual(['नाबालिग Zorvan Minor के संरक्षक Ram Prakash'])
+    expect(texts(run('deponent_signature', m).blocks))
+      .toEqual(['शपथकर्ता', 'नाबालिग Zorvan Minor के संरक्षक Ram Prakash'])
     const opening = texts(run('affidavit_opening', m).blocks)
     expect(opening[1]).toContain('विधिवत अधिकृत')
     expect(opening[1]).toContain('नाबालिग Zorvan Minor के संरक्षक')
@@ -76,9 +78,9 @@ describe('a signatory who acts in a capacity', () => {
 
   it('prints next friend and attorney in Hindi with the capacity before the name', () => {
     const nextFriend = matter({ signingAs: 'next_friend' }, { draftLanguage: 'hi' })
-    expect(texts(run('deponent_signature', nextFriend).blocks)).toEqual(['निकट मित्र Ram Prakash'])
+    expect(texts(run('deponent_signature', nextFriend).blocks)).toEqual(['शपथकर्ता', 'निकट मित्र Ram Prakash'])
     const attorney = matter({ signingAs: 'attorney' }, { draftLanguage: 'hi' })
-    expect(texts(run('deponent_signature', attorney).blocks)).toEqual(['मुख्तार Ram Prakash'])
+    expect(texts(run('deponent_signature', attorney).blocks)).toEqual(['शपथकर्ता', 'मुख्तार Ram Prakash'])
   })
 
   it('keeps the capacity fields when the draft body is read again', () => {

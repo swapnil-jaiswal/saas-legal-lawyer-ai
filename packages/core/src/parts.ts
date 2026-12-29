@@ -534,9 +534,17 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const capacity = deponentCapacity(ctx.matter, deponentName);
       if (capacity !== null) {
         const name = deponentName === null || !hasVisibleText(deponentName) ? BLANK_DETAIL : deponentName.trim();
-        const line = hindiDraft ? `${capacity.phrase('hi')} ${name}` : `${name} (${capacity.phrase('en')})`;
-        return done(block({ ...spec, lines: spec.lines.map((raw) =>
-          (raw.trim().toLowerCase() === 'deponent' || raw.trim() === (hindiRoleLabel('deponent') ?? '') ? line : raw)) }));
+        const capLine = hindiDraft ? `${capacity.phrase('hi')} ${name}` : `${name} (${capacity.phrase('en')})`;
+        const roleWord = hindiRoleLabel('deponent');
+        const lines: string[] = [];
+        let placed = false;
+        for (const raw of spec.lines) {
+          const isRole = raw.trim().toLowerCase() === 'deponent' || raw.trim() === (roleWord ?? '');
+          lines.push(hindiDraft && raw.trim().toLowerCase() === 'deponent' ? (roleWord ?? raw) : raw);
+          if (isRole && !placed) { lines.push(capLine); placed = true; }
+        }
+        if (!placed) lines.push(capLine);
+        return done(block({ ...spec, lines }));
       }
       const word = hindiDraft ? hindiRoleLabel('deponent') : null;
       const lines = word === null ? spec.lines
