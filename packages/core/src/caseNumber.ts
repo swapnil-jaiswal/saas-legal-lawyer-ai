@@ -1,7 +1,9 @@
 // One rule for the case number a paper shows: the number typed in Case details wins, else a type that asks for its
 // own suit number prints that answer, else an application filed in a pending case (the type asks main_case) prints the
 // pending case named in that answer, the advocate's own words trimmed, never a shortened version. An answer with no
-// digit holds no number at all and prints nothing, so the blank stays blank and the gate names it. A paper that asks
+// digit holds no number at all, and one that reads as a sentence and not as a case number (a kind or a label standing
+// with a number, or a number with a year) holds none either; both print nothing, so the blank stays blank and the
+// gate names it. A paper that asks
 // neither prints its typed case number as before. The case-number reader below is shared with the calendar file
 // reference, where a number is parted from a cause title so a lock screen names no party.
 import type { MatterBodyV1 } from './matter';
@@ -212,6 +214,52 @@ export const caseNumberOf = (raw: string | null | undefined, partyNames?: readon
   return unique.length === 1 ? unique[0]! : null
 }
 
+// How long a pending case answer may run and still be read as a case number: a sentence of a line or two is not one.
+const CASE_NUMBER_MAX_LENGTH = 120
+
+const NUMBER_TOKEN = /^[([{]?[0-9\u0966-\u096F]/u
+
+// A token that can stand between a kind or a label and its number: another kind word, a label, 'of', a join mark.
+const isJoinToken = (token: string): boolean => {
+  const bare = unwrapToken(token)
+  if (bare === '') return true
+  if (/^(?:of|[-–—,:;./&])$/iu.test(bare)) return true
+  if (LABEL_WORDS.test(bare)) return true
+  return kindTokenOk(token)
+}
+
+/**
+ * Whether a pending case answer looks like a case number rather than a sentence: a case kind word or abbreviation
+ * standing with a number, a label standing with a number, or a number with a year; and no longer than a case number
+ * runs. Connected cases separated by comma, 'and' or 'with' stay whole.
+ */
+const looksLikeCaseNumber = (answer: string): boolean => {
+  if (answer.length > CASE_NUMBER_MAX_LENGTH) return false
+  const NUM = '[0-9\\u0966-\\u096F]+'
+  const YEAR = '[0-9\\u0966-\\u096F]{4}'
+  const yearPattern = new RegExp(
+    `(${NUM})(?:\\s*[/\\\\\\-–—]\\s*|\\s+(?:of|वर्ष|के\\s+वर्ष)\\s+)(${YEAR})`, 'giu')
+  for (const match of answer.matchAll(yearPattern)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    if (!numberStartOk(answer, start) || !numberEndOk(answer, end)) continue
+    const numberText = match[1] ?? ''
+    const year = Number(toLatinDigits(match[2] ?? ''))
+    if (numberText.length <= 8 && Number.isFinite(year) && year >= 1800 && year <= 2999) return true
+  }
+  const tokens = answer.split(/\s+/u).filter(Boolean)
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!
+    if (!LABEL_WORDS.test(unwrapToken(token)) && !kindTokenOk(token)) continue
+    for (let j = i + 1; j < tokens.length && j <= i + 4; j += 1) {
+      const next = tokens[j]!
+      if (NUMBER_TOKEN.test(next)) return true
+      if (!isJoinToken(next)) break
+    }
+  }
+  return false
+}
+
 const recordOf = (value: unknown): Record<string, unknown> =>
   (value !== null && typeof value === 'object' ? value as Record<string, unknown> : {})
 
@@ -238,6 +286,8 @@ export const caseNumberFor = (matter: unknown, document?: string): string => {
   if (definition === null || !definition.questions.some((one) => one.key === 'main_case')) return ''
   const answer = textOf(answers.main_case)
   if (!hasVisibleText(answer) || !/[0-9\u0966-\u096F]/u.test(answer)) return ''
+  // An answer that reads as a sentence rather than a case number prints nothing, as an empty one does.
+  if (!looksLikeCaseNumber(answer)) return ''
   return answer
 }
 
