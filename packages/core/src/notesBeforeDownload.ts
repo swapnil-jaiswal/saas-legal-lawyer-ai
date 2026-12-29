@@ -46,7 +46,7 @@ export type NoteKind =
   | 'party_count'           // one petitioner but "petitioners", or the other way round
   | 'party_address'         // a printed party with no address in the register
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
-  | 'office_unplaced'       // more than one party signs in an office and none matches the deponent's name
+  | 'office_unplaced'       // more than one deponent-role party signs in an office
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
@@ -663,19 +663,15 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
 // matches the deponent's printed name.
 const DEPONENT_PARTICULARS = ['age', 'parentage', 'address'] as const
 
-// The offices the paper cannot place on the signature: more than one party signs in an office and none matches the
-// deponent's name, so the office is left out of the signature and the affidavit. One note for each office left out,
-// at the party register where the signing party is recorded.
+// The office the paper cannot place on the signature: more than one deponent-role party is recorded as signing in an
+// office, so the signature prints DEPONENT and one note before the download says so, at the party register where
+// those parties are recorded.
 const officeUnplacedNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
   const printsLine = sectionsOf(document).some((id) => (AFFIDAVIT_OPENING_SECTIONS.includes(id) || id === 'verification')
     && sectionHasText(m, id))
   if (!printsLine) return []
-  const typed = m.caseDetails?.deponent
-  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
-    : deponentOnRegister(m)?.name ?? null
-  return unplacedSigningOffices(m, printedName).map((office) =>
-    noteOf(document, 'office_unplaced', 'Party register', PARTY_REGISTER_PLACE, null, office,
-      `${printedName ?? ''}\u001f${office}`))
+  if (unplacedSigningOffices(m).length === 0) return []
+  return [noteOf(document, 'office_unplaced', 'Party register', PARTY_REGISTER_PLACE, null, '', 'multiple')]
 }
 
 const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {

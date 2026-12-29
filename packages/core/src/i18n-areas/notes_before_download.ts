@@ -172,8 +172,8 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का पता खाली है।',
   },
   'notes_before_download.kind.office_unplaced': {
-    en: "More than one party signs in an office and none matches the deponent's name, so this office could not be placed on the signature: {office}.",
-    hi: 'एक से अधिक पक्षकार किसी पद में हस्ताक्षर करते हैं और उनमें से कोई भी शपथकर्ता के नाम से मेल नहीं खाता, इसलिए यह पद हस्ताक्षर पर नहीं रखा जा सका: {office}।', // translator: check
+    en: 'More than one deponent-role party is recorded as signing in an office, so no office is placed on the signature.',
+    hi: 'एक से अधिक शपथकर्ता-भूमिका वाले पक्षकार किसी पद में हस्ताक्षर करते हुए दर्ज हैं, इसलिए हस्ताक्षर पर कोई पद नहीं रखा गया।', // translator: check
   },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
