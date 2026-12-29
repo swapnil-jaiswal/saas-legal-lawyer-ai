@@ -11,6 +11,8 @@ export interface AddedQuotation {
   start: number
   end: number
   words: number
+  /** True for an angle-bracket pair: it is read only when its words are found word for word in the passage. */
+  angle: boolean
 }
 
 const CITE_MARKER = /\{\{\s*cite\s*:\s*[A-Za-z0-9_-]+\s*#\s*[A-Za-z0-9_-]+\s*\}\}/g;
@@ -73,7 +75,29 @@ const pluralBacktickApostrophe = (text: string, at: number): boolean => {
   return k < text.length && /\p{Ll}/u.test(text.charAt(k));
 };
 
-interface Pair { open: number; openLen: number; close: number; closeLen: number }
+interface Pair { open: number; openLen: number; close: number; closeLen: number; angle?: boolean }
+
+/** The pairs of one text, scanned once. */
+export interface AddedQuotationScan {
+  readonly text: string
+  readonly pairs: readonly Pair[]
+}
+
+/** Counts full scans of a text. Counting is off unless a test turns `enabled` on; while it is off no counter moves. */
+export const addedQuotationScans = {
+  enabled: false,
+  count: 0,
+  reset(): void {
+    addedQuotationScans.enabled = false
+    addedQuotationScans.count = 0
+  },
+}
+
+/** Scans a text once; a caller with many citations in one paragraph passes this scan to each of them. */
+export const scanAddedQuotations = (text: string): AddedQuotationScan => {
+  if (addedQuotationScans.enabled) addedQuotationScans.count += 1
+  return { text, pairs: scanAddedPairs(text) }
+}
 
 const scanAddedPairs = (text: string): Pair[] => {
   const n = text.length;
@@ -121,7 +145,7 @@ const scanAddedPairs = (text: string): Pair[] => {
     if (ANGLE_TAG_WORD.test(inner) || ANGLE_BLANK_WORD.test(inner) || BLANK_WORD.test(inner)) continue;
     if (inner.includes('@') || inner.includes('/')) continue;
     if (!hasLetterOrDigit(inner) || quoteWordCount(inner) < 2) continue;
-    pairs.push({ open: i, openLen: 1, close, closeLen: 1 });
+    pairs.push({ open: i, openLen: 1, close, closeLen: 1, angle: true });
     i = close;
   }
   const HTML_QUOTE = '&quot;';
@@ -194,11 +218,12 @@ const scanAddedPairs = (text: string): Pair[] => {
 };
 
 /** The added-mark quotations of the sentence the citation at `markerStart` belongs to. Linear in the text. */
-export const addedQuotations = (text: string, markerStart: number): AddedQuotation[] => {
+export const addedQuotations = (text: string, markerStart: number, scan?: AddedQuotationScan): AddedQuotation[] => {
   if (text === '') return [];
   const { from, to } = sentenceSpanForMarker(text, markerStart);
+  const pairs = scan !== undefined && scan.text === text ? scan.pairs : scanAddedQuotations(text).pairs;
   const found: AddedQuotation[] = [];
-  for (const pair of scanAddedPairs(text)) {
+  for (const pair of pairs) {
     if (pair.open < from || pair.open >= to) continue;
     const end = pair.close + pair.closeLen;
     if (end > to) continue;
@@ -209,6 +234,7 @@ export const addedQuotations = (text: string, markerStart: number): AddedQuotati
       start: pair.open,
       end,
       words: quoteWordCount(inner.replace(CITE_MARKER, ' ')),
+      angle: pair.angle === true,
     });
   }
   return found;

@@ -7,7 +7,7 @@ import {
   citeOccurrences, evaluateAddedQuotations, evaluateQuotations, indexDraftQuotations, looseQuotations,
   quotationCandidates, sameSentenceMarkers,
 } from './checks';
-import { addedQuotations } from './addedQuotations';
+import { addedQuotationScans, addedQuotations, scanAddedQuotations } from './addedQuotations';
 import { compareQuotation } from './citations';
 
 type Expect = 'exact' | 'doubt' | 'blocked' | 'none';
@@ -63,7 +63,8 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
 
 const real: Row[] = [
   { id: 'AN-1', name: 'angle brackets English right', text: `The Court held <Notice is required before dismissal> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
-  { id: 'AN-2', name: 'angle brackets English wrong', text: `The Court held <Notice is never required> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'AN-2', name: 'angle brackets English wrong', text: `The Court held <Notice is never required> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'AN-4', name: 'angle blank outside the word list', text: `The gate stood near the <main gate of the temple> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'AN-3', name: 'angle brackets Hindi right', text: `न्यायालय ने <${H1}> ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
   { id: 'HT-1', name: 'HTML-escaped quotes English right', text: `The Court held &quot;Notice is required before dismissal&quot; ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
   { id: 'HT-2', name: 'HTML-escaped quotes English wrong', text: `The Court held &quot;Notice is never required&quot; ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
@@ -115,6 +116,22 @@ describe('added quotation mark pairs', () => {
     const marker = citeOccurrences([{ id: 'p1', text, factIds: [], basis: null }])[0]!;
     expect(addedQuotations(text, marker.start).map((quote) => quote.inner)).toEqual(['Notice is required before dismissal']);
     expect(evaluateAddedQuotations(text, marker.start, P1, compareQuotation).quotation).toBe('exact');
+  });
+
+  it('scans the text once for every citation when the scan is passed', () => {
+    const text = `The Court held <Notice is required> ${M1}. The Court held <Costs follow> {{cite:a1#p2}}.`;
+    const markers = citeOccurrences([{ id: 'p1', text, factIds: [], basis: null }]);
+    addedQuotationScans.reset();
+    addedQuotationScans.enabled = true;
+    try {
+      const scan = scanAddedQuotations(text);
+      for (const marker of markers) {
+        evaluateAddedQuotations(text, marker.start, P1, compareQuotation, scan);
+      }
+      expect(addedQuotationScans.count).toBe(1);
+    } finally {
+      addedQuotationScans.reset();
+    }
   });
 
   it.each(real)('$id $name', (row) => {
