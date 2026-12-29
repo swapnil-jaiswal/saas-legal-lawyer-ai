@@ -19,6 +19,24 @@ describe('a quotation does not cut a word or a number of the page', () => {
   ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
 
   it.each([
+    ['Charges under Sections 302A and 307 were framed.', 'Charges under Sections 302'],
+    ['The order under Rule 5.2 applies to him.', 'The order under Rule 5'],
+    ['The order under Rule 5.2 applies to him.', '2 applies to him'],
+    ['He cited Section 125G of the Act.', 'He cited Section 125'],
+    ['Charges under Sections 302A and 307 were framed.', 'A and 307 were framed'],
+    ['धारा १२५क के अंतर्गत आदेश पारित हुआ।', 'धारा १२५ के अंतर्गत आदेश'],
+  ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
+
+  it.each([
+    ['He cited Section 125. The next paragraph follows.', 'He cited Section 125.'],
+    ['The order under Section 125-A was passed by him.', 'The order under Section 125-A'],
+    ['धारा १२५ के अंतर्गत आदेश पारित हुआ।', 'आदेश पारित हुआ।'],
+    ['धारा १२५ के अंतर्गत आदेश पारित हुआ।', 'धारा १२५ के अंतर्गत'],
+    ['The order under Section 125) was passed by him.', 'The order under Section 125)'],
+    ['The order under Section 125, as passed by him.', 'The order under Section 125,'],
+  ])('%s holds "%s"', (text, quote) => expect(on(text, quote)).toBe(true))
+
+  it.each([
     ['The tenant is in possession of the house.3 He has not left.', 'possession of the house'],
     ['The tenant is in possession of the house3 and has not left.', 'possession of the house'],
     ['The offence alleged is non-bailable in its nature.', 'bailable in its nature'],

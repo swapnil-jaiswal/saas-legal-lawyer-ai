@@ -104,24 +104,36 @@ const cutsBefore = (text: string, at: number): boolean => {
   const before = text.charAt(at - 1)
   const first = text.charAt(at)
   if (WORD_CHAR.test(before) && WORD_CHAR.test(first)) return true
+  // A letter right behind a digit is part of the same number token: '302A'.
+  if (DIGIT.test(before) && WORD_CHAR.test(first)) return true
   if (!DIGIT.test(first)) return false
   if (DIGIT.test(before)) return true
   if (!DIGIT.test(text.charAt(at - 2))) return false
   const ahead = text.slice(at, at + 12)
-  return (before === '.' && DATE_AT_START.test(ahead)) || (before === ',' && GROUP_AT_START.test(ahead))
+  if (before === '.') {
+    // A footnote number can stand behind a year: 'May 2020.3 He'. Any other dot inside a number is a decimal.
+    return DATE_AT_START.test(ahead) || !YEAR_AT_END.test(text.slice(Math.max(0, at - 25), at - 1))
+  }
+  return before === ',' && GROUP_AT_START.test(ahead)
 }
 
 const cutsAfter = (text: string, end: number): boolean => {
   const last = text.charAt(end - 1)
   const next = text.charAt(end)
   if (WORD_CHAR.test(last) && WORD_CHAR.test(next)) return true
+  // A letter right behind a digit is part of the same number token: '302A'.
+  if (DIGIT.test(last) && WORD_CHAR.test(next)) return true
   if (!DIGIT.test(last)) return false
   const here = text.slice(Math.max(0, end - 24), end)
   // A footnote number can stand right behind a year.
   if (DIGIT.test(next)) return !(YEAR_AT_END.test(here) && !/^\p{Nd}{3}/u.test(text.slice(end, end + 3)))
   const ahead = text.slice(end, end + 14)
+  // A dot and a digit after it are part of a decimal number, except a footnote after a year or a two digit note.
+  const dotDigit = next === '.' && DIGIT.test(text.charAt(end + 1))
+  const footnoteDot = YEAR_AT_END.test(here) || /^\p{Nd}{2}(?![\p{Nd}\p{L}])/u.test(text.slice(end + 1, end + 4))
   return (next === ',' && AMOUNT_AT_END.test(here) && GROUP_AHEAD.test(ahead))
-    || (next === '.' && (DECIMAL_AHEAD.test(ahead) || (DATE_CUT.test(here) && DATE_AHEAD.test(ahead))))
+    || (next === '.' && (DECIMAL_AHEAD.test(ahead) || (DATE_CUT.test(here) && DATE_AHEAD.test(ahead))
+      || (dotDigit && !footnoteDot)))
 }
 
 /** The first place at or after `from` where `wanted` stands in `text` without cutting a word or a number; else -1. */
