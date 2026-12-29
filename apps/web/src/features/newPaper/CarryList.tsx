@@ -5,7 +5,7 @@
 // new_paper.role_of with the party's name, with the roleOptions (parties.role.<role>), the party's stored role when the
 // options lack it, and new_paper.role_not_chosen (empty value, null in roles); then the checkbox new_paper.roles_confirm.
 // A change of a role takes the confirmation back.
-import { useId } from 'react';
+import { Fragment, useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { PartyRole } from '@arzi/core/matter';
 import type { CarryKey } from '@arzi/core/newPaperTypes';
@@ -64,25 +64,46 @@ export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions,
           const checked = offer.key === 'hidden_words' ? offer.ticked : value.picks[offer.key];
           const disabled = !offer.available || offer.locked;
           return (
-            <li key={offer.key} style={rowStyle}>
-              <input
-                id={boxId}
-                type="checkbox"
-                style={boxStyle}
-                checked={checked}
-                disabled={disabled}
-                onChange={(event) => {
-                  if (offer.key === 'hidden_words') return;
-                  setPick(offer.key, event.target.checked);
-                }}
-              />
-              <label htmlFor={boxId} style={labelStyle}>
-                {label}
-              </label>
-              {offer.key === 'hidden_words' ? (
-                <span className="muted" style={noteStyle}>{t('new_paper.hidden_always')}</span>
+            <Fragment key={offer.key}>
+              <li style={rowStyle}>
+                <input
+                  id={boxId}
+                  type="checkbox"
+                  style={boxStyle}
+                  checked={checked}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    if (offer.key === 'hidden_words') return;
+                    setPick(offer.key, event.target.checked);
+                  }}
+                />
+                <label htmlFor={boxId} style={labelStyle}>
+                  {label}
+                </label>
+                {offer.key === 'hidden_words' ? (
+                  <span className="muted" style={noteStyle}>{t('new_paper.hidden_always')}</span>
+                ) : null}
+              </li>
+              {offer.key === 'parties' && value.picks.parties ? (
+                <li style={rowStyle}>
+                  <input
+                    id={confirmId}
+                    type="checkbox"
+                    style={boxStyle}
+                    checked={value.rolesConfirmed}
+                    onChange={(event) => {
+                      onChange({ ...value, rolesConfirmed: event.target.checked });
+                    }}
+                  />
+                  <label htmlFor={confirmId} style={labelStyle}>
+                    {t('new_paper.roles_confirm')}
+                  </label>
+                  {showRolesRequired ? (
+                    <p role="alert" style={{ ...alertStyle, flexBasis: '100%' }}>{t('new_paper.roles_required')}</p>
+                  ) : null}
+                </li>
               ) : null}
-            </li>
+            </Fragment>
           );
         })}
       </ul>
@@ -122,23 +143,6 @@ export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions,
               </div>
             );
           })}
-          <div style={rowStyle}>
-            <input
-              id={confirmId}
-              type="checkbox"
-              style={boxStyle}
-              checked={value.rolesConfirmed}
-              onChange={(event) => {
-                onChange({ ...value, rolesConfirmed: event.target.checked });
-              }}
-            />
-            <label htmlFor={confirmId} style={labelStyle}>
-              {t('new_paper.roles_confirm')}
-            </label>
-          </div>
-          {showRolesRequired ? (
-            <p role="alert" style={alertStyle}>{t('new_paper.roles_required')}</p>
-          ) : null}
         </div>
       ) : null}
     </section>

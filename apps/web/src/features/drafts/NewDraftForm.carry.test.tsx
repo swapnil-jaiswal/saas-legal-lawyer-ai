@@ -166,6 +166,14 @@ describe('NewDraftForm with carry', () => {
     expect(title.selectionEnd).toBe('Invented source case title'.length);
   });
 
+  it('keeps the action row in view at the foot of the new-paper sheet', () => {
+    const { carry } = makeCarry();
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} carry={carry} />);
+    const actions = screen.getByRole('button', { name: 'Create and open draft' }).parentElement as HTMLElement;
+    expect(actions.style.position).toBe('sticky');
+    expect(actions.style.bottom).toBe('0px');
+  });
+
   it('keeps the form exactly as today without the prop', () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} />);

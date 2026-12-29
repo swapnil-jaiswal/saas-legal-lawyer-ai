@@ -43,6 +43,16 @@ const panelStyle: CSSProperties = {
   paddingBottom: 96,
 };
 const actionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 };
+// The new-paper sheet keeps its Create row at the foot of the visible sheet, under the scrolling fields.
+const stickyActionsStyle: CSSProperties = {
+  position: 'sticky',
+  bottom: 0,
+  zIndex: 1,
+  background: 'var(--card)',
+  borderTop: '1px solid var(--line)',
+  padding: '12px 0',
+  marginTop: 4,
+};
 const cancelStyle: CSSProperties = {
   boxSizing: 'border-box',
   minHeight: 44,
@@ -566,7 +576,7 @@ export const NewDraftForm = ({
         </p>
       ) : null}
 
-      <div style={actionsStyle}>
+      <div style={carry === undefined ? actionsStyle : { ...actionsStyle, ...stickyActionsStyle }}>
         <button
           type="submit"
           className="btn-primary"
