@@ -4,7 +4,7 @@ import type { DiaryEntry } from '@arzi/core/caseDiary';
 import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import { isIsoDate } from '@arzi/core/drafts';
+import { isIsoDate, isIsoDateTime } from '@arzi/core/drafts';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
 import { safeCourtName } from './caseReference';
@@ -43,14 +43,35 @@ export const mergeCalendarDiary = (
     const s = storedMap.get(id);
     if (l !== undefined && b === undefined) {
       // The entry is not in the base: this editor added it, or took up another tab's entry and the stored record
-      // has moved on since. When the stored record holds the same id, the later stamp settles it like any change.
+      // has moved on since. When the stored record holds the same id, each field keeps the value only one side
+      // filled; where both filled it differently the later real stamp decides.
       if (s === undefined) {
         out.push(l);
         continue;
       }
-      const localAt = Date.parse(l.updatedAt);
-      const storedAt = Date.parse(s.updatedAt);
-      out.push(Number.isFinite(storedAt) && (!Number.isFinite(localAt) || storedAt > localAt) ? s : l);
+      const localAt = isIsoDateTime(l.updatedAt) ? Date.parse(l.updatedAt) : Number.NaN;
+      const storedAt = isIsoDateTime(s.updatedAt) ? Date.parse(s.updatedAt) : Number.NaN;
+      const storedLater = Number.isFinite(storedAt) && (!Number.isFinite(localAt) || storedAt > localAt);
+      const pick = <T>(lv: T, sv: T, empty: (value: T) => boolean): T => {
+        const lEmpty = empty(lv);
+        const sEmpty = empty(sv);
+        if (lEmpty !== sEmpty) return lEmpty ? sv : lv;
+        if (lEmpty || lv === sv) return lv;
+        return storedLater ? sv : lv;
+      };
+      const blank = (value: string): boolean => value === '';
+      const unset = (value: string | null): boolean => value === null;
+      out.push({
+        id,
+        hearingDate: pick(l.hearingDate, s.hearingDate, unset),
+        orderNote: pick(l.orderNote, s.orderNote, blank),
+        nextDate: pick(l.nextDate, s.nextDate, unset),
+        courtOrJudge: pick(l.courtOrJudge, s.courtOrJudge, blank),
+        toDo: pick(l.toDo, s.toDo, blank),
+        createdAt: pick(l.createdAt, s.createdAt, blank),
+        updatedAt: pick(l.updatedAt, s.updatedAt, blank),
+        removedAt: pick(l.removedAt, s.removedAt, unset),
+      });
       continue;
     }
     if (l === undefined) {
