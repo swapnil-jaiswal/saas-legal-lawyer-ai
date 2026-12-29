@@ -6,6 +6,7 @@ import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1, PartyRole } from './matter'
 import { realParties } from './hiddenWords'
 import { printsCauseTitle } from './buildDocument'
+import { ALL_DEFINITIONS } from './doctypes/index'
 
 export type SideRole = 'petitioner' | 'respondent'
 
@@ -78,18 +79,34 @@ export const partySideReport = (m: MatterBodyV1, definition: DocTypeDefinition |
   return { missing, asks }
 }
 
+// The side word each definition's first side uses (petitioner, plaintiff, applicant, appellant, sender). A side word
+// carries its own role from the paper's definition, never by guessing that only "petitioner" is the first side.
+const FIRST_SIDE_WORDS: ReadonlySet<string> = new Set(
+  ALL_DEFINITIONS.flatMap((definition) => {
+    const pair = firstAndSecondSide(definition)
+    return pair === null ? [] : [pair.first.side]
+  }),
+)
+
 /** The kind and role a detail line of the party sides item stands for, or null for any other line. */
-export const sideOfDetail = (line: string):
+export const sideOfDetail = (line: string, definition?: DocTypeDefinition | null):
   { kind: 'missing' | 'ask'; role: SideRole; side: string; name?: string } | null => {
+  const roleOf = (side: string): SideRole => {
+    const pair = definition == null ? null : firstAndSecondSide(definition)
+    if (pair !== null) {
+      return side === pair.first.side ? 'petitioner' : side === pair.second.side ? 'respondent' : 'respondent'
+    }
+    return FIRST_SIDE_WORDS.has(side) ? 'petitioner' : 'respondent'
+  }
   const missing = /^No (.+) is named yet$/.exec(line)
   if (missing !== null) {
     const side = missing[1] ?? ''
-    return { kind: 'missing', role: side === 'petitioner' ? 'petitioner' : 'respondent', side }
+    return { kind: 'missing', role: roleOf(side), side }
   }
   const ask = /^(.+) is filed as Other person\. Is this the (.+)\?$/.exec(line)
   if (ask !== null) {
     const side = ask[2] ?? ''
-    return { kind: 'ask', role: side === 'petitioner' ? 'petitioner' : 'respondent', side, name: ask[1] ?? '' }
+    return { kind: 'ask', role: roleOf(side), side, name: ask[1] ?? '' }
   }
   return null
 }

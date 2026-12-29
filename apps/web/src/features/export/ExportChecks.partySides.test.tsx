@@ -31,6 +31,14 @@ describe('the first and second party check', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Yes, petitioner' }));
     expect(onRepair).toHaveBeenCalledWith('entry', 'parties', 'party-set:petitioner:Ram Prasad');
   });
+
+  it('says Add an applicant for a side that starts with a vowel', async () => {
+    const onRepair = vi.fn();
+    render(<ExportChecks gate={gate(item('party_side_missing', 'block', ['No applicant is named yet']))}
+      gateText={() => ''} onRepair={onRepair} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add an applicant' }));
+    expect(onRepair).toHaveBeenCalledWith('entry', 'parties', 'party-add:petitioner');
+  });
 });
 
 describe('the party register opens on a role pressed on the check', () => {

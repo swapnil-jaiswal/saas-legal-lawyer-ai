@@ -557,8 +557,9 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
     const one = sideOfDetail(line);
     if (one === null) return null;
     const side = sideWord(one.side);
+    const addKey = lang === 'en' && /^[aeiou]/i.test(side) ? 'parties.side_missing.add_side_an' : 'parties.side_missing.add_side';
     return one.kind === 'missing'
-      ? { label: t('parties.side_missing.add_side', { side }), fieldId: `party-add:${one.role}` }
+      ? { label: t(addKey, { side }), fieldId: `party-add:${one.role}` }
       : { label: t('parties.side_missing.yes_role', { side }), fieldId: `party-set:${one.role}:${one.name ?? ''}` };
   };
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (

@@ -43,6 +43,8 @@ export const partiesWords: UiCatalogue = {
   'parties.side_missing.yes_role': { en: 'Yes, {side}', hi: 'हाँ, {side}' },
   // translator: check
   'parties.side_missing.add_side': { en: 'Add a {side}', hi: '{side} जोड़ें' },
+  // translator: check
+  'parties.side_missing.add_side_an': { en: 'Add an {side}', hi: '{side} जोड़ें' },
   // The in-place role question beside a name found in the text: the role the facts suggest is offered first, the
   // paper's own roles next, and Someone else last. Nothing is filed until a role is pressed.
   // translator: check

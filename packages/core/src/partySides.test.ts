@@ -102,3 +102,15 @@ describe('the export gate holds the file back', () => {
     expect(g.canExport).toBe(true)
   })
 })
+
+describe('the role of a side comes from the paper definition', () => {
+  it('reads an applicant and an opposite party as the two register roles', () => {
+    expect(sideOfDetail('No applicant is named yet', definitionFor('criminal_application')))
+      .toEqual({ kind: 'missing', role: 'petitioner', side: 'applicant' })
+    expect(sideOfDetail('Ram Prasad is filed as Other person. Is this the applicant?', definitionFor('criminal_application')))
+      .toEqual({ kind: 'ask', role: 'petitioner', side: 'applicant', name: 'Ram Prasad' })
+    expect(sideOfDetail('No opposite party is named yet', definitionFor('criminal_application')))
+      .toEqual({ kind: 'missing', role: 'respondent', side: 'opposite party' })
+    expect(sideOfDetail('No plaintiff is named yet')).toEqual({ kind: 'missing', role: 'petitioner', side: 'plaintiff' })
+  })
+})
