@@ -184,6 +184,13 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   const marksFor = (section: SectionId, id: string): Contradiction[] =>
     contradictions.filter((c) => contains(c.sectionIds, section) && contains(c.paragraphIds, id));
 
+  // A row the one press holds back: doubtful (a model row with no word it could show, a date whose written and
+  // chosen days differ) or in conflict (a contradiction marks it). One rule for the press and for a single Confirm.
+  const heldFact = (fact: Fact): boolean =>
+    marksFor('facts', fact.id).length > 0 || (fact.quote === null && fact.source !== 'advocate');
+  const heldDate = (entry: ChronologyEntry): boolean =>
+    marksFor('list_of_dates', entry.id).length > 0 || entry.proposedBy === 'model' || dateDiffers(entry);
+
   const editFact = (id: string, patch: Partial<Fact>): void => {
     onChange({ facts: facts.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
   };
@@ -193,11 +200,12 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   };
 
   // A fact and the date that came from the same sentence (the date names the fact) are confirmed by one press;
-  // each keeps its own Confirm button, so either can still be corrected on its own afterwards.
+  // each keeps its own Confirm button, so either can still be corrected on its own afterwards. A linked date the
+  // one press would hold back is left open here too.
   const confirmFactRow = (id: string): void => {
     onChange({
       facts: facts.map((f) => (f.id === id ? { ...f, status: 'confirmed' } : f)),
-      chronology: chronology.map((e) => (e.factIds.includes(id) && e.status === 'proposed'
+      chronology: chronology.map((e) => (e.factIds.includes(id) && e.status === 'proposed' && !heldDate(e)
         ? { ...e, status: 'confirmed' } : e)),
     });
   };
@@ -293,10 +301,6 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   // One press confirms every row still open. A row is left out when it is doubtful (a model row with no word it could
   // show, or a date whose written and chosen days differ) or in conflict (a contradiction marks it), and the count of
   // rows left is named beside the button. The whole press is undone in one press: only the rows it confirmed go back.
-  const heldFact = (fact: Fact): boolean =>
-    marksFor('facts', fact.id).length > 0 || (fact.quote === null && fact.source !== 'advocate');
-  const heldDate = (entry: ChronologyEntry): boolean =>
-    marksFor('list_of_dates', entry.id).length > 0 || entry.proposedBy === 'model' || dateDiffers(entry);
   const openFacts = facts.filter((fact) => fact.status === 'proposed');
   const openDates = chronology.filter((entry) => entry.status === 'proposed');
   const bulkFactIds = openFacts.filter((fact) => !heldFact(fact)).map((fact) => fact.id);
