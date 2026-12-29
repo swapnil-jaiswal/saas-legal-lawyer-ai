@@ -63,6 +63,9 @@ export type DocQuestionKind = 'text' | 'yes_no'
 export interface DocQuestion {
   key: string
   label: string
+  /** A short plain name of the question, used where the wording is a sentence and not a prompt (the fact an answer
+   * becomes in a paper whose definition sets answerFacts). Falls back to the label when absent. */
+  short?: string
   interviewKey: InterviewKey | null
   kind?: DocQuestionKind
   /** Text pre-filled in the question box when no answer is saved, and printed when the question is unanswered. */
@@ -113,6 +116,11 @@ export interface DocTypeDefinition {
    * for a new draft only where the switch for trial papers is on, and never as the application of another draft's annexure.
    */
   trial?: true
+  /**
+   * True: the answers to this type's questions travel as confirmed facts of their own (answerFacts.ts), in the request
+   * and in the grounding check, and not also as question and answer lines. Absent on every other type.
+   */
+  answerFacts?: true
 }
 
 /** The section catalogue row version 1 uses (SectionSpec), with a string document id. */

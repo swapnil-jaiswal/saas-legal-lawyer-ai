@@ -191,7 +191,7 @@ export const answersSentTo = (m: MatterBodyV1, sectionId: SectionId,
     view.interview.map((entry) => ({ ...entry, answer: entry.answer.trim() })).filter((entry) => entry.answer !== '')
       .sort((a, b) => a.key.localeCompare(b.key)),
     { ...view.stay, interimRelief: view.stay.interimRelief.trim() },
-    definition === null ? [] : docAnswerLines(definition, m.docAnswers),
+    definition === null || definition.answerFacts === true ? [] : docAnswerLines(definition, m.docAnswers),
   ]);
 };
 

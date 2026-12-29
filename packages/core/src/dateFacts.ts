@@ -11,10 +11,15 @@ import { dateInWords } from './dateWords'
 import { applyNumeralScript } from './devanagari'
 import { draftNumerals } from './draftLanguage'
 import { translate } from './i18n'
+import { docAnswerOf } from './docAnswers'
 
 // The id of the fact that stands for one date field. The prefix keeps it apart from every id a stored fact has, and
 // the key is the definition's own, so the model is shown the same name the screen uses.
 export const dateFactId = (key: string): string => `date:${key}`
+
+// The id of the fact that stands for one answered question of a paper whose definition sets answerFacts. Its own
+// prefix keeps it apart from every stored fact and from every date fact, and the key is the question's own.
+export const answerFactId = (key: string): string => `answer:${key}`
 
 const MONTHS: readonly string[] = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December']
@@ -46,7 +51,7 @@ const dateFieldLabel = (field: { key: string; label: string }, hindi: boolean): 
  * and a matter with no date entered give the same object back, so a matter that carries no such date is untouched.
  */
 export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinition | null): MatterBodyV1 => {
-  if (definition === null || definition.dateFields.length === 0) return matter
+  if (definition === null || (definition.dateFields.length === 0 && definition.answerFacts !== true)) return matter
   const values = matter.dateValues ?? {}
   const hindi = matter.draftLanguage === 'hi'
   const numerals = draftNumerals(matter)
@@ -98,6 +103,32 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       // The fact is never stored, so it carries no time of its own; the field exists because a Fact has one.
       createdAt: '',
     })
+  }
+  // The answers to a paper's own questions, for a paper whose definition asks for them as facts (the bail
+  // application). Each answer the advocate typed or chose is one more confirmed fact, word for word, in question
+  // order: the answer reaches the model as a fact it may cite, and as nothing else. A blank answer adds none.
+  if (definition.answerFacts === true) {
+    const answers = matter.docAnswers ?? {}
+    for (const question of definition.questions) {
+      const id = answerFactId(question.key)
+      const sameId = matter.facts.filter((fact) => fact.id === id)
+      const value = docAnswerOf(answers, question.key)
+      const answer = value === undefined ? '' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value.trim()
+      if (answer === '') {
+        // A present but blank answer retracts an older stored row for the same question, as a cleared date does.
+        if (Object.prototype.hasOwnProperty.call(answers, question.key)) for (const fact of sameId) removed.add(fact)
+        continue
+      }
+      const name = (question.short ?? question.label).replace(/[?.]+$/, '').trim()
+      const text = `${name}, as the advocate states: ${answer}`
+      const sameIdConfirmed = sameId.filter((fact) => fact.status === 'confirmed')
+      const matchingSameId = sameIdConfirmed.filter((fact) => fact.text === text)
+      for (const fact of sameId) if (!matchingSameId.includes(fact)) removed.add(fact)
+      for (const fact of matchingSameId.slice(1)) removed.add(fact)
+      if (matchingSameId.length > 0) continue
+      if (sameId.length === 0 && confirmed.some((fact) => fact.text === text)) continue
+      added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
+    }
   }
   if (added.length === 0 && removed.size === 0) return matter
   return { ...matter, facts: [...matter.facts.filter((fact) => !removed.has(fact)), ...added] }

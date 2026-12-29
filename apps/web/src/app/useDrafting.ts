@@ -462,8 +462,10 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
     throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
   }
   const prompt = toPromptMatter(withDateFacts(i.matter, definition));
-  // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
+  // The document-type answers go in as question and answer lines, the same way the advocate's own answers do. A paper
+  // whose definition asks for its answers as facts (answerFacts) sends them only that way, never twice.
+  const answers = definition.answerFacts === true ? prompt.answers
+    : [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
     docType: i.docType, sectionId: i.sectionId, context, matter: { ...prompt, answers },
     authorities: authoritiesFor(i.matter, i.passageText) }

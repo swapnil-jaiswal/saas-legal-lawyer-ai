@@ -206,6 +206,10 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
         if (!isStr(question.guidance)) out.push(fault(at(p, 'guidance'), 'not a string'))
         else if (question.guidance.trim() === '') out.push(fault(at(p, 'guidance'), 'empty'))
       }
+      if (question.short !== undefined) {
+        if (!isStr(question.short)) out.push(fault(at(p, 'short'), 'not a string'))
+        else if (question.short.trim() === '') out.push(fault(at(p, 'short'), 'empty'))
+      }
       if (question.required !== undefined) boolField(out, at(p, 'required'), question.required)
       if (isStr(question.key) && !questionKinds.has(question.key)) {
         questionKinds.set(question.key, question.kind === 'yes_no' ? 'yes_no' : 'text')
@@ -252,6 +256,7 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   boolField(out, 'limitationCheck', raw.limitationCheck)
   if (raw.titleHeading !== undefined) boolField(out, 'titleHeading', raw.titleHeading)
   if (raw.trial !== undefined && raw.trial !== true) out.push('invalid doctype: trial (must be true)')
+  if (raw.answerFacts !== undefined && raw.answerFacts !== true) out.push('invalid doctype: answerFacts (must be true)')
   if (raw.causeTitleQuestions !== undefined) {
     if (!isObj(raw.causeTitleQuestions)) out.push(fault('causeTitleQuestions', 'not an object'))
     else {
