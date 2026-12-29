@@ -14,6 +14,7 @@ import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat'
 import { applyPageValues, standardPageValues } from '@arzi/core/pageSettings'
 import { effectivePageValues } from '@arzi/core/pageSets'
 import { DraftPagePanel } from './DraftPagePanel'
+import { MarginRangeContext } from './PageValuesForm'
 
 const standard = loadCatalogue(COURT_TEMPLATE_DATA).templates[0] as CourtTemplateV1
 const t = (key: string, params?: Readonly<Record<string, string | number>>): string =>
@@ -203,7 +204,11 @@ describe('DraftPagePanel', () => {
   it.each(['80', '5'])('names a margin of %s mm outside 0.25 to 3 in beside the field and keeps the previous value',
     (typed) => {
       const onChange = vi.fn()
-      render(<DraftPagePanel {...base} settings={fromA} onChange={onChange} />)
+      render(
+        <MarginRangeContext.Provider value>
+          <DraftPagePanel {...base} settings={fromA} onChange={onChange} />
+        </MarginRangeContext.Provider>,
+      )
       const top = screen.getByLabelText('[pages_form.top]') as HTMLInputElement
       fireEvent.change(top, { target: { value: typed } })
       fireEvent.blur(top)

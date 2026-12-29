@@ -2,7 +2,7 @@
 // Decisions: packages/core/src/pageFormat.ts. Every word comes through `t` (catalogue area pages_form). A field whose
 // text cannot be used shows the reason from checkPageValues beside it and is not sent; an emptied field means "the
 // standard value" and its key is left out.
-import { useId, useState } from 'react';
+import { createContext, useContext, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import type { PageNumberPlace } from '@arzi/core/courtFormat';
@@ -91,6 +91,10 @@ interface LocalText {
   beforePaper?: PageValues['paper'] | undefined;
 }
 
+// True only where the typed margins are kept in DraftMeta's inch margin store (0.25 to 3 inches). Elsewhere, page sets
+// and a draft's body page settings, the page values checker's 0 to 80 mm applies and no margin-store range is named.
+export const MarginRangeContext = createContext(false);
+
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
 const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
@@ -106,6 +110,7 @@ const pairFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 120px' };
 export const PageValuesForm = ({ t, legend, values, standard, paperSize, keepStandardValues, onChange, onReset }:
 PageValuesFormProps) => {
   const id = useId();
+  const marginRange = useContext(MarginRangeContext);
   const standardValues = standardPageValues(standard, paperSize);
   const snapshot = JSON.stringify(values);
   const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null,
@@ -160,7 +165,8 @@ PageValuesFormProps) => {
   // A margin is kept in inches by the margin store and only 0.25 to 3 inches is usable there, though the page values
   // checker allows 0 to 80 mm: a typed side the store would refuse is named beside the field here too.
   const marginOutOfRange = (field: NumberFieldName, mm: number): boolean =>
-    (field === 'topMm' || field === 'bottomMm' || field === 'leftMm' || field === 'rightMm')
+    marginRange
+    && (field === 'topMm' || field === 'bottomMm' || field === 'leftMm' || field === 'rightMm')
     && marginRangeProblem(mmToInches(mm)) !== null;
 
   const numberField = (field: { field: NumberFieldName; label: string }, style = fieldStyle) => {
@@ -202,8 +208,12 @@ PageValuesFormProps) => {
               if (values[field.field] !== before) send({ [field.field]: before });
               return;
             }
-            // Outside 0.25 to 3 inches: not sent, and the reason is shown beside the field.
-            if (marginOutOfRange(field.field, next)) return;
+            // Outside 0.25 to 3 inches: not sent, and the reason is shown beside the field. Its first valid digits
+            // must not stay in force ("8" of "80"): the earlier value goes back, as with a page-limit problem.
+            if (marginOutOfRange(field.field, next)) {
+              if (values[field.field] !== before) send({ [field.field]: before });
+              return;
+            }
             send({ [field.field]: next });
           }}
           onBlur={() => {
