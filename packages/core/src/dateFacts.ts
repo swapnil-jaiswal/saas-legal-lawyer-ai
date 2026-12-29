@@ -16,6 +16,19 @@ import { translate } from './i18n'
 // the key is the definition's own, so the model is shown the same name the screen uses.
 export const dateFactId = (key: string): string => `date:${key}`
 
+// The receipt-side dates live in the cheque box on the same notice and have no place in its dateFields list:
+// they still travel as facts when the advocate typed them, with the meaning they have in that box.
+const EXTRA_DATE_FIELDS: Readonly<Record<string, readonly { key: string; label: string }[]>> = {
+  notice_ni_138: [
+    { key: 'bank_information_date', label: 'Date the bank\u2019s information was received' },
+    { key: 'notice_received_date', label: 'Date the drawer received the notice' },
+    { key: 'notice_return_date', label: 'Date the notice came back unclaimed' },
+    { key: 'notice_refusal_date', label: 'Date the notice was refused' },
+  ],
+}
+const dateFieldsFor = (definition: DocTypeDefinition): readonly { key: string; label: string }[] =>
+  [...definition.dateFields, ...(EXTRA_DATE_FIELDS[definition.id] ?? [])]
+
 const MONTHS: readonly string[] = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December']
 
@@ -36,7 +49,9 @@ const dateFieldLabel = (field: { key: string; label: string }, hindi: boolean): 
   if (!hindi) return field.label
   const key = `doctype.date.${field.key}`
   const word = translate('hi', key)
-  return word === key ? field.label : word
+  if (word !== key) return word
+  const cheque = translate('hi', `cheque.field.${field.key}`)
+  return cheque === `cheque.field.${field.key}` ? field.label : cheque
 }
 
 /**
@@ -58,7 +73,7 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
   // sibling alive (the grounding map takes the last row for an id).
   const removed = new Set<Fact>()
   const added: Fact[] = []
-  for (const field of definition.dateFields) {
+  for (const field of dateFieldsFor(definition)) {
     const id = dateFactId(field.key)
     const sameId = matter.facts.filter((fact) => fact.id === id)
     const written = (values[field.key] ?? '').trim()
@@ -98,6 +113,22 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       // The fact is never stored, so it carries no time of its own; the field exists because a Fact has one.
       createdAt: '',
     })
+  }
+  // The exact cheque amount the advocate typed is a fact the notice body may state, beside the answers line.
+  if (definition.id === 'notice_ni_138' && typeof matter.docAnswers?.cheque_amount === 'string') {
+    const amount = matter.docAnswers.cheque_amount.trim()
+    if (amount !== '') {
+      const id = 'answer:cheque_amount'
+      const label = translate(hindi ? 'hi' : 'en', 'doctype.question.cheque_amount')
+      const text = hindi ? `${label}: ${amount}।` : `${label}: ${amount}.`
+      const same = matter.facts.find((fact) => fact.id === id && fact.status === 'confirmed')
+      if (same === undefined) {
+        added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
+      } else if (same.text !== text) {
+        removed.add(same)
+        added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
+      }
+    }
   }
   if (added.length === 0 && removed.size === 0) return matter
   return { ...matter, facts: [...matter.facts.filter((fact) => !removed.has(fact)), ...added] }
