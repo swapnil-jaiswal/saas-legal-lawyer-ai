@@ -182,6 +182,7 @@ import { useSettled } from './useSettled';
 import { undoneFactDelete } from './undoFactDelete';
 import type { FactDelete } from './undoFactDelete';
 import { useAnswerMarks } from './answerMarks';
+import { usePartyMarks } from './partyMarks';
 import { useExport } from './useExport';
 import { createMarginWriter } from './marginWriter';
 import type { ExportState } from './useExport';
@@ -1576,6 +1577,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [document, setDocument] = useState<DocumentId>(docType);
   // Answers changed in the Questions step mark what was drafted with them, in the same edit.
   const answerMarks = useAnswerMarks(docType);
+  const partyMarks = usePartyMarks();
 
   // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
   // screen to scroll that paragraph into view and give it the focus.
@@ -2070,10 +2072,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // An edit of the register never loses a hidden word: they are written back after the real parties, and no order
   // number is shared.
+  const { editWith: editRegister } = autosave;
   const writeRegister = useCallback((real: readonly Party[]): void => {
-    const next = withRealParties(matter.parties, real);
-    edit({ ...matter, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
-  }, [edit, matter]);
+    // The sections that still name a party the old way are marked in this same edit, made on the newest body.
+    editRegister((current) => {
+      const next = withRealParties(current.parties, real);
+      return partyMarks.mark(current,
+        { ...current, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
+    });
+  }, [editRegister, partyMarks]);
 
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
   // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
@@ -3234,7 +3241,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     {
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
-      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />,
+      content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister}
+        onSheetClose={partyMarks.close} />,
     },
     {
       id: 'questions' as const,
