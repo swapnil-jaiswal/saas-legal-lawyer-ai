@@ -105,6 +105,14 @@ describe('withDateFacts: the answered questions of a paper that asks for them as
       .toBe('ज़मानत के आधार (Grounds for bail), अधिवक्ता के कथनानुसार: आवेदक निर्दोष है।')
   })
 
+  it('writes a yes or no answer in Hindi words in a Hindi draft', () => {
+    for (const [answer, word] of [[false, 'नहीं'], [true, 'हाँ']] as const) {
+      const out = withDateFacts(matter({ draftLanguage: 'hi', docAnswers: { before_arrest: answer } }), bail())
+      expect(out.facts.find((f) => f.id === 'answer:before_arrest')?.text)
+        .toBe(`गिरफ़्तारी से पहले ज़मानत (Bail before arrest), अधिवक्ता के कथनानुसार: ${word}`)
+    }
+  })
+
   it('has a Hindi short name for every bail question', () => {
     for (const question of bail().questions) {
       const key = `doctype.question_short.criminal_application.${question.key}`

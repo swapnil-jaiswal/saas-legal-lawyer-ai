@@ -116,7 +116,9 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       const id = answerFactId(question.key)
       const sameId = matter.facts.filter((fact) => fact.id === id)
       const value = docAnswerOf(answers, question.key)
-      const answer = value === undefined ? '' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value.trim()
+      const answer = value === undefined ? '' : typeof value === 'boolean'
+        ? (hindi ? translate('hi', value ? 'doctype.answer.yes' : 'doctype.answer.no') : value ? 'Yes' : 'No')
+        : value.trim()
       if (answer === '') {
         // A present but blank answer retracts an older stored row for the same question, as a cleared date does.
         if (Object.prototype.hasOwnProperty.call(answers, question.key)) for (const fact of sameId) removed.add(fact)
