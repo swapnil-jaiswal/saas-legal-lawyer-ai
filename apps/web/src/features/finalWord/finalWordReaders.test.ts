@@ -46,6 +46,19 @@ describe('finalWordReaders', () => {
       await expect(readDraftAsFile(inputFor(matterWith(`The name ${form} stands here.`)))).rejects.toThrow('hidden name');
     }
   });
+  it('reads a sound file when the hidden code stands only in a superseded revision, and still refuses it in printing text', async () => {
+    const old = { rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'f1', text: 'The name [[PARTY_1]] stood here.', factIds: [], basis: 'records' as const }] };
+    const now = { rev: 2, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'f1', text: 'The shop was sealed on 12.03.2030.', factIds: [], basis: 'records' as const }] };
+    const matter: MatterBodyV1 = { ...emptyMatter(), sections: { facts: { sectionId: 'facts', status: 'approved', currentRev: 2,
+      staleBecause: null, revisions: [old, now] } } };
+    const text = await readDraftAsFile(inputFor(matter));
+    expect(text).toContain('sealed on 12.03.2030');
+    const bare: MatterBodyV1 = { ...matter, sections: { facts: { ...matter.sections.facts!, revisions: [old,
+      { ...now, paragraphs: [{ id: 'f1', text: 'The name [[PARTY]] stands here.', factIds: [], basis: 'records' }] }] } } };
+    await expect(readDraftAsFile(inputFor(bare))).rejects.toThrow('hidden name');
+  });
   it('leaves an ordinary word in brackets alone, while capitals alone stay a hidden name', async () => {
     for (const form of ['[[party]]', '[[Party]]']) {
       const text = await readDraftAsFile(inputFor(matterWith(`The word ${form} stands here.`)));

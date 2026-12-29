@@ -3,6 +3,7 @@
 import type { RunExport } from '../../contract45';
 import { createExportDeps, readFinalWordText, readPickedFile } from '../../app/exportDeps';
 import { runExport } from '../../export/runExport';
+import { printedTexts } from '@arzi/core/printedTexts';
 
 type ExportInput = Parameters<RunExport>[0];
 
@@ -170,12 +171,8 @@ export const readEditedFile = async (file: File): Promise<EditedRead> => {
 
 /** A hidden name left in the draft, whole or damaged, in brackets; ordinary double brackets are not this. */
 const HIDDEN_FORM = /\[\[?\s*(?:PARTY(?=\s*\]\]?|\s|_)|[Pp][Aa][Rr][Tt][Yy]\s*[_\s])[^[\]]*\]\]?/;
-const holdsHiddenForm = (value: unknown): boolean => {
-  if (typeof value === 'string') return HIDDEN_FORM.test(value);
-  if (Array.isArray(value)) return value.some(holdsHiddenForm);
-  if (value !== null && typeof value === 'object') return Object.values(value as Record<string, unknown>).some(holdsHiddenForm);
-  return false;
-};
+const holdsHiddenForm = (input: ExportInput): boolean => printedTexts(input.build.matter, input.build.document, input.build.template)
+  .some((one) => HIDDEN_FORM.test(one.text));
 
 /**
  * The words the draft's own Word file would hold now. The file is written in memory only: the download checks do not
@@ -185,7 +182,7 @@ export const readDraftAsFile = async (
   input: ExportInput,
   steps: Parameters<RunExport>[1] = createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined }),
 ): Promise<string | null> => {
-  if (holdsHiddenForm(input.build.matter)) throw new HiddenNameInDraft();
+  if (holdsHiddenForm(input)) throw new HiddenNameInDraft();
   const made: { bytes: Uint8Array | null } = { bytes: null };
   const outcome = await runExport(input, {
     ...steps,
