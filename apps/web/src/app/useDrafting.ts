@@ -75,6 +75,7 @@ const STALE_REASON = 'what this section was drafted from changed while it was dr
 // One call at a time: a press that cannot run says why instead of doing nothing.
 const WAIT_FOR_EXTRACTION = 'workspace.msg.wait_for_extraction';
 const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
+const WAIT_TO_SEND = 'workspace.msg.wait_to_send';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'workspace.msg.section_drafted';
 const SECTION_DRAFTED_STALE = 'workspace.msg.section_drafted_stale';
@@ -588,7 +589,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const stopped = useCallback((): boolean => signal?.aborted === true, [signal]);
   // A line that says to wait for a call is no longer true once that call has ended.
   const dropWaitLine = useCallback((): void => {
-    setError((held) => (held === t(WAIT_FOR_SECTION) || held === t(WAIT_FOR_EXTRACTION) ? null : held));
+    setError((held) => ([t(WAIT_FOR_SECTION), t(WAIT_FOR_EXTRACTION), t(WAIT_TO_SEND)].includes(held ?? '') ? null : held));
   }, [t]);
 
   // The `sent` flag is set when call() is entered: only a call that reached the client can have counted. A throw
@@ -738,7 +739,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (sending === null) return;
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
     if (running.current) {
-      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
       return;
     }
     if (caseBlockedMessage !== null) {
@@ -1091,7 +1092,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, fault, retryFault, status,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status,
     statusTab, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
