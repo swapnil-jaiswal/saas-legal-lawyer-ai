@@ -135,7 +135,10 @@ export const resolveExportRefs: ResolveExportRefsFn = (
         return BLANK_DETAIL;
       }
       citations.push({ authorityId, passageId, unresolved: false });
-      return entry.authority.citation;
+      // A judgment the service lists with no law report citation is named by its title, as the screen names it: the
+      // sentence never loses the case it rests on.
+      if (entry.authority.citation.trim() !== '') return entry.authority.citation;
+      return entry.authority.title.trim() || BLANK_DETAIL;
     },
   );
 
