@@ -87,8 +87,8 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
 const PROVISION_BLANK = new RegExp([
   '_{2,}',
   '(^|[^\\p{L}\\p{N}_])_(?=$|[^\\p{L}\\p{N}_])',
-  '(?<![\\p{N}])(?<!\\p{N}\\s{1,3})\\.{4,}',
-  '^\\s*(?:Rules|Rule|Sections|Section|Orders|Order|Articles|Article|Regulations|Regulation|Clauses|Clause|नियमों|नियम|धाराओं|धारा|आदेशों|आदेश|अनुच्छेदों|अनुच्छेद|विनियमों|विनियम|खंडों|खंड)(?![\\p{L}\\p{N}])\\s*(?:\\.{3}|…)',
+  '\\.{3,}',
+  '…',
   '\\[\\s*(?:_+\\s*)*\\]',
 ].join('|'), 'iu')
 export const provisionWithoutBlank = (value: string): string => (PROVISION_BLANK.test(value) ? '' : value)

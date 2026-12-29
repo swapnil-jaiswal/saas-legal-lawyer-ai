@@ -38,6 +38,12 @@ export const BLANK_PROVISION_TEXTS = [
   'Order I Rule … of the Invented Code',
   'Section 5 read with Rule … of the Invented Code',
   'Under Section … of the Act',
+  'An order ends etc... in a sentence',
+  'Section 5.... Limitation Act',
+  'Section 5 ... Limitation Act',
+  'Section 5 .... Limitation Act',
+  'Rule 3 ....',
+  'In the order... the court said',
 ] as const
 
 export const TYPED_PROVISION_TEXTS = [
@@ -45,11 +51,5 @@ export const TYPED_PROVISION_TEXTS = [
   'Section 5. of the Act',
   'O. 39 r. 1',
   'Order XXXIX Rules 1 and 2',
-  'An order ends etc... in a sentence',
   'Section 138 of the Negotiable Instruments Act, 1881',
-  'Section 5.... Limitation Act',
-  'Section 5 ... Limitation Act',
-  'Section 5 .... Limitation Act',
-  'Rule 3 ....',
-  'In the order... the court said',
 ] as const
