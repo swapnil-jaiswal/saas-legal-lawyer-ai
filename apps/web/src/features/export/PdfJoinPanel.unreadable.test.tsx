@@ -95,6 +95,20 @@ describe('PdfJoinPanel, a file the reader could not open', () => {
     await waitFor(() => expect(make().disabled).toBe(true))
     cleanup()
   })
+
+  // Input: a valid PDF with no page at all, as pdfRead.ts reports it: pages 0, encrypted false, damaged false.
+  // Expected: the panel names the part with no page like a damaged file and holds Make off.
+  it('names a part with no page, like a damaged file, and holds the download back', async () => {
+    setup({ readFacts: (key) => (key === 'main' ? facts('main', 3) : facts(key, 0, { pageSizes: [], textPages: [], textChecked: false })) })
+    await openPanel()
+    await userEvent.upload(screen.getByLabelText(mainBox), file('matter.pdf'))
+    await userEvent.upload(boxOf('a1'), file('a1-empty.pdf'))
+    await waitFor(() => expect(make().disabled).toBe(true))
+    expect(screen.getByText(
+      'The file Annexure a1 Notice to Zorvan Quillfeather a1 could not be opened. It is damaged, or it is not really a PDF.',
+    )).toBeTruthy()
+    cleanup()
+  })
 })
 
 describe('PdfJoinPanel, the part that could not be opened is named', () => {

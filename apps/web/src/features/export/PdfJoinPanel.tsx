@@ -517,9 +517,10 @@ export const PdfJoinPanel: FC<PdfJoinPanelApplicationProps> = ({
     const fact = facts[row.key];
     // Only a part with no page at all: one whose pages were read is named page by page by the checks themselves, and
     // "could not be opened" would not be true of it.
+    // A zero-page part is shown like a damaged one: a locked file keeps its own reason, and a valid PDF that
+    // simply holds no page (or a torn one, or a picture that could not be read) says it could not be opened.
     if (fact === undefined || (Number.isFinite(fact.pages) && fact.pages > 0)) return [];
-    const why = fact.encrypted === true ? 'encrypted' as const : fact.damaged === true ? 'damaged' as const : null;
-    if (why === null) return [];
+    const why = fact.encrypted === true ? 'encrypted' as const : 'damaged' as const;
     const label = (row.label ?? '').trim();
     const own = (row.title ?? '').trim();
     const name = row.key === MAIN_PART_KEY ? draftTitle : (label !== '' && own !== '' ? `${label} ${own}` : label || own);
