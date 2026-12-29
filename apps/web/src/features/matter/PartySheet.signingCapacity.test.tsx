@@ -1,5 +1,6 @@
-// The capacity a signatory acts in is offered on the party who signs the affidavit, whatever that party's role is.
-// Invented words only.
+// The capacity a signatory acts in is offered only on a deponent, the only party whose role the built paper reads
+// the capacity from. On every other role the control is not shown and a stored value is left untouched. Invented
+// words only.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,15 +11,16 @@ import { PartySheet } from './PartySheet';
 
 const ram: Party = { id: 'p1', role: 'petitioner', order: 1, name: 'Ram Prakash', aliases: [], description: '',
   age: '40', parentage: 'son of Invented Father', address: 'Invented Lane' };
+const deponent: Party = { ...ram, role: 'deponent' };
 
 const openDetails = async (lang: 'en' | 'hi' = 'en') => {
   await userEvent.click(screen.getByRole('button', { name: translate(lang, 'stagesix_parties.address_details') }));
 };
 
 describe('the signing capacity controls on the party sheet', () => {
-  it('offers Signs as on a petitioner who signs the affidavit on an ordinary petition', async () => {
+  it('offers Signs as on a deponent and records the capacity', async () => {
     const onPatch = vi.fn();
-    render(<PartySheet open party={ram} paper="petition" onPatch={onPatch} onClose={() => {}} />);
+    render(<PartySheet open party={deponent} paper="misc_application" onPatch={onPatch} onClose={() => {}} />);
     await openDetails();
     const signsAs = screen.getByLabelText(translate('en', 'parties.register.signing_as'));
     expect(signsAs).toBeInTheDocument();
@@ -26,9 +28,9 @@ describe('the signing capacity controls on the party sheet', () => {
     expect(onPatch).toHaveBeenCalledWith({ signingAs: 'guardian' });
   });
 
-  it('offers Signs for on that petitioner once the capacity is guardian and records the minor name', async () => {
+  it('offers Signs for on that deponent once the capacity is guardian and records the minor name', async () => {
     const onPatch = vi.fn();
-    render(<PartySheet open party={{ ...ram, signingAs: 'guardian' }} paper="petition"
+    render(<PartySheet open party={{ ...deponent, signingAs: 'guardian' }} paper="misc_application"
       onPatch={onPatch} onClose={() => {}} />);
     await openDetails();
     const signsFor = screen.getByLabelText(translate('en', 'parties.register.signing_for'));
@@ -36,8 +38,18 @@ describe('the signing capacity controls on the party sheet', () => {
     expect(onPatch).toHaveBeenLastCalledWith({ signingFor: 'Zorvan Minor' });
   });
 
+  it('does not offer Signs as or Signs for on a petitioner and leaves a stored value untouched', async () => {
+    const onPatch = vi.fn();
+    render(<PartySheet open party={{ ...ram, signingAs: 'guardian', signingFor: 'Zorvan Minor' }} paper="petition"
+      onPatch={onPatch} onClose={() => {}} />);
+    await openDetails();
+    expect(screen.queryByLabelText(translate('en', 'parties.register.signing_as'))).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(translate('en', 'parties.register.signing_for'))).not.toBeInTheDocument();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
   it('names a person of unsound mind in the Hindi hint with the legal word', async () => {
-    renderHindi(<PartySheet open party={{ ...ram, role: 'deponent' }} onPatch={() => {}} onClose={() => {}} />);
+    renderHindi(<PartySheet open party={deponent} onPatch={() => {}} onClose={() => {}} />);
     await openDetails('hi');
     expect(document.body.textContent).toContain('विकृतचित्त व्यक्ति');
     expect(document.body.textContent).not.toContain('विकलांग');
