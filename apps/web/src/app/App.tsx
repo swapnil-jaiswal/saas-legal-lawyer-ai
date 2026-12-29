@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
-import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup, DAMAGED_FILE, looksLikeArziBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -1615,14 +1615,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setRestoreNotice(null);
 
       // A bad password or a file that is not a backup throws before anything is written.
+      const text = await file.text();
       let parsedFile: unknown;
       try {
-        parsedFile = JSON.parse(await file.text());
+        parsedFile = JSON.parse(text);
       } catch {
         // A file whose bytes are not JSON at all is not an Arzi backup; give it the same code the
         // decrypt path uses so the panel names the file instead of sending the advocate to the password.
-        const error = new Error('backup contents are not readable') as Error & { code: string };
+        // A text that starts as an Arzi backup is a cut-off or damaged copy of one, not a foreign file.
+        const error = new Error('backup contents are not readable') as Error & { code: string; reason?: string };
         error.code = 'bad_format';
+        if (looksLikeArziBackup(text)) error.reason = DAMAGED_FILE;
         throw error;
       }
       const payload = await decryptBackup(parsedFile, password);

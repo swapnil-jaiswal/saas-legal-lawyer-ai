@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { DAMAGED_FILE } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { BackupPanelProps } from '../../contract';
 import { UiLangProvider } from '../../i18n/language';
@@ -150,16 +151,22 @@ describe('BackupPanel in Hindi', () => {
         act: async () => typeImport(file, PASSWORD),
       },
       {
+        error: 'bad_format',
+        reason: DAMAGED_FILE,
+        said: 'backup.error_damaged_backup',
+        act: async () => typeImport(file, PASSWORD),
+      },
+      {
         error: 'other',
         said: 'backup.error_import_failed',
         act: async () => typeImport(file, PASSWORD),
       },
     ];
 
-    for (const { error, said, act } of cases) {
+    for (const { error, reason, said, act } of cases as readonly { error: string | null; reason?: string; said: string; act: () => Promise<void> }[]) {
       const onImport = vi.fn(async () => {
         if (error === null) return { imported: 0, conflictCopies: 0 };
-        throw Object.assign(new Error('invented'), { code: error });
+        throw Object.assign(new Error('invented'), { code: error, ...(reason === undefined ? {} : { reason }) });
       });
       const view = renderHindi(<BackupPanel {...props({ onImport })} />);
       if (error === null) {

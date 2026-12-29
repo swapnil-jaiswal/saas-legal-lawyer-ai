@@ -22,6 +22,8 @@ const B64_CHUNK = 8 * 1024
 // which bad_format this is through an extra field beside it, and the titles of the drafts concerned
 // through a second one, so the sentence can name them.
 export const DUPLICATE_DRAFT_ID = 'duplicate_draft_id'
+// A file that starts as an Arzi backup but is cut off or damaged inside: the screen says damaged or incomplete.
+export const DAMAGED_FILE = 'damaged_file'
 
 /** A failed backup call: the code the screen switches on, with the mark and the titles this refusal carries. */
 export type BackupFailure = BackupError & { reason?: string; titles?: string[] }
@@ -167,21 +169,21 @@ export function checkBackupPayload(payload: unknown): BackupPayload {
 
 function checkPayload(payload: unknown): BackupPayload {
   const unreadable = 'backup contents are not readable'
-  if (!isPlainObject(payload) || payload.schemaVersion !== 1) fail('bad_format', unreadable)
+  if (!isPlainObject(payload) || payload.schemaVersion !== 1) fail('bad_format', unreadable, DAMAGED_FILE)
   // The export time may carry any number of fraction digits, but it must be a real date and time.
-  if (!isIsoTimestamp(payload.exportedAt)) fail('bad_format', unreadable)
-  if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable)
+  if (!isIsoTimestamp(payload.exportedAt)) fail('bad_format', unreadable, DAMAGED_FILE)
+  if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable, DAMAGED_FILE)
   const drafts: DraftRecord[] = []
   for (const draft of payload.drafts) {
-    if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable)
-    if (!isPlainObject(draft.meta)) fail('bad_format', unreadable)
+    if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable, DAMAGED_FILE)
+    if (!isPlainObject(draft.meta)) fail('bad_format', unreadable, DAMAGED_FILE)
     // Normalise a draft saved before paperSize was kept before validating it; validateMeta itself stays strict for
     // saving and sync, and the parsed input objects are never changed.
     const normalized = normalizeDraftForRestore(draft as unknown as DraftRecord)
     if (validateMeta(normalized.meta).length > 0) {
-      fail('bad_format', unreadable)
+      fail('bad_format', unreadable, DAMAGED_FILE)
     }
-    if (!isPlainObject(draft.body)) fail('bad_format', unreadable)
+    if (!isPlainObject(draft.body)) fail('bad_format', unreadable, DAMAGED_FILE)
     drafts.push(normalized)
   }
   // The returned payload is a cleaned copy, never the parsed object itself.
@@ -204,9 +206,9 @@ function checkPayload(payload: unknown): BackupPayload {
   // without telling them. Each record has its outer shape checked and keeps its versions exactly as received
   // (decision 3 of caseTypes.ts). An empty list means no cases, so the file stays version 1 and holds no key.
   if (clean.cases !== undefined) {
-    if (!Array.isArray(clean.cases)) fail('bad_format', unreadable)
+    if (!Array.isArray(clean.cases)) fail('bad_format', unreadable, DAMAGED_FILE)
     const cases = clean.cases.map((one) => readCaseRecord(one))
-    if (cases.some((one) => one === null)) fail('bad_format', unreadable)
+    if (cases.some((one) => one === null)) fail('bad_format', unreadable, DAMAGED_FILE)
     if (cases.length === 0) delete clean.cases
     else clean.cases = cases
   }
@@ -226,6 +228,11 @@ function checkPayload(payload: unknown): BackupPayload {
   return clean as unknown as BackupPayload
 }
 
+// A text that begins like a file this app writes: a backup cut off or broken inside still starts this way.
+export function looksLikeArziBackup(text: string): boolean {
+  return /^\s*\{\s*"format"\s*:\s*"arzi-backup"/.test(text)
+}
+
 // Parses an untrusted file into a shape safe to hand to the cipher.
 function readFile(file: unknown): {
   version: number
@@ -242,19 +249,19 @@ function readFile(file: unknown): {
   }
 
   const kdf = file.kdf
-  if (!isRecord(kdf) || kdf.name !== 'PBKDF2' || kdf.hash !== 'SHA-256') fail('bad_format', 'unsupported key derivation')
-  if (!isIterationCount(kdf.iterations)) fail('bad_format', 'invalid key derivation count')
-  if (!isBase64(kdf.salt)) fail('bad_format', 'invalid salt')
+  if (!isRecord(kdf) || kdf.name !== 'PBKDF2' || kdf.hash !== 'SHA-256') fail('bad_format', 'unsupported key derivation', DAMAGED_FILE)
+  if (!isIterationCount(kdf.iterations)) fail('bad_format', 'invalid key derivation count', DAMAGED_FILE)
+  if (!isBase64(kdf.salt)) fail('bad_format', 'invalid salt', DAMAGED_FILE)
 
   const cipher = file.cipher
-  if (!isRecord(cipher) || cipher.name !== 'AES-GCM') fail('bad_format', 'unsupported cipher')
-  if (!isBase64(cipher.iv)) fail('bad_format', 'invalid iv')
+  if (!isRecord(cipher) || cipher.name !== 'AES-GCM') fail('bad_format', 'unsupported cipher', DAMAGED_FILE)
+  if (!isBase64(cipher.iv)) fail('bad_format', 'invalid iv', DAMAGED_FILE)
 
-  if (!isBase64(file.data)) fail('bad_format', 'invalid ciphertext')
+  if (!isBase64(file.data)) fail('bad_format', 'invalid ciphertext', DAMAGED_FILE)
 
   const salt = fromBase64(kdf.salt as string)
   const iv = fromBase64(cipher.iv as string)
-  if (salt.length < SALT_BYTES || iv.length !== IV_BYTES) fail('bad_format', 'invalid salt or iv')
+  if (salt.length < SALT_BYTES || iv.length !== IV_BYTES) fail('bad_format', 'invalid salt or iv', DAMAGED_FILE)
 
   return { version: file.version as number, iterations: kdf.iterations, salt, iv, data: fromBase64(file.data as string) }
 }
@@ -337,7 +344,7 @@ export const decryptBackup: DecryptBackupFn = async (file, password) => {
   try {
     payload = JSON.parse(new TextDecoder().decode(plaintext))
   } catch {
-    fail('bad_format', 'backup contents are not readable')
+    fail('bad_format', 'backup contents are not readable', DAMAGED_FILE)
   }
   const checked = checkPayload(payload)
   // Version 2 is written for one reason only, the cases it holds. A version 2 file holding no cases is not a file this
