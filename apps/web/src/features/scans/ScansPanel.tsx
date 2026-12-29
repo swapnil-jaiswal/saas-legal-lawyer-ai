@@ -479,12 +479,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
             })}
           </ol>
           <div className="scans__all-colour">
-            {colourUndo === null ? (
-              <button type="button" className="scans__btn" disabled={busy || !allDrawn} aria-describedby={!allDrawn ? allWaitId : undefined} onClick={allBlackWhite}>{t('scans.all_bw')}</button>
-            ) : (
+            <button type="button" className="scans__btn" disabled={busy || !allDrawn} aria-describedby={!allDrawn ? allWaitId : undefined} onClick={allBlackWhite}>{t('scans.all_bw')}</button>
+            {colourUndo !== null && (
               <button type="button" className="scans__btn" disabled={busy} onClick={undoColours}>{t('scans.undo')}</button>
             )}
-            {colourUndo === null && !allDrawn && <p id={allWaitId} className="scans__help">{t('scans.all_colour_wait')}</p>}
+            {!allDrawn && <p id={allWaitId} className="scans__help">{t('scans.all_colour_wait')}</p>}
             <p className="scans__help">{t('scans.bw_warning')}</p>
           </div>
         </>

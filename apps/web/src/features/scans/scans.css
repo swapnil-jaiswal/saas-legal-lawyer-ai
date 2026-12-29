@@ -118,6 +118,10 @@
   margin: 12px 0 0;
 }
 
+.scans__all-colour .scans__btn + .scans__btn {
+  margin-left: 8px;
+}
+
 .scans__picture {
   box-sizing: border-box;
   max-width: 100%;
