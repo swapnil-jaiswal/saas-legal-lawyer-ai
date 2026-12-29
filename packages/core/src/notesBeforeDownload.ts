@@ -472,6 +472,16 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   // A paper that speaks of itself needs no note: an application says "the application" of itself (and an affidavit,
   // petition, appeal, plaint or reply its own word, which is no reference family in this file).
   const speaksOfItself = (what: ReferenceWhat): boolean => familyOf === 'application' && what === 'application'
+  // In an appeal the judgment, decree and order of the decision under appeal are one thing: once one of them is dated
+  // anywhere in the paper, or the answer gives the date of the order under challenge, all three count as named.
+  const appealDecisionDated = familyOf === 'appeal' && (() => {
+    const orderDate = m.impugnedOrder?.date
+    if (typeof orderDate === 'string' && orderDate.trim() !== '') return true
+    if (identifies(corpus, 'judgment') || identifies(corpus, 'order')) return true
+    return corpus.some((text) => sentencesOf(text).some((sentence) =>
+      /\bdecrees?\b|डिक्री|डिग्री/iu.test(sentence)
+      && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
+  })()
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -488,6 +498,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
+            || (appealDecisionDated && (family.what === 'judgment' || family.what === 'order'))
           known.set(family.what, identified)
         }
         if (identified) continue
