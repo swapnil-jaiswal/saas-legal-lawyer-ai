@@ -41,7 +41,7 @@ export const makeFullPage = async (
     out = next
   }
   if (colour === 'black_white') {
-    // When a dark edge shadow cannot be told from a solid mark, the page keeps its grey picture and the caller says so.
+    // When the page holds a stamp, seal, shadow or photo larger than a stroke, it keeps its grey picture and the caller says so.
     const doubt = { unsure: false };
     const binary = toBlackWhite(out, doubt);
     if (doubt.unsure) {

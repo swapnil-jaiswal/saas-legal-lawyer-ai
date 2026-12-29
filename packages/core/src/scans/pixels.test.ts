@@ -118,7 +118,7 @@ describe('black and white', () => {
     const black = toBlackWhite(p).data.filter((v) => v === 0).length
     expect(black / 40000).toBeLessThan(0.001)
   })
-  it.each([0, 90, 180, 270] as const)('keeps a dark seal in or cut by any corner or edge at %i degrees, at three sizes', (deg) => {
+  it.each([0, 90, 180, 270] as const)('keeps a page grey with a dark seal in or cut by any corner or edge at %i degrees, at three sizes', (deg) => {
     const W = 420
     const H = 600
     const places: ((x: number, y: number, r: number) => boolean)[] = [
@@ -135,58 +135,33 @@ describe('black and white', () => {
       for (const inside of places) {
         const p = made(W, H, (x, y) => (inside(x, y, r) ? 90 : 235))
         const turned = turnPlane(p, deg)
-        const out = toBlackWhite(turned)
-        // The share of the seal's own dark pixels that stays black is every one of them.
-        let all = 0
-        let black = 0
-        for (let i = 0; i < turned.data.length; i += 1) {
-          if (turned.data[i]! >= 150) continue
-          all += 1
-          if (out.data[i] === 0) black += 1
-        }
-        expect(black / all, `radius ${r}`).toBe(1)
+        const doubt = { unsure: false }
+        toBlackWhite(turned, doubt)
+        expect(doubt.unsure, `radius ${r}`).toBe(true)
       }
     }
   })
-  it.each([115, 135])('keeps a thin signature readable in a flat shadow of %i reaching in from any edge or corner', (tone) => {
-    const W = 2550
-    const H = 4200
-    const D = 800
+  it.each([115, 135])('keeps a page grey with a flat shadow of %i reaching in from any edge or corner', (tone) => {
+    const W = 1275
+    const H = 2100
+    const D = 400
     const bands: [(x: number, y: number) => boolean, number, number][] = [
-      [(x) => x < D, 400, 2100],
-      [(x) => x >= W - D, W - 400, 2100],
-      [(_x, y) => y < D, 1275, 400],
-      [(_x, y) => y >= H - D, 1275, H - 400],
-      [(x, y) => x < D && y < D, 400, 400],
-      [(x, y) => x >= W - D && y < D, W - 400, 400],
-      [(x, y) => x < D && y >= H - D, 400, H - 400],
-      [(x, y) => x >= W - D && y >= H - D, W - 400, H - 400],
+      [(x) => x < D, 200, 1050],
+      [(x) => x >= W - D, W - 200, 1050],
+      [(_x, y) => y < D, 637, 200],
+      [(_x, y) => y >= H - D, 637, H - 200],
+      [(x, y) => x < D && y < D, 200, 200],
+      [(x, y) => x >= W - D && y < D, W - 200, 200],
+      [(x, y) => x < D && y >= H - D, 200, H - 200],
+      [(x, y) => x >= W - D && y >= H - D, W - 200, H - 200],
     ]
     for (const [inside, cx, cy] of bands) {
-      const sign = (x: number, y: number): boolean => (Math.abs(y - cy) <= 1 && Math.abs(x - cx) <= 200)
-        || (Math.abs(x - (cx + 180)) <= 1 && y >= cy - 80 && y <= cy + 80)
+      const sign = (x: number, y: number): boolean => (Math.abs(y - cy) <= 1 && Math.abs(x - cx) <= 100)
+        || (Math.abs(x - (cx + 90)) <= 1 && y >= cy - 40 && y <= cy + 40)
       const p = made(W, H, (x, y) => (inside(x, y) ? (sign(x, y) ? 40 : tone) : 235))
       const doubt = { unsure: false }
-      const out = toBlackWhite(p, doubt)
-      let sigAll = 0
-      let sigBlack = 0
-      let shadeAll = 0
-      let shadeBlack = 0
-      for (let y = 0; y < H; y += 1) {
-        for (let x = 0; x < W; x += 1) {
-          if (!inside(x, y)) continue
-          if (sign(x, y)) {
-            sigAll += 1
-            if (out.data[y * W + x] === 0) sigBlack += 1
-          } else {
-            shadeAll += 1
-            if (out.data[y * W + x] === 0) shadeBlack += 1
-          }
-        }
-      }
-      expect(sigBlack / sigAll, `centre ${cx},${cy}`).toBeGreaterThan(0.98)
-      expect(shadeBlack / shadeAll, `centre ${cx},${cy}`).toBeLessThan(0.01)
-      expect(doubt.unsure, `centre ${cx},${cy}`).toBe(false)
+      toBlackWhite(p, doubt)
+      expect(doubt.unsure, `centre ${cx},${cy}`).toBe(true)
     }
   })
   it('says when ink in a dark edge patch cannot be told from a solid mark, so the page can stay grey', () => {
@@ -196,6 +171,61 @@ describe('black and white', () => {
     const doubt = { unsure: false }
     toBlackWhite(p, doubt)
     expect(doubt.unsure).toBe(true)
+  })
+  it('keeps the page grey when a seal at the page edge has a signature across it', () => {
+    const W = 1275
+    const H = 2100
+    for (const tone of [110, 125, 140]) {
+      const seal = (x: number, y: number): boolean => x < 200 && y >= 900 && y < 1100
+      const sign = (x: number, y: number): boolean => Math.abs(y - 1000) <= 2 && x >= 20 && x < 190
+      const doubt = { unsure: false }
+      toBlackWhite(made(W, H, (x, y) => (seal(x, y) ? (sign(x, y) ? 30 : tone) : 235)), doubt)
+      expect(doubt.unsure, `seal ${tone}`).toBe(true)
+    }
+  })
+  it('keeps the page grey when words lie in the dark part of an uneven shadow', () => {
+    const W = 1275
+    const H = 2100
+    for (const dark of [45, 55, 65]) {
+      // A 900 px shadow, darkest at the left, rising to 130. Words run through it.
+      const shade = (x: number): number => Math.round(dark + ((130 - dark) * x) / 900)
+      const word = (x: number, y: number): boolean => x < 900 && y % 50 < 24 && x % 22 < 4
+      const doubt = { unsure: false }
+      toBlackWhite(made(W, H, (x, y) => (x < 900 ? shade(x) : 235) - (word(x, y) ? 40 : 0)), doubt)
+      expect(doubt.unsure, `shadow ${dark}`).toBe(true)
+    }
+  })
+  it.each([[95, 115], [110, 135]])('keeps the page grey when a faint signature of %i lies in a flat edge shadow of %i', (ink, shadow) => {
+    const W = 1275
+    const H = 2100
+    const sign = (x: number, y: number): boolean => Math.abs(y - 1050) <= 2 && x >= 20 && x < 300
+    const doubt = { unsure: false }
+    toBlackWhite(made(W, H, (x, y) => (x < 400 ? (sign(x, y) ? ink : shadow) : 235)), doubt)
+    expect(doubt.unsure).toBe(true)
+  })
+  it('keeps a scanner’s wide, grainy black border out of the large-area check, so the page goes black and white', () => {
+    const W = 1275
+    const H = 2100
+    const border = 40
+    const edge = (x: number, y: number): boolean => x < border || y < border || x >= W - border || y >= H - border
+    const word = (x: number, y: number): boolean => !edge(x, y) && y % 50 < 24 && x % 22 < 4
+    const grain = (x: number, y: number): number => ((x * 7919 + y * 104729) % 21) - 10
+    const doubt = { unsure: false }
+    const out = toBlackWhite(made(W, H, (x, y) => (edge(x, y) ? 25 + grain(x, y) : word(x, y) ? 40 : 235) + 0), doubt)
+    expect(doubt.unsure).toBe(false)
+    expect(blackInside(out, edge)).toBeGreaterThan(0.98)
+    expect(blackInside(out, word)).toBeGreaterThan(0.95)
+    expect(blackInside(out, (x, y) => !edge(x, y) && !word(x, y))).toBeLessThan(0.01)
+  })
+  it('keeps a clean page of words black and white', () => {
+    const W = 1275
+    const H = 2100
+    const word = (x: number, y: number): boolean => y % 50 < 24 && x % 22 < 4
+    const doubt = { unsure: false }
+    const out = toBlackWhite(made(W, H, (x, y) => (word(x, y) ? 40 : 235)), doubt)
+    expect(doubt.unsure).toBe(false)
+    expect(blackInside(out, word)).toBeGreaterThan(0.95)
+    expect(blackInside(out, (x, y) => !word(x, y))).toBeLessThan(0.005)
   })
   it('cleans a scanner’s thin black border to solid black and keeps the paper and print clean', () => {
     const W = 600
@@ -208,13 +238,12 @@ describe('black and white', () => {
     expect(blackInside(out, word)).toBeGreaterThan(0.95)
     expect(blackInside(out, (x, y) => !edge(x, y) && !word(x, y))).toBeLessThan(0.01)
   })
-  it('keeps a solid black block, such as a seal or a thumb mark, black inside', () => {
+  it('keeps the page grey with a solid black block, such as a seal or a thumb mark', () => {
     const p: GreyPlane = { width: 300, height: 300, data: new Uint8Array(90000).fill(230) }
     for (let y = 100; y < 200; y += 1) for (let x = 100; x < 200; x += 1) p.data[y * 300 + x] = 20
-    const out = toBlackWhite(p)
-    expect(out.data[150 * 300 + 150]).toBe(0)
-    expect(out.data[110 * 300 + 110]).toBe(0)
-    expect(out.data[50 * 300 + 50]).toBe(255)
+    const doubt = { unsure: false }
+    toBlackWhite(p, doubt)
+    expect(doubt.unsure).toBe(true)
   })
   it('works through a full legal page at 300 dpi in a few seconds', () => {
     const p: GreyPlane = { width: 2550, height: 4200, data: new Uint8Array(2550 * 4200).fill(220) }
@@ -223,12 +252,11 @@ describe('black and white', () => {
     expect(performance.now() - start).toBeLessThan(5000)
   })
 
-  it('keeps the inside of a solid mark larger than a window black', () => {
+  it('keeps the page grey with a solid mark larger than a window', () => {
     const p = made(600, 840, (x, y) => (Math.hypot(x - 300, y - 420) <= 80 ? 82 : 250))
-    const out = toBlackWhite(p)
-    expect(out.data[420 * 600 + 300]).toBe(0)
-    expect(blackInside(out, (x, y) => Math.hypot(x - 300, y - 420) <= 79)).toBeGreaterThan(0.99)
-    expect(out.data[0]).toBe(255)
+    const doubt = { unsure: false }
+    toBlackWhite(p, doubt)
+    expect(doubt.unsure).toBe(true)
   })
 
   it('keeps light ink of 185 when dense dark print fills a sixth of the page', () => {
@@ -249,7 +277,7 @@ describe('black and white', () => {
 })
 
 describe('black and white on real papers and marks', () => {
-  it.each([150, 200, 300])('keeps a solid seal in blue, red and purple whole at %i dpi', (dpi) => {
+  it.each([150, 200, 300])('keeps the page grey with a solid seal in blue, red and purple at %i dpi', (dpi) => {
     const width = Math.round((210 / 25.4) * dpi)
     const height = Math.round((297 / 25.4) * dpi)
     const radius = Math.round((20 / 25.4) * dpi)
@@ -262,10 +290,9 @@ describe('black and white on real papers and marks', () => {
       [120, 40, 150],
     ] as const) {
       const ink = greyOf(rgb[0], rgb[1], rgb[2])
-      const out = toBlackWhite(made(width, height, (x, y) => (inside(x, y) ? ink : 248)))
-      expect(out.data[cy * width + cx]).toBe(0)
-      expect(blackInside(out, inside)).toBeGreaterThan(0.99)
-      expect(out.data[0]).toBe(255)
+      const doubt = { unsure: false }
+      toBlackWhite(made(width, height, (x, y) => (inside(x, y) ? ink : 248)), doubt)
+      expect(doubt.unsure, `rgb ${rgb.join(',')}`).toBe(true)
     }
   })
 
@@ -283,7 +310,7 @@ describe('black and white on real papers and marks', () => {
     expect(blackInside(out, (x, y) => inThumb(x, y) && !ridge(x, y))).toBeLessThan(0.02)
   })
 
-  it('keeps dark stamp ink and leaves tinted uneven stamp paper with its guilloche pattern white', () => {
+  it('keeps the page grey with dark stamp ink on tinted uneven stamp paper', () => {
     const width = 600
     const height = 840
     const at = (x: number, y: number): number => {
@@ -292,9 +319,9 @@ describe('black and white on real papers and marks', () => {
       if (Math.sin((x + 6 * Math.sin(y / 14)) / 4.5) > 0.3) base -= 10
       return base
     }
-    const out = toBlackWhite(made(width, height, at))
-    expect(blackInside(out, (x, y) => Math.hypot(x - 300, y - 420) <= 60)).toBeGreaterThan(0.98)
-    expect(blackInside(out, (x, y) => Math.hypot(x - 300, y - 420) > 90)).toBeLessThan(0.02)
+    const doubt = { unsure: false }
+    toBlackWhite(made(width, height, at), doubt)
+    expect(doubt.unsure).toBe(true)
   })
 
   it('keeps writing readable under an uneven shadow from a phone photo', () => {
@@ -407,7 +434,7 @@ describe('black and white on real papers and marks', () => {
     }
   })
 
-  it('never turns the edge of a shadow into a black band over the words', () => {
+  it('never turns the edge of a shadow into a black band over the words, or keeps the page grey', () => {
     const width = 1240
     const height = 1750
     const word = (x: number, y: number): boolean => y % 50 < 24 && x % 22 < 4
@@ -419,7 +446,9 @@ describe('black and white on real papers and marks', () => {
       (x, y) => (Math.hypot(x - 1240, y - 900) < 300 ? 0.5 : 1),
     ]
     for (const shade of shades) {
-      const out = toBlackWhite(made(width, height, (x, y) => (word(x, y) ? 40 : 243) * shade(x, y)))
+      const doubt = { unsure: false }
+      const out = toBlackWhite(made(width, height, (x, y) => (word(x, y) ? 40 : 243) * shade(x, y)), doubt)
+      if (doubt.unsure) continue
       expect(blackInside(out, (x, y) => !word(x, y))).toBeLessThan(0.01)
       expect(blackInside(out, word)).toBeGreaterThan(0.95)
     }

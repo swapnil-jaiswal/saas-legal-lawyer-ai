@@ -191,9 +191,9 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.dpi_unknown_pages': { en: 'The dpi of pages {pages} is not known. Look at those pages yourself.', hi: 'पृष्ठ {pages} का dpi ज्ञात नहीं है। वे पृष्ठ स्वयं देख लें।' },
   // translator: check
-  'scans.report.kept_grey_page': { en: 'Page {pages} is kept in grey: a dark shadow on it could not be told from a solid mark, so black and white could not be made safely. Look at that page before filing.', hi: 'पृष्ठ {pages} धूसर रखा गया है: उस पर गहरी छाया और ठोस निशान में अंतर नहीं किया जा सका, इसलिए काले और सफ़ेद सुरक्षित रूप से नहीं बनाए जा सके। दाख़िल करने से पहले वह पृष्ठ देख लें।' },
+  'scans.report.kept_grey_page': { en: 'Page {pages} is kept in grey: a stamp or shadow would not be readable in black and white.', hi: 'पृष्ठ {pages} धूसर रखा गया है: मोहर या छाया काले और सफ़ेद में पढ़ी नहीं जा सकेगी।' },
   // translator: check
-  'scans.report.kept_grey_pages': { en: 'Pages {pages} are kept in grey: a dark shadow on them could not be told from a solid mark, so black and white could not be made safely. Look at those pages before filing.', hi: 'पृष्ठ {pages} धूसर रखे गए हैं: उन पर गहरी छाया और ठोस निशान में अंतर नहीं किया जा सका, इसलिए काले और सफ़ेद सुरक्षित रूप से नहीं बनाए जा सके। दाख़िल करने से पहले वे पृष्ठ देख लें।' },
+  'scans.report.kept_grey_pages': { en: 'Pages {pages} are kept in grey: a stamp or shadow would not be readable in black and white.', hi: 'पृष्ठ {pages} धूसर रखे गए हैं: मोहर या छाया काले और सफ़ेद में पढ़ी नहीं जा सकेंगी।' },
   // translator: check
   'scans.report.colour_bw': { en: 'The pages are black and white.', hi: 'पृष्ठ काले और सफ़ेद हैं।' },
   // translator: check

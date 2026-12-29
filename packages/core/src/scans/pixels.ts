@@ -96,13 +96,14 @@ export const applyEdits = (plane: GreyPlane, edits: PageEdits): GreyPlane => {
 
 // Black and white. Two questions are asked of each pixel, and either yes makes it black:
 //  - Is it writing? Writing is thin: thinner than STROKE. The page with everything thin and dark filled in (a
-//    "closing") is what lies around and under the writing: paper, a shadow, a highlighter band, table shading or a
-//    pale stamp. A pixel clearly darker than that is writing, whatever it stands on.
-//  - Is it the inside of a solid mark, such as a seal? Then it is much darker than the paper of its part of the page.
-//    That paper is a second, very wide closing, which looks past any mark smaller than two fifths of the page and
-//    still follows a shadow. A dark patch with darker strokes in it is a shadow over writing, not a mark, so only its
-//    strokes are kept: a dark patch never swallows words.
-// A flat pale mark looks in grey exactly like a highlighter band, so it becomes white: words on it are never risked.
+//    "closing") is what lies around and under the writing: paper, a highlighter band, table shading or a pale
+//    stamp. A pixel clearly darker than that is writing, whatever it stands on.
+//  - Is it the inside of a solid mark? Then it is much darker than the paper of its part of the page.
+// Black and white is never clever: a page goes to black and white only when it is clean. If the ground holds any
+// dark or mid-tone area larger than a letter-sized stroke (a stamp, seal, shadow, photo or border), the page stays
+// grey. The one exception is a scanner's border that runs along a whole edge of the page and is evenly black: it is
+// cut off as before. A flat pale mark looks in grey exactly like a highlighter band, so it becomes white: words on
+// it are never risked.
 
 /** The thickest stroke of writing, as a part of the longer side: about 2.2 mm on a legal page. */
 const STROKE_DIVISOR = 160
@@ -116,15 +117,10 @@ const WRITING_LEVELS = 6
 export const SOLID_SHARE = 0.62
 const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
-/** Strokes this much darker than the patch they stand in, over this share of it, make the patch a shadow. */
-const DARKER_SHARE = 0.8
-const SHADOW_TEXT_SHARE = 0.02
-/** A dark patch that reaches the edge of the page and keeps at least this share of the paper's tone, with ink
- * clearly darker than it in it, is a shadow over that ink: the threshold is then taken locally, from the patch's
- * own tone, so the ink stays readable and the shadow stays white. */
-export const SHADOW_EDGE_SHARE = 0.45
-/** This many pixels of ink clearly darker than a dark edge patch show the ink in the shadow. */
-const SHADOW_EDGE_INK = 60
+/** A border along a whole edge is evenly black: every block of it is at most this share of the paper, and its blocks
+ * range by no more than BORDER_SPREAD levels. Anything else that is dark over a stroke keeps the page grey. */
+const BORDER_SHARE = 0.2
+const BORDER_SPREAD = 24
 /** No paper anywhere on the page: an all-dark page stays dark. */
 export const PAPERLESS_BELOW = 100
 
@@ -233,39 +229,23 @@ export const readGround = (plane: GreyPlane): Ground => {
 }
 
 /**
- * The blocks whose dark patch is a shadow over writing: only the writing in them is kept. A solid seal over words and a
- * photo look the same in grey. A shadow falls in from an edge of the page, so a patch that touches none is counted in
- * `inside`, in pixels, for the report.
+ * Whether the page holds a connected dark or mid-tone area larger than a letter-sized stroke: a stamp, seal, shadow,
+ * photo or the like. The ground `under` has already closed every stroke, so a block of it darker than SOLID_SHARE of
+ * its paper belongs to such an area. Any such area keeps the page grey. A scanner's border is the one exception: a
+ * connected area that runs along a whole edge of the page and is evenly black is cut off as before. Different areas
+ * are joined when they touch in the ground, so a seal in a shadow is one area.
  */
-const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; tone: Uint8Array; inside: number; unsure: boolean } => {
-  const { cols, rows, paper, scale, under, width } = ground
-  const size = ground.block * scale
-  const shadow = new Uint8Array(cols * rows)
-  const toneOf = new Uint8Array(cols * rows)
+const largeAreas = (ground: Ground): boolean => {
+  const { cols, rows, paper, under, width, height, block } = ground
   const patch = new Uint8Array(cols * rows)
-  const eachPixel = (at: number, see: (v: number, i: number, writing: boolean) => void): void => {
-    const bx = at % cols
-    const by = (at / cols) | 0
-    for (let y = by * size; y < Math.min(plane.height, (by + 1) * size); y += 1) {
-      for (let x = bx * size; x < Math.min(plane.width, (bx + 1) * size); x += 1) {
-        const v = plane.data[y * plane.width + x]!
-        const ground0 = under[((y / scale) | 0) * width + ((x / scale) | 0)]!
-        see(v, y * plane.width + x, v < ground0 * WRITING_SHARE)
-      }
-    }
-  }
-  let any = false
-  let inside = 0
-  let unsure = false
+  const mid = new Uint8Array(cols * rows)
   for (let at = 0; at < patch.length; at += 1) {
-    const cut = paper[at]! * SOLID_SHARE
     const bx = at % cols
     const by = (at / cols) | 0
-    // A quick look at the ground first: under writing alone it is paper, so most blocks end here.
-    const middle = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, bx * ground.block + (ground.block >> 1))]!
-    if (middle < cut) { patch[at] = 1; any = true }
+    const middle = under[Math.min(height - 1, by * block + (block >> 1)) * width + Math.min(width - 1, bx * block + (block >> 1))]!
+    mid[at] = middle
+    if (middle < paper[at]! * SOLID_SHARE) patch[at] = 1
   }
-  if (!any) return { shadow, tone: toneOf, inside, unsure }
   for (let start = 0; start < patch.length; start += 1) {
     if (patch[start] !== 1) continue
     const members = [start]
@@ -279,67 +259,56 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; t
       look(at - cols, at >= cols)
       look(at + cols, at < cols * (rows - 1))
     }
-    let all = 0
-    let strokes = 0
-    let tones = 0
-    let sheets = 0
-    for (const at of members) {
-      const by = (at / cols) | 0
-      const tone = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, (at % cols) * ground.block + (ground.block >> 1))]!
-      tones += tone
-      sheets += paper[at]!
-      eachPixel(at, (v, _i, writing) => { all += 1; if (writing && v < tone * DARKER_SHARE) strokes += 1 })
-    }
-    const atEdge = members.some((at) => at < cols || at >= cols * (rows - 1) || at % cols === 0 || at % cols === cols - 1)
-    // A dark patch at the page's edge holding ink clearly darker than its own tone, and not ink-dark itself, is a
-    // shadow over that ink. Ink in a patch too dark to tell from a solid mark leaves the page to stay grey.
-    const overInk = strokes >= SHADOW_EDGE_INK
-    const edgeShadow = atEdge && overInk && tones >= sheets * SHADOW_EDGE_SHARE
-    if (atEdge && overInk && !edgeShadow) unsure = true
-    if (strokes / all < SHADOW_TEXT_SHARE && !edgeShadow) continue
-    if (!atEdge) inside += all - strokes
-    const localTone = Math.round(tones / members.length)
+    let top = 0
+    let bottom = 0
+    let left = 0
+    let right = 0
+    let low = 255
+    let high = 0
+    let black = true
     for (const at of members) {
       const x = at % cols
       const y = (at / cols) | 0
-      for (let yy = Math.max(0, y - 1); yy <= Math.min(rows - 1, y + 1); yy += 1) {
-        for (let xx = Math.max(0, x - 1); xx <= Math.min(cols - 1, x + 1); xx += 1) {
-          shadow[yy * cols + xx] = 1
-          if (toneOf[yy * cols + xx] === 0 || localTone < toneOf[yy * cols + xx]!) toneOf[yy * cols + xx] = localTone
-        }
-      }
+      if (y === 0) top += 1
+      if (y === rows - 1) bottom += 1
+      if (x === 0) left += 1
+      if (x === cols - 1) right += 1
+      const tone = mid[at]!
+      low = Math.min(low, tone)
+      high = Math.max(high, tone)
+      if (tone > paper[at]! * BORDER_SHARE) black = false
     }
+    const wholeEdge = top === cols || bottom === cols || left === rows || right === rows
+    const border = wholeEdge && black && high - low <= BORDER_SPREAD
+    if (!border) return true
   }
-  return { shadow, tone: toneOf, inside, unsure }
+  return false
 }
 
-/** Only 0 and 255: writing on whatever it stands on, and the inside of solid marks. When `doubt` is given and a dark
- * edge patch could not be told as a shadow over ink or as a solid mark, its `unsure` is set: the page then stays grey. */
+/** Only 0 and 255: writing on whatever it stands on. When `doubt` is given and the page holds a connected dark or
+ * mid-tone area larger than a stroke that is not a scanner's border, its `unsure` is set: the page then stays grey. */
 export const toBlackWhite = (plane: GreyPlane, doubt?: { unsure: boolean }): GreyPlane => {
   const { width, height, data } = plane
   const out = new Uint8Array(width * height)
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return { width, height, data: out }
-  const { shadow, tone: shadowTone, unsure } = shadowBlocks(plane, ground)
-  if (doubt !== undefined && unsure) doubt.unsure = true
+  if (doubt !== undefined && largeAreas(ground)) doubt.unsure = true
   const { scale, block, cols, rows, paper, under } = ground
   const size = block * scale
-  // The paper is smoothed between the middles of the blocks. In a shadow over writing nothing is a solid mark.
+  // The paper is smoothed between the middles of the blocks.
   const cutOf = new Float32Array(cols)
   for (let y = 0; y < height; y += 1) {
     const place = Math.max(0, Math.min(rows - 1, (y + 0.5) / size - 0.5))
     const top = Math.floor(place)
     const share = place - top
     const low = Math.min(rows - 1, top + 1)
-    const here = Math.min(rows - 1, (y / size) | 0) * cols
     for (let bx = 0; bx < cols; bx += 1) {
       cutOf[bx] = (paper[top * cols + bx]! * (1 - share) + paper[low * cols + bx]! * share) * SOLID_SHARE
     }
     const underRow = ((y / scale) | 0) * ground.width
     const row = y * width
     for (let bx = 0; bx < cols; bx += 1) {
-      // In a shadow over ink the threshold is taken locally, from the shadow's own tone, so the ink stays readable.
-      const solid = shadow[here + bx] === 1 ? shadowTone[here + bx]! * SOLID_SHARE : cutOf[bx]!
+      const solid = cutOf[bx]!
       const end = Math.min(width, (bx + 1) * size)
       for (let x = bx * size; x < end; x += 1) {
         const v = data[row + x]!
