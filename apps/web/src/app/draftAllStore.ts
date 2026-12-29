@@ -5,6 +5,7 @@ import type { ModelSectionId } from '@arzi/core/matter';
 /** One request of the Draft all preview list: the words as built now, and the plain note of what is still missing. */
 export interface DraftAllItem {
   sectionId: ModelSectionId;
+  title: string;
   json: string;
   /** Null when nothing will be added to this body before it is sent. */
   note: string | null;
@@ -52,6 +53,7 @@ export interface DraftAllControl {
   stop(): void;
   goOn(): void;
   cancel(): void;
+  confirm(): void;
 }
 
 let control: DraftAllControl | null = null;
@@ -69,6 +71,7 @@ export const draftAllActions = {
   stop(): void { control?.stop(); },
   goOn(): void { control?.goOn(); },
   cancel(): void { control?.cancel(); },
+  confirm(): void { control?.confirm(); },
 };
 
 export const isDraftAllRegistered = (): boolean => control !== null;
