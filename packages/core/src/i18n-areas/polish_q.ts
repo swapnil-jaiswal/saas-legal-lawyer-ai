@@ -16,7 +16,7 @@ export const polishQWords: UiCatalogue = {
 
   // Sign-in: one quiet line about masking before anything leaves the computer.
   'polish_q.signin_mask_line': {
-    en: 'Names are masked before anything leaves this device.',
-    hi: 'इस डिवाइस से कुछ भी जाने से पहले नाम छिपाए जाते हैं।',
+    en: 'Party names you enter are masked before your text is sent to the AI model.',
+    hi: 'आपका पाठ एआई मॉडल को भेजने से पहले, आपके लिखे पक्षकारों के नाम छिपाए जाते हैं।',
   },
 }

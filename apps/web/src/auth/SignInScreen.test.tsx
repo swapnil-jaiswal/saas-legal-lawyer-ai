@@ -12,7 +12,7 @@ describe('SignInScreen', () => {
     expect(renderGoogleButton.mock.calls[0]?.[0]).toBeInstanceOf(HTMLDivElement);
   });
 
-  it('states that names are masked before anything leaves this device, and the Google button is navy', () => {
+  it('states that party names are masked before the text goes to the AI model, and the Google button is navy', () => {
     render(
       <SignInScreen
         status="signed_out"
@@ -20,8 +20,7 @@ describe('SignInScreen', () => {
         oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }}
       />,
     );
-    // Astra 15: the line says "this device", not "this computer".
-    expect(screen.getByText('Names are masked before anything leaves this device.')).toBeInTheDocument();
+    expect(screen.getByText('Party names you enter are masked before your text is sent to the AI model.')).toBeInTheDocument();
     const google = screen.getByRole('button', { name: 'Continue with Google' });
     expect(google.getAttribute('style')).toContain('background: var(--accent)');
     const card = document.querySelector('main.sign-in');
@@ -188,7 +187,7 @@ describe('SignInScreen', () => {
     expect(brand).toHaveAttribute('aria-hidden', 'true');
     const heading = screen.getByRole('heading', { level: 1, name: 'Sign in to Arzi' });
     const sentence = screen.getByText('Use the Google account the office has approved for you.');
-    const note = screen.getByText('Names are masked before anything leaves this device.');
+    const note = screen.getByText('Party names you enter are masked before your text is sent to the AI model.');
     const host = renderGoogleButton.mock.calls[0]?.[0] as HTMLElement;
     const follows = (first: Node, second: Node): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -205,7 +204,7 @@ describe('SignInScreen', () => {
     );
     const oneSentence = screen.getByText('Use the Google account the office has approved for you.');
     const google = screen.getByRole('button', { name: 'Continue with Google' });
-    const oneNote = screen.getByText('Names are masked before anything leaves this device.');
+    const oneNote = screen.getByText('Party names you enter are masked before your text is sent to the AI model.');
     expect(one.container.querySelector('.sign-in__brand')).not.toBeNull();
     expect(follows(oneSentence, google)).toBe(true);
     expect(follows(google, oneNote)).toBe(true);
