@@ -23,18 +23,23 @@ const matter = (amount: string): MatterBodyV1 => ({ ...emptyMatter(), sections: 
     { id: 'f2', text: `The fee paid was ${amount}.`, factIds: [], basis: 'records' },
   ].map((p): Paragraph => ({ ...p, factIds: [], basis: 'records' })) }] } } });
 const unconfirmed = unconfirmedPaths(TEMPLATE);
-const inputFor = (m: MatterBodyV1): Parameters<RunExport>[0] => {
+const inputFor = (m: MatterBodyV1, opts: { paperSize?: string; title?: string } = {}): Parameters<RunExport>[0] => {
   let n = 0;
   return {
     gateInput: { matter: m, template: TEMPLATE, unconfirmed, citationGate: { allowed: false, blocking: [], unlisted: 1 },
       annexures: { items: [], complete: true }, importPending: true, defects: [] },
     fileName: 'invented.docx',
-    build: { matter: m, document: 'petition', template: TEMPLATE, usedFallback: false, unconfirmed, paperSize: 'legal',
-      title: 'Invented writ', labels: new Map([['f1', '1'], ['f2', '2']]),
+    build: { matter: m, document: 'petition', template: TEMPLATE, usedFallback: false, unconfirmed,
+      paperSize: (opts.paperSize ?? 'legal') as Parameters<RunExport>[0]['build']['paperSize'],
+      title: opts.title ?? 'Invented writ', labels: new Map([['f1', '1'], ['f2', '2']]),
       values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
       now: NOW, newId: () => `n${(n += 1)}` },
   };
 };
+const withPageValue = (m: MatterBodyV1, own: Record<string, unknown>): MatterBodyV1 => ({
+  ...m,
+  pageSettings: { kind: 'arzi-draft-page', version: 1, setId: null, setName: null, fromSet: {}, own },
+} as MatterBodyV1);
 const editedFile = async (): Promise<File> => {
   let bytes: Uint8Array | null = null;
   await runExport(inputFor(matter('Rs. 7,000/-')), {
@@ -124,6 +129,70 @@ describe('the final Word check in the tools panel', () => {
     }, { timeout: 10_000 });
     expect(reads.count - afterCheck).toBe(1);
   });
+
+  it('keeps the report and prepares nothing when only Bare facts changes', async () => {
+    const file = await editedFile();
+    const reads = { count: 0 };
+    const view = (m: MatterBodyV1) => (
+      <UiLangProvider value="en">
+        <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
+          orderNote="" annexureLabelOf={(k) => `Annexure ${k}`} draftInput={() => inputFor(m)} steps={countedSteps(reads)}
+          savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
+      </UiLangProvider>
+    );
+    const base = matter('Rs. 5,000/-');
+    const { rerender } = render(view(base));
+    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+    const host = screen.getByTestId('draft-tool');
+    await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+
+    const afterCheck = reads.count;
+    rerender(view({ ...base, bareFacts: 'New bare facts typed' }));
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(reads.count - afterCheck).toBe(0);
+    expect(screen.getByTestId('draft-tool')).toHaveTextContent('Amount not in the draft: Rs. 7,000');
+    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('The draft changed');
+  });
+
+  const printedChanges: readonly { name: string; base?: (m: MatterBodyV1) => MatterBodyV1;
+    changed: (m: MatterBodyV1) => { m: MatterBodyV1; title?: string; paperSize?: string } }[] = [
+    { name: 'a paragraph text', changed: () => ({ m: matter('Rs. 6,000/-') }) },
+    { name: 'a page value', changed: (m) => ({ m: withPageValue(m, { fontSizePt: 13 }) }),
+      base: (m) => withPageValue(m, { fontSizePt: 12 }) },
+    { name: 'the title', changed: (m) => ({ m, title: 'Invented order' }) },
+    { name: 'the paper size', changed: (m) => ({ m, paperSize: 'a4' }) },
+    { name: 'the language', changed: (m) => ({ m: { ...m, draftLanguage: 'hi' as const } }) },
+  ];
+
+  for (const change of printedChanges) {
+    it(`prepares the draft Word file once and drops the report when ${change.name} changes`, async () => {
+      const file = await editedFile();
+      const reads = { count: 0 };
+      const view = (m: MatterBodyV1, opts: { title?: string; paperSize?: string } = {}) => (
+        <UiLangProvider value="en">
+          <DraftToolPanel t={t} tool="final_word" matter={m} title={opts.title ?? 'Invented writ'} court="Invented Court"
+            nextDate={null} orderNote="" annexureLabelOf={(k) => `Annexure ${k}`}
+            draftInput={() => inputFor(m, opts)} steps={countedSteps(reads)}
+            savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
+        </UiLangProvider>
+      );
+      const firstMatter = 'base' in change ? (change as { base: (m: MatterBodyV1) => MatterBodyV1 }).base(matter('Rs. 5,000/-')) : matter('Rs. 5,000/-');
+      const { rerender } = render(view(firstMatter));
+      fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+      const host = screen.getByTestId('draft-tool');
+      await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+
+      const afterCheck = reads.count;
+      const next = change.changed(firstMatter);
+      rerender(view(next.m, { ...(next.title === undefined ? {} : { title: next.title }),
+        ...(next.paperSize === undefined ? {} : { paperSize: next.paperSize }) }));
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+        expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
+      }, { timeout: 10_000 });
+      expect(reads.count - afterCheck).toBe(1);
+    });
+  }
 
   it('sets the report beside the draft as it stands when the draft changes while the file is being read', async () => {
     const file = await editedFile();
