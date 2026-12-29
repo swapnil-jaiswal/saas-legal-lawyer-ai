@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { staleWords } from './staleReason';
+import { draftAllActions } from '../../app/draftAllStore';
 import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { hindiHeading } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
@@ -458,7 +459,7 @@ export function PaperSheet({
               {next === undefined ? null : (
                 <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
                   style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  onClick={() => onOpenSection(next.id)}>
+                  onClick={() => { draftAllActions.previewSection(next.id as Parameters<typeof draftAllActions.previewSection>[0]); onOpenSection(next.id); }}>
                   {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
                 </button>
               )}
