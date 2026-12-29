@@ -59,3 +59,16 @@ describe('4. a later sum in a list', () => {
     expect(lite(draft, edited)).toEqual([`amount:gone:${gone}`, `amount:added:${added}`])
   })
 })
+
+describe('5. values exchanged between two paragraphs with words added', () => {
+  const draft = '25. The first instalment of Rs. 50,000 was paid on 14.03.2030.\n'
+    + '26. The second instalment of Rs. 60,000 was paid on 15.03.2030.'
+  const edited = '25. The first instalment of Rs. 60,000 was duly paid on 14.03.2030.\n'
+    + '26. The second instalment of Rs. 50,000 was duly paid on 15.03.2030.'
+  it('lists the exchange also when a word was added to both lines', () => {
+    const found = kinds(draft, edited)
+    expect(found).toHaveLength(4)
+    expect(found.every((one) => one.startsWith('amount:'))).toBe(true)
+    expect(lite(draft, edited)).toHaveLength(4)
+  })
+})

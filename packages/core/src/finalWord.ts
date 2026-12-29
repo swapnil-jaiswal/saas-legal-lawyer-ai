@@ -947,7 +947,7 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: reado
         for (const mine of mineLines) {
           if (mine.occs.length !== theirs.occs.length) continue
           const score = scoreOf(wordsOfCached(mine), theirWords)
-          if (score >= 0.5) sameCandidates.push({ mine, theirs, score, far: Math.abs(mine.occs[0]!.line - theirs.occs[0]!.line) })
+          if (score >= 0.7) sameCandidates.push({ mine, theirs, score, far: Math.abs(mine.occs[0]!.line - theirs.occs[0]!.line) })
         }
       }
       sameCandidates.sort((a, b) => b.score - a.score || a.far - b.far)
