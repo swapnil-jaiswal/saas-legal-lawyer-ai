@@ -1,16 +1,17 @@
 // Reads the two amounts of a section 138 notice. An answer is read only when the whole text is one figure in
-// digits (Indian or plain grouping), with an optional currency prefix, trailing "/-", trailing "only" word and
-// one bracketed part after the figure that holds no letters or digits, which is not read. A bracketed part with
-// words or digits makes the answer unread, so it never counts as agreeing. Both answers read and equal pass;
-// both read and differing warn with the two labels; anything else passes silently when the two texts are
-// identical, and otherwise gives one soft note asking the advocate to check the amounts. It never blocks.
+// digits (Indian or plain grouping), with an optional currency prefix, trailing "/-", at most one "only" word
+// (before or after the bracketed part) and one bracketed part after the figure that holds no letters or digits,
+// which is not read. A bracketed part with words or digits makes the answer unread, so it never counts as
+// agreeing. Both answers read and equal pass; both read and differing warn with the two labels; anything else
+// passes silently when the two texts are identical, and otherwise gives one soft note asking the advocate to
+// check the amounts. It never blocks.
 import { docAnswerOf } from './docAnswers'
 import { UI_CATALOGUE } from './i18n'
 import type { DocumentId, MatterBodyV1 } from './matter'
 
 const PREFIX = /^(?:rupees|rs\.?|inr\.?|₹|रुपये|रु\.?)[^\S\r\n]*/iu
 const FIGURE = /^(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?/
-const TAIL = /^(?:[^\S\r\n]*\/-)?(?:[^\S\r\n]*(?:only|मात्र|केवल))?(?:[^\S\r\n]*\([^\S\r\n]*[^\p{L}\p{N}()]*[^\S\r\n]*\))?(?:[^\S\r\n]*(?:only|मात्र|केवल))?[^\S\r\n]*$/iu
+const TAIL = /^(?:[^\S\r\n]*\/-)?(?:[^\S\r\n]*(?:only|मात्र|केवल)[^\S\r\n]*(?:\([^\S\r\n]*[^\p{L}\p{N}()]*[^\S\r\n]*\))?|[^\S\r\n]*\([^\S\r\n]*[^\p{L}\p{N}()]*[^\S\r\n]*\)[^\S\r\n]*(?:only|मात्र|केवल)?)?[^\S\r\n]*$/iu
 const groupingValid = (integer: string): boolean => {
   if (!integer.includes(',')) return true
   const groups = integer.split(',')
