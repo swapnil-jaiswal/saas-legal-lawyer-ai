@@ -23,5 +23,22 @@ for (const { width, height } of VIEWPORTS) {
       await page.keyboard.type('X');
       await expect(box).toHaveValue('X');
     });
+
+    test(`new-paper form: title selects on a click as well as on Tab (${width}px ${lang})`, async ({ page }) => {
+      test.setTimeout(90_000);
+      const title = `Invented clicked paper ${width} ${lang}`;
+      const dialog = await openCarryForm(page, width, height, lang, title);
+      const box = dialog.getByRole('textbox', { name: tr(lang, 'polish_due_drafts.form.case_title') });
+      await box.click();
+      await expect(box).toBeFocused();
+      const selection = await box.evaluate((el) => {
+        const input = el as unknown as { selectionStart: number | null; selectionEnd: number | null; value: string };
+        return { start: input.selectionStart, end: input.selectionEnd, value: input.value };
+      });
+      expect(selection.start).toBe(0);
+      expect(selection.end).toBe(title.length);
+      await page.keyboard.type('Y');
+      await expect(box).toHaveValue('Y');
+    });
   }
 }
