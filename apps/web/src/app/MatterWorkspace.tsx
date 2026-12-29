@@ -2524,7 +2524,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const nextState = buildNextState({
     docType, matter, definition,
     blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
-    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
+    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, uiLang),
   });
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
 
