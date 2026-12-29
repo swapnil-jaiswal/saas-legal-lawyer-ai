@@ -1035,13 +1035,16 @@ const ownMovedFindings = (draft: ReadLine[], edited: ReadLine[], draftKind: stri
     if (oldOwn.length === 0) continue
     const newOwn = refsOf(newLine.safe, draftKind).filter((ref) => ref.mine && !ref.answered)
     if (newOwn.length === 0) continue
-    const oldNums = new Set(oldOwn.flatMap((ref) => ref.numbers))
-    const newNums = new Set(newOwn.flatMap((ref) => ref.numbers))
-    const gone = [...oldNums].some((old) => !newNums.has(old) && ![...newNums].some((n) => renumber.get(old) === n))
+    const oldParts = oldOwn.flatMap((ref) => ref.numbers.map((n) => ({ n, sub: ref.sub.toLowerCase() })))
+    const newParts = newOwn.flatMap((ref) => ref.numbers.map((n) => ({ n, sub: ref.sub.toLowerCase() })))
+    const gone = oldParts.some((old) => !newParts.some((nw) => nw.n === old.n && nw.sub === old.sub)
+      && !newParts.some((nw) => renumber.get(old.n) === nw.n && nw.sub === old.sub))
     if (!gone) continue
     for (const ref of newOwn) {
-      const added = ref.numbers.some((n) => !oldNums.has(n) && !oldOwn.some((one) => one.numbers.some((m) => renumber.get(m) === n)))
-      if (added) found.push({ kind: 'reference', words: ref.words, line: newLine.display })
+      const sub = ref.sub.toLowerCase()
+      const added = ref.numbers.some((n) => !oldParts.some((old) => old.n === n && old.sub === sub)
+        && !oldOwn.some((one) => one.sub.toLowerCase() === sub && one.numbers.some((m) => renumber.get(m) === n)))
+      if (added) found.push({ kind: 'reference', words: ref.sub !== '' ? `${ref.words}(${ref.sub})` : ref.words, line: newLine.display })
     }
   }
   return found
