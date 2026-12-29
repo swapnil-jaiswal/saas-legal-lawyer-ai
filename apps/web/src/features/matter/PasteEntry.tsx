@@ -69,9 +69,16 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
   stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder,
   orderBoxId, paper }: PasteEntryOwnProps) => {
-  // A notice challenges no order, so its box asks for whatever document it rests on.
+  // A notice challenges no order, so its box asks for whatever document it rests on. A reply names the paper it answers.
   const notice = paper !== undefined && definitionFor(paper)?.family === 'notice';
-  const orderLabel = notice ? 'facts.notice_document' : 'facts.impugned_order';
+  const reply = paper === 'replication' || paper === 'rejoinder';
+  const counterReply = paper === 'writ_rejoinder_affidavit';
+  const orderLabel = notice ? 'facts.notice_document'
+    : counterReply ? 'facts.counter_affidavit_document'
+    : reply ? 'facts.reply_document' : 'facts.impugned_order';
+  const intro = notice ? 'facts.paste_intro_notice'
+    : counterReply ? 'facts.paste_intro_counter_affidavit'
+    : reply ? 'facts.paste_intro_reply' : 'facts.paste_intro';
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -127,7 +134,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         <Icon name="copy" size={18} />
         {t('stagesix_entry.heading')}
       </h2>
-      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(notice ? 'facts.paste_intro_notice' : 'facts.paste_intro')}</p>
+      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(intro)}</p>
 
       {!registerHasParty ? (
         <div id={hintId} role="status" className="callout callout--info" style={infoStyle}>
