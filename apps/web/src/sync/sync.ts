@@ -286,6 +286,16 @@ const seemsNewer = (damaged: unknown, copy: DraftRecord): boolean => {
   return Number.isFinite(saved) && saved > Date.parse(copy.meta.updatedAt);
 };
 
+/** A Drive record whose body is missing or is not an object, and that is not a deletion mark: the file is damaged. It
+ *  never takes part in a merge, so it can neither empty words nor delete; a sound copy is uploaded beside it. */
+const isDamagedBody = ({ meta, body }: DraftRecord): boolean =>
+  meta.deleted !== true && (typeof body !== 'object' || body === null || Array.isArray(body));
+
+/** A damaged file is removed only when it holds nothing the sound record lacks: no text in place of the body and the
+ *  same editable fields. Otherwise it stays in Drive as it is. */
+const holdsNothingMore = (damaged: DraftRecord, sound: DraftRecord): boolean =>
+  !holdsText(damaged.body) && editedKey(repairDraft({ ...damaged, body: sound.body })) === editedKey(sound);
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
@@ -337,7 +347,14 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
    * edit is durable first. When the store changed under us (replaceIf false) the merge is done
    * once more from a fresh read; a second false leaves the draft for the next sync.
    */
-  const settleOne = async (id: string, downloaded: DownloadedFile[]): Promise<PlannedDraft | null> => {
+  const settleOne = async (id: string, files: DownloadedFile[]): Promise<PlannedDraft | null> => {
+    const downloaded = files.filter(({ record }) => !isDamagedBody(record));
+    const damagedFiles = files.filter(({ record }) => isDamagedBody(record));
+    // The damaged files this run may remove go to the clean-up with the others; none equals the merged record.
+    const planOf = (merged: DraftRecord, copies: DraftRecord[]): PlannedDraft => ({
+      id, merged, copies,
+      downloaded: [...downloaded, ...damagedFiles.filter(({ record }) => holdsNothingMore(record, merged))],
+    });
     // The copies this run already stored for this draft: the retry must not store one of them again.
     const stored: DraftRecord[] = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -353,7 +370,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         const damaged = (await store.unreadable?.())?.find((one) => one.key === id)?.record;
         if (aborted()) return null;
         // Every listed file is merged, so each one has to be sound: an old sound file must not let a deletion mark in.
-        if (downloaded.length > 0 && downloaded.every(({ record }) => canStandIn(record, id))
+        if (damagedFiles.length === 0 && downloaded.length > 0 && downloaded.every(({ record }) => canStandIn(record, id))
           && downloaded.some(({ record }) => !seemsNewer(damaged, record)) && store.setAsideUnreadable
           && (await store.setAsideUnreadable(id))) {
           rawLocal = null;
@@ -399,7 +416,11 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       // this run (an upload whose clean-up was cut off leaves it there). foldAll looks at what survives the merge.
       const contestedLocal = behind || restoredWin ? local : null;
       const { record: merged, copies } = foldAll(records, merge, now, newId, contestedLocal);
-      if (merged === null) return null; // neither side holds the draft: nothing to keep
+      if (merged === null) {
+        // Only damaged files and nothing here: no empty draft is made, and the draft is named as still waiting.
+        if (damagedFiles.length > 0) skipped.push(id);
+        return null; // neither side holds the draft: nothing to keep
+      }
 
       for (const copy of copies) {
         if (aborted()) return null;
@@ -419,13 +440,13 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         report.conflictCopies.push(copy.meta.id);
       }
 
-      if (sameRecord(merged, rawLocal)) return { id, merged, downloaded, copies: stored };
+      if (sameRecord(merged, rawLocal)) return planOf(merged, stored);
 
       if (aborted()) return null;
       if (await store.replaceIf(id, expected, merged)) {
         // The only change can be dropping the local restore marker or clearing a bad date; that is not a download.
         if (!(local !== null && sameRecord(merged, local))) report.downloaded += 1;
-        return { id, merged, downloaded, copies: stored };
+        return planOf(merged, stored);
       }
     }
     // Edited during the sync twice: no upload or removal of its files in this run.
