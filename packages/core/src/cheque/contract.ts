@@ -117,7 +117,7 @@ export interface ChequeStep {
 /**
  * Why the pay and complaint rows can't be relied on, the worst first:
  * - late: the cheque was presented late, or the notice was sent late.
- * - date_problem: a typed date can't be used (see ChequeDateProblem), other than the receipt date.
+ * - date_problem: a typed date can't be used (see ChequeDateProblem), including a receipt-side date.
  * - maybe_late: the notice is late only if counted from the return memo (the information date is blank), or the
  *   cheque was presented on a disputed day (disputedUntil).
  * - not_shown: the last day to present or to send the notice has passed and no typed date shows it was done. A typed
@@ -135,6 +135,8 @@ export type ChequeWarning =
   | 'notice_refusal_no_day'
   /** A refused notice leaves only a few days (three or fewer) to file the complaint. */
   | 'notice_refusal_few_days'
+  /** The first day to file is after the last day, so the receipt-side dates need checking. */
+  | 'receipt_dates_order'
 
 export interface ChequeDatesView {
   steps: readonly ChequeStep[]

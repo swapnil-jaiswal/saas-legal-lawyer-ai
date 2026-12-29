@@ -46,10 +46,10 @@ describe('what holds back the pay and complaint rows', () => {
 })
 
 describe('a receipt date that cannot be used', () => {
-  it('is not a hold and leaves the pay and complaint rows without a day', () => {
+  it('is a date problem and leaves the pay and complaint rows without a day', () => {
     const view = chequeDates({ bank_information_date: '2026-10-01', notice_received_date: '2027-01-05' }, TODAY)
     expect(view.problems).toEqual([{ key: 'notice_received_date', problem: 'after_today' }])
-    expect(view.hold).toBeNull()
+    expect(view.hold).toBe('date_problem')
     expect(view.heldAlso).toBeNull()
     expect(view.steps.find((row) => row.id === 'pay'))
       .toMatchObject({ day: null, needs: 'notice_received_date', status: 'missing' })

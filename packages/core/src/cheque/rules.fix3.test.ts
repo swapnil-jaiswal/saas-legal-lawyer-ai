@@ -39,10 +39,10 @@ describe('a date that cannot be used holds the rows that rest on it', () => {
     expect(view.hold).toBe('date_problem')
   })
 
-  it('is not a hold for a receipt date that cannot be used', () => {
+  it('holds for a receipt date that cannot be used', () => {
     const view = chequeDates({ ...CLEAN, notice_received_date: '2027-01-05' }, TODAY)
     expect(view.problems).toContainEqual({ key: 'notice_received_date', problem: 'after_today' })
-    expect(view.hold).not.toBe('date_problem')
+    expect(view.hold).toBe('date_problem')
   })
 
   it('is cleared when the date is corrected', () => {

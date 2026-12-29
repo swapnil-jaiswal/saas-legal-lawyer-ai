@@ -49,12 +49,13 @@ describe('a notice that came back unclaimed or was refused', () => {
     expect(screen.getByText(hi('cheque.warning.notice_refusal_no_day'))).toBeInTheDocument();
   });
 
-  it('shows the first and last complaint days when only the refusal date is typed', () => {
+  it('holds the pay and complaint rows when only the refusal date is typed', () => {
     const { container } = render(<UiLangProvider value="en"><ChequeDatesBox t={en} lang="en"
       values={{ notice_refusal_date: '2026-11-01' }} today="2026-12-23" stamp="2026-12-23T08:00:00Z"
       draftId="draft-1" rules={chequeDates} onChange={vi.fn()} /></UiLangProvider>);
-    expect(container.textContent).toContain(dateInWords('2026-11-17', 'en') ?? '2026-11-17');
-    expect(container.textContent).toContain(dateInWords('2026-12-17', 'en') ?? '2026-12-17');
+    expect(container.textContent).toContain(en('cheque.missing_earlier'));
+    expect(container.textContent).not.toContain(dateInWords('2026-11-17', 'en') ?? '2026-11-17');
+    expect(container.textContent).not.toContain(dateInWords('2026-12-17', 'en') ?? '2026-12-17');
   });
 
   it('shows the refusal count with the refusal date and the cause of action on the refusal view', () => {

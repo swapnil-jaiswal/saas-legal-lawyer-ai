@@ -117,6 +117,8 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.warning.notice_refusal_few_days': { en: 'The earliest day to file and the last day counted from the refusal are only a few days (three or fewer) apart. Check these dates carefully.', hi: 'परिवाद दाखिल करने का सबसे पहला दिन और इनकार से गिना गया अंतिम दिन केवल कुछ दिन (तीन या कम) के अंतर पर हैं। इन तिथियों को ध्यान से जाँचें।' },
   // translator: check
+  'cheque.warning.receipt_dates_order': { en: 'The first day to file is after the last day, going by the receipt dates you typed. Check those dates before you rely on the complaint days.', hi: 'आपकी टाइप की गई प्राप्ति तिथियों के अनुसार परिवाद दाखिल करने का पहला दिन अंतिम दिन के बाद पड़ता है। परिवाद के दिनों पर भरोसा करने से पहले उन तिथियों की जाँच कर लें।' },
+  // translator: check
   'cheque.sunday_notice': { en: 'This is a Sunday. Send the notice before it.', hi: 'यह रविवार है। नोटिस इससे पहले भेज दें।' },
   // translator: check
   'cheque.status.notice_in_time': { en: 'The notice is dated {date}, which is within time. Check that it was also sent by the last day.', hi: 'माँग नोटिस की तिथि {date} है, जो समय के भीतर है। जाँच लें कि वह अंतिम दिन तक भेजा भी गया था।' },
