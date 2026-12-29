@@ -415,11 +415,31 @@ const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
   return out
 }
 
+// A reply names the annexures of the paper it answers ("Annexure No. 5 to the writ petition" in a counter affidavit).
+// Those are the other side's: they are not on this list and they take no number from it. Only a numbered annexure
+// followed at once by "to" or "of" and that paper is read so; "this writ petition" and every other wording still count.
+const ANSWERED_PAPER: Readonly<Record<string, string>> = {
+  counter_affidavit: String.raw`(?:writ\s+)?petition`,
+  writ_rejoinder_affidavit: String.raw`counter[\s-]+affidavit`,
+  replication: String.raw`written\s+statement`,
+  rejoinder: 'replication',
+}
+const ANNEXURE_NUMBER = String.raw`(?:[A-Z]{1,3}[-/ ]?)?[0-9\u0966-\u096F]{1,4}`
+const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceText) => ReferenceText) => {
+  const paper = docTypeId === undefined ? undefined : ANSWERED_PAPER[docTypeId]
+  if (paper === undefined) return (reference) => reference
+  const theirs = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:annexures?|annex\.)[\s.:\-\u2013]*(?:(?:nos?|numbers?)[\s.:\-\u2013]*)?`
+    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER})*`
+    + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?` + paper + String.raw`(?![\p{L}\p{N}])`, 'giu')
+  return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })
+}
+
 // The texts of a matter that can name an annexure: every text the documents print, and every text the advocate typed
 // that a draft repeats.
 const referenceTexts = (m: M.MatterBodyV1): ReferenceText[] => {
   const own = m.docTypeId === undefined || m.docTypeId === 'petition' || m.docTypeId === 'stay' ? [] : [m.docTypeId]
   return [...['petition', 'stay', ...own].flatMap((document) => printedReferences(m, document)), ...typedReferences(m)]
+    .map(withoutAnswered(m.docTypeId))
 }
 
 // The scan every caller shares: every text the documents print, and every text the advocate typed that a draft
