@@ -51,7 +51,8 @@ export function UnsavedChoice({ onSave, onKeep, onDiscard, label, kind, count = 
     announce(spoken);
     const at = document.activeElement;
     const elsewhere = at !== null && at !== document.body && groupRef.current?.contains(at) !== true;
-    if (!shown.current || !elsewhere) keepRef.current?.focus();
+    // Only the first showing may scroll the page to the choice: later, the advocate may be far down a long draft.
+    if (!shown.current || !elsewhere) keepRef.current?.focus({ preventScroll: shown.current });
     shown.current = true;
   }, [spoken]);
   return (

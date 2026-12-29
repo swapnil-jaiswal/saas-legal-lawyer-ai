@@ -20,6 +20,18 @@ describe('UnsavedChoice', () => {
     expect(within(choice).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
   });
 
+  it('takes the focus back after its words change without scrolling the page away from the advocate', () => {
+    const { rerender } = render(<UnsavedChoice onSave={noop} onKeep={noop} onDiscard={noop} count={2} />);
+    const keep = screen.getByRole('button', { name: 'Keep editing' });
+    // A paragraph's own Save button goes away with its editor, far down a long draft: the focus is left on the page.
+    keep.blur();
+    const focus = vi.spyOn(keep, 'focus');
+    rerender(<UnsavedChoice onSave={noop} onKeep={noop} onDiscard={noop} />);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
   it('calls each answer once, and nothing until a button is pressed', async () => {
     const onSave = vi.fn();
     const onKeep = vi.fn();
