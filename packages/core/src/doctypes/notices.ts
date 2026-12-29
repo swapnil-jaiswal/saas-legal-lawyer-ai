@@ -68,6 +68,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     kind: 'arzi-doctype', version: 1,
     id: 'notice_ni_138',
     title: 'Notice under section 138 of the Negotiable Instruments Act',
+    titleHeading: true,
     family: 'notice', forum: 'no_forum', confirmed: false, parent: null,
     parties: [{ role: 'petitioner', label: 'Sender' }, { role: 'respondent', label: 'Addressee' }],
     sections: [
