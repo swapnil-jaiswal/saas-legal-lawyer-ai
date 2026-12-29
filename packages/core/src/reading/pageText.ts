@@ -144,12 +144,23 @@ function splitAtGutter(lines: Line[], gutter: number, pageWidth: number):
     if (cut > 0) {
       left.push({ ...line, items: line.items.slice(0, cut) })
       right.push({ ...line, items: line.items.slice(cut) })
+    } else if (line.items.some((item) => item.x < gutter && endOf(item) > gutter)) {
+      spanning.push(line)   // a title or a note that itself runs across the gutter
     } else if (line.items.every((item) => endOf(item) <= gutter)) {
       left.push(line)
     } else if (line.items.every((item) => item.x >= gutter)) {
       right.push(line)
     } else {
-      spanning.push(line)   // a title or a note that runs across both columns
+      // Two column pieces share the line with a wide gap over the gutter, as a short last line of the left column
+      // beside right column text: each goes to its own column, never the whole line behind the right column.
+      const leftItems = line.items.filter((item) => endOf(item) <= gutter)
+      const rightItems = line.items.filter((item) => item.x >= gutter)
+      if (leftItems.length > 0 && rightItems.length > 0) {
+        left.push({ ...line, items: leftItems })
+        right.push({ ...line, items: rightItems })
+      } else {
+        spanning.push(line)
+      }
     }
   }
   return { left, right, spanning }

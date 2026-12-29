@@ -25,6 +25,17 @@ describe('orderPageText', () => {
     const text = orderPageText(items)
     expect(text.indexOf('left 5')).toBeLessThan(text.indexOf('right 0'))
   })
+  it('keeps a short last line of the left column in the left column at the height of right column text', () => {
+    const items: PdfTextItem[] = []
+    for (let i = 0; i < 6; i++) {
+      items.push(item(`left ${i}`, 50, 700 - i * 14, i === 5 ? 30 : 200),
+        item(`right ${i}`, 330, 700 - i * 14, 200))
+    }
+    expect(orderPageText(items).split('\n')).toEqual([
+      'left 0', 'left 1', 'left 2', 'left 3', 'left 4', 'left 5',
+      'right 0', 'right 1', 'right 2', 'right 3', 'right 4', 'right 5',
+    ])
+  })
   it('gives an empty string for no items and ignores items of white space only', () => {
     expect(orderPageText([])).toBe('')
     expect(orderPageText([item('   ', 50, 700), item('Word', 50, 680)])).toBe('Word')
