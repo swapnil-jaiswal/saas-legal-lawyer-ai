@@ -84,6 +84,16 @@ describe('docAnswerLines', () => {
       question: 'Court', answer: 'District Judge, Court No. 3',
     });
   });
+
+  it('leaves out a provision that is only its pre-filled default with the rule number left blank', () => {
+    const impleadment = definitionFor('other_party_application')!;
+    const label = 'Filed under (section, order or rule, and the Act)';
+    expect(docAnswerLines(impleadment, undefined).some((line) => line.question === label)).toBe(false);
+    expect(docAnswerLines(impleadment, { filed_under: 'Order I Rule __ of the Code of Civil Procedure, 1908' })
+      .some((line) => line.question === label)).toBe(false);
+    expect(docAnswerLines(impleadment, { filed_under: 'Order I Rule 10 of the Code of Civil Procedure, 1908' }))
+      .toContainEqual({ question: label, answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908' });
+  });
 });
 
 describe('the screen label of a document-type answer line', () => {
