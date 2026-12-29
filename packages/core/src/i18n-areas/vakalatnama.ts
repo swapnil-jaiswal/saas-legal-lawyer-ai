@@ -15,7 +15,7 @@ export const vakalatnamaWords: UiCatalogue = {
     hi: 'इस शब्दावली की पुष्टि अभी किसी अधिवक्ता ने नहीं की है। इसकी तुलना अपने न्यायालय के प्रपत्र से कर लें।',
   },
   // translator: check
-  'vakalatnama.who_signs': { en: 'Who signs?', hi: 'कौन हस्ताक्षर करेगा?' },
+  'vakalatnama.who_signs': { en: 'Who signs?', hi: 'कौन हस्ताक्षर करे?' },
   // translator: check
   'vakalatnama.no_parties': { en: 'Add the parties to the draft first.', hi: 'पहले मसौदे में पक्षकार जोड़ें।' },
   // translator: check
@@ -27,15 +27,15 @@ export const vakalatnamaWords: UiCatalogue = {
   // translator: check
   'vakalatnama.email': { en: 'E-mail (optional)', hi: 'ई-मेल (वैकल्पिक)' },
   // translator: check
-  'vakalatnama.signatory': { en: 'Who signs for a company or an office? (optional)', hi: 'कंपनी या कार्यालय की ओर से कौन हस्ताक्षर करेगा? (वैकल्पिक)' },
+  'vakalatnama.signatory': { en: 'Who signs for a company or an office? (optional)', hi: 'कंपनी या कार्यालय की ओर से कौन हस्ताक्षर करे? (वैकल्पिक)' },
   // translator: check
   'vakalatnama.signatory_hint': { en: 'Name and designation', hi: 'नाम और पदनाम' },
   // translator: check
-  'vakalatnama.signatory_for': { en: 'Who does this person sign for?', hi: 'यह व्यक्ति किसकी ओर से हस्ताक्षर करेगा?' },
+  'vakalatnama.signatory_for': { en: 'Who does this person sign for?', hi: 'यह व्यक्ति किसकी ओर से हस्ताक्षर करे?' },
   // translator: check
   'vakalatnama.signatory_for_gap': {
     en: 'Choose who this person signs for. Until then the name is not printed.',
-    hi: 'चुनें कि यह व्यक्ति किसकी ओर से हस्ताक्षर करेगा। तब तक नाम नहीं छपेगा।',
+    hi: 'चुनें कि यह व्यक्ति किसकी ओर से हस्ताक्षर करे। तब तक नाम नहीं छपेगा।',
   },
   // translator: check. LAWYER TO CONFIRM the wording: a minor needs a guardian or next friend to sign.
   'vakalatnama.guardian_gap': {
@@ -75,7 +75,7 @@ export const vakalatnamaWords: UiCatalogue = {
   // translator: check
   'vakalatnama.gaps': { en: 'These will print as a blank line: {list}.', hi: 'ये हाथ से भरने के लिए खाली रेखा के रूप में छपेंगे: {list}।' },
   // translator: check
-  'vakalatnama.gap.clients': { en: 'Who signs', hi: 'कौन हस्ताक्षर करेगा' },
+  'vakalatnama.gap.clients': { en: 'Who signs', hi: 'कौन हस्ताक्षर करे' },
   // translator: check
   'vakalatnama.gap.advocates': { en: 'Advocates', hi: 'अधिवक्ता' },
   // translator: check

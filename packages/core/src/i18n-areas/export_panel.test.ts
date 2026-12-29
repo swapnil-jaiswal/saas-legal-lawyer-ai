@@ -12,7 +12,7 @@ import { ALL_DEFINITIONS } from '../doctypes';
 const IDS: readonly ExportGateItemId[] = [
   'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'sections_missing',
   'verification_missing', 'verification_numbers',
-  'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'registry_defects',
+  'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_amount', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the two case register items, reported only while registerBlocks is handed to the gate.
   'register_undecided', 'register_redraft', 'register_unread',
@@ -30,6 +30,14 @@ describe('the name of every export check', () => {
       expect(entry?.en, id).toMatch(/[A-Za-z]/);
       expect(entry?.hi, id).not.toBe(entry?.en);
     }
+  });
+
+  it('names the check for leftover name codes as a check, so that Pass beside it never reads as codes left or names right', () => {
+    const entry = UI_CATALOGUE['export_panel.check.token_unknown'];
+    expect(entry?.en).toMatch(/^check for leftover name codes$/i);
+    expect(entry?.en).not.toMatch(/\bnames\b/i);
+    expect(entry?.hi).toContain('कूट');
+    expect(entry?.hi).toMatch(/बचे.*जाँच/);
   });
 
   it('names what is checked and never repeats the id it is filed under', () => {

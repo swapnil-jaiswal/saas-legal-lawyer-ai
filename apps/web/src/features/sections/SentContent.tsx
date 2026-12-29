@@ -229,7 +229,7 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '' }: SentCo
     [json, t, language, docType]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
-  const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);
+  const labels = useMemo(() => tokenLabels(parties, t, docType === '' ? undefined : docType), [parties, t, docType]);
   // Every line of the readable view is drawn with its party tokens as role chips; the exact text keeps the tokens.
   const readable = (text: string, keyPrefix: string): ReactNode[] => readableNodes(text, labels, keyPrefix);
 

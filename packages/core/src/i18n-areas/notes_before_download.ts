@@ -21,6 +21,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.restore': { en: 'Show it again', hi: 'फिर दिखाएँ' },
 
   // What each kind of note says. A fixed sentence, and one fixed word for the thing it is about.
+  'notes_before_download.kind.section_party': {
+    en: 'This section still names a party as the register no longer does. Correct the name, then approve it.',
+    hi: 'इस खंड में किसी पक्षकार का नाम या पक्ष अब रजिस्टर जैसा नहीं है। नाम सुधारें, फिर खंड स्वीकृत करें।', // translator: check
+  },
   'notes_before_download.kind.section_stale': {
     en: 'This section is out of date.',
     hi: 'यह खंड पुराना है।',
@@ -170,6 +174,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.kind.deponent_particulars.address': {
     en: "The deponent's address is blank in the affidavit's opening line.",
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का पता खाली है।',
+  },
+  'notes_before_download.kind.capacity_unplaced': {
+    en: 'More than one deponent-role party is recorded as signing in a capacity, so no capacity is placed on the signature.',
+    hi: 'एक से अधिक शपथकर्ता-भूमिका वाले पक्षकार किसी पद में हस्ताक्षर करते हुए दर्ज हैं, इसलिए हस्ताक्षर पर कोई पद नहीं रखा गया।', // translator: check
   },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },

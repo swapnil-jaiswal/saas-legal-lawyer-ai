@@ -78,6 +78,10 @@ describe('a damaged record holding the newest words', () => {
     await untouched(draft('d1', { dueDate: '2026-02-31' }));
   });
 
+  it('is left where it is when the Drive copy holds only the grounds flag', async () => {
+    await untouched(draft('d1', {}, { groundsNumbering: 'roman' }));
+  });
+
   it('is left where it is when the Drive copy holds only ids and links the app fills in itself', async () => {
     const empty = { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] };
     await untouched(draft('d1', {}, { ...empty, caseLink: { root: 'd1', sourceDraftId: 'd1' } }));
@@ -85,6 +89,14 @@ describe('a damaged record holding the newest words', () => {
       itemKind: 'fact', itemId: 'f1', entryId: 'e1', versionId: 'v1', words: { kind: 'fact', text: 'placeholder' },
       direction: 'taken', at: NOW, decision: null, declined: null,
     }] } }));
+  });
+
+  it('is left where it is when the Drive copy holds only page settings, paper choices or filing ticks', async () => {
+    const empty = { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] };
+    await untouched(draft('d1', {}, { ...empty, pageSettings: { version: 1, name: 'Invented set',
+      fontName: 'Invented Serif', values: { bodyFontPt: 12 } } }));
+    await untouched(draft('d1', {}, { ...empty, paperChoices: { dateStyle: 'dmy_words', order: ['index'] } }));
+    await untouched(draft('d1', {}, { ...empty, filingChecks: ['affidavit_sworn'], stayFilingChecks: ['dispatch_proof_kept'] }));
   });
 
   const withMeta = (meta: object) => ({ schemaVersion: 1, meta: { title: 'Invented damaged', ...meta }, body: { text: 'newest words' } });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from './buildDocument'
 import { docAnswerLines, docAnswerOf, docAnswerScreenLine, docQuestionScreenLabel, documentTitleFor,
   matchingTitleVariant } from './docAnswers'
+import { formatSuitCourtAnswer } from './civilCourts'
 import { ALL_DEFINITIONS } from './doctypes/index'
 import { translate, UI_CATALOGUE } from './i18n'
 import { emptyMatter, parseMatterBody } from './matterOps'
@@ -72,6 +73,16 @@ describe('docAnswerLines', () => {
     expect(cleared.some((line) => line.question.startsWith('Filed under'))).toBe(false);
     const edited = docAnswerLines(definition, { filed_under: 'Order XXXIX Rule 3' });
     expect(edited).toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: 'Order XXXIX Rule 3' });
+  });
+
+  it('shows a chosen civil court as the court name, not its stored marker', () => {
+    const marker = formatSuitCourtAnswer('district_judge', '3');
+    expect(docAnswerLines(definition, { court: marker })).toContainEqual({
+      question: 'Court', answer: 'District Judge, Court No. 3',
+    });
+    expect(docAnswerScreenLine(definition, { question: 'Court', answer: marker }, 'en')).toEqual({
+      question: 'Court', answer: 'District Judge, Court No. 3',
+    });
   });
 });
 

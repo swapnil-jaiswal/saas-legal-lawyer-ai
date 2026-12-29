@@ -1,0 +1,116 @@
+// The section 138 notice demands the cheque amount: two amount questions and the gate check before download.
+import { describe, expect, it } from 'vitest'
+import { translate } from '../i18n'
+import { NOTICE_DEFINITIONS } from './notices'
+import { exportGate } from '../exportGate'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import { emptyMatter } from '../matterOps'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { MatterBodyV1 } from '../matter'
+
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const notice = (docAnswers: Record<string, string | boolean>): MatterBodyV1 => ({
+  ...emptyMatter(),
+  docTypeId: 'notice_ni_138',
+  docAnswers,
+  interview: [{ key: 'filed_under', answer: 'Section 138 of the Negotiable Instruments Act',
+    notApplicable: false, answeredAt: '2031-01-01T00:00:00.000Z' }],
+  sections: {
+    notice_subject: { sectionId: 'notice_subject', status: 'approved', currentRev: 1, staleBecause: null, revisions: [{
+      rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'ns-1', text: 'Invented subject.', factIds: [], basis: null }] }] },
+    notice_body: { sectionId: 'notice_body', status: 'approved', currentRev: 1, staleBecause: null, revisions: [{
+      rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'nb-1', text: 'Invented body.', factIds: [], basis: null }] }] },
+  } as never,
+})
+const gate = (m: MatterBodyV1) => exportGate({
+  matter: m, template: template(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+  annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'notice_ni_138',
+})
+
+describe('the section 138 notice amount', () => {
+  it('asks for the cheque amount and the amount demanded', () => {
+    const definition = NOTICE_DEFINITIONS.find((d) => d.id === 'notice_ni_138')
+    expect(definition?.questions.map((q) => q.key)).toContain('cheque_amount')
+    expect(definition?.questions.map((q) => q.key)).toContain('demand_amount')
+  })
+
+  it('passes when the demanded figure equals the cheque amount', () => {
+    expect(gate(notice({ cheque_amount: '1,25,000', demand_amount: '125000' }))
+      .items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
+  })
+
+  it('blocks when the demanded figure differs from the cheque amount', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,30,000' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('block')
+    expect(result.blockedBy).toContain('cheque_demand_amount')
+  })
+
+  it('reads the usual Indian amount forms for the cheque and the demand alike', () => {
+    const forms: readonly [string, string, string][] = [
+      ['1,25,000/-', '1,25,000/-', '1,30,000/-'],
+      ['Rs 1,25,000', 'Rs 1,25,000', 'Rs 1,30,000'],
+      ['Rs. 1,25,000', 'Rs. 1,25,000', 'Rs. 1,30,000'],
+      ['INR 1,25,000', 'INR 1,25,000', 'INR 1,30,000'],
+      ['₹ 1,25,000', '₹ 1,25,000', '₹ 1,30,000'],
+      ['1,25,000/-', '1,25,000/-', 'Rs 1,30,000'],
+    ]
+    for (const [cheque, same, other] of forms) {
+      const equal = gate(notice({ cheque_amount: cheque, demand_amount: same }))
+      expect(equal.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
+      expect(equal.blockedBy, cheque).not.toContain('cheque_demand_amount')
+      const differs = gate(notice({ cheque_amount: cheque, demand_amount: other }))
+      expect(differs.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('block')
+      expect(differs.blockedBy, cheque).toContain('cheque_demand_amount')
+    }
+  })
+
+  it('blocks when the demanded figure is followed by words and differs', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000',
+      demand_amount: '1,30,000/- (Rupees one lakh thirty thousand only)' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('block')
+    expect(result.blockedBy).toContain('cheque_demand_amount')
+  })
+
+  it('passes when the equal figure has spaces after the commas', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1, 25, 000' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
+    expect(result.blockedBy).toEqual([])
+  })
+
+  it('passes when the equal figure is followed by words', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,25,000 15 days' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
+    expect(result.blockedBy).toEqual([])
+  })
+
+  it('warns when both amounts are written only in words', () => {
+    const result = gate(notice({ cheque_amount: 'Rupees one lakh', demand_amount: 'Rupees two lakh' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+  })
+
+  it('warns when the demand is written only in words beside a cheque figure', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000',
+      demand_amount: 'Rupees one lakh thirty thousand only' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
+  it('states the 15-day period in both languages', () => {
+    expect(translate('en', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 days')
+    expect(translate('hi', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 दिन')
+  })
+
+  it('names the guidance of both amount questions in Hindi as well as English', () => {
+    const definition = NOTICE_DEFINITIONS.find((d) => d.id === 'notice_ni_138')
+    for (const key of ['cheque_amount', 'demand_amount']) {
+      const question = definition?.questions.find((q) => q.key === key)
+      const guide = `doctype.guidance.notice_ni_138.${key}`
+      expect(question?.guidance, key).toBeDefined()
+      expect(translate('en', guide), guide).toBe(question?.guidance)
+      expect(translate('hi', guide), guide).toMatch(/[\u0900-\u097F]/)
+      expect(translate('hi', guide), guide).not.toBe(translate('en', guide))
+    }
+  })
+})

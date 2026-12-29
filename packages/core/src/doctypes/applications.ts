@@ -106,7 +106,7 @@ const INJUNCTION_SIDES = [
 const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { ...FILED_UNDER, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
     guidance: 'Section 151 is optional; it asks the court to use its inherent power.' },
-  { key: 'court', label: 'Court', interviewKey: null, required: true },
+  { key: 'court', label: 'Court', interviewKey: null, required: true, kind: 'court' },
   // Neutral-placeholder rule forbids the word "year"; the example of a suit number includes its year in the value.
   { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null, required: true },
   { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null },
@@ -162,25 +162,25 @@ const INJUNCTION_LAYOUT = [
 export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1, id: 'misc_application', title: 'Miscellaneous application',
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
     parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
     questions: MISC_QUESTIONS, dateFields: [], limitationCheck: false, numbering: NUMBERING,
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'condonation_application', title: 'Condonation of delay',
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
     parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
     questions: CONDONATION_QUESTIONS, dateFields: CONDONATION_DATES, limitationCheck: true, numbering: NUMBERING,
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'early_hearing_application', title: 'Early hearing application',
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
     parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
     questions: EARLY_HEARING_QUESTIONS, dateFields: [], limitationCheck: false, numbering: NUMBERING,
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'amendment_application', title: 'Amendment application',
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
     parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
     questions: AMENDMENT_QUESTIONS, dateFields: [], limitationCheck: false, numbering: NUMBERING,
   },
@@ -188,13 +188,13 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
     kind: 'arzi-doctype', version: 1, id: 'substitution_application', title: 'Substitution application',
     titleVariants: [{ question: 'setting_aside_abatement', answer: true,
       title: 'Application for substitution and for setting aside abatement' }],
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
     parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
     questions: SUBSTITUTION_QUESTIONS, dateFields: SUBSTITUTION_DATES, limitationCheck: true, numbering: NUMBERING,
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'interim_relief_application', title: 'Interim relief application',
-    family: 'application', forum: 'high_court', confirmed: false, parent: null,
+    family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
     parties: SIDES, sections: INTERIM_SECTIONS, layout: INTERIM_LAYOUT,
     questions: INTERIM_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INTERIM_NUMBERING,
   },

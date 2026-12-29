@@ -9,13 +9,16 @@ import { scrubExportText } from './exportRefs'
 import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
 import { readWrittenDate } from './notesBeforeDownload'
+import { HINDI_ERA } from './hindiEra'
 import type { CaseDetails, Annexure, ChronologyEntry, DocumentId, MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import { asciiDigits, printedChronology, sectionsOf } from './printedTexts'
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
 import { revisionInForce } from './sections'
 import { HEARING_DATES_MAX } from './hearingSheetTypes'
 import type { HearingDate, HearingGap, HearingSheet, HearingSheetInput } from './hearingSheetTypes'
 import type { IsoDate } from './types'
 import { hasVisibleText } from './visibleText'
+import { caseNumberFor } from './caseNumber'
 
 /** The plain note beside a judgment in the sheet: '' when found or confirmed, else what the check says. */
 export type HearingSheetCitationNote = '' | 'not_checked' | 'not_found' | 'details_differ'
@@ -102,15 +105,12 @@ export { restoreNamesIn as restoreNames }
 // The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-// The month names a row's words may hold: the full and short English forms and the Hindi months.
-const MONTH_NUMBER: Record<string, number> = {
-  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
-  july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
-  november: 11, nov: 11, december: 12, dec: 12,
-  'जनवरी': 1, 'फ़रवरी': 2, 'फरवरी': 2, 'मार्च': 3, 'अप्रैल': 4, 'अप्रेल': 4, 'मई': 5, 'जून': 6, 'जुलाई': 7,
-  'अगस्त': 8, 'सितंबर': 9, 'सितम्बर': 9, 'अक्टूबर': 10, 'अक्तूबर': 10, 'नवंबर': 11, 'नवम्बर': 11,
-  'दिसंबर': 12, 'दिसम्बर': 12,
-}
+// The month names a row's words may hold: the full and short English forms and the Hindi months (one shared list,
+// monthNames.ts).
+const MONTH_NUMBER: Record<string, number> = Object.fromEntries([
+  ...MONTH_NAMES.flatMap((names, at) => names.map((name) => [name, at + 1] as const)),
+  ...MONTH_NAMES_HI.flatMap((names, at) => names.map((name) => [name, at + 1] as const)),
+])
 const MONTH_WORDS_IN_TEXT = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.length).join('|')
 const pad2 = (value: number): string => String(value).padStart(2, '0')
 // Every full date the words hold, in text order: day first numbers, year-first, day month year and month day year.
@@ -125,12 +125,12 @@ const datesInWords = (text: string): IsoDate[] => {
   for (const match of source.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) {
     add(isoDate(`${match[1]}-${pad2(Number(match[2]))}-${pad2(Number(match[3]))}`))
   }
-  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:[\\s,]+(?:सन्|सन|ई\\.|ईस्वी))?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(dayMonth)) {
     const month = MONTH_NUMBER[(match[2] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[1]))}`))
   }
-  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+(?:सन्|सन|ई\\.|ईस्वी))?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(monthDay)) {
     const month = MONTH_NUMBER[(match[1] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[2]))}`))
@@ -319,9 +319,10 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const answerOf = (key: string | undefined): string =>
     (key === undefined || !isRecord(matter.docAnswers) ? '' : textOf(docAnswerOf(matter.docAnswers, key)))
   const asked = openDefinition?.causeTitleQuestions
-  const mainCase = openDefinition?.questions.some((one) => one.key === 'main_case') === true ? answerOf('main_case') : ''
   const court = restoreNames(answerOf(asked?.court) || textOf(details.court) || textOf(input.courtName))
-  const caseNumber = restoreNames(answerOf(asked?.suitNumber) || textOf(details.caseNumber) || mainCase)
+  // The same rule the Word file and the checks read (caseNumber.ts): the typed number wins, else the pending case
+  // named in the main_case answer of an application filed in one.
+  const caseNumber = restoreNames(caseNumberFor(matter, openDocument))
   // The next date the draft holds, already settled by the app (the diary's rule and a date cleared by hand are the
   // app's). The sheet never reads a diary entry's next date in its place: a date cleared by hand stays cleared.
   const nextDate = isoDate(input.nextDate)

@@ -159,7 +159,9 @@ export const checkFiling: CheckFilingFn = (plan, facts, device) => {
     if (count === 0) {
       const unseen = byKey.get(row.key)
       if (unseen?.encrypted === true) lockedPart = true
-      if (unseen?.damaged === true) tornPart = true
+      // A part the reader reported with no page, whether torn or a valid PDF that simply holds none, cannot be
+      // joined: it blocks as damaged, since no joined page exists to name. One reported as both blocks for both.
+      if (unseen !== undefined && (unseen.damaged || !unseen.encrypted)) tornPart = true
       continue
     }
     // A part the reader reported nothing about is not fine: its pages are named as unmeasured and as unknown below,

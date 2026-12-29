@@ -2,7 +2,7 @@
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
 import type {
-  Basis, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+  Basis, DocumentId, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
 } from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
@@ -13,6 +13,7 @@ import { docAnswerLines } from './docAnswers'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
+import { paragraphPrints } from './paragraphPrints'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -140,9 +141,9 @@ export const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(swornSectionsOf(V1
 // states the basis. The facts and grounds a sworn section only reads are not sworn text and are left alone.
 const assertSwornBases = (sectionId: SectionId, context: PromptSection[], own: SectionRevision | null): void => {
   const adopted = sectionId === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
-  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
     .map((p) => `${sectionId}/${p.id}`)
   const all = [...adopted, ...unsworn]
   if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
@@ -198,7 +199,7 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   const entries: Entry[] = []
   for (const section of sections) {
     section.paragraphs.forEach((p, position) => {
-      if (!hasVisibleText(p.text)) return
+      if (!paragraphPrints(p)) return
       entries.push({ labelOf: section.labelOf, p, position, basis: p.basis, printedAt: entries.length })
     })
   }
@@ -270,10 +271,15 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
 // with blank text is not the prayer, so it stays where it is and the search goes on above it.
 const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): number => {
   for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
-    if (hasVisibleText(paragraphs[index]?.text)) return index
+    if (paragraphPrints(paragraphs[index]!)) return index
   }
   return -1
 }
+
+// The grounds of a new writ petition are numbered (i), (ii), (iii); a draft begun before that rule keeps its letters
+// so no reference it already holds prints a wrong label. Other documents and sections are not touched.
+export const petitionGroundsRoman = (m: MatterBodyV1, document: DocumentId, sectionId: string): boolean =>
+  document === 'petition' && sectionId === 'grounds' && m.groundsNumbering === 'roman'
 
 // Numbering groups for one document, taken from the template alone. Sections the template does not number, or
 // that have no draft yet, take no part.
@@ -282,8 +288,9 @@ export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate
   const byGroup = new Map<string, NumberingGroup>()
   for (const spec of SECTION_CATALOGUE) {
     if (spec.document !== doc) continue
-    const rule = template.numbering[spec.id]
-    if (!rule) continue
+    const found = template.numbering[spec.id]
+    if (!found) continue
+    const rule = petitionGroundsRoman(m, doc, spec.id) ? { ...found, style: 'lower_roman' } : found
     const rev = currentRevision(m, spec.id)
     if (!rev || rev.paragraphs.length === 0) continue
     const all = rev.paragraphs.map((p) => ({ id: p.id, text: p.text }))

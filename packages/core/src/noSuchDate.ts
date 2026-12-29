@@ -1,13 +1,15 @@
 // A written date that no calendar holds (31.02.2020), for the quiet note beside a row of the list of dates. It speaks
 // only of a box that is one clear full date and nothing else: a day, a month and a four-digit year. A short year, a
 // date among other words and a half-typed date are left alone. It stops nothing and changes no word.
-import { asciiDigits, MONTH_NAMES, MONTH_NAMES_HI } from './printedTexts';
+import { asciiDigits } from './printedTexts';
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { withoutDateLead } from './dateLeadIn';
+import { HINDI_ERA } from './hindiEra';
 
 const MONTHS = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []]);
 const WORD = `(${MONTHS.flat().join('|')})\\.?`;
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
-const YEAR = '(?:(?:सन्|सन|ई\\.|ईस्वी)\\s*)?((?:18|19|20|21)\\d{2})';
+const YEAR = `${HINDI_ERA}((?:18|19|20|21)\\d{2})`;
 const whole = (source: string): RegExp => new RegExp(`^${source}[.,;।]?$`, 'iu');
 
 const NUMBERS = whole(`(\\d{1,2})([./-])(\\d{1,2})\\2${YEAR}`);

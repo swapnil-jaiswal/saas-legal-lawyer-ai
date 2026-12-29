@@ -29,7 +29,7 @@ describe('SendPreview in Hindi', () => {
   it('reads the panel, the body label and the buttons in Hindi, and sends nothing before a press', () => {
     const p = setup();
     expect(screen.getByRole('region', { name: 'क्या भेजा जाएगा' })).toBeInTheDocument();
-    expect(screen.getByText('पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।'))
+    expect(screen.getByText('रजिस्टर में लिखे पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।'))
       .toBeInTheDocument();
     // Decision 6.10: the exact body sits behind its fold; a press opens it and it reads as sent.
     const fold = screen.getByRole('button', { name: 'पूरा तकनीकी पाठ देखें' });

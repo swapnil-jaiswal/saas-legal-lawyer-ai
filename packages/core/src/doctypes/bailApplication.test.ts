@@ -4,10 +4,11 @@ import { applicationIdsFor } from '../filingApplications'
 import { buildRegistry } from '../doctypeRegistry'
 import { translate } from '../i18n'
 import { buildCaseDocument } from '../buildDocument'
-import { documentTitleFor } from '../docAnswers'
+import { docAnswerLines, documentTitleFor } from '../docAnswers'
 import { printedTexts } from '../printedTexts'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
+import { BLANK_DETAIL } from '../parts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import type { DocTypeDefinition } from '../doctype'
 import type { CourtTemplateV1 } from '../courtFormat'
@@ -108,7 +109,15 @@ describe('the bail application definition', () => {
     expect(definition().questions.find((q) => q.key === 'filed_under')?.guidance).toBe(
       'Regular bail: section 483 of the BNSS (earlier section 439 of the CrPC). Anticipatory bail: section 482 of the BNSS (earlier section 438).')
     expect(definition().questions.filter((q) => q.guidance !== undefined).map((q) => q.key))
-      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail'])
+      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail', 'affidavit_by'])
+  })
+
+  it('names an authorised representative as the deponent when the applicant is in custody', () => {
+    const q = definition().questions.find((one) => one.key === 'affidavit_by')
+    expect(q?.guidance).toBe('If the applicant is in custody, the affidavit is sworn by an authorised representative.')
+    const guide = 'doctype.guidance.criminal_application.affidavit_by'
+    expect(translate('en', guide)).toBe(q?.guidance)
+    expect(translate('hi', guide)).toMatch(/[\u0900-\u097F]/)
   })
 
   it('is not offered as the application of another paper, but its own draft names it', () => {
@@ -179,6 +188,102 @@ describe('the table of particulars of the bail application (the rows, before the
     expect(answered).toEqual(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'maximum_punishment',
       'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited', 'witnesses_examined', 'other_cases', 'earlier_bail',
       'pending_bail', 'co_accused_bail', 'warrant_issued', 'proclaimed'])
+  })
+})
+
+describe('the bail application contract used to write the model drafting instructions', () => {
+  it('keeps its section keys in order and sends every question in order with Yes and No for a yes/no answer', () => {
+    const d = definition()
+    expect(d.sections.map((s) => s.key)).toEqual(['application', 'application_prayer', 'application_affidavit'])
+    const answers: Record<string, string | boolean> = {}
+    for (const q of d.questions) if (q.key !== 'before_arrest') answers[q.key] = `Invented ${q.key} answer.`
+    answers.filed_under = ''
+    for (const [before_arrest, word] of [[true, 'Yes'], [false, 'No']] as const) {
+      expect(docAnswerLines(d, { ...answers, before_arrest })).toEqual(d.questions.filter((q) => q.key !== 'filed_under').map((q) => ({
+        question: q.label,
+        answer: q.key === 'before_arrest' ? word : `Invented ${q.key} answer.`,
+      })))
+    }
+  })
+
+  it('keeps every table heading and answer row, with the label printed in each language, in order', () => {
+    expect(BAIL_TABLE.rows.map((row) => (row.kind === 'heading'
+      ? ['heading', row.label, row.labelHi]
+      : ['answer', row.question, row.label, row.labelHi]))).toEqual([
+      ['heading', 'A. Case details', 'क. मामले का विवरण'],
+      ['answer', 'which_application', 'Whether first, second or later bail application for this FIR',
+        'इस एफ.आई.आर. के लिए पहला, दूसरा या बाद का ज़मानत आवेदन'],
+      ['answer', 'fir_number_date', 'FIR number and date', 'एफ.आई.आर. संख्या और तिथि'],
+      ['answer', 'police_station', 'Police station, district and State', 'थाना, ज़िला और राज्य'],
+      ['answer', 'offence_sections', 'Sections invoked', 'लगाई गई धाराएँ'],
+      ['answer', 'maximum_punishment', 'Maximum punishment prescribed', 'निर्धारित अधिकतम दंड'],
+      ['heading', 'B. Custody', 'ख. हिरासत'],
+      ['answer', 'arrest_date', 'Date of arrest', 'गिरफ़्तारी की तिथि'],
+      ['answer', 'custody_period', 'Total period of custody undergone', 'हिरासत में बिताई गई कुल अवधि'],
+      ['heading', 'C. Status of the trial', 'ग. विचारण की स्थिति'],
+      ['answer', 'trial_stage', 'Stage of proceedings', 'कार्यवाही का चरण'],
+      ['answer', 'witnesses_cited', 'Total number of witnesses cited in the chargesheet',
+        'आरोप-पत्र में उद्धृत कुल गवाहों की संख्या'],
+      ['answer', 'witnesses_examined', 'Number of prosecution witnesses examined', 'परीक्षित अभियोजन गवाहों की संख्या'],
+      ['heading', 'D. Criminal antecedents', 'घ. आपराधिक पूर्ववृत्त'],
+      ['answer', 'other_cases', 'Other criminal cases', 'अन्य आपराधिक मामले'],
+      ['heading', 'E. Bail applications', 'ङ. ज़मानत आवेदन'],
+      ['answer', 'earlier_bail', 'Earlier bail applications', 'पूर्व ज़मानत आवेदन'],
+      ['answer', 'pending_bail', 'Other bail application pending for this FIR, in any court',
+        'इस एफ.आई.आर. में किसी भी न्यायालय में लंबित अन्य ज़मानत आवेदन'],
+      ['answer', 'co_accused_bail', 'Co-accused granted bail', 'सह-अभियुक्त को दी गई ज़मानत'],
+      ['heading', 'F. Coercive processes', 'च. बाध्यकारी प्रक्रियाएँ'],
+      ['answer', 'warrant_issued', 'Whether any non-bailable warrant was issued', 'क्या कोई अजमानतीय वारंट जारी हुआ था'],
+      ['answer', 'proclaimed', 'Whether declared a proclaimed offender', 'क्या उद्घोषित अपराधी घोषित किया गया था'],
+    ])
+    // A Hindi draft prints each row's Hindi label, not its English one.
+    let n = 0
+    const m: MatterBodyV1 = { ...filled(), draftLanguage: 'hi' }
+    const doc = buildCaseDocument({
+      matter: m, document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
+      labels: new Map(), now: NOW, newId: () => `id-${++n}`,
+      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+    }, {
+      refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
+      part: () => ({ blocks: [], warnings: [] }),
+      indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
+    })
+    const table = doc.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table')
+    if (table === undefined || table.kind !== 'table') throw new Error('no table')
+    const labels = table.rows.map((row) => {
+      const cell = row.cells[0]
+      return cell !== undefined && 'text' in cell.value ? cell.value.text : ''
+    })
+    expect(labels).toEqual(BAIL_TABLE.rows.map((row) => row.labelHi))
+  })
+
+  it('prints the edit the advocate makes to any table answer, and a blank where that answer is cleared', () => {
+    const d = definition()
+    const answered = BAIL_TABLE.rows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
+    const tableOf = (docAnswers: Record<string, string | boolean>): string[][] => {
+      let n = 0
+      const m: MatterBodyV1 = { ...filled(), docAnswers }
+      const doc = buildCaseDocument({
+        matter: m, document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
+        labels: new Map(), now: NOW, newId: () => `id-${++n}`,
+        values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+      }, {
+        refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
+        part: () => ({ blocks: [], warnings: [] }),
+        indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
+      })
+      const table = doc.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table')
+      if (table === undefined || table.kind !== 'table') throw new Error('no table')
+      return table.rows.map((row) => row.cells.map((cell) => ('text' in cell.value ? cell.value.text : '')))
+    }
+    const base: Record<string, string | boolean> = Object.fromEntries(
+      d.questions.filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
+    for (const key of answered) {
+      const label = BAIL_TABLE.rows.find((row) => row.kind === 'answer' && row.question === key)!.label
+      const edited = `Invented edit of ${key}.`
+      expect(tableOf({ ...base, [key]: edited }), key).toContainEqual([label, edited])
+      expect(tableOf({ ...base, [key]: '' }), key).toContainEqual([label, BLANK_DETAIL])
+    }
   })
 })
 

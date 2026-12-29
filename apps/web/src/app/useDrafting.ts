@@ -20,7 +20,7 @@
 // advocate's words.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
-import type { LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
 import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
@@ -36,6 +36,7 @@ import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -220,6 +221,9 @@ export interface SendPreview {
 export interface DraftingOptions {
   matterId: string;
   matter: MatterBodyV1;
+  /** The register as the draft was opened, with the names the party sheet stood at in earlier openings, held in
+   *  memory: a new draft that says a name since changed is held. */
+  openedParties?: readonly Party[];
   /** The document type of the open draft, as DraftMeta names it; absent falls back on the matter's own type. */
   docType?: DocTypeId;
   template: CourtTemplate;
@@ -452,10 +456,11 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   });
   const current = promptSectionOf(i.matter, i.sectionId);
   const adopted = section.key === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
+      .map((p) => `${c.sectionId}/${p.id}`))
     : [];
   const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
       .map((p) => `${i.sectionId}/${p.id}`)
     : [];
   if (adopted.length + own.length > 0) {
@@ -884,7 +889,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const calls: { added: boolean; questions: number; stale: boolean }[] = [];
       const change = (current: MatterBodyV1): MatterBodyV1 => {
         const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, DRAFTED_MEANWHILE_REASON,
-            chosenDocType ?? sending.basedOn.docTypeId, passageText);
+            chosenDocType ?? sending.basedOn.docTypeId, passageText, o.openedParties);
         if (next === null) {
           calls.push({ added: false, questions: 0, stale: false });
           return current;
@@ -970,7 +975,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
-    applyGuardedMatter, abortRequest, dropWaitLine]);
+    applyGuardedMatter, abortRequest, dropWaitLine, o.openedParties]);
   confirmSendRef.current = confirmSend;
 
   const extract = useCallback(async (): Promise<void> => {

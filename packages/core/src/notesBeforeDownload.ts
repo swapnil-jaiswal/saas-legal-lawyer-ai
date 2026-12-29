@@ -25,8 +25,10 @@ import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDat
   chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
+import { unplacedSigningCapacities } from './parts'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
+import { MONTH_NAMES_HI } from './monthNames'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
 import { hindiSideLabel } from './hindiPrint'
@@ -34,6 +36,8 @@ import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
+import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
+import { HINDI_ERA } from './hindiEra'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -45,9 +49,11 @@ export type NoteKind =
   | 'party_count'           // one petitioner but "petitioners", or the other way round
   | 'party_address'         // a printed party with no address in the register
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
+  | 'capacity_unplaced'       // more than one deponent-role party signs in a capacity
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
+  | 'section_party'         // a drafted section that still names a party as the register no longer does
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -95,13 +101,8 @@ const MONTH_NUMBER: Readonly<Record<string, number>> = {
   july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
   november: 11, nov: 11, december: 12, dec: 12,
 }
-// The Hindi months, folded the same way as the text before they are matched (see fold). सितंबर and सितम्बर, अक्टूबर
-// and अक्तूबर, नवंबर and नवम्बर, दिसंबर and दिसम्बर are different letters, so both spellings are listed.
-const HINDI_MONTHS: readonly (readonly [string, number])[] = [
-  ['जनवरी', 1], ['फ़रवरी', 2], ['फरवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
-  ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10], ['नवंबर', 11], ['नवम्बर', 11],
-  ['दिसंबर', 12], ['दिसम्बर', 12],
-]
+// The Hindi months, in the usual spellings, folded the same way as the text before they are matched (see fold). One
+// shared list with every other reader of a written date (monthNames.ts).
 
 // One spelling for every keyboard and both scripts: letters decomposed, the nukta and the joiners dropped, and
 // Devanagari digits read as the digits of the same value. Only the reading uses this copy; no text is ever rewritten.
@@ -110,6 +111,8 @@ const DEVA_DIGIT = /[\u0966-\u096F]/g
 export const fold = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
   .replace(DEVA_DIGIT, (digit) => String.fromCharCode(0x30 + digit.charCodeAt(0) - 0x0966))
+const HINDI_MONTHS: readonly (readonly [string, number])[] = MONTH_NAMES_HI.flatMap((names, at) =>
+  names.map((name): readonly [string, number] => [name, at + 1]))
 
 const MONTH_WORDS: string = [
   ...Object.keys(MONTH_NUMBER), ...HINDI_MONTHS.map(([name]) => fold(name)),
@@ -135,8 +138,6 @@ const isoOf = (year: number, month: number, day: number): string | null => {
 // ones, because a Devanagari letter has no word edge for \b to find.
 const EDGE_BEFORE = '(?<![\\p{L}\\p{N}])'
 const EDGE_AFTER = '(?![\\p{L}\\p{N}])'
-// The Hindi era word a written date may carry between the month and the year (१ जून सन् २०२६).
-const HINDI_ERA = '(?:सन्|सन|ई\\.|ईस्वी)'
 
 const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecArray) => string | null }[] = [
   // 2021-04-12, the year first.
@@ -147,7 +148,7 @@ const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecA
   { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})${EDGE_AFTER}`, 'gu'), form: 'numbers',
     read: (m) => isoOf(Number(m[3]), Number(m[2]), Number(m[1])) ?? isoOf(Number(m[3]), Number(m[1]), Number(m[2])) },
   // 12 April 2021, 12th April, 2021, 12th day of April 2021, 12 अप्रैल 2021, and the same with a Hindi era word
-  // (सन्, सन, ई., ईस्वी) between the month and the year: १२ अप्रैल सन् २०२१.
+  // (hindiEra.ts: सन्, सन, ई., ईस्वी, ईसवी) between the month and the year: १२ अप्रैल सन् २०२१.
   { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS})\\.?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
     form: 'names',
     read: (m) => isoOf(Number(m[3]), MONTH_OF.get(fold(m[2] ?? '').toLowerCase()) ?? 0, Number(m[1])) },
@@ -661,6 +662,17 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
 // matches the deponent's printed name.
 const DEPONENT_PARTICULARS = ['age', 'parentage', 'address'] as const
 
+// The capacity the paper cannot place on the signature: more than one deponent-role party is recorded as signing in an
+// capacity, so the signature prints DEPONENT and one note before the download says so, at the party register where
+// those parties are recorded.
+const capacityUnplacedNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
+  const printsLine = sectionsOf(document).some((id) => (AFFIDAVIT_OPENING_SECTIONS.includes(id) || id === 'verification')
+    && sectionHasText(m, id))
+  if (!printsLine) return []
+  if (unplacedSigningCapacities(m).length === 0) return []
+  return [noteOf(document, 'capacity_unplaced', 'Party register', PARTY_REGISTER_PLACE, null, '', 'multiple')]
+}
+
 const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
   const printsOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && sectionHasText(m, id))
@@ -731,9 +743,14 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
     const draft = m.sections[section.key]
     if (draft?.status !== 'stale'
       || registerStops.includes(section.key) || !sectionHasText(m, section.key)) return []
-    const reason = draft.staleBecause ?? ''
     const text = revisionInForce(draft)?.paragraphs.map((paragraph) => paragraph.text).join('\n') ?? ''
-    return [noteOf(document, 'section_stale', section.title, section.key, null, reason, `${reason}\n${text}`)]
+    const note = (kind: NoteKind, detail: string): Draft =>
+      noteOf(document, kind, section.title, section.key, null, detail, `${detail}\n${text}`)
+    // A party name mark has a note of its own; any other reason is still said.
+    const party = namesParty(draft.staleBecause)
+    const other = reasonsOf(draft.staleBecause).find((reason) => reason !== PARTY_NAME_REASON)
+    return [...(party ? [note('section_party', 'party_name')] : []),
+      ...(!party || other !== undefined ? [note('section_stale', other ?? '')] : [])]
   })
 
 /** Every note this paper gives, before the advocate's own records are taken into account. */
@@ -754,6 +771,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...partyNotes(m, input.document, printed),
     ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
+    ...capacityUnplacedNotes(m, input.document),
   ]
 }
 

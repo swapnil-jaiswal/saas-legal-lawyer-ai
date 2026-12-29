@@ -1,6 +1,7 @@
 // Matter body operations: the empty body, a tolerant parse of a stored body, answering a question, the list of
 // dates, the cause title, annexure labels and staleness. Pure: no I/O, no clock, no crypto. Ids and times arrive
 // as parameters. Text is masked or unmasked as the caller holds it; nothing here assumes names are absent.
+import { takesReason, withReason } from './staleReasons'
 import type {
   Annexure, CaseDetails, CauseTitle, ChronologyEntry, Fact, FactSource, InterviewAnswer, InterviewKey, MatterBodyV1, Party,
   PartyRole, Question, SectionDraft, SectionId,
@@ -57,6 +58,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
+  'groundsNumbering',
   'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
@@ -219,11 +221,16 @@ const parseParties = (value: unknown, errors: string[], inCase = false): Party[]
     }
     const hidden = readHidden(raw.hidden, `${at}.hidden`, errors)
     const roleChosen = readRoleChosen(raw.roleChosen, `${at}.roleChosen`, errors)
+    const signingAs = raw.signingAs === undefined ? undefined
+      : readEnum(raw.signingAs, `${at}.signingAs`, ['guardian', 'next_friend', 'attorney'] as const, errors, 'guardian')
+    const signingFor = readParticular(raw.signingFor, `${at}.signingFor`, errors)
     parties.push({
       id, role, order, name,
       aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
+      ...(signingAs === undefined ? {} : { signingAs }),
+      ...(signingFor === undefined ? {} : { signingFor }),
       ...(hidden === true ? { hidden: true as const } : {}),
       // The case register's mark on a hidden word (hiddenWords.ts), kept only while the paper belongs to a case.
       ...(inCase && hidden === true && raw.guard === true ? { guard: true as const } : {}),
@@ -603,6 +610,8 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (docAnswers !== null) matter.docAnswers = docAnswers
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
+  // Absent on an older draft, which keeps its lettered grounds; a damaged value is dropped like the others.
+  if (isOneOf(body.groundsNumbering, ['letters', 'roman'] as const)) matter.groundsNumbering = body.groundsNumbering
   // The ticks are read by the ids every shipped checklist names, whatever paper type they belong to: a tick either
   // paper type does not show stays in the matter, never shown or counted. The stay application of a petition draft
   // keeps its own ticks in its own field, so a tick of one file never shows on the other.
@@ -660,11 +669,11 @@ const staleAffected = (m: MatterBodyV1, changedFactIds: readonly string[], reaso
     const usesChangedFact = section.revisions.length > 0 && currentParagraphs(section)
       .some((paragraph) => paragraph.factIds.some((factId) => changed.has(factId)))
     const needsReason = section.revisions.length > 0 && (usesChangedFact || extra.has(key))
-    if (!needsReason || section.status === 'stale') {
+    if (!needsReason || !takesReason(section)) {
       sections[key] = section
       continue
     }
-    sections[key] = { ...section, status: 'stale', staleBecause: reason }
+    sections[key] = withReason(section, reason)
     touched = true
   }
   return touched ? { ...m, sections } : { ...m, sections: { ...m.sections } }

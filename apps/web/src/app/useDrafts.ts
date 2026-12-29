@@ -8,6 +8,7 @@ import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@
 import { bumpVersion, goodDate } from '@arzi/core/drafts';
 import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
@@ -495,6 +496,10 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         versions: { [current.deviceId]: 1 },
         revision: 1,
         deleted: false,
+        // A new writ petition numbers its grounds in roman numerals; a draft made before that rule carries no key and
+        // keeps its letters. A stay or another paper sets no key. Kept beside the body so the draft's own empty body
+        // stays empty until it holds typed words.
+        ...(input.docType === undefined || input.docType === 'petition' ? { groundsNumbering: 'roman' as const } : {}),
       };
 
       try {
@@ -505,11 +510,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         // A starting body is copied, never changed. Its own type, template, language, numerals and page values are
         // dropped: the form decides them, so the rule of the new type wins.
         let body: Record<string, unknown>;
+        // A new writ petition (no type chosen is the version 1 petition) numbers its grounds in roman numerals; a
+        // draft made before that rule carries no key and keeps its letters. A stay or another paper sets no key.
+        const romanGrounds = input.docType === undefined || input.docType === 'petition';
         if (input.startBody === undefined) {
           const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
             && input.pageSettings === undefined && input.templateId === undefined
             ? null
-            : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
+            : { ...emptyMatter(),
+              ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
               ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
               ...(input.draftLanguage !== 'hi' ? {} : { draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' }) };
           body = withSettings === null ? {}
@@ -521,6 +530,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           delete copy.templateId;
           delete copy.draftLanguage;
           delete copy.draftNumerals;
+          delete copy.groundsNumbering;
           delete copy[DRAFT_PAGE_SETTINGS_KEY];
           if (input.docType !== undefined) copy.docTypeId = input.docType;
           if (input.templateId !== undefined) copy.templateId = input.templateId;
@@ -528,6 +538,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
             copy.draftLanguage = 'hi';
             copy.draftNumerals = input.draftNumerals ?? 'latin';
           }
+          // The flag is written beside typed words only, never on an empty body on its own.
+          if (romanGrounds && bodyHasTypedWords(copy)) copy.groundsNumbering = 'roman';
           body = input.pageSettings === undefined ? copy
             : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         }

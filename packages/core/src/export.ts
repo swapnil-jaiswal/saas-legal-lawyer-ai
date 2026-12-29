@@ -14,6 +14,8 @@ export type StandardPartId = 'index' | 'cause_title' | 'memo_of_parties' | 'earl
 export interface PartValues { advocateName: string | null; advocateEnrolment: string | null; place: string | null;
   date: IsoDate | null; caseNumber: string | null; deponent: string | null }
 export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1; labels: ReadonlyMap<string, string>; values: PartValues;
+  // The document of the file being built: one draft may print more than one paper (a petition and its stay).
+  document?: M.DocumentId
   // The centred UNDER line an application, appeal or notice prints in its cause title, built by buildDocument from
   // the advocate's own answer. Absent for every other part and for the writ petition and stay.
   underLine?: string
@@ -53,7 +55,7 @@ export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' 
   | 'filed_under_missing' | 'required_answer_missing' | 'party_role_missing'
   | 'sections_missing' | 'verification_missing' | 'verification_numbers' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
-  | 'refs_missing' | 'token_unknown' | 'placeholder_left'
+  | 'refs_missing' | 'token_unknown' | 'placeholder_left' | 'cheque_demand_amount'
   // C6b: the two items of the case register. All are reported only when the caller hands over registerBlocks (the
   // switch is on and the paper is linked to a case), so with the switch off the gate reports exactly the items before.
   | 'register_undecided' | 'register_redraft' | 'register_unread';

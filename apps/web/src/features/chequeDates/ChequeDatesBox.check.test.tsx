@@ -54,7 +54,7 @@ describe('a receipt by the notice’s last day stands for its date', () => {
     expect(stepRow(en('cheque.step.pay'))).not.toHaveTextContent(en('cheque.status.held_missing'));
     expect(stepRow(en('cheque.step.pay'))).toHaveTextContent(words('2026-12-25'));
     expect(stepRow(en('cheque.step.complaint_from'))).toHaveTextContent(words('2026-12-26'));
-    expect(stepRow(en('cheque.step.complaint_by'))).toHaveTextContent(words('2027-01-26'));
+    expect(stepRow(en('cheque.step.complaint_by'))).toHaveTextContent(words('2027-01-25'));
   });
 });
 

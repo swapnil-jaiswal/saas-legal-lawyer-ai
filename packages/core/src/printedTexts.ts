@@ -1,7 +1,7 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
 import { HINDI_ERA } from './hindiEra';
-import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
+import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Paragraph, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { TEMPLATE_PLACEHOLDERS } from './courtFormat';
 import type { IsoDate } from './types';
@@ -13,18 +13,21 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { definitionFor, documentTitleHeadingFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { docAnswerOf, variantHeadingFor } from './docAnswers';
+import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { readStayTitleOverride } from './stayTitle';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
+import { caseNumberFor } from './caseNumber';
+import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
+import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -115,9 +118,17 @@ export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = 
 // waiting for confirmation again, so it never prints while it is still 'proposed': the advocate confirms it in the new
 // paper first. A row whose status is anything but 'proposed', a row stored with no status at all included, prints as
 // before: nothing is worked out about it, and no row a file printed before is lost.
+// A row the advocate added and left empty — no date chosen, no date written and no event — prints nothing: it is no
+// blank row on the page and it is not counted as a row waiting for confirmation. A row with a date or with text
+// behaves as the rule above says.
+const chronologyHoldsSomething = (entry: ChronologyEntry): boolean =>
+  (typeof entry.date === 'string' && isIsoDate(entry.date)) || hasVisibleText(entry.dateText)
+  || hasVisibleText(entry.event);
+
 export const chronologyPrints = (entry: ChronologyEntry): boolean =>
-  entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
-    && entry.carriedFrom !== 'earlier_paper');
+  (entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
+    && entry.carriedFrom !== 'earlier_paper'))
+  && chronologyHoldsSomething(entry);
 
 /** The rows of the list of dates one document prints, in the order the matter holds them. */
 export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
@@ -125,8 +136,7 @@ export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
 
 /** The rows the list leaves out: proposed rows that hold something to print. A row still being typed is no loss. */
 export const unconfirmedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
-  (m.chronology ?? []).filter((entry) => !chronologyPrints(entry)
-    && (hasVisibleText(entry.dateText) || hasVisibleText(entry.event)));
+  (m.chronology ?? []).filter((entry) => !chronologyPrints(entry) && chronologyHoldsSomething(entry));
 
 /**
  * The date one row of the list of dates prints: the words the advocate wrote when that box is filled, and otherwise
@@ -155,15 +165,8 @@ export const asciiDigits = (text: string): string => text.replace(DEVANAGARI_DIG
   (digit) => String.fromCharCode(digit.charCodeAt(0) - DEVANAGARI_ZERO + ASCII_ZERO));
 
 // The month names a date may be written with, January first. The usual short forms of English, and the Hindi months.
-export const MONTH_NAMES: readonly (readonly string[])[] = [
-  ['january', 'jan'], ['february', 'feb'], ['march', 'mar'], ['april', 'apr'], ['may'], ['june', 'jun'],
-  ['july', 'jul'], ['august', 'aug'], ['september', 'sept', 'sep'], ['october', 'oct'], ['november', 'nov'],
-  ['december', 'dec'],
-];
-export const MONTH_NAMES_HI: readonly (readonly string[])[] = [
-  ['जनवरी'], ['फ़रवरी', 'फरवरी'], ['मार्च'], ['अप्रैल', 'अप्रेल'], ['मई'], ['जून'], ['जुलाई'], ['अगस्त'],
-  ['सितंबर', 'सितम्बर'], ['अक्टूबर', 'अक्तूबर'], ['नवंबर', 'नवम्बर'], ['दिसंबर', 'दिसम्बर'],
-];
+// One list for every reader of a written date (monthNames.ts).
+export { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** True when this text holds the date in one of the usual written forms. */
@@ -287,9 +290,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const linesHaveBody = (lines: readonly string[] | undefined): boolean => (lines ?? []).some(linePrints);
   const specHasBody = (spec: BlockSpec | undefined, extra = 0): boolean => extra > 0 || linesHaveBody(spec?.lines);
-  // The typed particulars of an appeal print under the memo of parties, only when that part of the filing order is
-  // produced; the gate reads the value exactly as printed.
-  if (holdsPart('memo_of_parties') && prints(template?.components?.memoOfParties)) {
+  // The typed particulars of an appeal print with the memo of parties, even when the template leaves out that
+  // component; the gate reads the value exactly as printed.
+  if (holdsPart('memo_of_parties')) {
     for (const row of appealParticularsView(document, m.fieldValues).rows) {
       if (row.value === '') continue;
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
@@ -331,6 +334,11 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const hindiDraft = printLanguageOf(m) === 'hi';
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
+    if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
+    if (definition.titleHeading === true && definition.answersTable === undefined
+      && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
+      return null;
+    }
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
     const fromTemplate = template?.sectionTitles?.[sectionId];
@@ -342,7 +350,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const draftedText = (sectionId: SectionId): boolean => {
     const revision = revisionInForce(m.sections[sectionId]);
-    return revision !== null && revision.paragraphs.some((p) => hasVisibleText(p.text));
+    return revision !== null && revision.paragraphs.some(paragraphPrints);
   };
   if (definition !== null) {
     const sectionSlots = slots.filter((slot) => slot.kind === 'model').map((slot) => slot.section);
@@ -358,7 +366,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
         printed = revision !== null && ((section.required === true && section.printOnlyWithText !== true)
-          || revision.paragraphs.some((p) => hasVisibleText(p.text)));
+          || revision.paragraphs.some(paragraphPrints));
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
       }
@@ -394,6 +402,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
         out.push({ place: 'Document title, heading', section: 'Headings', text: title,
           sectionId: 'document_title', itemId: 'document_title_heading', checked: false, refsResolved: false });
       }
+    }
+    if (definition.id === 'counter_affidavit' && (draftedText('preliminary_submissions') || draftedText('para_wise_reply'))) {
+      out.push({ place: 'Document title, heading', section: 'Headings', text: counterAffidavitHeadingFor(m),
+        sectionId: 'document_title', itemId: 'counter_affidavit_title', checked: false, refsResolved: false });
     }
   }
 
@@ -453,12 +465,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // A template's own lines may name a detail anywhere (a case number in the advocate's block), so each block this
   // document prints is asked as well.
   const parts = template?.parts;
-  const labelsForVerification = definition === null ? new Map<string, string>()
+  const paragraphLabelsHere = definition === null ? new Map<string, string>()
     : paragraphLabels(m, document, template?.numbering);
   const verificationPrintsHere = (): boolean => definition !== null && slots.some((slot) => slot.kind === 'part'
     && slot.part === 'verification_block'
     && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes },
-      (paragraph) => labelsForVerification.get(paragraph.id) ?? null));
+      (paragraph) => paragraphLabelsHere.get(paragraph.id) ?? null));
   const affidavitOpeningPrints = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && draftedText(id));
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
@@ -513,7 +525,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   for (const { field, label } of DETAIL_LABELS) {
     if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
-    const value = typed[field];
+    const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     if (typeof value === 'string' && hasVisibleText(value)) {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
@@ -597,12 +609,65 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The paragraphs in force of this document's own sections.
+  // The label map names one label per paragraph id, so two printed paragraphs that share an id collide in it, and the
+  // id's label is the one the paper prints on both copies. Where this document prints a duplicate id, ask for labels
+  // again under a temporary id per paragraph, keeping the printed order and text, so each place carries its own
+  // paragraph's number in the run rather than both taking the one collided label.
+  const printedIds = new Set<string>();
+  let sharedIdPrinted = false;
   for (const sectionId of sectionsOf(document)) {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
-    revision.paragraphs.forEach((paragraph, at) => {
-      if (!hasVisibleText(paragraph.text)) return;
-      out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
+    for (const paragraph of revision.paragraphs) {
+      if (!paragraphPrints(paragraph)) continue;
+      if (printedIds.has(paragraph.id)) sharedIdPrinted = true;
+      printedIds.add(paragraph.id);
+    }
+  }
+  let labelsByParagraph: Map<Paragraph, string> | null = null;
+  if (sharedIdPrinted) {
+    const temporaryId = new Map<Paragraph, string>();
+    let next = 0;
+    const sections = Object.fromEntries(Object.entries(m.sections).map(([key, draft]) => draft === undefined ? [key, draft]
+      : [key, { ...draft, revisions: draft.revisions.map((revision) => ({
+        ...revision, paragraphs: revision.paragraphs.map((paragraph) => {
+          const id = `printed_paragraph_${String(++next)}`;
+          temporaryId.set(paragraph, id);
+          return { ...paragraph, id };
+        }),
+      })) }]));
+    const temporaryLabels = paragraphLabels({ ...m, sections } as MatterBodyV1, document, template?.numbering);
+    labelsByParagraph = new Map([...temporaryId].flatMap(([paragraph, id]) => {
+      const label = temporaryLabels.get(id);
+      return label === undefined ? [] : [[paragraph, label] as const];
+    }));
+  }
+  for (const sectionId of sectionsOf(document)) {
+    const revision = revisionInForce(m.sections[sectionId]);
+    if (revision === null) continue;
+    // The subject of a notice prints as one unnumbered line, its paragraphs joined by a space. Each paragraph is read
+    // under its own id, so a citation or reference in a later paragraph is keyed to the paragraph it stands in.
+    if (definition?.family === 'notice' && sectionId === 'notice_subject') {
+      revision.paragraphs.forEach((paragraph, at) => {
+        if (!hasVisibleText(paragraph.text)) return;
+        out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${paragraph.text}`,
+          sectionId, itemId: paragraph.id, checked: true });
+      });
+      continue;
+    }
+    let printedAt = 0;
+    revision.paragraphs.forEach((paragraph) => {
+      if (!paragraphPrints(paragraph)) return;
+      printedAt += 1;
+      // The place names the number the paragraph prints as, which skips a paragraph the builder leaves out.
+      const label = labelsByParagraph === null ? paragraphLabelsHere.get(paragraph.id) : labelsByParagraph.get(paragraph);
+      // Where no label is printed (no template, or a template with no numbering rule for this section), the
+      // paragraph's visible position still names its place.
+      const placed = label ?? String(printedAt);
+      const title = titleOf(document, sectionId);
+      const place = `${title}, paragraph ${placed}`;
+      out.push({ place, section: title, text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
   }

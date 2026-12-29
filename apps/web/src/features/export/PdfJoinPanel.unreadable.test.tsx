@@ -95,6 +95,48 @@ describe('PdfJoinPanel, a file the reader could not open', () => {
     await waitFor(() => expect(make().disabled).toBe(true))
     cleanup()
   })
+
+  // Input: a valid PDF with no page at all, as pdfRead.ts reports it: pages 0, encrypted false, damaged false.
+  // Expected: the panel says what is true of a sound file with no page, and holds Make off.
+  it('names a part with no page as it is, and holds the download back', async () => {
+    setup({ readFacts: (key) => (key === 'main' ? facts('main', 3) : facts(key, 0, { pageSizes: [], textPages: [], textChecked: false })) })
+    await openPanel()
+    await userEvent.upload(screen.getByLabelText(mainBox), file('matter.pdf'))
+    await userEvent.upload(boxOf('a1'), file('a1-empty.pdf'))
+    await waitFor(() => expect(make().disabled).toBe(true))
+    expect(screen.getByText(/^“.+” has no pages\. Choose the file again or take it out\.$/)).toBeTruthy()
+    cleanup()
+  })
+
+  // Input: a torn annexure and a sound file that holds no page beside it.
+  // Expected: each has its own line, and the no-page file is not named as damaged.
+  it('gives a torn file and a no-page file their own lines', async () => {
+    setup({
+      annexures: [annexure('a1'), annexure('a2')],
+      readFacts: (key) => (key === 'main' ? facts('main', 3) : key === 'a1' ? couldNotOpen(key, 'damaged') : facts(key, 0, { pageSizes: [], textPages: [], textChecked: false })),
+    })
+    await openPanel()
+    await userEvent.upload(screen.getByLabelText(mainBox), file('matter.pdf'))
+    await userEvent.upload(boxOf('a1'), file('a1-as-picture.pdf'))
+    await userEvent.upload(boxOf('a2'), file('a2-empty.pdf'))
+    await waitFor(() => expect(make().disabled).toBe(true))
+    expect(screen.getByText(
+      'The file Annexure a1 Notice to Zorvan Quillfeather a1 could not be opened. It is damaged, or it is not really a PDF.',
+    )).toBeTruthy()
+    expect(screen.getByText(/^“.+” has no pages\. Choose the file again or take it out\.$/)).toBeTruthy()
+    cleanup()
+  })
+
+  // The same truthful line in Hindi.
+  it('says a file has no pages in Hindi too', async () => {
+    setup({ annexures: [], readFacts: (key) => facts(key, 0, { pageSizes: [], textPages: [], textChecked: false }), lang: 'hi' })
+    await openPanel('hi')
+    await userEvent.upload(screen.getByLabelText('तैयार वर्ड फ़ाइल, पीडीएफ में सहेजी हुई'), file('matter.pdf'))
+    const button = screen.getByRole('button', { name: 'पीडीएफ बनाएँ' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(true))
+    expect(screen.getByText(/^“.+” में कोई पृष्ठ नहीं है। फ़ाइल फिर से चुनें या उसे हटा दें।$/)).toBeTruthy()
+    cleanup()
+  })
 })
 
 describe('PdfJoinPanel, the part that could not be opened is named', () => {

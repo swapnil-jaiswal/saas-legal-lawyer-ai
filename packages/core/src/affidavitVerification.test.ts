@@ -237,6 +237,38 @@ describe('affidavit verification clauses', () => {
       + 'to my personal knowledge and that the contents of paragraph 2 are true as per records.')
   })
 
+  it.each(['}}', '[[]]'])('skips a %j-only paragraph in the closing verification and numbers only printed paragraphs', (mark) => {
+    const m = matter({
+      stay_affidavit: sec('stay_affidavit', [
+        ['a1', 'The deponent states the facts.', 'records'],
+        ['a2', mark, 'records'],
+      ]),
+    })
+    const labels = paragraphLabels(m, 'stay', tpl().numbering)
+    expect(labels.get('a1')).toBe('1')
+    expect(labels.get('a2')).toBeUndefined()
+    const doc = buildWithRealLabels('stay', m)
+    expect(verificationTexts(doc)).toContain(
+      'I, the deponent above named, do hereby verify that the contents of paragraph 1 are true as per records.')
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toEqual([])
+  })
+
+  it.each(['}}', '[[]]'])('skips a %j-only paragraph in an injunction application closing verification', (mark) => {
+    const m = matter({
+      application_affidavit: sec('application_affidavit', [
+        ['a1', 'The deponent states the facts.', 'records'],
+        ['a2', mark, 'records'],
+      ]),
+    })
+    const labels = paragraphLabels(m, 'injunction_application', tpl().numbering)
+    expect(labels.get('a1')).toBe('1')
+    expect(labels.get('a2')).toBeUndefined()
+    const doc = buildWithRealLabels('injunction_application', m)
+    expect(verificationTexts(doc)).toContain(
+      'I, the deponent above named, do hereby verify that the contents of paragraph 1 are true as per records.')
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toEqual([])
+  })
+
   it('prints no verification when the closing section basis is missing or no slot names it', () => {
     const doc = build('evidence_affidavit', matter({
       deponent_particulars: sec('deponent_particulars', [['dp1', 'Invented particulars.', null]]),

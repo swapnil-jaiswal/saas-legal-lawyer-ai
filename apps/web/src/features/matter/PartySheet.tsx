@@ -11,6 +11,9 @@ import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { causeSideLabelsFor } from '@arzi/core/causeLabels';
+import { sameEnglishLabel } from '@arzi/core/hindiPrint';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -24,15 +27,61 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
-// A notice and an appeal title their two sides in their own words, not a writ petition's. Only the word shown changes:
-// the stored role is the same. An application follows the main petition (causeTitleContext.ts), so it is not here.
-export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
-  const family = paper === undefined ? undefined : definitionFor(paper)?.family;
-  if (family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
-  if (family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
-  if (family === 'appeal' && role === 'petitioner') return 'parties.side.appellant';
+const APPLICANT_APPLICATIONS: ReadonlySet<string> = new Set(['misc_application', 'condonation_application',
+  'early_hearing_application', 'amendment_application', 'substitution_application']);
+
+// A notice and an appeal title their two sides in their own words, not a writ petition's. The five general
+// applications name their two sides Applicant and Opposite party. Only the word shown changes:
+// the stored role is the same. The screen follows the word the built paper prints, mapped to a catalogue key so no
+// English word reaches a Hindi screen.
+const SIDE_KEYS: readonly (readonly [string, string])[] = [
+  ['Appellant', 'parties.side.appellant'],
+  ['Petitioner', 'parties.role.petitioner'],
+  ['Respondent', 'parties.role.respondent'],
+  ['Plaintiff', 'parties.shown.plaintiff'],
+  ['Defendant', 'parties.shown.defendant'],
+  ['Applicant', 'doctype.side.criminal_application.applicant'],
+  ['Opposite party', 'doctype.side.criminal_application.opposite_party'],
+  ['Revisionist', 'parties.shown.revisionist'],
+];
+const sideKeyFor = (word: string): string | undefined =>
+  SIDE_KEYS.find(([english]) => sameEnglishLabel(word, english))?.[1];
+
+// The side word the paper itself prints for this role, before it is turned into a catalogue key.
+const printedSideWord = (definition: DocTypeDefinition, role: 'petitioner' | 'respondent'): string | undefined => {
+  const cause = causeSideLabelsFor(definition);
+  if (cause !== undefined) return role === 'petitioner' ? cause.petitioner : cause.respondent;
+  // A type with its own cause-title questions (a suit's injunction) or a notice prints its definition's labels.
+  if (definition.causeTitleQuestions !== undefined || definition.family === 'notice') {
+    return definition.parties.find((side) => side.role === role)?.label;
+  }
+  return undefined;
+};
+
+export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinition): string => {
+  const found = paper === undefined ? undefined
+    : typeof paper === 'string' ? definitionFor(paper) : paper;
+  const definition = found === null ? undefined : found;
+  if (definition !== undefined && APPLICANT_APPLICATIONS.has(definition.id)) {
+    if (role === 'petitioner') return 'parties.side.applicant';
+    if (role === 'respondent') return 'parties.side.opposite_party';
+  }
+  if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
+  if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
+  if (definition !== undefined && (role === 'petitioner' || role === 'respondent')) {
+    const word = printedSideWord(definition, role);
+    const key = word === undefined ? undefined : sideKeyFor(word);
+    if (key !== undefined) return key;
+  }
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };
+
+// The five general applications name the two sides an application in a pending case has — the one who files it
+// (stored as petitioner, shown as Applicant) and the other side (stored as respondent, shown as Opposite party) —
+// and the deponent beside them. The deponent is not a side: the two sides stay the only side choices. The other
+// papers keep every role choice.
+const APPLICANT_ROLES = PARTY_ROLES.filter((role) =>
+  role.value === 'petitioner' || role.value === 'respondent' || role.value === 'deponent');
 
 const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
   { field: 'age', labelKey: 'parties.register.age' },
@@ -200,6 +249,7 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
   const nameVisibleId = useId();
   const nameLabelId = useId();
   const roleId = useId();
+  const applicantHintId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement>(null);
   const confirmRemoveId = useId();
@@ -239,6 +289,13 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
   }, [confirmingRemove]);
 
   if (party === null) return null;
+  const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
+  const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
+  // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
+  // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
+  // as it is until the advocate picks one. A stored deponent on an application is offered and stays chosen.
+  const roleOffered = shownRoles.some((role) => role.value === party.role);
+  const needsRoleChoice = !chosen || !roleOffered;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
   // The vakalatnama is named only while the new papers are switched on; the paper is not there while they are off.
   const particularsHintKey = readNewPapersSetting().enabled
@@ -277,19 +334,25 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
           <select
             id={roleId}
             style={controlStyle}
-            value={chosen ? party.role : ''}
-            aria-required={chosen ? undefined : true}
+            value={needsRoleChoice ? '' : party.role}
+            aria-required={needsRoleChoice ? true : undefined}
+            aria-describedby={applicantPaper ? applicantHintId : undefined}
             onChange={(event) => onPatch({ role: event.target.value as PartyRole })}
           >
-            {chosen ? null : (
+            {needsRoleChoice ? (
               <option value="" disabled>{t('design_ff.choose_role_prompt')}</option>
-            )}
-            {PARTY_ROLES.map((role) => (
+            ) : null}
+            {shownRoles.map((role) => (
               <option key={role.value} value={role.value}>
                 {t(roleLabelKeyFor(role.value, paper))}
               </option>
             ))}
           </select>
+          {applicantPaper ? (
+            <span id={applicantHintId} className="muted" style={{ ...labelStyle, marginTop: 4 }}>
+              {t('parties.application_side_hint')}
+            </span>
+          ) : null}
         </div>
 
         <Fold title={t('stagesix_parties.address_details')} level={3}>
@@ -335,6 +398,50 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
               />
             </div>
           ))}
+          {/* Signs as is offered only on a deponent: the built paper prints the capacity only from the deponent's own
+              fields. On any other role the control is not shown and a stored value is left untouched. */}
+          {party.role === 'deponent' ? (
+            <>
+              <div style={fieldStyle}>
+                <label style={labelStyle} htmlFor={`${roleId}-signing-as`}>
+                  {t('parties.register.signing_as')}
+                </label>
+                <select
+                  id={`${roleId}-signing-as`}
+                  style={controlStyle}
+                  value={party.signingAs ?? ''}
+                  aria-describedby={`${roleId}-signing-hint`}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === '') onPatch({ signingAs: undefined, signingFor: undefined });
+                    else onPatch({ signingAs: value as NonNullable<Party['signingAs']> });
+                  }}
+                >
+                  <option value="">{t('parties.register.signing_as_none')}</option>
+                  <option value="guardian">{t('parties.register.signing_as_guardian')}</option>
+                  <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option>
+                  <option value="attorney">{t('parties.register.signing_as_attorney')}</option>
+                </select>
+                <span className="muted" style={labelStyle} id={`${roleId}-signing-hint`}>
+                  {t('parties.register.signing_hint')}
+                </span>
+              </div>
+              {party.signingAs === 'guardian' ? (
+                <div style={fieldStyle}>
+                  <label style={labelStyle} htmlFor={`${roleId}-signing-for`}>
+                    {t('parties.register.signing_for')}
+                  </label>
+                  <input
+                    id={`${roleId}-signing-for`}
+                    style={controlStyle}
+                    type="text"
+                    value={party.signingFor ?? ''}
+                    onChange={(event) => onPatch({ signingFor: event.target.value })}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
         </Fold>
 
         {confirmingRemove && onRemove !== undefined ? (

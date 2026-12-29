@@ -51,6 +51,8 @@ const CASES: ReadonlyArray<readonly [string, string, string]> = [
   ['a petition', 'petition', 'pdf_join.main_petition'],
   ['a petition with a stay application', 'petition', 'pdf_join.main_petition'],
   ['a notice', 'notice_ni_138', 'doctype.title.notice_ni_138'],
+  ['a first appeal', 'first_appeal', 'doctype.title.first_appeal'],
+  ['a second appeal', 'second_appeal', 'doctype.title.second_appeal'],
 ]
 
 describe('the main part of the PDF join is named for its paper', () => {
@@ -69,12 +71,14 @@ describe('the main part of the PDF join is named for its paper', () => {
     cleanup()
   })
 
-  it.each(CASES.slice(2).flatMap(([, docType, key]) => (['en', 'hi'] as const).map((lang) => [lang, docType, key] as const)))(
+  it.each(CASES.flatMap(([, docType, key]) => (['en', 'hi'] as const).map((lang) => [lang, docType, key] as const)))(
     '%s: the main part of %s is named by %s',
     async (lang, docType, key) => {
       const options = await mainOptions(lang, docType)
       expect(options[0]).toBe(translate(lang, key))
-      expect(options[0]).not.toBe(translate(lang, 'pdf_join.main_petition'))
+      if (key !== 'pdf_join.main_petition') {
+        expect(options[0]).not.toBe(translate(lang, 'pdf_join.main_petition'))
+      }
       cleanup()
     },
   )

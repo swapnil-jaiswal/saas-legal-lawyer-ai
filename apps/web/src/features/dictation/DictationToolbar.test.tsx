@@ -231,7 +231,7 @@ describe('DictationToolbar', () => {
         </DictationBarContext.Provider>
       </UiLangProvider>,
     )
-    expect(screen.getByText('जहाँ आप शब्द रखना चाहते हैं, वहाँ क्लिक करें।')).toBeInTheDocument()
+    expect(screen.getByText('जहाँ आप शब्द रखना चाहें, वहाँ क्लिक करें।')).toBeInTheDocument();
   })
 
   it('keeps the target line while switched off, hides Dictate and the shortcut and shows the switched-off line', () => {

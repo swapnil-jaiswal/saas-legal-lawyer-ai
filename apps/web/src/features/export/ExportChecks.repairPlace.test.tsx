@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
 import { PLACEHOLDER_TEXT } from '@arzi/core/exportGate'
-import { ExportVerdict } from './ExportChecks'
+import { ExportVerdict, repairOf } from './ExportChecks'
 
 const gate = (id: ExportGateItemId, detail: string): ExportGate =>
   ({ canExport: false, blockedBy: [id], items: [{ id, status: 'block', detail: [detail] }] })
@@ -38,5 +38,12 @@ describe('the repair button of a placeholder or a name code leads to the place i
   ])('%s', async (place, call) => {
     expect(await pressed('placeholder_left', place)).toEqual(call)
     expect(await pressed('token_unknown', place)).toEqual(call)
+  })
+})
+
+describe('the blocked section 138 amount check leads to the amount questions', () => {
+  it('repairs on Brief at the Questions step', () => {
+    expect(repairOf({ id: 'cheque_demand_amount', status: 'block', detail: [] }))
+      .toEqual({ target: 'entry', fold: 'questions' })
   })
 })

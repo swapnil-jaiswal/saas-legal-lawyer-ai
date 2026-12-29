@@ -319,7 +319,8 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
   const waiting = (item: DraftMeta): DraftMeta[] => {
     const held = placeOf(item);
     if ((held.status !== 'filed' && held.status !== 'archived') || item.id === datesFor || store.failedOf(item.id)) return [item];
-    return typeof item.nextDate === 'string' && item.nextDate >= today ? [{ ...item, dueDate: null }] : [];
+    return typeof item.nextDate === 'string' && isIsoDate(item.nextDate) && item.nextDate >= today
+      ? [{ ...item, dueDate: null }] : [];
   };
   const rows = liveOf(items).flatMap(waiting).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));
 

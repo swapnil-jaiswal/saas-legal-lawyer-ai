@@ -337,12 +337,14 @@ export interface InterviewProps { answers: M.InterviewAnswer[]; mode: 'interview
   onAnswer(a: M.InterviewAnswer): void; stay: M.MatterBodyV1['stay']; onStayChange(s: M.MatterBodyV1['stay']): void;
   /** What this type of paper asks under a topic, in the interface language; absent, the topic's own question is asked. */
   asks?: Partial<Record<M.InterviewKey, string>> }
-export interface PartyRegisterProps { parties: M.Party[]; onChange(p: M.Party[]): void }
+export interface PartyRegisterProps { parties: M.Party[]; onChange(p: M.Party[]): void; onSheetClose?(): void }
 export interface AnnexureListProps { annexures: M.Annexure[]; onChange(a: M.Annexure[]): void; template: CourtTemplate }
 export interface FactsAndDatesProps { facts: M.Fact[]; chronology: M.ChronologyEntry[]; contradictions: M.Contradiction[];
   onChange(p: { facts?: M.Fact[]; chronology?: M.ChronologyEntry[] }): void }
 export interface MaskPreviewProps { preview: K.MaskPreview; suggestedNotInRegister: string[]; onConfirm(): void; onCancel(): void;
   onAddName(n: string): void; onRefresh(): void;
+  /** The paper whose sides the party chips name (an appeal's Appellant, a notice's Sender); absent keeps the register's words. */
+  docType?: string;
   // A word or phrase the advocate hides is kept in the register with hidden: true and masked like a name, but it is
   // never a party. These four are what the preview needs for that: the places the text offers, the words hidden so
   // far, the way to hide one (null when it is hidden, else why it cannot be) and the way to show one again.

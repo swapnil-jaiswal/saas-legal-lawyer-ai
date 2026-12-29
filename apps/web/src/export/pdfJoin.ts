@@ -128,7 +128,9 @@ const LARGEST_LONG_PT = 1008
 
 const placedFor = (place: typeof labelPlace, font: PDFFont, text: string, settings: FilingSettings,
   seen: { width: number; height: number }): TextSpot | null => {
-  const k = Math.max(1, Math.min(Math.min(seen.width, seen.height) / LARGEST_SHORT_PT,
+  // Printed to fit court paper the page shrinks by the larger of the two ratios (its shorter side to 612 pt, its
+  // longer side to 1008 pt), so the marks grow by that larger ratio: a very wide page is shrunk by its width.
+  const k = Math.max(1, Math.max(Math.min(seen.width, seen.height) / LARGEST_SHORT_PT,
     Math.max(seen.width, seen.height) / LARGEST_LONG_PT))
   const spot = place(font, text, settings, { width: seen.width / k, height: seen.height / k })
   return spot === null ? null : { u: spot.u * k, v: spot.v * k, size: spot.size * k }

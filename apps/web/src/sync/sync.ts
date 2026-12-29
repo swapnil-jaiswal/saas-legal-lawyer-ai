@@ -255,8 +255,9 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
 // Fields the app fills in by itself: a string under one of them is not the advocate's words.
 const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids)$|(Id|Ids|At)$/;
 // Whole containers the app fills in itself: a paper's link back to its case and its register state, holding ids and
-// links rather than typed words (caseTypes.ts decision 1).
-const APP_TREE = /^(caseLink|caseRegister|links|link)$/;
+// links rather than typed words (caseTypes.ts decision 1), and the settings a draft carries: the page values and
+// their set's name or font, the paper order and date style, and the "Before filing" ticks. Choices, never words.
+const APP_TREE = /^(caseLink|caseRegister|links|link|pageSettings|paperChoices|filingChecks|stayFilingChecks)$/;
 
 const holdsText = (value: unknown, field = ''): boolean => {
   if (APP_TREE.test(field)) return false;

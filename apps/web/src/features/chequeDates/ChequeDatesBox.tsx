@@ -6,7 +6,7 @@ import { dateInWords } from '@arzi/core/dateWords';
 import { buildCalendar } from '@arzi/core/calendarFile';
 import type { CalendarCase, CalendarDateItem } from '@arzi/core/calendarFile';
 import { translate } from '@arzi/core/i18n';
-import { CHEQUE_BOX_KEYS, CHEQUE_DATE_SETTINGS, NEW_VALIDITY_FROM } from '@arzi/core/cheque/contract';
+import { CHEQUE_BOX_KEYS, CHEQUE_RETURN_KEYS, CHEQUE_DATE_SETTINGS, NEW_VALIDITY_FROM } from '@arzi/core/cheque/contract';
 import type { ChequeDateProblem, ChequeDateSettings, ChequeDatesFn, ChequeHold, ChequeStep, ChequeStepId } from '@arzi/core/cheque/contract';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
@@ -89,6 +89,9 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
   const lines = [t('cheque.count.from', { field: t(`cheque.field.${counted.fromKey}`), date: words(counted.from) })];
   if (step.id === 'complaint_from') {
     lines.push(t('cheque.count.cause', { date: words(step.day) }));
+  } else if (step.id === 'complaint_by' && counted.fromKey === 'notice_refusal_date' && counted.leftOut !== null) {
+    lines.push(t('cheque.count.refusal', { date: words(counted.from), cause: words(counted.leftOut) }));
+    lines.push(t('cheque.count.left_out', { date: words(counted.leftOut), first: words(counted.firstDay) }));
   } else if (step.id === 'complaint_by' && counted.leftOut !== null) {
     lines.push(t('cheque.count.cause', { date: words(counted.leftOut) }));
     lines.push(t('cheque.count.left_out', { date: words(counted.leftOut), first: words(counted.firstDay) }));
@@ -131,6 +134,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // One prefix per box, so two boxes on one page still give every input and message its own id.
   const prefix = useId();
   const headingId = `${prefix}-heading`;
+  const noteId = `${prefix}-refused-note`;
   const [said, setSaid] = useState<Said | null>(null);
   const view = rules(values, today, settings);
   const words = (date: string): string => dateInWords(date, lang) ?? date;
@@ -139,7 +143,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // The first problem for each key is the one shown; a second one for the same key says nothing new.
   const firstProblem = new Map<string, ChequeDateProblem>();
   for (const problem of view.problems) if (!firstProblem.has(problem.key)) firstProblem.set(problem.key, problem);
-  const boxKeys = CHEQUE_BOX_KEYS as readonly string[];
+  const boxKeys = [...CHEQUE_BOX_KEYS, ...CHEQUE_RETURN_KEYS] as readonly string[];
   const listed = Array.from(firstProblem.values()).filter((problem) => !boxKeys.includes(problem.key));
   const problemText = (problem: ChequeDateProblem): string => t(`cheque.problem.${problem.problem}`, {
     field: fieldName(problem.key),
@@ -158,22 +162,27 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // A receipt by the notice's last day shows it was sent, though its own date box is blank (see ChequeHold). Not
   // over a notice date that can't be used: that one has to be corrected first.
   const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
-  const received = (values.notice_received_date ?? '').trim();
-  const noticeSent = noticeLast !== null && received !== '' && received <= noticeLast
-    && !firstProblem.has('notice_received_date') && !firstProblem.has('notice_date');
+  const receiptKey = good('notice_return_date') ? 'notice_return_date' : 'notice_received_date';
+  // Shown in time: the received date decides, else the refusal date; the return date only when neither is known.
+  const receiptDay = ['notice_received_date', 'notice_refusal_date', 'notice_return_date']
+    .map((key) => (good(key) ? (values[key] ?? '').trim() : ''))
+    .find((day) => day !== '') ?? '';
+  const receiptInTime = receiptDay !== '' && noticeLast !== null && receiptDay <= noticeLast;
+  const noticeSent = receiptInTime && !firstProblem.has('notice_date');
   // The pay and complaint days rest only on the receipt date and on the notice having a date (or showing it was
   // sent in time); the cheque and presentation dates are not needed for them, and under the default the bank's
   // information date stands in for the return memo. Under 'ask' the return memo is not a stand-in for that date.
   const chainInfoOk = settings.withoutInformationDate === 'ask'
     ? good('bank_information_date') : good('return_memo_date') || good('bank_information_date');
-  const noticeDated = settings.noticeMustBe === 'received' ? good('notice_received_date')
+  const noticeDated = settings.noticeMustBe === 'received' ? good(receiptKey)
     : good('notice_date') || noticeSent;
-  const chainMissing = good('notice_received_date') && (!chainInfoOk || !noticeDated);
+  const chainMissing = good(receiptKey) && (!chainInfoOk || !noticeDated);
   const rowDates = (step: ChequeStep): string[] => {
     if (step.id === 'present') return ['cheque_date', 'presentation_date'];
     if (step.id === 'notice') return [step.counted?.fromKey ?? 'bank_information_date',
-      settings.noticeMustBe === 'received' ? 'notice_received_date' : 'notice_date'];
-    return ['notice_received_date'];
+      settings.noticeMustBe === 'received' ? receiptKey : 'notice_date'];
+    const fromKey = step.counted?.fromKey;
+    return fromKey !== undefined && fromKey !== receiptKey ? [receiptKey, fromKey] : [receiptKey];
   };
   const rowHolds = new Map<ChequeStepId, RowHold>();
   if (view.hold !== null) {
@@ -231,11 +240,34 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
               className="cheque__input"
               value={value}
               aria-describedby={[dateBoxDescribedBy(inputId, value, problem === undefined ? null : messageId),
-                key === 'notice_received_date' ? `${inputId}-note` : undefined].filter(Boolean).join(' ') || undefined}
+                key === 'notice_received_date' ? noteId : undefined].filter(Boolean).join(' ') || undefined}
               onChange={(event) => { setSaid(null); onChange(key, event.target.value); }}
             />
             <DateWords id={inputId} value={value} />
-            {key === 'notice_received_date' ? <p id={`${inputId}-note`} className="cheque__note">{t('cheque.refused_note')}</p> : null}
+            {key === 'notice_received_date' ? <p id={noteId} className="cheque__note">{t('cheque.refused_note')}</p> : null}
+            {problem === undefined ? null : <p id={messageId} className="cheque__problem">{problemText(problem)}</p>}
+          </div>
+        );
+      })}
+
+      {CHEQUE_RETURN_KEYS.map((key) => {
+        const inputId = `${prefix}-${key}`;
+        const messageId = `${inputId}-message`;
+        const value = values[key] ?? '';
+        const problem = firstProblem.get(key);
+        return (
+          <div key={key} className="cheque__field">
+            <label className="cheque__label" htmlFor={inputId}>{t(`cheque.label.${key}`)}</label>
+            <input
+              id={inputId}
+              type="date"
+              className="cheque__input"
+              value={value}
+              aria-describedby={[dateBoxDescribedBy(inputId, value, problem === undefined ? null : messageId),
+                noteId].filter(Boolean).join(' ') || undefined}
+              onChange={(event) => { setSaid(null); onChange(key, event.target.value); }}
+            />
+            <DateWords id={inputId} value={value} />
             {problem === undefined ? null : <p id={messageId} className="cheque__problem">{problemText(problem)}</p>}
           </div>
         );

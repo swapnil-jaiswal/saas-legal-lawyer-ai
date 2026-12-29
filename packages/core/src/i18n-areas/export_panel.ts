@@ -61,11 +61,13 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.dates_not_printed': { en: 'Entered dates found in the text', hi: 'दर्ज तारीखें पाठ में' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
   'export_panel.check.import_pending': { en: 'Imported text', hi: 'आयातित पाठ' },
+  // translator: check
+  'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },
   'export_panel.check.refs_missing': { en: 'References to other paragraphs', hi: 'दूसरे अनुच्छेदों के संदर्भ' },
-  'export_panel.check.token_unknown': { en: 'Name codes in the text', hi: 'पाठ में नाम के कूट' },
+  'export_panel.check.token_unknown': { en: 'Check for leftover name codes', hi: 'बचे हुए नाम के कूट की जाँच' }, // translator: check
   'export_panel.check.placeholder_left': { en: 'Leftover codes and removed citations', hi: 'बचे हुए कोड और हटाए गए हवाले' },
   'export_panel.check.register_undecided': { en: 'Case register flags', hi: 'मुकदमे के रजिस्टर के चिह्न' },
   'export_panel.check.register_redraft': { en: 'Sections resting on replaced words', hi: 'बदले शब्दों पर टिके खंड' },
@@ -132,6 +134,12 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.detail.rejoinder_parawise_numbers': {
     en: 'Para-wise reply to the counter affidavit: {numbers}',
     hi: 'प्रति शपथपत्र का पैरा-वार उत्तर: {numbers}',
+  },
+  // The same warning for any other numbered type: the section's own heading, then the numbers it now prints.
+  'export_panel.detail.section_numbers': {
+    en: '{section}: {numbers}',
+    // translator: check
+    hi: '{section} के अनुच्छेद: {numbers}',
   },
   // The line under a placeholder check: the place the check names, then what to do there. The English sentences are the
   // check's own, word for word (exportGate.ts PLACEHOLDER_TEXT).

@@ -107,6 +107,14 @@ export const sectionsWords: UiCatalogue = {
     en: 'This paragraph says {figures}. Your facts do not show these figures. Please check it.',
     hi: 'इस अनुच्छेद में {figures} लिखे हैं। आपके तथ्यों में ये आंकड़े नहीं हैं। कृपया इन्हें जाँच लें।',
   },
+  // The question about an extracted date row whose quote states another date (grounding.ts). The entry and the date
+  // are the advocate's own words, placed in and never translated; the panel reads the stored sentence back, so a
+  // Hindi screen asks it in Hindi.
+  'sections.extracted_entry_date': {
+    en: 'The extracted entry "{event}" gives the date {date}, which its quote does not state. Please confirm it or leave it out.',
+    // translator: check
+    hi: 'निकाली गई प्रविष्टि "{event}" में दी गई तिथि {date} उसके उद्धरण में नहीं है। कृपया इसकी पुष्टि करें या इसे छोड़ दें।',
+  },
 
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
   // translator: check
@@ -123,6 +131,10 @@ export const sectionsWords: UiCatalogue = {
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   // The reason a changed fact leaves in the record, which keeps it in English.
   'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
+  'sections.stale_party': {
+    en: 'a party named here was renamed, removed or moved to the other side: correct the name, then approve',
+    hi: 'यहाँ लिखे किसी पक्षकार का नाम या पक्ष बदला गया, या उसे हटाया गया: नाम सुधारें, फिर स्वीकृत करें', // translator: check
+  },
   'sections.stale_while_drafted': {
     en: 'what this section was drafted from changed while it was drafted',
     hi: 'खंड तैयार होते समय वह सामग्री बदल गई जिससे वह बन रहा था',
@@ -132,7 +144,6 @@ export const sectionsWords: UiCatalogue = {
     en: 'case register: the words this section rests on were changed',
     hi: 'केस रजिस्टर: जिन शब्दों पर यह खंड टिका है वे बदल दिए गए', // translator: check
   },
-  'sections.generate': { en: 'Generate', hi: 'तैयार करें' },
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },
   // The number is the record's own and is written as it is.
   'sections.revision_number': { en: 'Revision {rev}', hi: 'संस्करण {rev}' },
@@ -166,8 +177,9 @@ export const sectionsWords: UiCatalogue = {
   // The send preview. The masked body, the reason a send waits and the omitted passages come from elsewhere.
   'sections.preview.heading': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },
   'sections.preview.masked_note': {
-    en: 'Party names are masked. Nothing is sent until you press Confirm and send.',
-    hi: 'पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।',
+    en: 'Party names from the register are masked. Nothing is sent until you press Confirm and send.',
+    // translator: check
+    hi: 'रजिस्टर में लिखे पक्षकारों के नाम छिपे हुए हैं। जब तक आप पुष्टि करके भेजें न दबाएँ, कुछ नहीं भेजा जाता।',
   },
   'sections.preview.out_of_date': {
     en: 'The matter changed after this preview was made. Make the preview again before sending.',

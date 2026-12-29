@@ -102,7 +102,7 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.msg.register_moved': {
     en: 'Nothing was sent. Names or hidden words were changed on another device, or this draft could not be read. Check the preview and send again.',
-    hi: 'कुछ भी नहीं भेजा गया। किसी दूसरे उपकरण पर नाम या छिपाए गए शब्द बदले गए हैं, या यह ड्राफ़्ट पढ़ा नहीं जा सका। पूर्वावलोकन देखें और फिर भेजें।',
+    hi: 'कुछ भी नहीं भेजा गया। किसी दूसरे उपकरण पर नाम या छिपाए गए शब्द बदले गए हैं, या यह ड्राफ़्ट पढ़ा नहीं जा सका। पूर्वावलोकन देखें और दोबारा भेजें।',
   },
   'workspace.msg.preview_out_of_date': {
     en: 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.',
@@ -130,7 +130,7 @@ export const workspaceWords: UiCatalogue = {
     hi: 'कुछ नया नहीं आया, इसलिए खंड जैसा था वैसा ही है।',
   },
   'workspace.msg.confirm_fact_first': {
-    en: 'Confirm at least one fact in the Brief step Check facts and dates first.',
+    en: 'Confirm at least one fact in the Brief step "Check facts and dates" first.',
     hi: 'पहले सार के “तथ्य और तारीखें जाँचें” चरण में कम से कम एक तथ्य की पुष्टि करें।',
   },
   'workspace.msg.open_entry_tab': { en: 'Open Check facts and dates', hi: '“तथ्य और तारीखें जाँचें” खोलें' },
@@ -210,7 +210,8 @@ export const workspaceWords: UiCatalogue = {
     hi: '{what}। जाँचने के लिए “तथ्य और तारीखें जाँचें” खोलें।',
   },
   'workspace.msg.try_again': { en: 'Try again.', hi: 'फिर से कोशिश करें।' },
-  'workspace.msg.try_generate': { en: 'Try Generate again.', hi: 'फिर से बनाएँ दबाएँ।' },
+  // The button on a section card reads "Draft this section" (stagesix_paper.draft_section); the sentence names it.
+  'workspace.msg.try_generate': { en: 'Try Draft this section again.', hi: 'फिर से “यह खंड तैयार करें” दबाएँ।' },
   'workspace.msg.question_added_one': {
     en: '1 question was added to the questions in the Draft stage.',
     hi: 'मसौदा चरण के प्रश्नों में 1 प्रश्न जोड़ा गया।',

@@ -34,7 +34,7 @@ The drafting step works from the matter in front of it and does not look anythin
 
 ## It hides the names in the register
 
-The names and aliases in the register are masked in your browser before any text leaves it. The tokens are put back here. A person who is not in the register, or a form of a name that is not there, is not hidden.
+The names and aliases in the register are masked in your browser before your text is sent to the AI model. The tokens are put back here. A person who is not in the register, or a form of a name that is not there, is not hidden.
 
 That is not a promise on trust. The sheet opened by "Check what will be sent" shows the exact text that would go and you can read it word for word.
 

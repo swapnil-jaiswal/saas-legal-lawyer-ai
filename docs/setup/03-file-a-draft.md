@@ -46,7 +46,7 @@ When nothing holds it back, download the Word file. It is built in this browser 
 
 - It never invents a fact, a step in the procedural history, the contents of an annexure or a sworn statement. A missing fact becomes a question to you.
 - It never asks the model to recall case law. Only text fetched from a judgment can enter a prompt.
-- It never sends your client's names to the server: they are masked in the browser before any text leaves it, and put back in the browser. You can preview exactly what will be sent.
+- It never sends the party names in your register to the AI model: they are masked in the browser before your text is sent, and put back in the browser. You can preview exactly what will be sent. A name that is not in the register is not masked.
 - It never shows a service error as a "not found" judgment. A lookup that fails says so, and you can try again.
 
 ## Your drafts and a copy you can carry

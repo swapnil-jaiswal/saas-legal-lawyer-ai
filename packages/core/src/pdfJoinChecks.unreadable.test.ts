@@ -51,4 +51,21 @@ describe('a part the reader could not open, so the plan holds it with no page', 
     expect(item(torn, 'damaged')).toEqual({ id: 'damaged', status: 'block', pages: [] })
     expect(torn.blocked).toBe(true)
   })
+
+  it('blocks for both when a part with no page is locked and torn', () => {
+    const both = checkFiling(plan([{ ...mainRow, pages: 0 }]), [pdf('main', 0, { encrypted: true, damaged: true })], 'laptop')
+    expect(item(both, 'encrypted')).toEqual({ id: 'encrypted', status: 'block', pages: [] })
+    expect(item(both, 'damaged')).toEqual({ id: 'damaged', status: 'block', pages: [] })
+  })
+
+  // Input: a valid PDF that holds no page at all: pdfRead.ts reports pages 0, encrypted false, damaged false.
+  // This was the fault: the zero-page part was skipped, 'damaged' passed, and Make was offered over a filing the
+  // join then refused with a general error that named nothing.
+  // Expected now: the part with no page blocks the download as a damaged one.
+  it('blocks a valid PDF that holds no page, as a damaged file', () => {
+    const empty = checkFiling(plan([{ ...mainRow, pages: 0 }]), [pdf('main', 0)], 'laptop')
+    expect(item(empty, 'damaged')).toEqual({ id: 'damaged', status: 'block', pages: [] })
+    expect(item(empty, 'encrypted')).toEqual({ id: 'encrypted', status: 'pass', pages: [] })
+    expect(empty.blocked).toBe(true)
+  })
 })

@@ -53,8 +53,17 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
+import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
+import { PAPER_CHOICES_KEY } from '@arzi/core/paperChoices';
+import { STAY_TITLE_OVERRIDE_KEY } from '@arzi/core/stayTitle';
+import { CASE_PAPER_KEY } from '@arzi/core/caseTypes';
+import { ANNEXURE_DISMISSED_KEY, ANNEXURE_RECORDS_KEY } from '@arzi/core/annexureRuleFormat';
+import { QUOTATION_FINDINGS_KEY } from '@arzi/core/checks';
+import { DRAFT_FILING_KEY } from '@arzi/core/pdfJoinFormat';
+import { LEFT_NOTES_KEY } from '@arzi/core/notesBeforeDownload';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
+import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import { planRefusedSave } from './autosavePlan';
 import { STOP_WAITING_AFTER_MS } from './useDrafting';
 
@@ -119,6 +128,11 @@ const versionsShown = new Map<string, DraftRecord['meta']['versions']>();
 export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] | undefined => versionsShown.get(draftId);
 
 let answerLineSeq = 0;
+
+/** A new petition carries its roman grounds rule beside the body until typed words let it move into the body. */
+const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
+  meta.groundsNumbering === 'roman' && matter.groundsNumbering !== 'roman' && bodyHasTypedWords(matter)
+    ? { ...matter, groundsNumbering: 'roman' } : matter;
 
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
@@ -253,6 +267,57 @@ const holdsNothingNew = (i: { base: DraftRecord; stored: DraftRecord; writing: D
     && onlyThisDeviceMoved(i.base, i.stored, i.deviceId);
 };
 
+/**
+ * For every field a matter body may hold, whether a change of it alone can change the words a section answer was
+ * written from:
+ *   'answer'  — the request builders, toPromptMatter or withDateFacts read it, so the answer was made from it; a
+ *               change on another device moves the line and a late answer is refused, as before.
+ *   'setting' — notes, layout, ids and set-once envelope choices that no drafting request carries: another device's
+ *               value stays on the body, the line stays, and the answer is added to it.
+ *   'drafted' — sections and questions: judged by onlyDrafted (an appended revision or added question keeps the
+ *               line; any other change moves it).
+ * The Record is keyed by every key of MatterBodyV1, so a new field fails the type check until it is given a decision
+ * here. A key the table does not name (an extension from a newer build) is compared as 'answer', never silently
+ * treated as a setting.
+ */
+export type BodyFieldChange = 'answer' | 'setting' | 'drafted';
+type BodyFieldKey = keyof MatterBodyV1 | typeof DRAFT_PAGE_SETTINGS_KEY | typeof PAPER_CHOICES_KEY
+  | typeof STAY_TITLE_OVERRIDE_KEY | typeof CASE_PAPER_KEY | typeof ANNEXURE_RECORDS_KEY
+  | typeof ANNEXURE_DISMISSED_KEY | typeof QUOTATION_FINDINGS_KEY | typeof DRAFT_FILING_KEY | typeof LEFT_NOTES_KEY;
+export const BODY_CHANGE = {
+  kind: 'answer', version: 'answer', // envelope: any other value is unreadable and never taken up
+  entryMode: 'setting', // how the Entry form was shown, not in any request
+  templateId: 'answer', // the court template choice: refused as today
+  impugnedOrder: 'answer', bareFacts: 'answer', reliefSought: 'answer', stay: 'answer',
+  parties: 'answer', facts: 'answer', chronology: 'answer', annexures: 'answer', interview: 'answer',
+  sections: 'drafted', questions: 'drafted',
+  earlierProceedingRefs: 'setting', // citation clean-up only; no request carries it
+  authorities: 'answer', // sent with their passages, and the citation check reads them
+  confirmations: 'setting', // export confirmation marks only
+  annexureNumberUsed: 'setting',
+  caseDetails: 'setting', // court and file particulars: no request carries them
+  docTypeId: 'answer', dateValues: 'answer', // withDateFacts adds typed dates to the prompt matter
+  groundsNumbering: 'setting', // how the grounds of the petition print; no request carries it
+  draftLanguage: 'answer', draftNumerals: 'answer', // the request's language, and Hindi date facts
+  fieldValues: 'setting', // printed particulars of an appeal or vakalatnama
+  docAnswers: 'answer', // docAnswerLines puts them in the request
+  filingChecks: 'setting', stayFilingChecks: 'setting', diary: 'setting',
+  selfChecks: 'setting', leftOutDetails: 'setting', readings: 'setting', referencePapers: 'setting',
+  caseLink: 'setting',
+  [DRAFT_PAGE_SETTINGS_KEY]: 'setting', [PAPER_CHOICES_KEY]: 'setting', [STAY_TITLE_OVERRIDE_KEY]: 'setting',
+  [CASE_PAPER_KEY]: 'setting', [ANNEXURE_RECORDS_KEY]: 'setting', [ANNEXURE_DISMISSED_KEY]: 'setting',
+  [QUOTATION_FINDINGS_KEY]: 'setting', [DRAFT_FILING_KEY]: 'setting', [LEFT_NOTES_KEY]: 'setting',
+} as const satisfies Record<BodyFieldKey, BodyFieldChange>;
+
+const answerWords = (body: Record<string, unknown>): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    const change = (BODY_CHANGE as Record<string, BodyFieldChange>)[key] ?? 'answer';
+    if (change === 'answer') out[key] = value;
+  }
+  return out;
+};
+
 export interface AutosaveOptions {
   store: DraftStore;
   deviceId: DeviceId;
@@ -329,7 +394,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
-  const [matter, setMatterState] = useState<MatterBodyV1>(() => (opened.ok ? opened.matter : emptyMatter()));
+  const [matter, setMatterState] = useState<MatterBodyV1>(() =>
+    (opened.ok ? withStoredGroundsRule(opened.matter, initial.meta) : emptyMatter()));
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
@@ -413,7 +479,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const adopt = useCallback((record: DraftRecord, ownSave: boolean): void => {
     baseRef.current = record;
     noteShown(record);
-    const next = matterOf(record.body);
+    const next = withStoredGroundsRule(matterOf(record.body), record.meta);
     matterRef.current = next;
     setMatter(next);
     // The fields the app patches beside the body belong to this editor's own saves. A record taken up from another
@@ -424,15 +490,16 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   /**
    * Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. The
-   * case details and the hearing diary are no words an answer is made into, so a change of those alone (an advocate's
-   * name or a next date typed in another tab) keeps the version, and the paid answer is still added. So does a change
-   * that only drafted section text beside them (another section drafted in another tab).
+   * fields whose decision in BODY_CHANGE is 'setting' (case details, diary, page settings, paper choices, filing ticks,
+   * stay title, checks, notes, links, counts) are carried by no drafting request, so a change of one of those alone
+   * keeps the version, keeps the other device's value on the body, and the paid answer is still added. So does a
+   * change that only drafted section text beside them (another section drafted in another tab); sections and
+   * questions are judged by onlyDrafted, and every other field moves the line as before.
    */
   const takeOther = useCallback((record: DraftRecord): void => {
-    const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions, ...rest }:
-      Record<string, unknown>) => rest;
-    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))
-      || !onlyDrafted(matterRef.current, matterOf(record.body))) lineRef.current = `${lineRef.current}+`;
+    const stored = withStoredGroundsRule(matterOf(record.body), record.meta);
+    if (!sameBody(answerWords(bodyOf(stored)), answerWords(bodyOf(matterRef.current)))
+      || !onlyDrafted(matterRef.current, stored)) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
   }, [adopt]);
 
@@ -811,9 +878,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (unreadableRef.current) return;
     droppedRef.current = false;
     lostReportedRef.current = false;
-    matterRef.current = next;
+    const ruled = withStoredGroundsRule(next, baseRef.current.meta);
+    matterRef.current = ruled;
     genRef.current += 1;
-    setMatter(next);
+    setMatter(ruled);
     pendingRef.current = true;
     setPending(true);
     schedule();
@@ -993,7 +1061,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const body = bodyOf(change(matterOf(copy.body)));
+        const body = bodyOf(withStoredGroundsRule(change(matterOf(copy.body)), copy.meta));
         if (sameBody(body, copy.body)) return 'copy';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {

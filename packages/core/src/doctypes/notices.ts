@@ -8,6 +8,9 @@ import { hasVisibleText } from '../visibleText'
 
 // The provision each notice is issued under, asked on every notice and printed under the opening heading.
 const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+// The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
+const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null,
+  guidance: 'Check which tenancy law applies to this property before you send the notice.' }
 
 // What the notice calls the side that sends it. The advocate may edit or clear it; an empty answer still means
 // Sender, and the field is optional so it never holds the download. It is a free-text answer like the other
@@ -34,7 +37,8 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1,
     id: 'notice_tpa_106',
-    title: 'Notice under section 106 of the Transfer of Property Act',
+    title: 'LEGAL NOTICE',
+    titleHeading: true,
     family: 'notice', forum: 'no_forum', confirmed: false, parent: null,
     parties: [{ role: 'petitioner', label: 'Sender' }, { role: 'respondent', label: 'Addressee' }],
     sections: [
@@ -51,7 +55,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     questions: [
       FILED_UNDER,
       senderLabelQuestion('Landlord or Lessor'),
-      { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
+      TPA_NOTICE_MODE,
       { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
     ],
     dateFields: [
@@ -67,7 +71,8 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1,
     id: 'notice_ni_138',
-    title: 'Notice under section 138 of the Negotiable Instruments Act',
+    title: 'LEGAL NOTICE',
+    titleHeading: true,
     family: 'notice', forum: 'no_forum', confirmed: false, parent: null,
     parties: [{ role: 'petitioner', label: 'Sender' }, { role: 'respondent', label: 'Addressee' }],
     sections: [
@@ -86,6 +91,10 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       senderLabelQuestion('Payee or Holder in due course'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
+      { key: 'cheque_amount', label: 'The amount of the cheque', interviewKey: null,
+        guidance: 'The figure written on the cheque.' },
+      { key: 'demand_amount', label: 'The amount demanded in the notice', interviewKey: null,
+        guidance: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.' },
     ],
     dateFields: [
       { key: 'cheque_date', label: 'Date on the cheque', required: true },

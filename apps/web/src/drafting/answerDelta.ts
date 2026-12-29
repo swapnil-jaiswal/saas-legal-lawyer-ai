@@ -4,7 +4,9 @@
 // snapshot plus the new part. Copying it back would drop everything the advocate typed while the call ran. These
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
-import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import { withParty } from '@arzi/core/staleReasons';
+import { oldNamesFor, saysAny, wrongNames } from './partyNames';
+import type { Party, ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
@@ -12,6 +14,7 @@ import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1Def
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { EXTRACT_NOTICES } from '@arzi/core/clientQuestions';
+import { questionKey } from '../features/questions/questionGroups';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -45,11 +48,12 @@ const added = <T extends { id: string }>(before: readonly T[], after: readonly T
 };
 
 /**
- * The words of a question, as one key: the section it stands in and its text, with white space made one space. A
- * question the matter already holds is the same question, whether it is open, answered or dismissed.
+ * The key of a question: the section it stands in and the key questionGroups.ts gives its words (case, white space
+ * and a final question mark, full stop or danda are of no account). A question the matter already holds is the same
+ * question, whether it is open, answered or dismissed.
  */
-const questionKey = (question: Question): string =>
-  `${question.sectionId ?? ''}\u0000${question.text.replace(/\s+/g, ' ').trim()}`;
+const questionKeyOf = (question: Question): string =>
+  `${question.sectionId ?? ''}\u0000${questionKey(question.text)}`;
 
 /** Words as a reader compares them: white space and capitals are of no account. Every other difference counts. */
 const sameWords = (text: string | null | undefined): string => (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -93,11 +97,11 @@ const READING_NOTES: readonly string[] = Object.values(EXTRACT_NOTICES);
  */
 const freshQuestions = (before: readonly Question[], after: readonly Question[]): Question[] => {
   // A note about what one reading left out or cut off is about that reading: only one still open stands for it.
-  const seen = new Set(before.filter((row) => row.status === 'open' || !READING_NOTES.includes(row.text)).map(questionKey));
+  const seen = new Set(before.filter((row) => row.status === 'open' || !READING_NOTES.includes(row.text)).map(questionKeyOf));
   const kept: Question[] = [];
   for (const question of after) {
     if (before.some((row) => row.id === question.id)) continue;
-    const key = questionKey(question);
+    const key = questionKeyOf(question);
     if (seen.has(key)) continue;
     seen.add(key);
     kept.push(question);
@@ -237,7 +241,8 @@ const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocType
  * same dates weighed here. Left out, the matter's own type is used, as before.
  */
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
-  sectionId: ModelSectionId, reason: string, docType?: DocTypeId, passageText?: PassageText): MatterBodyV1 | null => {
+  sectionId: ModelSectionId, reason: string, docType?: DocTypeId, passageText?: PassageText,
+  opened: readonly Party[] = []): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
   const incoming = adding !== null && adding.kind === 'section'
     ? adding.draft.revisions[adding.draft.revisions.length - 1]
@@ -265,13 +270,18 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   const rev = highestRev(existing) + 1;
   const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
     || inputsMoved(sent, current, docType, sectionId, passageText);
-  const draft: SectionDraft = {
+  // The text may say a name changed while it was drafted, or one the draft was opened with that facts still hold. A
+  // side changed before the request is in the request, so the opening register is read for names alone.
+  const named = saysAny(incoming.paragraphs,
+    [...wrongNames(sent.parties, current.parties), ...oldNamesFor(opened, current.parties, existing, false)]);
+  const landed: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',
     currentRev: rev,
     staleBecause: stale ? reason : null,
     revisions: capRevisions([...(existing?.revisions ?? []), { ...incoming, rev }], inForce),
   };
+  const draft = named ? withParty(landed) : landed;
   return {
     ...current,
     sections: { ...current.sections, [sectionId as SectionId]: draft },

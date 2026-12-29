@@ -84,6 +84,10 @@ export const pdfJoinWords: UiCatalogue = {
     en: 'The {list} has annexures filed with it but no principal paper, so those annexures go with the main petition PDF. Add its principal paper to make its own PDF.',
     hi: '{list} के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे अनुलग्नक मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
   },
+  'pdf_join.without_paper_main_paper': {
+    en: 'The {list} has annexures filed with it but no principal paper, so those annexures go with the main paper PDF. Add its principal paper to make its own PDF.',
+    hi: '{list} के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे अनुलग्नक मुख्य काग़ज़ की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
+  },
   'pdf_join.make_missing': {
     en: 'The PDF is not made yet: choose the file of every annexure and of the main paper first.',
     hi: 'पीडीएफ़ अभी नहीं बनी: पहले हर अनुलग्नक और मुख्य काग़ज़ की फ़ाइल चुनें।',
@@ -100,9 +104,17 @@ export const pdfJoinWords: UiCatalogue = {
     en: 'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application: {list}',
     hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
   },
+  'pdf_join.unassigned_warning_main_paper': {
+    en: 'These annexures have no application of their own, so they go with the main paper PDF. Assign each one to an application: {list}',
+    hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य काग़ज़ की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
+  },
   'pdf_join.no_principal_paper': {
     en: 'This filing would make a PDF with annexures and no principal paper: {list}. Assign each one to an application that has a paper, or open the petition and make its PDF there, or turn off One PDF per application.',
     hi: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या याचिका खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
+  },
+  'pdf_join.no_principal_paper_main_paper': {
+    en: 'This filing would make a PDF with annexures and no principal paper: {list}. Assign each one to an application that has a paper, or open the main paper and make its PDF there, or turn off One PDF per application.',
+    hi: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या मुख्य काग़ज़ खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
   },
   'pdf_join.bookmarks': { en: 'Add a bookmark for each paper', hi: 'हर काग़ज़ के लिए बुकमार्क जोड़ें' },
   'pdf_join.page_numbers': { en: 'Print a page number on every page', hi: 'हर पृष्ठ पर पृष्ठ संख्या छापें' },
@@ -195,6 +207,11 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.cannot_open.damaged': {
     en: 'It is damaged, or it is not really a PDF.',
     hi: 'यह ख़राब है, या यह असल में पीडीएफ नहीं है।',
+  },
+  // A sound PDF that holds no page: not damaged, and not opened as a failure of the reader.
+  'pdf_join.cannot_open.no_pages': {
+    en: '“{file}” has no pages. Choose the file again or take it out.',
+    hi: '“{file}” में कोई पृष्ठ नहीं है। फ़ाइल फिर से चुनें या उसे हटा दें।', // translator: check
   },
   'pdf_join.device': { en: 'This device can join up to {mb} MB in one go.', hi: 'यह डिवाइस एक बार में {mb} एमबी तक जोड़ सकता है।' },
 

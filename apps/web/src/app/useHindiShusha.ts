@@ -3,7 +3,7 @@
 // the word the caret still touches stays as typed until a space, Enter or leaving the field ends it.
 // Pasted text, compositions, disabled fields and fields marked data-hindi-sound="off" are never touched.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { shushaCommit, shushaEdit, shushaTypedRun } from '@arzi/core/hindiShusha'
+import { shushaCommit, shushaEdit, shushaToUnicode, shushaTypedRun } from '@arzi/core/hindiShusha'
 import { HINDI_SOUND_OFF_ATTRIBUTE } from '../contractHindiSound'
 import { HINDI_SHUSHA_SHORTCUT_KEY } from '../contractHindiShusha'
 import type { HindiShushaStore } from '../contractHindiShusha'
@@ -91,6 +91,45 @@ const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
   return caret >= held.start && caret < end && isOneEdit(held.value, text, caret) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
 }
 
+/**
+ * The pending word of `held`, still in `text` unchanged after one small edit at another place. The word is followed
+ * by its place, moved by the edit, never found again by its letters: when the same letters stand twice, a deleted
+ * copy before the waiting word shifts the waiting word only, and the other copy is left as it was.
+ */
+const pendingAfterEdit = (
+  text: string,
+  held: Held,
+  caret: number,
+  insert: boolean,
+): { start: number; end: number; editStart: number; editOldEnd: number } | null => {
+  const pendingEnd = held.value.length - (held.base.length - held.start)
+  if (held.start < 0 || pendingEnd <= held.start || pendingEnd > held.value.length) return null
+  const word = held.value.slice(held.start, pendingEnd)
+  // The edit of one key ends at the caret; its old range is [caret - typed, caret - delta), where `typed` is the one
+  // code point a typed key leaves at the caret (none after a deletion or a newline).
+  const delta = text.length - held.value.length
+  const at = Math.min(Math.max(Number.isFinite(caret) ? Math.trunc(caret) : text.length, 0), text.length)
+  const editOldEnd = at - delta
+  if (editOldEnd < 0 || editOldEnd > held.value.length) return null
+  // A typed key leaves one code point at the caret; a deletion leaves none. A selection typed over leaves the key.
+  const tries = insert === true ? [1, 2, 0] : [0, 1, 2]
+  let editStart = -1
+  for (const typed of tries) {
+    if (typed > at) continue
+    const from = at - typed
+    if (from > editOldEnd) continue
+    if (Array.from(text.slice(from, at)).length > 1) continue
+    if (held.value.slice(0, from) !== text.slice(0, from)) continue
+    if (held.value.slice(editOldEnd) !== text.slice(at)) continue
+    editStart = from
+    break
+  }
+  if (editStart < 0) return null
+  if (editStart < pendingEnd && editOldEnd > held.start) return null
+  const start = editOldEnd <= held.start ? held.start + delta : held.start
+  return { start, end: start + word.length, editStart, editOldEnd }
+}
+
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
   if (typeof setter === 'function') setter.call(field, text)
@@ -167,35 +206,59 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
     (field: HTMLTextAreaElement, final: boolean, insert = false) => {
       if (mayConvert() === false || isField(field) === false) return
       try {
-        const text = field.value
+        const sourceText = field.value
         const base = baseOf.current.get(field)
         if (base === undefined) {
-          baseOf.current.set(field, text)
+          baseOf.current.set(field, sourceText)
           return
         }
         let caret = caretOf(field)
         // A correction inside the word being typed: it is still the same unfinished word, so it stays out of the base.
         const held = heldOf.current.get(field)
-        if (final === false && held !== undefined && held.base === base && isInsideHeld(text, held, caret)) {
-          heldOf.current.set(field, { ...held, value: text })
+        if (final === false && held !== undefined && held.base === base && isInsideHeld(sourceText, held, caret)) {
+          heldOf.current.set(field, { ...held, value: sourceText })
           return
         }
         // Leaving the box with the caret moved away: the held word is finished all the same, and the caret stays.
         const caretNow = caret
-        const heldEnd = held === undefined ? 0 : text.length - (held.base.length - held.start)
-        const movedAway = final === true && held !== undefined && held.base === base && held.value === text && caret !== heldEnd
+        const heldEnd = held === undefined ? 0 : sourceText.length - (held.base.length - held.start)
+        const movedAway = final === true && held !== undefined && held.base === base && held.value === sourceText && caret !== heldEnd
         if (movedAway) caret = heldEnd
-        const run = shushaTypedRun(text, base, caret, final, insert)
+        let run = shushaTypedRun(sourceText, base, caret, final, insert)
+        let text = sourceText
+        let at = caret
+        let workBase = base
+        let wrotePending = false
+        if (run.ok === false && final === false && held !== undefined && held.base === base) {
+          // The pending word was typed with these keys before the caret went elsewhere: finish it first, so the new
+          // edit can carry on as its own run instead of the whole field becoming the base with the word still Latin.
+          const pending = pendingAfterEdit(sourceText, held, caret, insert)
+          if (pending !== null) {
+            const pendingWord = sourceText.slice(pending.start, pending.end)
+            const converted = shushaToUnicode(pendingWord)
+            const merged = base.slice(0, held.start) + converted + base.slice(held.start)
+            const shift = converted.length - pendingWord.length
+            const map = (pos: number): number => (pos <= held.start ? pos : pos + shift)
+            const before = pending.editOldEnd <= held.start
+            workBase = merged.slice(0, map(pending.editStart)) + merged.slice(map(pending.editOldEnd))
+            text = sourceText.slice(0, pending.start) + converted + sourceText.slice(pending.end)
+            at = before ? caret : caret + shift
+            wrotePending = text !== sourceText
+            run = shushaTypedRun(text, workBase, at, final, insert)
+          }
+        }
         if (run.ok === false) {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
           // and take it as the new base.
           baseOf.current.set(field, text)
+          if (wrotePending) writeField(field, text, at, false)
           return
         }
-        const step = shushaCommit(text, base, caret, { final, insert })
+        const step = shushaCommit(text, workBase, at, { final, insert })
         if (step.changed === false || step.text === text) {
           if (final === true) {
             baseOf.current.set(field, text)
+            if (wrotePending) writeField(field, text, at, false)
             return
           }
           const typedRun = text.slice(run.start, run.end)
@@ -207,6 +270,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             baseOf.current.set(field, without)
             heldOf.current.set(field, { start: run.start, base: without, value: text })
           }
+          if (wrotePending) writeField(field, text, at, false)
           return
         }
         let place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
@@ -217,9 +281,9 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           const convertedRun = step.text.slice(run.start, place)
           if (convertedRun !== '' && /[ \t\n\r]$/.test(convertedRun) === false) {
             let lastBreak = -1
-            for (let at = convertedRun.length - 1; at >= 0; at -= 1) {
-              if (/[ \t\n\r]/.test(convertedRun.charAt(at))) {
-                lastBreak = at
+            for (let scan = convertedRun.length - 1; scan >= 0; scan -= 1) {
+              if (/[ \t\n\r]/.test(convertedRun.charAt(scan))) {
+                lastBreak = scan
                 break
               }
             }
@@ -229,7 +293,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           }
         }
         baseOf.current.set(field, newBase)
-        undoOf.current.set(field, { before: text, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base })
+        undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base })
         writeField(field, step.text, place, final === false)
       } catch {
         // A hostile field keeps its text.
