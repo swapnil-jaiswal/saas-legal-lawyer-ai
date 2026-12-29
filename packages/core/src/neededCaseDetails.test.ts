@@ -28,6 +28,7 @@ describe('neededCaseDetailsFor', () => {
     for (const definition of ALL_DEFINITIONS) {
       const replaced = definition.causeTitleQuestions !== undefined
       const expected = ALL_FIELDS.filter((field) => !(replaced && CAUSE_TITLE_DETAIL_FIELDS.includes(field))
+        && !(NOTICES.includes(definition.id) && field === 'date')
         && !unprintedCaseDetailsFor(definition.id).has(field))
       expect(neededCaseDetailsFor(definition.id).map(({ field }) => field), definition.id).toEqual(expected)
       // Labels travel with their fields, in the order the Entry form asks them.

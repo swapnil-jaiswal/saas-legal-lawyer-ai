@@ -211,7 +211,9 @@ export const noticeClosingBlocks = (
   }
   const senderLabel = docAnswerOf(matter.docAnswers, 'sender_label');
   const label = typeof senderLabel === 'string' && hasVisibleText(senderLabel) ? senderLabel.trim() : 'Sender';
-  const blocks = [...templateBlocks];
+  const DATE_LINE = /^\s*(?:Date|दिनांक)\s*:/iu;
+  const lineText = (block: DocBlock): string => block.kind === 'paragraph' ? block.runs.map((run) => run.text).join('') : '';
+  const blocks = templateBlocks.filter((block) => !DATE_LINE.test(lineText(block)));
   const paragraphs = blocks.filter((block): block is DocParagraph => block.kind === 'paragraph');
   const counsel = paragraphs[2];
   if (counsel !== undefined) {

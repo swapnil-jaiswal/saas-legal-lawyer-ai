@@ -30,5 +30,6 @@ export const neededCaseDetailsFor = (document: DocumentId | undefined): readonly
   if (definition === null) return DETAIL_LABELS;
   const unprinted = unprintedCaseDetailsFor(document);
   return DETAIL_LABELS.filter(({ field }) => !unprinted.has(field)
+    && !(definition.family === 'notice' && field === 'date')
     && (definition.causeTitleQuestions === undefined || !CAUSE_TITLE_DETAIL_FIELDS.includes(field)));
 };

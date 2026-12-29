@@ -17,6 +17,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { noSuchDate } from '@arzi/core/noSuchDate';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -169,7 +170,8 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   const held = useRef({ number: false, earlier: false });
   if (!isBlank('applicationNumber')) held.current.number = true;
   if (chosen !== '') held.current.earlier = true;
-  const fields = FIELDS.filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
+  const notice = definitionFor(docType)?.family === 'notice';
+  const fields = FIELDS.filter(({ field }) => !(notice && field === 'date')).filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
     !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || unprinted.has(field) || !isBlank(field)
     // Finding 4 (review 2): the field open for change stays while it is cleared, so the box under the keyboard
     // is never unmounted as its text goes blank.
