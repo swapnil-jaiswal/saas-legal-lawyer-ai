@@ -225,6 +225,14 @@ export const doctypeWords: UiCatalogue = {
     en: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.',
     hi: 'ठीक चेक की राशि की माँग करें। ब्याज या खर्च उससे अलग लिखें। माँग नोटिस चेक जारी करने वाले से कहता है कि वह इसे प्राप्त करने के 15 दिन के भीतर भुगतान करे।',
   },
+  'doctype.question.return_reason': {
+    en: 'Why the cheque was returned',
+    hi: 'चेक किस कारण वापस हुआ (Why the cheque was returned)',
+  }, // translator: check
+  'doctype.guidance.notice_ni_138.return_reason': {
+    en: 'The reason the bank gave, for example Funds insufficient.',
+    hi: 'बैंक ने जो कारण दिया, जैसे कोष अपर्याप्त (Funds insufficient)।',
+  }, // translator: check
   'doctype.question.deponent_knowledge': {
     en: 'How the deponent knows the facts',
     hi: 'शपथकर्ता को तथ्यों का ज्ञान कैसे है (How the deponent knows the facts)',

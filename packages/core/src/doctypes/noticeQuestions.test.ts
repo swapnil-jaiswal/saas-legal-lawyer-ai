@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from '../buildDocument'
 import { docAnswerLines } from '../docAnswers'
+import { translate } from '../i18n'
 import { emptyMatter } from '../matterOps'
 import { buildIndexPlan } from '../indexPlan'
 import { buildPart } from '../parts'
@@ -57,5 +58,19 @@ describe('the section 138 notice questions', () => {
       .toContainEqual({ question: 'The amount demanded in the notice', answer: '1,30,000' })
     expect(docAnswerLines(definition, { cheque_amount: '1,25,000', demand_amount: '' })
       .some((line) => line.question === 'The amount demanded in the notice')).toBe(false)
+  })
+
+  it('asks an optional return reason with Funds insufficient as an example, not a chosen answer', () => {
+    const definition = definitionFor('notice_ni_138')!
+    const question = definition.questions.find((one) => one.key === 'return_reason')
+    expect(question).toBeDefined()
+    expect(question?.required).toBeUndefined()
+    expect(question?.defaultAnswer).toBeUndefined()
+    expect(question?.guidance).toContain('Funds insufficient')
+    expect(docAnswerLines(definition, {})).not.toContainEqual({ question: 'Why the cheque was returned', answer: '' })
+    expect(docAnswerLines(definition, { return_reason: 'Invented reason' }))
+      .toContainEqual({ question: 'Why the cheque was returned', answer: 'Invented reason' })
+    expect(translate('hi', 'doctype.question.return_reason')).toMatch(/[ऀ-ॿ]/)
+    expect(translate('hi', 'doctype.guidance.notice_ni_138.return_reason')).toMatch(/[ऀ-ॿ]/)
   })
 })
