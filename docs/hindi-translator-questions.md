@@ -129,6 +129,8 @@ New printed Hindi lines, built from the words the repo already holds; a translat
 - Addressee line: `प्रति,`
 - Missing address line: `पता: ________`
 - Salutation: `महोदय/महोदया,`
-- Opening with an advocate: `मेरे मुवक्किल {name, relation, address} के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ:`
-- Opening without an advocate: `मैं, {name, relation, address}, आपको निम्नलिखित सूचना की सेवा देता हूँ:`
+- Opening with an advocate, one sender: `मेरे मुवक्किल {name, relation, address} के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है:`
+- Opening with an advocate, more than one sender: `मेरे मुवक्किलों {name, relation, address} के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है:`
+- Opening without an advocate, one sender: `मेरी ({name, relation, address}) ओर से आपको निम्नलिखित नोटिस दिया जाता है:`
+- Opening without an advocate, more than one sender: `हमारी ({name, relation, address}) ओर से आपको निम्नलिखित नोटिस दिया जाता है:`
 - Signature line when an advocate is given stays `Advocate for the Sender` in English on a Hindi draft for now (the sender label follows the answer); the sender's own block is the register's name, parentage and address.
