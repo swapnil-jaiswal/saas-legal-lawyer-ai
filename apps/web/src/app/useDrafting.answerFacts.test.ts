@@ -77,8 +77,8 @@ describe('the bail answers as facts in the request', () => {
       currentRev: 1, staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null,
         promptVersion: null, paragraphs: [{ id: 'p1', text: 'The applicant has been in custody for 14 months.',
           factIds: ['answer:custody_period'], basis: null }] }] } } }
-    const landed = (current: MatterBodyV1) => withSectionAnswer(current, sent, answer, 'application', 'an answer moved',
-      BAIL)
+    const landed = (current: MatterBodyV1) => withSectionAnswer(current, sent, answer, 'application' as never,
+      'an answer moved', BAIL)
     expect(landed(sent)?.sections.application?.status).toBe('drafted')
     expect(landed(matter({ docAnswers: { custody_period: '16 months' } }))?.sections.application?.status).toBe('stale')
     expect(landed(matter({ docAnswers: {} }))?.sections.application?.status).toBe('stale')

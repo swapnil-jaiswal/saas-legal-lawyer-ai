@@ -1,9 +1,12 @@
-// The dates an advocate typed in a type's date fields, as statements they made (piece FX3, part B finding 1).
+// The dates an advocate typed in a type's date fields, as statements they made (piece FX3, part B finding 1), and the
+// answers to a paper's own questions for a paper whose definition sets answerFacts (the bail application), as
+// statements they made too.
 //
 // A date a type asks for and the advocate fills in is something they have asserted, so it stands behind a paragraph
-// the way a confirmed fact does: a paragraph may cite `date:<key>` and state that date. Nothing here is stored in the
-// matter — a date fact exists only for the length of one request and one check — so a matter keeps exactly the facts
-// the advocate entered, and no screen and no file ever shows a fact that is not there. Pure: no I/O, no clock.
+// the way a confirmed fact does: a paragraph may cite `date:<key>` and state that date. So does an answer to a
+// question a paper asks, cited as `answer:<key>`. Nothing here is stored in the matter — such a fact exists only for
+// the length of one request and one check — so a matter keeps exactly the facts the advocate entered, and no screen
+// and no file ever shows a fact that is not there. Pure: no I/O, no clock.
 import type { DocTypeDefinition } from './doctype'
 import type { Fact, MatterBodyV1 } from './matter'
 import { isIsoDate } from './drafts'

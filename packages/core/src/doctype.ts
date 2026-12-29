@@ -117,8 +117,8 @@ export interface DocTypeDefinition {
    */
   trial?: true
   /**
-   * True: the answers to this type's questions travel as confirmed facts of their own (answerFacts.ts), in the request
-   * and in the grounding check, and not also as question and answer lines. Absent on every other type.
+   * True: the answers to this type's questions travel as confirmed facts of their own (withDateFacts, dateFacts.ts),
+   * in the request and in the grounding check, and not also as question and answer lines. Absent on every other type.
    */
   answerFacts?: true
 }
