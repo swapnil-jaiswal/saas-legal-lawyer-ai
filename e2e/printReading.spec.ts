@@ -22,8 +22,7 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  await page.getByLabel('Not applicable').first().check();
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Not applicable' }).click();
   await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();

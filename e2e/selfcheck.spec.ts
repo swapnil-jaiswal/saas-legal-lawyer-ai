@@ -143,10 +143,8 @@ const enterMatter = async (page: Page, width: number) => {
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   if (width >= 1024) {
     await page.getByRole('button', { name: 'Not applicable' }).click();
-    await page.getByRole('button', { name: 'Next topic' }).click();
   } else {
-    await page.getByLabel('Not applicable').first().check();
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Not applicable' }).click();
   }
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
