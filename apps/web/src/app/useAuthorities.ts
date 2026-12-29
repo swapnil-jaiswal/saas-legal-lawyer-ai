@@ -45,9 +45,11 @@ import type {
 } from '@arzi/core/citations';
 import { citationKey, findCitations, parseIndianKanoonUrl, resolveAuthorities, stripUnlisted } from '@arzi/core/citations';
 import { manualAuthorityIds, manualCitationCover } from '@arzi/core/exportGate';
+import { scanAddedQuotations } from '@arzi/core/addedQuotations';
+import type { AddedQuotationScan } from '@arzi/core/addedQuotations';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
-  evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
+  evaluateAddedQuotations, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
   quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sameSentenceMarkers, sha256Hex,
   withQuotationFindings, withRowContext,
 } from '@arzi/core/checks';
@@ -78,7 +80,7 @@ import type {
 } from '../contract';
 import { NO_PERMISSIONS, envelope, permissionsOf, readEnvelope } from '../authorities/docPermissions';
 import type { DocPermissions } from '../authorities/docPermissions';
-import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
+import { heldTextReader, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
 import { HELD_SUPPORT_REASON, NAMES_FIRST_REASON } from '../authorities/runChecks';
 import { IK_QUERY_TOO_LONG } from '../drafting/outgoing';
@@ -447,8 +449,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [matter.authorities]);
 
   const map = useMemo(() => core.buildMaskMapFromParties(matter.parties), [core, matter.parties]);
-  const holdOfText = useCallback((text: string): HeldText | null => heldTextOf(text, map, matter.parties),
-    [map, matter.parties]);
+  const holdOfText = useMemo(() => heldTextReader(map, matter.parties), [map, matter.parties]);
 
   const byId = useCallback((authorityId: string): AuthorityEntry | undefined =>
     entries.find((entry) => entry.authority.id === authorityId), [entries]);
@@ -749,6 +750,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         quoteIndexes.set(paragraphId, built);
         return built;
       };
+      const addedScans = new Map<string, AddedQuotationScan>();
+      const addedScanFor = (paragraphId: string, text: string): AddedQuotationScan => {
+        const known = addedScans.get(paragraphId);
+        if (known !== undefined) return known;
+        const built = scanAddedQuotations(text);
+        addedScans.set(paragraphId, built);
+        return built;
+      };
       const storedFindings = readQuotationFindings(matter);
       // Every occurrence is hashed at once: one round of work, and the round is the generation.
       const worked = await Promise.all(occurrences.map(async (occurrence) => {
@@ -807,6 +816,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
                 firstDifferenceAt: verdict.firstDifferenceAt });
             }
           }
+        } else if (passageAtHand && candidates.length === 0 && loose.length === 0) {
+          // The old check found no quotation for this citation: only then are added marks read, and an added
+          // quotation can be exact or a doubt, never a difference and never a stop.
+          const verdict = evaluateAddedQuotations(paragraph.text, occurrence.start, passage, core.compareQuotation,
+            addedScanFor(paragraph.id, paragraph.text));
+          quotation = verdict.quotation;
+          firstDifferenceAt = verdict.firstDifferenceAt;
+          doubt = verdict.doubt;
         } else if (!passageAtHand && candidates.length > 0) {
           for (const candidate of candidates) candidateHashes.push(await digest(canonicalQuotationText(candidate.inner)));
           let matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId

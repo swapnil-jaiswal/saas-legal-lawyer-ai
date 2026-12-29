@@ -162,16 +162,17 @@ import { paperEntriesOf, withPaperEntries } from '@arzi/core/referencePapers/pap
 import { applySetAside, decide, deleteSetAside, undecide } from '@arzi/core/referencePapers/paperDecisions';
 import { blockLine } from '@arzi/core/referencePapers/coverageText';
 import { CostNotice } from './CostNotice';
-import { REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
+import { REQUEST_MORE_PATH } from '@arzi/core/limits';
 import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
-import { useMatterAutosave } from './useMatterAutosave';
+import { clearAnswerOnWay, markAnswerOnWay, useMatterAutosave } from './useMatterAutosave';
 import { registerBlocks as registerBlocksOf } from '@arzi/core/caseFlags';
 import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
 import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
 import { LOOKUP_WAIT_MS, STOP_WAITING_AFTER_MS, useDrafting } from './useDrafting';
+import { askMoreRequest } from './moreRequestWait';
 import { messageIn } from '@arzi/core/messages';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
@@ -427,7 +428,7 @@ const SAVE_ROOM_TIME = '2000-01-01T17:28:00Z';
 
 /**
  * The header of an open draft (decisions 10, F-B, A-29): "‹ Drafts" above its title, its type and court in small words,
- * the quiet saved words and the "More" menu that holds the draft's own actions (Delete). On a
+ * the quiet saved words and the "More" panel that holds the draft's own actions (Delete). On a
  * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
  * stylesheet.
  */
@@ -510,7 +511,9 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
     if (!open || wide) return undefined;
     return pushSheetEntry(() => closeMenuRef.current());
   }, [open, wide]);
-  // A press outside the menu closes it. Escape closes it and puts the focus back on its button.
+  // A press outside the panel closes it. Escape inside the panel closes it and puts the focus back on More; an
+  // Escape inside the delete question is the question's own (App.tsx) and closes only the question, so the second
+  // press then closes the panel.
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (event: MouseEvent): void => {
@@ -522,8 +525,9 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
   }, [open, closeMenu]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape' || !open) return;
-    // Only a press inside the menu (its button or the panel) closes it: the stage strip and the rest of the header
-    // sit inside this header too now, and an Escape there belongs to that place (a delete question stays asked).
+    // Only a press inside the panel (its button or the panel's body) closes it: the stage strip and the rest of the
+    // header sit inside this header too now, and an Escape there belongs to that place (a delete question stays
+    // asked).
     const inside = menuRef.current !== null && event.target instanceof Node && menuRef.current.contains(event.target);
     if (!inside) return;
     event.preventDefault();
@@ -560,15 +564,18 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
             <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
           </span>
           <div ref={menuRef} className="draft-header__more" style={{ position: 'relative', minWidth: 0 }}>
-            <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
+            {/* A plain disclosure of buttons, not a menu: it holds plain buttons and the delete question group, so
+                it says aria-expanded and aria-controls and carries no aria-haspopup or menu roles. */}
+            <button type="button" ref={buttonRef} aria-expanded={open} aria-controls={menuId}
               onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
               {t('polish_shell.more')}
             </button>
             {open ? (
-              // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
-              // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
-              // outside and a press on the menu button close it, and the owner hears of every close.
-              // A button that opens something on the page itself is marked, and closes the menu that would cover it.
+              // The panel stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
+              // inside it, and the answer "Keep it" must be in sight and take the focus. Escape closes the delete
+              // question first if it is asked, then the panel; a press outside and a press on More close it too,
+              // and the owner hears of every close.
+              // A button that opens something on the page itself is marked, and closes the panel that would cover it.
               <div id={menuId} className="draft-header__menu" style={draftMenuStyle}
                 onClick={(event) => {
                   if (event.target instanceof Element && event.target.closest('[data-closes-menu]') !== null) closeMenu();
@@ -887,7 +894,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Set from drafting.busy further down, where the drafting hook is made.
   const [answerDue, setAnswerDue] = useState(false);
   const [factsDue, setFactsDue] = useState(false);
-  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue, factsDue);
+  // A document reading on its way (a question, a summary or a review) is paid as a section is: only the Reload of a
+  // new version asks about it, so it has its own flag, apart from the answer due above.
+  const [readingDue, setReadingDue] = useState(false);
+  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue, factsDue, readingDue);
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -1037,14 +1047,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   }, []);
   // Set once the draft is read, further down. A refused request says why in the interface language.
   const registerIsCurrent = useRef<(names: ReadonlySet<string>) => Promise<boolean>>(async () => false);
+  // Holds the paper for one request that leaves, a lookup too: no other version of it is taken up until the reply is in.
+  const holdForCall = useRef<() => () => void>(() => () => undefined);
   const langRef = useRef(uiLang);
   langRef.current = uiLang;
   const ifCurrent = useCallback(async <T,>(body: object, send: () => Promise<CallResult<T>>): Promise<CallResult<T>> => {
     const names = madeWith.current.get(body);
     if (names !== undefined && await registerIsCurrent.current(names)) {
-      const result = await send();
-      onRelayCallRef.current();
-      return result;
+      const landed = holdForCall.current();
+      try {
+        const result = await send();
+        onRelayCallRef.current();
+        return result;
+      } finally {
+        landed();
+      }
     }
     return { ok: false, status: 0, code: 'unmasked_name', message: translate(langRef.current, 'workspace.msg.register_moved'),
       retryable: true };
@@ -1101,10 +1118,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const inner = (own: typeof fetch) =>
       createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: own });
     type Ik = ReturnType<typeof inner>;
-    const wrap = <T,>(call: () => Promise<T>): Promise<T> => call().then((result) => {
-      onRelayCallRef.current();
-      return result;
-    });
+    const wrap = async <T,>(call: () => Promise<T>): Promise<T> => {
+      const landed = holdForCall.current();
+      try {
+        const result = await call();
+        onRelayCallRef.current();
+        return result;
+      } finally {
+        landed();
+      }
+    };
     return {
       search: (body: Parameters<Ik['search']>[0]) => ifCurrent(body, () => within((own) => inner(own).search(body), LOOKUP_WAIT_MS)),
       meta: (body: Parameters<Ik['meta']>[0]) => wrap(() => within((own) => inner(own).meta(body), LOOKUP_WAIT_MS)),
@@ -1245,6 +1268,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
   // Counts the times a tool was asked for, so choosing the same tool again from the menu takes the reader back to it.
   const [draftToolAsked, setDraftToolAsked] = useState(0);
+  // The client question list's typed line and ticks, in memory for this open paper only, per draft.
+  const clientQuestionsMemo = useRef(new Map<string, { ticks: Record<string, boolean>; opening: string | null }>());
   // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
   // until it is closed. The number counts the times it was asked for; 0 is closed.
   const [scansAsked, setScansAsked] = useState(0);
@@ -1474,11 +1499,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
   // register holds is not sent.
+  const holdForAnswer = useRef<() => void>(() => undefined);
   registerIsCurrent.current = async (names): Promise<boolean> => {
     try {
       // A name changed here a moment ago is stored first, so the stored register is the newest one.
       await writeTyped();
-      if (await holdsStoredNames(names)) return true;
+      if (await holdsStoredNames(names)) {
+        // Only now does the request leave. Held any sooner, the reload just below would be put off with it.
+        holdForAnswer.current();
+        return true;
+      }
       await takeUpStored();
       return false;
     } catch {
@@ -1866,6 +1896,39 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     now,
     newUuid: newId,
   });
+  // The reading of a document is a paid call like a section: only Reload (and the new-version line it guards) waits
+  // for it; the other ways of leaving keep asking what they asked before.
+  useEffect(() => { setReadingDue(reading.busy); }, [reading.busy]);
+  // While an answer for this paper is on its way (a section drafted or revised, the facts read, a document read,
+  // a check), the paper is held: Drive's read of it waits and another version of it is not taken up, so the paid
+  // reply is written into the words it was asked from (syncSession.ts, useMatterAutosave.ts). Other papers sync as
+  // ever. The hold begins when a request really leaves (registerIsCurrent above) and ends with the work it belongs to;
+  // closing the paper or signing out lets it go too.
+  const answerOnWay = drafting.busy !== null || drafting.extracting || reading.busy
+    || authorities.checksBusy || authorities.supportBusy;
+  const callsHeld = useRef(0);
+  holdForCall.current = () => {
+    const id = recordId();
+    const holder = `call-${callsHeld.current += 1}`;
+    markAnswerOnWay(id, holder);
+    // Let go in a turn of its own, once the reply has been written into the paper.
+    return () => { setTimeout(() => { clearAnswerOnWay(id, holder); }, 0); };
+  };
+  const heldPapers = useRef(new Set<string>());
+  holdForAnswer.current = () => {
+    if (!answerOnWay) return;
+    const id = recordId();
+    heldPapers.current.add(id);
+    markAnswerOnWay(id, 'workspace');
+  };
+  useEffect(() => {
+    if (!answerOnWay) return undefined;
+    const held = heldPapers.current;
+    return () => {
+      for (const id of held) clearAnswerOnWay(id, 'workspace');
+      held.clear();
+    };
+  }, [answerOnWay]);
   // Reference papers (docs/REFERENCE_PAPERS.md): on only when the build switch and the admin's switch are both on. Off,
   // the hook returns an empty view, reads nothing and writes nothing, and the list panel is not drawn.
   const papersOn = readReferencePapersSetting().enabled && p.referencePapers === true;
@@ -1891,6 +1954,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // note, so the reading asks for a note as the banner does; a failed answer says so, and a late answer is dropped.
   const [readingMore, setReadingMore] = useState<{ id: string; state: 'sending' | 'sent' | 'failed'; date: string } | null>(null);
   const readingMoreSeq = useRef(0);
+  const readingMoreAsk = useRef<{ stop(): void } | null>(null);
+  // A request more still on its way when the workspace goes is aborted quietly: its timer stops and its answer is
+  // dropped.
+  useEffect(() => () => {
+    readingMoreSeq.current += 1;
+    readingMoreAsk.current?.stop();
+  }, []);
   const requestMoreForReading = useCallback((recordId: string, limit: string, note: string): void => {
     const seq = readingMoreSeq.current + 1;
     readingMoreSeq.current = seq;
@@ -1900,18 +1970,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       setReadingMore({ id: recordId, state: 'failed', date: '' });
       return;
     }
-    const root = relayBaseUrl.replace(/\/+$/, '');
-    void guardedFetch(`${root}${REQUEST_MORE_PATH}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ limit, note }),
-    }).then(async (response) => {
-      if (readingMoreSeq.current !== seq) return;
-      if (!response.ok) {
-        setReadingMore({ id: recordId, state: 'failed', date: '' });
-        return;
-      }
-      const parsed = parseMoreRequestResponse(await response.json().catch(() => null));
+    const url = `${relayBaseUrl.replace(/\/+$/, '')}${REQUEST_MORE_PATH}`;
+    // A request that never answers is given up after the same wait as the app's other short relay calls: only this
+    // request is aborted, what answers later is dropped, and the reading offers another try with its note kept.
+    readingMoreAsk.current?.stop();
+    const ask = askMoreRequest(readingFetch, url, token, limit, note, LOOKUP_WAIT_MS);
+    readingMoreAsk.current = ask;
+    void ask.done.then((parsed) => {
       if (readingMoreSeq.current !== seq) return;
       if (parsed === null) {
         setReadingMore({ id: recordId, state: 'failed', date: '' });
@@ -1921,10 +1986,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       // Hindi writes the date with hi-IN.
       const date = indiaDateText(parsed.askedMs, langRef.current) ?? '';
       setReadingMore({ id: recordId, state: 'sent', date });
-    }).catch(() => {
-      if (readingMoreSeq.current === seq) setReadingMore({ id: recordId, state: 'failed', date: '' });
     });
-  }, [binding, guardedFetch, relayBaseUrl]);
+  }, [binding, readingFetch, relayBaseUrl]);
   // A damaged readings field is dropped once, when the draft opens, so it never comes back in a later save. A draft
   // whose readings are already clean, and one that has none, writes exactly the bytes it wrote before.
   const readingsChecked = useRef(false);
@@ -3301,10 +3364,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DocQuestionsPanel
               definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
-              onChange={(key, value) => editAnswer((current) => ({
-                ...current,
-                docAnswers: { ...(current.docAnswers ?? {}), [key]: value },
-              }))}
+              onChange={(key, value) => editAnswer((current) => {
+                const docAnswers = { ...(current.docAnswers ?? {}) };
+                // A cleared answer leaves no key, exactly as a question the advocate never answered.
+                if (value === undefined) delete docAnswers[key];
+                else docAnswers[key] = value;
+                // The last answer cleared leaves no empty map either: an untouched draft stores no docAnswers.
+                if (Object.keys(docAnswers).length === 0) {
+                  const without = { ...current };
+                  delete without.docAnswers;
+                  return without;
+                }
+                return { ...current, docAnswers };
+              })}
             />
           )}
         </>
@@ -3598,6 +3670,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
           asked={tool === 'scans' ? scansAsked : draftToolAsked}
+          clientQuestionsMemo={clientQuestionsMemo.current.get(draftId) ?? { ticks: {}, opening: null }}
+          onClientQuestionsMemo={(next) => { clientQuestionsMemo.current.set(draftId, next); }}
           onClose={() => {
             if (tool === 'scans') setScansAsked(0);
             else setDraftTool(null);

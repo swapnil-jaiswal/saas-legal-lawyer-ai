@@ -423,7 +423,9 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   await openTabByKeyboard(page, 'Draft');
-  await walkTo(page, /^button "Draft this section"$/, { max: 40 });
+  await walkTo(page, /^button "Draft this section \S.*"$/, { max: 40 });
+  // The button's name carries its own section, so the way back is checked against this very button.
+  const pressed = (await focusedStop(page, 0))?.what;
   await page.keyboard.press('Enter');
 
   // The focus moves into the panel that asks for the send, and the panel's own controls come next.
@@ -442,7 +444,8 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   const back = await focusedStop(page, 0);
-  expect(back?.what, 'the focus is back on the Generate button that opened the panel').toBe('button "Draft this section"');
+  expect(back?.what, 'the focus is back on the Generate button that opened the panel').toBe(pressed);
+  expect(pressed).toMatch(/^button "Draft this section \S/);
 });
 
 // ---- labels, names, headings and the main landmark --------------------------------------------------------------

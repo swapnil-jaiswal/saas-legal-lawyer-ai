@@ -9,6 +9,7 @@ import type { Basis, ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, Secti
 import { fold, notesBeforeDownload, readLeftNotes, readWrittenDate, setLeftNote, LEFT_NOTES_KEY } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
 import { PAPER_CHOICES_KEY } from './paperChoices'
+import { CASE_STALE_REASON } from './caseTypes'
 
 const AT = '2099-01-01T00:00:00Z'
 
@@ -500,6 +501,42 @@ describe('notesBeforeDownload: leave it, until the text changes', () => {
     body = setLeftNote(body, 'key-two', 'fedcba9876543210', true)
     body = setLeftNote(body, 'key-one', '0123456789abcdef', false)
     expect(readLeftNotes(body)).toEqual(['key-two\u001ffedcba9876543210'])
+  })
+})
+
+describe('notesBeforeDownload: a note whose key holds other signs can be left', () => {
+  it('leaves a stale section whose reason holds a colon, and keeps it left', () => {
+    const paper = matter({ sections: completeSections({
+      facts: { ...section('facts', [para('f-1', 'The made-up authority acted.')]),
+        status: 'stale', staleBecause: CASE_STALE_REASON },
+    }), chronology: [] })
+    const note = notes(paper).find((one) => one.kind === 'section_stale')
+    expect(note).toBeDefined()
+    expect(note!.key).toContain(':')
+    const left = setLeftNote(paper, note!.key, note!.fingerprint, true)
+    expect(notes(left, readLeftNotes(left)).filter((one) => one.kind === 'section_stale')).toEqual([])
+  })
+
+  it('leaves keys holding commas, brackets and Hindi letters', () => {
+    const key = 'section_stale|facts|-|कारण, [नाम]: बदला गया'
+    const left = setLeftNote(matter(), key, '0123456789abcdef', true)
+    expect(readLeftNotes(left)).toEqual([`${key}\u001f0123456789abcdef`])
+  })
+
+  it('keeps reading a key stored in the old form', () => {
+    const stored = { ...matter(), [LEFT_NOTES_KEY]: ['section_stale|facts|-|a fact changed\u001f0123456789abcdef'] } as unknown as MatterBodyV1
+    expect(readLeftNotes(stored)).toEqual(['section_stale|facts|-|a fact changed\u001f0123456789abcdef'])
+    const back = setLeftNote(stored, 'section_stale|facts|-|a fact changed', '0123456789abcdef', false)
+    expect(readLeftNotes(back)).toEqual([])
+  })
+
+  it('refuses control characters and newlines, and keeps a length limit', () => {
+    for (const bad of ['bad\nkey', 'bad\rkey', 'bad\tkey', 'bad\u001fkey', 'bad\u0000key']) {
+      const left = setLeftNote(matter(), bad, '0123456789abcdef', true)
+      expect(readLeftNotes(left)).toEqual([])
+    }
+    expect(readLeftNotes(setLeftNote(matter(), 'a'.repeat(300), '0123456789abcdef', true))).toHaveLength(1)
+    expect(readLeftNotes(setLeftNote(matter(), 'a'.repeat(301), '0123456789abcdef', true))).toEqual([])
   })
 })
 

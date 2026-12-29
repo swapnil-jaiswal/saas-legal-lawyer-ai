@@ -8,7 +8,7 @@ import { DEVICE, NOW, fakeStartSync, fakeStore, record } from './appFakes';
 afterEach(cleanup);
 
 const LIST_UNREADABLE = 'The drafts on this device could not be read. Try again.';
-const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab or on another device. Your change was not saved.';
 
 const deviceIdFor = () => DEVICE;
 const now = () => NOW;

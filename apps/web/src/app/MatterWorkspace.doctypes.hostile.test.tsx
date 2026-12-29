@@ -112,7 +112,7 @@ describe.each(ASKED.map((id) => [id, definitionFor(id)!] as const))('a request o
     const leaked: string[] = [];
     for (const key of modelKeys) {
       const card = screen.getByRole('region', { name: definition.sections.find((s) => s.key === key)!.title });
-      fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
+      fireEvent.click(within(card).getByRole('button', { name: /^Draft this section / }));
       // Either the body is shown, or the guard refused to build one. Both mean nothing left.
       const panel = screen.queryByRole('region', { name: 'What will be sent' });
       const body = panel?.querySelector('pre')?.textContent ?? '';
@@ -135,7 +135,7 @@ describe.each(ASKED.map((id) => [id, definitionFor(id)!] as const))('a request o
     await goTab('Draft');
     const key = modelKeys[0]!;
     const card = screen.getByRole('region', { name: definition.sections.find((s) => s.key === key)!.title });
-    fireEvent.click(within(card).getByRole('button', { name: 'Draft this section' }));
+    fireEvent.click(within(card).getByRole('button', { name: /^Draft this section / }));
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     const shown = panel.querySelector('pre')?.textContent ?? '';
     // The panel is real and the register name was masked before it was shown: no name, one token.

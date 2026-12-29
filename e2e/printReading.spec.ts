@@ -1,0 +1,126 @@
+// Ctrl+P in the reading view printed the stage tabs, "More", Compare, Questions and the Continue button around the paper,
+// and a print of an uploaded paper's reading result printed the tabs and its buttons. Only the outside world is faked.
+import { expect, test, type Page } from '@playwright/test';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import {
+  BARE_FACTS, NAME_A, fakeWorld, openNewDraft, openStep, openTab, signIn, type World,
+} from './fixtures/flow';
+
+const modelCalls = (world: World, task: string): number =>
+  world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
+
+/** Entry, one interview topic, the send preview and the extracted fact confirmed: enough for a drafted section. */
+const enterMatter = async (page: Page, world: World): Promise<void> => {
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await openStep(page, 'The order and the facts');
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await openStep(page, 'Questions about the case');
+  await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
+  await page.getByLabel('Not applicable').first().check();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
+  await openStep(page, 'The order and the facts');
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
+  await openTab(page, 'Entry');
+  await openStep(page, 'Check facts and dates');
+  const facts = page.getByRole('list', { name: 'Facts' });
+  while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
+    await facts.getByRole('button', { name: 'Confirm' }).first().click();
+  }
+  await expect(facts.getByText('Confirmed').first()).toBeVisible();
+};
+
+/** The Facts section of the petition, drafted by the fake model from the confirmed fact. */
+const draftFacts = async (page: Page, world: World): Promise<void> => {
+  await openTab(page, 'Sections');
+  // Stage 6: the Draft stage opens on the paper sheet; the section cards sit behind "Edit sections".
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
+  const card = page.getByRole('region', { name: 'Facts', exact: true });
+  await card.getByRole('button', { name: 'Draft this section' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
+  await expect(card).toContainText(NAME_A);
+};
+
+test('printing the reading view prints the paper, not the tabs and buttons beside it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 375, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented print writ');
+  await enterMatter(page, world);
+  await draftFacts(page, world);
+  await page.getByRole('button', { name: 'Reading view' }).click();
+  const sheet = page.getByRole('article', { name: 'Reading view' });
+  await expect(sheet).toContainText(NAME_A);
+  for (const width of [375, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(sheet.locator('.paper-sheet__para').first()).toBeVisible();
+    await expect(page.locator('.stage-stepper')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Compare' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Continue to Authorities' })).toBeHidden();
+    // Nothing that can be pressed or typed in is left on the page, inside the paper or beside it.
+    await expect(page.locator('button:visible, select:visible, input:visible, textarea:visible')).toHaveCount(0);
+    await page.emulateMedia({ media: 'screen' });
+  }
+  // The paper stays in the page while another stage is open: that stage must still print its own words.
+  await openTab(page, 'Entry');
+  await openStep(page, 'The order and the facts');
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByLabel('Bare facts')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+});
+
+test('printing the reading result of an uploaded paper leaves out the tabs and its buttons', async ({ page }) => {
+  test.setTimeout(120_000);
+  await fakeWorld(page);
+  await page.route('**/v1/reading', async (route) => {
+    const req = route.request();
+    const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+    const headers = {
+      'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type',
+      'Content-Type': 'application/json',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const sent = JSON.parse(req.postData() ?? '{}') as { task: string; requestId: string };
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({ task: sent.task, requestId: sent.requestId,
+      truncated: false, summaryReview: { used: 1, limit: 15, remaining: 14 },
+      followUps: { used: 0, limit: 10, remaining: 10 },
+      output: { points: [{ heading: 'facts', text: 'A suit for rent was filed.', page: 1,
+        quote: 'filed the suit for recovery of rent' }] } }) });
+  });
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented reading print');
+  await openStep(page, 'The order and the facts');
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  pdf.addPage([595, 842]).drawText('The plaintiff filed the suit for recovery of rent.', { x: 50, y: 780, size: 11, font });
+  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByLabel('Document to read')
+    .setInputFiles({ name: 'order.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+  await page.getByRole('button', { name: 'Summary' }).click();
+  await page.getByRole('button', { name: 'See what will be sent' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  const points = page.getByRole('region', { name: 'Points' });
+  await expect(points).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(points).toBeVisible();
+  await expect(page.locator('.stage-stepper')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'More' })).toBeHidden();
+  await expect(page.locator('.reading-result button:visible')).toHaveCount(0);
+});

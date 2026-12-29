@@ -13,6 +13,19 @@ const items = filingChecklistFor('petition')
 const firstId = items[0]?.id ?? ''
 
 describe('FilingChecklistPanel', () => {
+  it('heads the list of a notice Before sending, in both languages, and every other list Before filing', () => {
+    for (const type of ['notice_ni_138', 'notice_tpa_106']) {
+      const shown = render(<FilingChecklistPanel docTypeId={type} checked={[]} onChange={() => undefined} />)
+      expect(screen.getByRole('heading', { name: 'Before sending' })).toBeInTheDocument()
+      shown.unmount()
+      const hindi = renderHindi(<FilingChecklistPanel docTypeId={type} checked={[]} onChange={() => undefined} />)
+      expect(screen.getByRole('heading', { name: 'भेजने से पहले' })).toBeInTheDocument()
+      hindi.unmount()
+    }
+    render(<FilingChecklistPanel docTypeId="counter_affidavit" checked={[]} onChange={() => undefined} />)
+    expect(screen.getByRole('heading', { name: 'Before filing' })).toBeInTheDocument()
+  })
+
   it('names the file its ticks belong to when the draft prints more than one', () => {
     render(<FilingChecklistPanel docTypeId="petition" documentName="Stay application" checked={[]} onChange={() => undefined} />)
     expect(screen.getByText('Document: Stay application')).toBeInTheDocument()

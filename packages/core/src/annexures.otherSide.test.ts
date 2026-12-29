@@ -71,3 +71,41 @@ describe("the other side's annexures in a reply", () => {
       .toEqual(['Annexure No. 2'])
   })
 })
+
+describe("the other side's annexures in range wording with a dash", () => {
+  const pTpl = structuredClone(tpl)
+  pTpl.annexures = { ...pTpl.annexures, labelPattern: 'Annexure P-{n}', style: 'arabic' }
+  const namedOn = (template: CourtTemplateV1, docTypeId: string, text: string): string[] =>
+    checkAnnexures(matter(docTypeId, text), template, formatNumber).items.map((item) => item.label)
+  it.each([
+    'Annexure 4 to 6 of the written statement',
+    'Annexure 4 - 6 of the written statement',
+    'Annexure 4-6 of the written statement',
+    'Annexure 4\u20136 of the written statement',
+    'Annexure 4 -6 of the written statement',
+    'Annexure 4- 6 of the written statement',
+    'Annexure Nos. 4-6 of the written statement',
+    'Annexure Nos. 4 \u2013 6 of the written statement',
+  ])('gives no report: %j', (text) => {
+    expect(named('petition', text)).toEqual([])
+  })
+  it.each([
+    'Annexures P-4\u2013P-6 of the written statement',
+    'Annexures P-4-P-6 of the written statement',
+    'Annexure P-4-6 of the written statement',
+    'Annexure P-4 of the written statement',
+  ])('leaves this paper\'s list alone: %j', (text) => {
+    expect(namedOn(pTpl, 'petition', text)).toEqual([])
+  })
+  it('keeps this paper\'s own annexure beside theirs', () => {
+    expect(named('petition', 'Annexure 4-6 of the written statement is denied; see Annexure 2.'))
+      .toEqual(['Annexure No. 2'])
+  })
+  it('reads Annexure 4-6 without the other paper as before', () => {
+    expect(named('petition', 'See Annexure 4-6.')).toEqual(['Annexure No. 4', 'Annexure No. 5', 'Annexure No. 6'])
+  })
+  it('keeps a lettered label as one annexure and reads its range', () => {
+    expect(namedOn(pTpl, 'petition', 'See Annexure P-4.')).toEqual(['Annexure P-4'])
+    expect(namedOn(pTpl, 'petition', 'See Annexure P-4-6.')).toEqual(['Annexure P-4', 'Annexure P-5', 'Annexure P-6'])
+  })
+})

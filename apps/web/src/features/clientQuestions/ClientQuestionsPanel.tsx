@@ -10,6 +10,9 @@ import './clientQuestions.css';
 
 export interface ClientQuestionsPanelProps {
   questions: readonly Question[];
+  /** What the advocate typed and ticked earlier for this draft while its paper stayed open. */
+  saved?: { ticks: Record<string, boolean>; opening: string | null };
+  onSaved?: (next: { ticks: Record<string, boolean>; opening: string | null }) => void;
   onClose(): void;
 }
 
@@ -19,15 +22,16 @@ interface CopyResult {
   ok: boolean;
 }
 
-export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions, onClose }) => {
+export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions, saved, onSaved, onClose }) => {
   const t = useT();
   const baseId = useId();
   const list: ClientQuestion[] = useMemo(() => clientQuestions(questions), [questions]);
   // Only the ticks the advocate changed by hand, so a question that arrives later starts with its own suggestion.
-  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  const [ticks, setTicks] = useState<Record<string, boolean>>(() => saved?.ticks ?? {});
   // Null until the advocate types, so the first line follows the interface language.
-  const [opening, setOpening] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(() => saved?.opening ?? null);
   const [copy, setCopy] = useState<CopyResult | null>(null);
+  const remember = (next: { ticks: Record<string, boolean>; opening: string | null }) => { onSaved?.(next); };
 
   const openingText = opening ?? t('client_questions.opening_text');
   const isTicked = (one: ClientQuestion): boolean => (Object.hasOwn(ticks, one.id) ? ticks[one.id] === true : one.suggested);
@@ -68,7 +72,11 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
                       type="checkbox"
                       checked={isTicked(one)}
                       disabled={named}
-                      onChange={(event) => setTicks((prev) => ({ ...prev, [one.id]: event.target.checked }))}
+                      onChange={(event) => {
+                        const nextTicks = { ...ticks, [one.id]: event.target.checked };
+                        setTicks(nextTicks);
+                        remember({ ticks: nextTicks, opening });
+                      }}
                       aria-describedby={note === null ? undefined : noteId}
                     />
                     <span>{one.text}</span>
@@ -89,7 +97,11 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
               rows={2}
               className="client-questions__opening"
               value={openingText}
-              onChange={(event) => setOpening(event.target.value.replace(/\n/gu, ' '))}
+              onChange={(event) => {
+                const nextOpening = event.target.value.replace(/\n/gu, ' ');
+                setOpening(nextOpening);
+                remember({ ticks, opening: nextOpening });
+              }}
             />
           </div>
 

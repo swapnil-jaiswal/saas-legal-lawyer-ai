@@ -19,6 +19,24 @@ export const heldTextOf = (text: string, map: MaskMap, parties: NamedParty[]): H
   return { names, numbers };
 };
 
+/**
+ * heldTextOf for one register, each distinct text read once. The citation rows ask for the same sentences on every
+ * key typed anywhere in the draft. A changed register needs a new reader, so no answer outlives the names it was
+ * read against. Bounded, as typing in a cited sentence adds a text per letter.
+ */
+export const heldTextReader = (map: MaskMap, parties: NamedParty[]): ((text: string) => HeldText | null) => {
+  const known = new Map<string, HeldText | null>();
+  return (text) => {
+    let held = known.get(text);
+    if (held === undefined) {
+      held = heldTextOf(text, map, parties);
+      if (known.size >= 1000) known.clear();
+      known.set(text, held);
+    }
+    return held;
+  };
+};
+
 /** The exact texts and warnings a tick was given on: any change to either takes the tick away. */
 export const heldTicket = (held: HeldText, texts: readonly string[]): string =>
   JSON.stringify([held.names, held.numbers, texts]);

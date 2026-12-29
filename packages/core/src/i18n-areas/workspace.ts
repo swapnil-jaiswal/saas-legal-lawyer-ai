@@ -354,8 +354,8 @@ export const workspaceWords: UiCatalogue = {
     hi: 'कार्यालय से आपका खाता जाँचा नहीं जा सका। कनेक्शन जाँचें, फिर दोबारा कोशिश करें।',
   },
   'workspace.app.deleted_elsewhere': {
-    en: 'This draft was deleted in another tab. Your change was not saved.',
-    hi: 'यह मसौदा किसी दूसरे टैब में हटा दिया गया। आपका बदलाव सहेजा नहीं गया।',
+    en: 'This draft was deleted in another tab or on another device. Your change was not saved.',
+    hi: 'यह मसौदा किसी दूसरे टैब में या किसी दूसरे उपकरण पर हटा दिया गया। आपका बदलाव सहेजा नहीं गया।', // translator: check
   },
   'workspace.app.first_draft_note': {
     en: 'Every output is a first draft. Read it through and check it before you rely on it.',

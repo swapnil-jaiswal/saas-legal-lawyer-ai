@@ -410,10 +410,10 @@ export const SectionCard = ({
       {canGenerate ? (
         <div style={buttonRowStyle}>
           <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
-            style={iconButtonStyle} aria-describedby={`${fieldId}-title`}
+            style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
-            {t('stagesix_paper.draft_section')}
+            <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
           </button>
           {busy ? <span className="muted" style={emptyStyle}>{t('sections.drafting_now')}</span> : null}
           {busy && onStopWaiting !== undefined
@@ -423,7 +423,10 @@ export const SectionCard = ({
             <>
               <span className="muted" style={emptyStyle}>{t('workspace.msg.confirm_fact_first')}</span>
               {onOpenEntry === undefined ? null : (
-                <button type="button" onClick={onOpenEntry}>{t('stagesix_paper.check_facts')}</button>
+                <button type="button" onClick={onOpenEntry}
+                  aria-labelledby={`${fieldId}-check-facts ${fieldId}-title`}>
+                  <span id={`${fieldId}-check-facts`}>{t('stagesix_paper.check_facts')}</span>
+                </button>
               )}
             </>
           ) : null}

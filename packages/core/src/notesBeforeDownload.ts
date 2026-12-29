@@ -33,6 +33,7 @@ import { hindiSideLabel } from './hindiPrint'
 import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
+import { withoutDateLead } from './dateLeadIn'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -188,15 +189,14 @@ const writtenDates = (text: string): WrittenDate[] => {
  * A date a person typed, read as the paper writes it: the whole field, and only a whole field, gives a date. A field
  * that holds anything else gives null, so a check that needs the filing date stays quiet instead of guessing it.
  */
-// What may stand round one clear full date in a date box without changing it: "dt." or "dated" before it, one stop
-// after it, and the hyphens of 12-Mar-2020.
-const DATE_LEAD = /^(?:(?:dt\.|dtd\.|(?:dt|dtd|dated|दिनांक)(?![\p{L}\p{M}]))\s*(?::-?|-)?\s*)/iu
+// What may stand round one clear full date in a date box without changing it: "dt." or "dated" before it (read by
+// withoutDateLead), one stop after it, and the hyphens of 12-Mar-2020.
 const DATE_STOP = /\s*[.,;।]$/u
 const HYPHENED = /^(\d{1,2}(?:st|nd|rd|th)?)-(\p{L}[\p{L}\p{M}]*\.?)-(\d{4})$/u
 
 export const readWrittenDate = (text: string): string | null => {
   if (typeof text !== 'string') return null
-  const folded = fold(text).trim().replace(DATE_LEAD, '').replace(DATE_STOP, '').replace(HYPHENED, '$1 $2 $3')
+  const folded = withoutDateLead(fold(text)).replace(DATE_STOP, '').replace(HYPHENED, '$1 $2 $3')
   if (folded === '') return null
   const dates = writtenDates(folded)
   if (dates.length !== 1) return null
@@ -773,7 +773,7 @@ const readable = (m: MatterBodyV1): boolean => {
 export const LEFT_NOTES_KEY = 'notesLeftBeforeDownload'
 
 const PLACE_SEPARATOR = '\u001f'
-const KEY_TEXT = /^[\w.@#|/ -]{1,300}$/u
+const KEY_TEXT = /^[^\p{Cc}]{1,300}$/u
 const FINGERPRINT = /^[0-9a-f]{16}$/
 
 const entryOf = (key: string, fingerprint: string): string => `${key}${PLACE_SEPARATOR}${fingerprint}`

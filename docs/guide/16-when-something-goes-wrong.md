@@ -25,7 +25,7 @@ Nothing you typed is lost by a failed step. The draft was saved before the step 
 
 Two harder cases.
 
-- "This draft was deleted in another tab. Your change was not saved.". The words you typed are kept in a box labelled "Your change, not saved", so you can copy them. Copy them, then open another draft.
+- "This draft was deleted in another tab or on another device. Your change was not saved.". The words you typed are kept in a box labelled "Your change, not saved", so you can copy them. Copy them, then open another draft.
 - "This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one." Nothing is lost. The older version is a draft of its own.
 
 ## When a draft will not open

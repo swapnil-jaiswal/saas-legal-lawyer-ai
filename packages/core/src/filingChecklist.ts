@@ -16,6 +16,11 @@ export interface FilingItem {
 export const FILING_HEADING_KEY = 'filing.heading' as const
 export const FILING_NOTICE_KEY = 'filing.not_checked' as const
 
+/** A notice is sent, not filed, so its list is headed "Before sending"; every other list is headed "Before filing". */
+export const filingHeadingKey = (docTypeId: string): string =>
+  ALL_DEFINITIONS.find((definition) => definition.id === docTypeId)?.family === 'notice'
+    ? 'filing.heading_notice' : FILING_HEADING_KEY
+
 // The points every document type needs. Order is the order the panel shows them in.
 const BASE_IDS = [
   'signed_by_advocate',
@@ -77,3 +82,12 @@ const NO_ITEMS: readonly FilingItem[] = Object.freeze([])
 
 /** The checklist of one document type, in display order. A type this build does not know has no points. */
 export const filingChecklistFor = (docTypeId: string): readonly FilingItem[] => LISTS.get(docTypeId) ?? NO_ITEMS
+
+// Every id any shipped list names, whichever paper type it belongs to. A stored tick under one of these ids stays in
+// the matter even when its paper type does not show it, so an older tick, or one of another paper type, is never lost.
+const KNOWN_IDS: ReadonlySet<string> = new Set(
+  [...LISTS.values()].flatMap((items) => items.map((item) => item.id)),
+)
+
+/** True for an id that some document type's checklist names. */
+export const isFilingCheckId = (id: string): boolean => KNOWN_IDS.has(id)

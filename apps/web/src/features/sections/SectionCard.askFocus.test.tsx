@@ -29,14 +29,14 @@ function setup(instruction = '') {
 describe('SectionCard ask before replacing the advocate’s own words', () => {
   it('takes focus to the safe answer when the question opens', async () => {
     const { card } = setup();
-    await userEvent.click(card.getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(card.getByRole('button', { name: /^Draft this section / }));
     expect(card.getByRole('group', { name: 'This section holds your own words' })).toBeInTheDocument();
     expect(card.getByRole('button', { name: 'Keep my words' })).toHaveFocus();
   });
 
   it('closes on Escape without drafting and gives the focus back to the button that asked', async () => {
     const { card, onGenerate } = setup();
-    const ask = card.getByRole('button', { name: 'Draft this section' });
+    const ask = card.getByRole('button', { name: /^Draft this section / });
     await userEvent.click(ask);
     const keep = card.getByRole('button', { name: 'Keep my words' });
     expect(keep).toHaveFocus();
@@ -48,7 +48,7 @@ describe('SectionCard ask before replacing the advocate’s own words', () => {
 
   it('gives the focus back to the button that asked when the advocate keeps their words', async () => {
     const { card, onGenerate } = setup();
-    const ask = card.getByRole('button', { name: 'Draft this section' });
+    const ask = card.getByRole('button', { name: /^Draft this section / });
     await userEvent.click(ask);
     await userEvent.click(card.getByRole('button', { name: 'Keep my words' }));
     expect(onGenerate).not.toHaveBeenCalled();
@@ -59,7 +59,10 @@ describe('SectionCard ask before replacing the advocate’s own words', () => {
 // "Go ahead" goes with the question. The send preview takes whatever holds the focus as the place to come back to,
 // so the button that asked must hold it when the run is started, never the page.
 describe('SectionCard going ahead with a new draft', () => {
-  it.each(['Draft this section', 'Redraft'])('leaves the focus on "%s" for the run it starts', async (name) => {
+  it.each([
+    ['Draft this section', /^Draft this section /],
+    ['Redraft', 'Redraft'],
+  ])('leaves the focus on "%s" for the run it starts', async (_label, name) => {
     const { card, onGenerate, onRevise } = setup('Make it shorter');
     let held: Element | null = null;
     const note = () => { held = document.activeElement; };

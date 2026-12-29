@@ -105,6 +105,12 @@
 }
 
 @media print {
+  /* The hearing sheet panel and its buttons are a tool of the screen; only the sheet itself prints, and the sheet's
+     own Print stands its copy beside the app with the printing-hearing-sheet class. */
+  .hearing-sheet-panel {
+    display: none !important;
+  }
+
   /* The page's own height and margin would add a second, empty sheet of paper. */
   html.printing-hearing-sheet,
   html.printing-hearing-sheet body {

@@ -17,8 +17,10 @@
 // anywhere.
 
 import type { IkDocMeta, SupportCheckRequest } from '@arzi/core/api';
+import { scanAddedQuotations } from '@arzi/core/addedQuotations';
+import type { AddedQuotationScan } from '@arzi/core/addedQuotations';
 import {
-  contextText, evaluateQuotations, indexDraftQuotations, quotationCandidates,
+  contextText, evaluateAddedQuotations, evaluateQuotations, indexDraftQuotations, quotationCandidates,
   quotationDoubtKey, looseQuotations, sameSentenceMarkers,
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex } from '@arzi/core/checks';
@@ -142,6 +144,14 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
     if (held !== undefined) return held;
     const built = indexDraftQuotations(texts.get(paragraphId) ?? '');
     quotationIndexes.set(paragraphId, built);
+    return built;
+  };
+  const addedScans = new Map<string, AddedQuotationScan>();
+  const addedScanFor = (paragraphId: string, text: string): AddedQuotationScan => {
+    const held = addedScans.get(paragraphId);
+    if (held !== undefined) return held;
+    const built = scanAddedQuotations(text);
+    addedScans.set(paragraphId, built);
     return built;
   };
   const entries = new Map(input.matter.authorities.map((e) => [e.authority.id, e] as const));
@@ -280,6 +290,14 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       const sourceSet = await passageSources(marker, quoteIndex);
       if (stopped()) return rows;
       const verdict = evaluateQuotations(candidates, sourceSet.texts, false, deps.core.compareQuotation, loose, sourceSet.ids);
+      quotation = verdict.quotation;
+      firstDifferenceAt = verdict.firstDifferenceAt;
+      doubt = verdict.doubt;
+    } else if (candidates.length === 0 && loose.length === 0 && located.status === 'available') {
+      // The old check found no quotation for this citation: only then are added marks (< >, &quot;, backticks)
+      // read, and an added quotation can be exact or a doubt, never a difference and never a stop.
+      const verdict = evaluateAddedQuotations(paragraphText, marker.start, located.text, deps.core.compareQuotation,
+        addedScanFor(marker.paragraphId, paragraphText));
       quotation = verdict.quotation;
       firstDifferenceAt = verdict.firstDifferenceAt;
       doubt = verdict.doubt;

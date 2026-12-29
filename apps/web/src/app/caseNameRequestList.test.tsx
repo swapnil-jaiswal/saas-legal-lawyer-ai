@@ -520,7 +520,7 @@ describe('every request for a paper of a case', () => {
     }).map((path) => path.slice(root.length + 1)))].sort();
     // Transport and unrelated switches that carry no paper text are named once; anything else must join the list.
     const transport = new Set([
-      'admin/adminClient.ts', 'admin/adminLaterClient.ts', 'app/dictationSeconds.ts', 'auth/authClient.ts',
+      'admin/adminClient.ts', 'admin/adminLaterClient.ts', 'app/dictationSeconds.ts', 'app/moreRequestWait.ts', 'app/newVersion.ts', 'auth/authClient.ts',
       'authorities/ikClient.ts', 'drafting/modelClient.ts', 'lib/relayClient.ts',
     ]);
     // A new source that builds or posts a request must join the list and pass the guard.

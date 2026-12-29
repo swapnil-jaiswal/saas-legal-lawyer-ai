@@ -37,7 +37,12 @@ const isSigningChunk = (text: string): boolean => {
 const SIDE_LEADER = /^(?:…+|\.{3,})\s*(?:petitioner|respondent|proforma respondent|appellant|plaintiff|defendant|complainant|accused|informant|applicant|opposite party|persons? to be added|revisionist|non-applicant|decree holder|judgment debtor|याचिकाकर्ता|प्रार्थी|वादी|परिवादी|अभियुक्त|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|विपक्षी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)(?:s|गण)?\s*(?:\((?:s|es|ies|गण)\))?(?:\s+(?:nos?\.?|संख्या)\s*[0-9\u0966-\u096F]+)?\s*\.?$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
-const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
+const REFERENCE_STEM = '(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)'
+const REFERENCE_SPLIT = '(?<=\\s)(?:and|और|एवं|तथा|व)(?=\\s)'
+const REFERENCE_RANGE = '(?<=\\s)(?:to|से)(?=\\s)'
+const REFERENCE = new RegExp(`(?<![\\p{L}\\p{M}])${REFERENCE_STEM}(?![\\p{L}\\p{M}])\\.?\\s*(?:(?:nos?\\.?|numbers?|संख्या|सं\\.?|क्रमांक)\\s*)?[0-9\\u0966-\\u096F]+(?:\\s*(?:,|&|${REFERENCE_SPLIT})\\s*[0-9\\u0966-\\u096F]+|\\s*(?:-|–|${REFERENCE_RANGE})\\s*(?:${REFERENCE_STEM}\\.?\\s*)?[0-9\\u0966-\\u096F]+)*`, 'giu')
+// The inside numbers of a range: "15 to 20" or "15 to para 20".
+const RANGE_STEP = /(\d+)\s*(?:-|–|to|से)\s*(?:(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)\.?\s*)?(?=(\d+))/g
 const NUMBER = /[0-9\u0966-\u096F]+/g
 // A time of day: "10.30 a.m." and "10:30 a.m." are the same time.
 const TIME = /(?<![\p{L}\p{N}])(\d{1,2})[.:](\d{2})\s*((?:a|p)\.?\s?m\.?)(?![\p{L}\p{N}])/giu
@@ -68,13 +73,15 @@ const ABOVE_PAPER_HI = /(?:(?:ऊपर|उपर्युक्त|पूर्
 // A reply names the paper it answers in its cause title ("WRIT PETITION NO. 5 OF 2030") before its own title, so a short
 // line that is a reply's title settles the kind first.
 // The whole line must be the title: "Counter affidavit filed in the earlier petition" in an index is not one.
-const TITLE_TAIL = '(?:\\s+(?:on\\s+behalf\\s+of|in\\s+reply\\s+to)\\s.+)?\\s*[.:]?$'
+// A title may end in the party it is filed for ("REPLY ON BEHALF OF THE RESPONDENT"), but only a named party, so an
+// index line naming the respondent and carrying on ("Counter affidavit of the respondent in the earlier petition") is no title.
+const TITLE_TAIL = '(?:\\s+(?:(?:on\\s+behalf\\s+of|in\\s+reply\\s+to)\\s.+|(?:of|by|to)\\s+the\\s+(?:petitioner|respondent|applicant|appellant|plaintiff|defendant|complainant|accused|opposite\\s+party|non-applicant)(?:\\s+(?:nos?\\.?|संख्या)\\s*[0-9\\u0966-\\u096F]+)?))?\\s*[.:]?$'
 const REPLY_TITLES: [RegExp, string][] = [
   [new RegExp(`^(?:(?:short|supplementary)\\s+)?counter[\\s-]+affidavit${TITLE_TAIL}`, 'i'), 'counter_affidavit'],
   [new RegExp(`^(?:supplementary\\s+)?rejoinder(?:\\s+affidavit)?${TITLE_TAIL}`, 'i'), 'rejoinder'],
   [new RegExp(`^replication${TITLE_TAIL}`, 'i'), 'replication'],
   [new RegExp(`^written\\s+statement${TITLE_TAIL}`, 'i'), 'written_statement'],
-  [new RegExp(`^(?:reply\\s+affidavit|affidavit\\s+in\\s+reply|para[\\s-]?wise\\s+(?:reply|comments))${TITLE_TAIL}`, 'i'), 'reply'],
+  [new RegExp(`^(?:reply(?:\\s+affidavit)?|affidavit\\s+in\\s+reply|para[\\s-]?wise\\s+(?:reply|comments))${TITLE_TAIL}`, 'i'), 'reply'],
   [/^प्रति\s?-?\s?शपथ\s?-?पत्र$/u, 'counter_affidavit'],
   [/^प्रत्युत्तर(?:\s+शपथ\s?-?पत्र)?$/u, 'rejoinder'],
   [/^(?:लिखित\s+कथन|जवाबदावा|जवाब\s?-?दावा)$/u, 'written_statement'],
@@ -331,6 +338,7 @@ const FILLED_SIGNING_LINES = [
   /^place\s*:\s*.+?\s+date\s*:\s*$/iu,
   /^dated\s*:\s*\S+$/iu,
   /^dated\s*:\s*(?:day\s+of\s+)?[a-z]+,?\s+[0-9]{4}\.?$/iu,
+  /^dated\s*:\s*[0-9]{1,2}(?:st|nd|rd|th)?\s+[\p{L}]+(?:\s+[0-9]{4})?\s*\.?$/iu,
   /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[a-z]+,?)?(?:\s+[0-9\u0966-\u096F]{4})?\s*\.?$/iu,
   /^(?:\S+\s+){0,3}में\s+दिनांक\s+को\s+सत्यापित\s+किया\s+गया$/u,
 ]
@@ -712,7 +720,7 @@ const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|here
 // "पैरा 12 के कथन असत्य हैं". Those numbers are the other paper's. A sentence that only repeats a paragraph ("the facts
 // stated in para 9 are reiterated") may mean this paper's own, so it is still checked.
 const REPLY_TO = /\b(?:reply|response|answer)\s+to\s+(?:the\s+(?:contents?|averments?|allegations?)\s+(?:of|in)\s+)?(?:the\s+)?$/iu
-const CONTENTS_OF = /\b(?:contents?|averments?|allegations?)\s+(?:(?:made|contained|set\s+out)\s+)?(?:of|in)\s+(?:the\s+)?$/iu
+const CONTENTS_OF = /\b(?:(?:contents?|averments?|allegations?|facts?)\s+(?:(?:made|contained|set\s+out|stated|mentioned|given|alleged|averred)\s+)?(?:of|in)|what\s+(?:is|are)\s+(?:stated|said|alleged|averred|mentioned)\s+in)\s+(?:the\s+)?$/iu
 const DENIED = /^\s*(?:is|are)\s+(?:\S+\s+){0,3}?(?:denied|admitted|disputed|wrong|false|incorrect)\b/iu
 const DENIED_HI = /^\s*के\s+(?:\S+\s+){0,2}?(?:कथन|कथनों|तथ्य|अभिकथन)\s+(?:\S+\s+){0,3}?(?:असत्य|अस्वीकार|स्वीकार|गलत|ग़लत|इनकार|इंकार)(?![\p{L}\p{M}])/u
 const POINTS_HERE = /\b(?:hereinabove|hereinbefore|hereof|herein|supra|above|aforesaid|aforementioned|preceding|foregoing)\b|(?:पूर्व|उपरोक्त|उपर्युक्त|ऊपर)(?![\p{L}\p{M}])/iu
@@ -786,7 +794,7 @@ interface OtherReferencePool {
 // A reply may call the other paper's paragraph अनुच्छेद. The word also names an article of the Constitution, so these are
 // only compared between the two texts and never looked for among this paper's own paragraphs.
 const ARTICLE = /(?<![\p{L}\p{M}])अनुच्छेद\s*(?:(?:संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/gu
-const OF_CONSTITUTION = /^\s*(?:(?:के|का)\s+(?:अधीन|अंतर्गत|अन्तर्गत|तहत|अनुसार|उल्लंघन)|(?:of\s+)?(?:भारत\S*\s+के\s+)?संविधान)/u
+const OF_CONSTITUTION = /^\s*(?:(?:के|का)\s+(?:अधीन|अंतर्गत|अन्तर्गत|तहत|अनुसार|उल्लंघन|हनन|अतिक्रमण)|(?:of\s+)?(?:भारत\S*\s+के\s+)?संविधान)/u
 // Words that most answers share, so they say nothing about which old line a changed line was.
 const SET_WORDS = new Set(('that the of in to is are be as it and or for not a an by on was were contents content para paras paragraph paragraphs reply '
   + 'denied deny stated submitted wrong false wholly यह कि के की का को में से है हैं था थे कथन पैरा प्रस्तर अनुच्छेद असत्य अस्वीकार स्वीकार गलत तथा एवं और नहीं').split(' '))
@@ -866,25 +874,71 @@ const OWN_CUE_HI = /^\s*में\s+(?:\S+\s+){0,2}?(?:दिए|दिये|�
 const ANSWERS_IT = /\b(?:denied|disputed|admitted|incorrect|false|wrong|untrue|baseless|misconceived|misleading|matters?\s+of\s+record)\b|असत्य|अस्वीकार|स्वीकार|इनकार|इन्कार|गलत|ग़लत|मिथ्या|निराधार|खंडन|खण्डन|अभिलेख/iu
 const REPLYING_TO = /\b(?:reply|response|answer)\s+to\b[^.;]*$/iu
 // The other side's paragraph is not a paragraph of a judgment or an order that the line cites.
-const CITED_BEFORE = /(?:\b(?:judge?ment|order|award|decree|report)\b|\(\d{4}\)|\b(?:19|20)\d{2}\b)[^.;]{0,25}$/iu
+const CITED_BEFORE = /(?:\b(?:judge?ment|order|award|decree|report)\b|\b(?:v|vs|versus)\.?\s|\b(?:AIR|SCC|SCR|ILR|LJ|MANU)\b)[^.;]{0,25}$/iu
 const CITED_AFTER = /^\s+of\s+(?!(?:the\s+)?(?:said\s+)?(?:writ\s+)?(?:petition|plaint|appeal|application|counter|rejoinder|affidavit))/iu
 
 interface ParagraphRef { asked: boolean; mine: boolean; sub: string; words: string; at: number; written: number[]; numbers: number[]; answered: boolean; pointsHere: boolean }
 
 // The paragraph references of a line with ranges widened to their numbers. "Answered" ones are the other paper's.
-const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
-  const hits = [...safe.matchAll(REFERENCE), ...safe.matchAll(ARTICLE)]
-  if (hits.length === 0) return []
-  const scan = scanLine(safe)
-  return hits.flatMap((hit) => {
-    const at = hit.index
+// A sub-paragraph list written "para 15(a) and 15(b)" reads both of its numbers.
+const refsOf = (safe: string, draftKind: string | null): ParagraphRef[] => {
+  interface RefHit { text: string; at: number; end: number; article: boolean; sub: string; groupAt: number; groupEnd: number }
+  const items: RefHit[] = []
+  const hits = [...safe.matchAll(REFERENCE)]
+  const SUB_ITEM = /^\s*(?:,|&|and|और|एवं|तथा|व)\s*((?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)\.?\s*)?[0-9\u0966-\u096F]+\s*\([\p{L}\p{M}]{1,2}\)/iu
+  let claimedUntil = -1
+  for (let i = 0; i < hits.length; i += 1) {
+    const hit = hits[i] as RegExpExecArray
+    const at = hit.index ?? 0
+    if (at < claimedUntil) continue
     const end = at + hit[0].length
-    const article = hit[0].startsWith('अनुच्छेद')
-    const answered = isAnswered(safe, at, end, draftKind)
+    const firstSub = /^\s*\(([\p{L}\p{M}]{1,2})\)/u.exec(safe.slice(end))
+    const group: RefHit[] = [{ text: hit[0], at, end, article: false, sub: firstSub?.[1] ?? '', groupAt: at, groupEnd: end }]
+    if (firstSub) {
+      let cursor = end + firstSub[0].length
+      let groupEnd = cursor
+      let next = i + 1
+      for (;;) {
+        const extra = SUB_ITEM.exec(safe.slice(cursor))
+        if (!extra) break
+        const finish = cursor + extra[0].lastIndexOf(')') + 1
+        const sub = /\(([\p{L}\p{M}]{1,2})\)/u.exec(extra[0])?.[1] ?? ''
+        if (extra[1] !== undefined) {
+          // A sub-paragraph with the stem repeated ("and para 15(b)") is a reference match of its own: read it once,
+          // in this group, rather than as a second reference beside its list.
+          const stemAt = cursor + extra[0].indexOf(extra[1])
+          while (next < hits.length && ((hits[next] as RegExpExecArray).index ?? 0) < stemAt) next += 1
+          const own = hits[next]
+          if (own === undefined || (own.index ?? 0) > finish) break
+          const ownAt = own.index ?? 0
+          group.push({ text: own[0], at: ownAt, end: ownAt + own[0].length, article: false, sub, groupAt: at, groupEnd: 0 })
+          next += 1
+        } else {
+          const start = extra[0].search(/[0-9\u0966-\u096F]/u)
+          group.push({ text: extra[0].slice(start, finish - cursor), at: cursor + start, end: finish, article: false, sub, groupAt: at, groupEnd: 0 })
+        }
+        cursor = finish
+        groupEnd = cursor
+      }
+      for (const one of group) one.groupEnd = groupEnd
+      claimedUntil = groupEnd
+    }
+    items.push(...group)
+  }
+  for (const hit of safe.matchAll(ARTICLE)) {
+    const at = hit.index ?? 0
+    items.push({ text: hit[0], at, end: at + hit[0].length, article: true, sub: '', groupAt: at, groupEnd: at + hit[0].length })
+  }
+  if (items.length === 0) return []
+  items.sort((a, b) => a.at - b.at)
+  const scan = scanLine(safe)
+  return items.flatMap((item) => {
+    const { at, end, article } = item
+    const answered = isAnswered(safe, item.groupAt, item.groupEnd, draftKind)
     if (article && !answered && OF_CONSTITUTION.test(safe.slice(end))) return []
-    const written = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
+    const written = (item.text.match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
     const numbers = [...written]
-    for (const range of asAscii(hit[0]).matchAll(/(\d+)\s*(?:-|–|to|से)\s*(?=(\d+))/g)) {
+    for (const range of asAscii(item.text).matchAll(RANGE_STEP)) {
       for (let n = Number(range[1]) + 1; n < Number(range[2]) && n < Number(range[1]) + 200; n += 1) numbers.push(n)
     }
     const pointsHere = POINTS_HERE.test(safe.slice(end, end + 30)) || POINTS_HERE.test(safe.slice(Math.max(0, at - 20), at))
@@ -892,9 +946,13 @@ const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
     const before = safe.slice(Math.max(0, at - 70), at)
     const answersIt = ANSWERS_IT.test(/^[^.;।]*/u.exec(safe.slice(end))?.[0] ?? '') || REPLYING_TO.test(before)
     const mine = !other && (pointsHere || (!answersIt && (OWN_CUE.test(before) || OWN_CUE_HI.test(safe.slice(end)))))
-    const asked = other && !CITED_AFTER.test(safe.slice(end)) && !CITED_BEFORE.test(before) && !/(?:निर्णय|आदेश|रिपोर्ट)\s+के\s+$/u.test(before)
-    const sub = /^\s*\(([\p{L}\p{M}]{1,2})\)/u.exec(safe.slice(end))?.[1] ?? ''
-    return [{ asked, mine, sub, words: hit[0], at, written, numbers, pointsHere, answered: other }]
+    // A paragraph of a cited judgment or order is neither asked nor answered: it is no paragraph of the other side.
+    // A cited judgment near the reference is a judgment or law report word, "v.", or a citation the reader knows.
+    const citesBefore = CITED_BEFORE.test(before) || scan.citations.some((cite) => cite.end <= at && at - cite.end <= 25
+      && !/[.;।]/u.test(safe.slice(cite.end, at)))
+    const cited = CITED_AFTER.test(safe.slice(end)) || citesBefore || /(?:निर्णय|आदेश|रिपोर्ट)\s+के\s+$/u.test(before)
+    const answeredOther = other && !cited
+    return [{ asked: answeredOther, mine, sub: item.sub, words: item.text, at, written, numbers, pointsHere, answered: answeredOther }]
   })
 }
 
@@ -902,12 +960,11 @@ interface LineAnswers { changed: FinalWordFinding[]; kept: Set<number> }
 
 // For each edited line of a reply: the references whose answered number changed from the old line, and those that keep
 // an answered number however the line was reworded, joined or split.
-const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string, renumber: Map<number, number>): LineAnswers[] => {
+const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string, renumber: Map<number, number>, pairs: Map<number, number>): LineAnswers[] => {
   const before = draft.map((line) => refsOf(line.safe, draftKind))
   const all = before.flat()
   const answeredAnywhere = new Set(all.filter((ref) => ref.answered).flatMap((ref) => ref.numbers))
   const own = new Set(all.filter((ref) => !ref.answered).flatMap((ref) => ref.numbers))
-  const pairs = pairLines(draft, edited)
   const paired = new Set(pairs.values())
   const loose = new Set(before.filter((_, d) => !paired.has(d)).flat().flatMap((ref) => ref.numbers))
   const after = edited.map((line) => refsOf(line.safe, draftKind))
@@ -930,7 +987,7 @@ const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string
       const moved = (left || grown) && !joined && ref.numbers.some((n) => !was.has(n) && (wasAnswered || ref.answered || answeredAnywhere.has(n))
         && !(!ref.answered && old.some((one) => one.numbers.some((m) => renumbered(one, m, n)))))
       const same = old.filter((one) => one.written.join() === ref.written.join())
-      const relettered = ref.sub !== '' && same.length > 0 && same.every((one) => one.sub !== '' && one.sub !== ref.sub) && same.some((one) => one.answered || ref.answered)
+      const relettered = ref.sub !== '' && same.length > 0 && same.every((one) => one.sub !== '' && one.sub !== ref.sub)
       if (moved || relettered) answers.changed.push({ kind: 'reference', words: ref.words, line: line.display })
       else if (!ref.pointsHere && !ref.mine && ref.numbers.every((n) => (partner === undefined ? answeredAnywhere.has(n) && !own.has(n)
         : old.some((one) => one.answered && one.numbers.includes(n)) || (joined && loose.has(n) && answeredAnywhere.has(n))))) answers.kept.add(ref.at)
@@ -962,6 +1019,32 @@ const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string
     }
   })
   return results
+}
+
+// A line that names a paragraph of this paper or of another.
+const NAMES_PARAGRAPH = /para|पैरा|प्रस्तर|अनुच्छेद/iu
+// A line that names this paper's own paragraph, reworded, with another number in its place. A number added beside
+// the old one is no change, and a renumbered paragraph is followed through the renumbering.
+const ownMovedFindings = (draft: ReadLine[], edited: ReadLine[], draftKind: string | null, renumber: Map<number, number>, pairs: Map<number, number>): FinalWordFinding[] => {
+  const found: FinalWordFinding[] = []
+  for (const [e, d] of pairs) {
+    const oldLine = draft[d] as ReadLine
+    const newLine = edited[e] as ReadLine
+    if (!NAMES_PARAGRAPH.test(oldLine.safe) && !NAMES_PARAGRAPH.test(newLine.safe)) continue
+    const oldOwn = refsOf(oldLine.safe, draftKind).filter((ref) => ref.mine && !ref.answered)
+    if (oldOwn.length === 0) continue
+    const newOwn = refsOf(newLine.safe, draftKind).filter((ref) => ref.mine && !ref.answered)
+    if (newOwn.length === 0) continue
+    const oldNums = new Set(oldOwn.flatMap((ref) => ref.numbers))
+    const newNums = new Set(newOwn.flatMap((ref) => ref.numbers))
+    const gone = [...oldNums].some((old) => !newNums.has(old) && ![...newNums].some((n) => renumber.get(old) === n))
+    if (!gone) continue
+    for (const ref of newOwn) {
+      const added = ref.numbers.some((n) => !oldNums.has(n) && !oldOwn.some((one) => one.numbers.some((m) => renumber.get(m) === n)))
+      if (added) found.push({ kind: 'reference', words: ref.words, line: newLine.display })
+    }
+  }
+  return found
 }
 
 interface ReferenceContext {
@@ -1265,8 +1348,19 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
       if (newNumber !== oldNumber) renumber.set(oldNumber, newNumber)
     }
     const context: ReferenceContext = { draftLines: draftLinesByKey, renumber }
-    const answers = draftKind !== null && REPLY_KINDS.has(draftKind) ? compareAnswers(draftLines, editedLines, draftKind, renumber) : []
+    let pairs: Map<number, number> | undefined
+    const getPairs = (): Map<number, number> => {
+      if (!pairs) pairs = pairLines(draftLines, editedLines)
+      return pairs
+    }
+    const answers = draftKind !== null && REPLY_KINDS.has(draftKind) ? compareAnswers(draftLines, editedLines, draftKind, renumber, getPairs()) : []
     for (const [at, line] of editedLines.entries()) findings.push(...referencesIn(line.safe, line.display, carried, changedOther, draftKind, context, answers[at]))
+    // A changed reference to this paper's own paragraph is compared whatever words stand around it.
+    if (draftLines.some((line) => NAMES_PARAGRAPH.test(line.safe)) || editedLines.some((line) => NAMES_PARAGRAPH.test(line.safe))) {
+      for (const move of ownMovedFindings(draftLines, editedLines, draftKind, renumber, getPairs())) {
+        if (!findings.some((one) => one.kind === move.kind && one.words === move.words && one.line === move.line)) findings.push(move)
+      }
+    }
   }
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked }
 }

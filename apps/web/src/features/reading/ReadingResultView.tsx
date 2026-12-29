@@ -19,6 +19,7 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import { askFlow } from './askFlow';
 import { readingShared } from '../../app/useReading';
+import { useReportUnsaved } from '../../app/unsavedEdits';
 import { Icon } from '../../ui/Icon';
 import { EmptyState } from '../../ui/EmptyState';
 
@@ -274,6 +275,24 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   const unread = first === undefined ? [] : unreadOf(first)
   const remaining = remainingOf(record.followUps)
   const asked = question.trim()
+  // A question typed in the follow-up box and not sent is unsaved words: Reloading must not drop it unseen. It is
+  // kept nowhere until it is sent, so Save changes is not offered and Discard clears the box. Only the Reload of the
+  // new-version line asks about it (reloadOnly), and it is reported under this reading's own id.
+  useReportUnsaved(`question:reading:${record.id}`, asked === '' ? null : {
+    save: () => false,
+    discard: () => setQuestion(''),
+    label: t('reading_result.follow_up'),
+    blocked: t('stagesix_unsaved.question_unsent'),
+    reloadOnly: true,
+  })
+  // The note typed for a Request more, or one on its way, is asked about by the Reload of the new-version line too.
+  useReportUnsaved(`note:reading:${record.id}`, note.trim() === '' && moreRequest !== 'sending' ? null : {
+    save: () => false,
+    discard: () => { setNote(''); setNoteOpen(false) },
+    label: t('reading.stopped_note_label'),
+    blocked: t('frame.new_version.unsent_request'),
+    reloadOnly: true,
+  })
   const askDisabled = busy || remaining <= 0 || asked === '' || pendingAsk !== null
   const downloadResult = first
 
@@ -308,7 +327,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   }, [onItsWay, pendingAsk, results, question])
 
   return (
-    <div style={pageStyle}>
+    <div className="reading-result" style={pageStyle}>
       <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${questionId}-heading`}>
         <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`}>
           <Icon name="file-text" size={18} />

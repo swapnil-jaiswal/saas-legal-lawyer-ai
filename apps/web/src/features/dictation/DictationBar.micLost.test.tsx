@@ -131,6 +131,72 @@ describe('the bar when the microphone is lost mid-recording', () => {
     expect(screen.getByText(MIC_LOST, { selector: 'p.dictation-bar__error' })).toBeTruthy()
   })
 
+  it('says the microphone was lost when a piece failed offline, and still offers Retry for that piece', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Facts')
+    await startFromHeader()
+    await emitPiece(4000)
+    await reply(0, { ok: false, error: 'offline', secondsLeft: 290 })
+    await micLost()
+
+    expect(barNow().phase).toBe('review')
+    expect(barNow().gaps).toHaveLength(1)
+    expect(barNow().gaps[0]!.retryable).toBe(true)
+    expect(barNow().errorKey).toBe('dictation.error.mic_lost')
+    expect(barNow().errorText).toBe(MIC_LOST)
+    expect(screen.getByText(MIC_LOST, { selector: 'p.dictation-bar__error' })).toBeTruthy()
+    expect(screen.queryByText(translate('en', 'dictation.error.offline'))).toBeNull()
+    expect(screen.getByText('0:00–0:04 missing')).toBeTruthy()
+    const retry = screen.getByRole('button', { name: 'Retry (counts again)' }) as HTMLButtonElement
+    expect(retry.disabled).toBe(false)
+  })
+
+  it('keeps the register refusal sentence when the microphone is lost before it arrives', async () => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Facts')
+    await startFromHeader()
+    await emitPiece(4000)
+    await micLost()
+    await reply(0, { ok: false, error: 'case_blocked', blockedMessage: 'Answer the first question.', secondsLeft: 290 })
+
+    expect(barNow().errorText).toBe('Answer the first question.')
+    expect(screen.getByText('Answer the first question.', { selector: 'p.dictation-bar__error' })).toBeTruthy()
+  })
+
+  it.each([
+    ['signed_out', 'dictation.error.signed_out'],
+    ['not_allowed', 'dictation.error.not_allowed'],
+    ['paused', 'dictation.error.paused'],
+    ['too_long', 'dictation.error.too_long'],
+    ['not_configured', 'dictation.error.unavailable'],
+  ] as const)('keeps the %s refusal sentence when the microphone is lost before it arrives', async (error, key) => {
+    render(harnessTree({ children: <Box /> }))
+    focusBox('box-Facts')
+    await startFromHeader()
+    await emitPiece(4000)
+    await micLost()
+    await reply(0, { ok: false, error, secondsLeft: error === 'paused' ? 0 : 9 })
+
+    expect(barNow().errorKey).toBe(key)
+    expect(barNow().errorText).toBe(translate('en', key))
+    expect(screen.getByText(translate('en', key), { selector: 'p.dictation-bar__error' })).toBeTruthy()
+  })
+
+  it.each(['offline', 'service_busy'] as const)(
+    'still says the microphone was lost when a part failed %s before the loss',
+    async (error) => {
+      render(harnessTree({ children: <Box /> }))
+      focusBox('box-Facts')
+      await startFromHeader()
+      await emitPiece(4000)
+      await micLost()
+      await reply(0, { ok: false, error, secondsLeft: 290 })
+
+      expect(barNow().errorKey).toBe('dictation.error.mic_lost')
+      expect(barNow().errorText).toBe(MIC_LOST)
+    },
+  )
+
   it('has the line in English and Hindi under dictation.error.mic_lost', () => {
     expect(translate('en', 'dictation.error.mic_lost')).toBe(MIC_LOST)
     const hindi = translate('hi', 'dictation.error.mic_lost')

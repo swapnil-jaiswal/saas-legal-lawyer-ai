@@ -12,6 +12,8 @@ import type {
 import { CITE_MARKER_SOURCE } from './citations';
 import { normalizeForQuote, sentenceSpanForMarker } from './quotation';
 import { sentenceEndsAt } from './sentences';
+import { addedQuotations } from './addedQuotations';
+import type { AddedQuotation, AddedQuotationScan } from './addedQuotations';
 import type { QuotationComparison } from './quotation';
 
 const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
@@ -1140,6 +1142,33 @@ export const evaluateQuotations = (
       : { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
   }
   return { quotation: 'differs', firstDifferenceAt, doubt: false, failed }
+}
+
+/** The added-mark quotation check, used only where the old check found no quotation at all (the result would be
+ *  'not applicable'): a quotation found word for word in the passage is exact, anything else is the existing
+ *  doubt. An angle-bracket pair is read only when its words are found word for word in the passage; otherwise it is
+ *  silent. It is never a difference and never a stop, and it is not called when the old check has any result. */
+export const evaluateAddedQuotations = (
+  paragraphText: string, markerStart: number, passageText: string | null,
+  compare: (quote: string, source: string) => QuotationComparison, scan?: AddedQuotationScan,
+): QuotationVerdict => {
+  const added = addedQuotations(paragraphText, markerStart, scan)
+  if (added.length === 0) return { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  let matched = false
+  const unmatched: AddedQuotation[] = []
+  for (const quote of added) {
+    if (passageText !== null && compareQuotedWords(compare, quote.inner, passageText).exact) matched = true
+    else if (!quote.angle) unmatched.push(quote)
+  }
+  if (unmatched.length === 0) {
+    return matched ? { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
+      : { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  }
+  const failed: DraftQuotation[] = unmatched.map((quote) => ({
+    text: quote.text, inner: quote.inner, start: quote.start, end: quote.end, words: quote.words,
+    single: false, unclosed: false,
+  }))
+  return { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed }
 }
 
 export const quotationDoubtKey = 'quotationDoubt'

@@ -113,6 +113,18 @@ describe('ClientQuestionsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close the questions' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+  it('keeps the typed line and ticks when the panel is closed and opened again for the same paper', () => {
+    let saved: { ticks: Record<string, boolean>; opening: string | null } = { ticks: {}, opening: null };
+    const onSaved = (next: { ticks: Record<string, boolean>; opening: string | null }) => { saved = next; };
+    const first = render(<ClientQuestionsPanel questions={LIST} saved={saved} onSaved={onSaved} onClose={vi.fn()} />);
+    fireEvent.change(openingBox(), { target: { value: 'My own first line:' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'When was the shop sealed?' }));
+    first.unmount();
+    render(<ClientQuestionsPanel questions={LIST} saved={saved} onSaved={onSaved} onClose={vi.fn()} />);
+    expect(openingBox()).toHaveValue('My own first line:');
+    expect(screen.getByRole('checkbox', { name: 'When was the shop sealed?' })).not.toBeChecked();
+    expect(message()).toBe('My own first line:\n\n1. Was a receipt given?');
+  });
   it('keeps the advocate\'s ticks when a question is answered or a new one arrives meanwhile', () => {
     const { rerender, onClose } = show();
     fireEvent.click(screen.getByRole('checkbox', { name: 'When was the shop sealed?' }));

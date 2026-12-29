@@ -110,9 +110,42 @@ describe('a line that ends at a written hyphen', () => {
     for (const [a, b, want] of cases) expect(two(a, b)).toBe(want)
   })
 
+  it('keeps the hyphen of other written compounds in legal drafting', () => {
+    const cases: [string, string, string][] = [
+      ['a cross-', 'reference in the plaint', 'a cross-reference in the plaint'],
+      ['a self-', 'made claim', 'a self-made claim'],
+      ['the non-', 'applicant was heard', 'the non-applicant was heard'],
+      ['in sub-', 'paragraph (2)', 'in sub-paragraph (2)'],
+      ['the sub-', 'tenant paid rent', 'the sub-tenant paid rent'],
+      ['a para-', 'wise reply', 'a para-wise reply'],
+      ['an element-', 'wise breakdown', 'an element-wise breakdown'],
+      ['the counter-', 'affidavit was filed', 'the counter-affidavit was filed'],
+      ['the court-', 'fee was paid', 'the court-fee was paid'],
+      ['one e-', 'filing portal', 'one e-filing portal'],
+      ['a well-', 'settled rule', 'a well-settled rule'],
+      ['the above-', 'named petitioner', 'the above-named petitioner'],
+      ['the above-', 'mentioned facts', 'the above-mentioned facts'],
+      ['two e-', 'filings were made', 'two e-filings were made'],
+      ['an e-', 'stamped paper', 'an e-stamped paper'],
+      ['an e-', 'signed copy', 'an e-signed copy'],
+      ['the section-', 'wise list', 'the section-wise list'],
+      ['a post-', 'dated cheque', 'a post-dated cheque'],
+      ['an issue-', 'wise finding', 'an issue-wise finding'],
+      ['a party-', 'wise count', 'a party-wise count'],
+      ['a self-', 'serving statement', 'a self-serving statement'],
+      ['the co-', 'petitioner objected', 'the co-petitioner objected'],
+      ['the co-', 'respondent replied', 'the co-respondent replied'],
+      ['the vis-', 'a-vis test passed', 'the vis-a-vis test passed'],
+    ]
+    for (const [a, b, want] of cases) expect(two(a, b)).toBe(want)
+  })
+
   it('still joins a word that the line really broke', () => {
     const cases: [string, string, string][] = [
       ['the peti-', 'tioner', 'the petitioner'],
+      ['the respon-', 'dent filed it', 'the respondent filed it'],
+      ['an affi-', 'davit was sworn', 'an affidavit was sworn'],
+      ['this pre-', 'dated the suit', 'this predated the suit'],
       ['was sub-', 'mitted', 'was submitted'],
       ['a cross-', 'ing', 'a crossing'],
       ['cross-exam-', 'ination', 'cross-examination'],

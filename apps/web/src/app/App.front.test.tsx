@@ -506,7 +506,7 @@ describe('closing the draft', () => {
       sync.last().opts.onSynced();
     });
 
-    expect(await screen.findByText(/^This draft was deleted on another device/)).toBeVisible();
+    expect(await screen.findByText(/^This draft was deleted in another tab or on another device/)).toBeVisible();
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
     // There is nothing left to delete here.
     expect(screen.queryByRole('button', { name: 'Delete this draft' })).toBeNull();

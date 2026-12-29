@@ -149,7 +149,7 @@ const FILLED_BY_THE_APP = 'The app fills this in from the Brief when the file is
 describe('SectionCard: the one next step', () => {
   it('marks Draft this section while the section has no draft, and nothing else', () => {
     setup({ catalogue: [spec('grounds', 'Grounds'), spec('affidavit', 'Affidavit')], sections: {} });
-    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Draft this section' }) as HTMLElement)).toBe(true);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: /^Draft this section / }) as HTMLElement)).toBe(true);
     expect(primaryIn(card('Grounds'))).toHaveLength(1);
     expect(primaryIn(card('Affidavit'))).toHaveLength(1);
   });
@@ -157,7 +157,7 @@ describe('SectionCard: the one next step', () => {
   it('marks Approve while the draft is not approved, and leaves Draft this section and Revise plain', () => {
     setup();
     expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Approve' }) as HTMLElement)).toBe(true);
-    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Draft this section' }) as HTMLElement)).toBe(false);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: /^Draft this section / }) as HTMLElement)).toBe(false);
     expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Redraft' }) as HTMLElement)).toBe(false);
     expect(primaryIn(card('Grounds'))).toHaveLength(1);
   });
@@ -270,11 +270,11 @@ describe('SectionCard, the ask before a redraft', () => {
 });
 
 describe('SectionCard buttons that sound alike', () => {
-  it('each "Draft this section" is described by its own section heading', () => {
+  it('each "Draft this section" is named with its own section heading, which is not read a second time', () => {
     setup({ sections: {} });
     for (const name of ['Grounds', 'Affidavit']) {
-      const button = card(name).getByRole('button', { name: 'Draft this section' });
-      expect(button).toHaveAccessibleDescription(name);
+      const button = card(name).getByRole('button', { name: `Draft this section ${name}` });
+      expect(button).toHaveAccessibleDescription('');
     }
   });
 });

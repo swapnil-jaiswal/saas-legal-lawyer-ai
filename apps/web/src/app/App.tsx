@@ -2,7 +2,7 @@
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
 import { clearFactDetailCache } from '@arzi/core/factDetails';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
@@ -84,6 +84,8 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { shownVersions } from './useMatterAutosave';
+import { useNewVersion } from './useNewVersion';
 import { SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
@@ -113,11 +115,12 @@ import { createHindiShushaStore } from '../lib/hindiShushaStore';
 import { reconcileHindiModes } from '../lib/hindiModes';
 import { HINDI_SOUND_STORAGE_KEY } from '../contractHindiSound';
 import { HINDI_SHUSHA_STORAGE_KEY } from '../contractHindiShusha';
-import { parseAllowanceView, REQUEST_MORE_PATH, parseMoreRequestResponse } from '@arzi/core/limits';
+import { parseAllowanceView, REQUEST_MORE_PATH } from '@arzi/core/limits';
 import type { AllowanceView, LimitKind, LimitStop } from '@arzi/core/limits';
 import { AllowanceBanner } from './AllowanceBanner';
 import type { AllowanceRequest, AllowanceState } from './AllowanceBanner';
-import { subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
+import { LOOKUP_WAIT_MS, subscribeLimitStops, subscribeSectionSuccess } from './useDrafting';
+import { askMoreRequest } from './moreRequestWait';
 import { subscribeAutosaveLost, subscribeAutosaveSaved } from './useMatterAutosave';
 import './global.css';
 
@@ -460,7 +463,7 @@ const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 const USAGE_UNAVAILABLE = 'The relay cannot check your usage right now. Your drafts are safe on this device.';
 const PART_OF_BACKUP_LOST =
   'The backup was restored only in part: not every draft could be saved. The rest are on this device.';
-const DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+const DELETED_ELSEWHERE = 'This draft was deleted in another tab or on another device. Your change was not saved.';
 
 /** How far the relay has got with approving the signed-in account on this device. */
 type Gate = 'checking' | 'approved' | 'denied' | 'unreachable';
@@ -741,6 +744,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const placeNowRef = useRef<NavPlace | null>(null);
   // Bumped when a delete the store refuses leaves the draft open: the focus goes back to "Delete this draft" or the notice.
   const [deleteFailedTick, setDeleteFailedTick] = useState(0);
+  // The versions of the open draft shown when the delete question opened: the confirmation stands for that version.
+  const deleteSeenRef = useRef<Record<string, number> | null>(null);
 
   // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
   const [draftView, setDraftView] = useState<DraftView>('list');
@@ -1164,6 +1169,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setNewPaperNotice(null);
   }, [sessionSub, drafts.account?.generation, setLastStop]);
   const moreSeq = useRef(0);
+  // A request more still on its way when the screen goes is aborted quietly: the helper stops its timer and its
+  // answer is dropped, so no late answer reaches the screen.
+  const moreAsk = useRef<{ stop(): void } | null>(null);
+  useEffect(() => () => {
+    moreSeq.current += 1;
+    moreAsk.current?.stop();
+  }, []);
   // A /v1/me answer may remove a stop only when it was asked for after the stop arrived: the counter moves when a
   // request starts, and each stop remembers the counter at its arrival.
   const meAskSeq = useRef(0);
@@ -1406,22 +1418,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     const url = `${workspace.relayBaseUrl.replace(/\/+$/, '')}${REQUEST_MORE_PATH}`;
-    void workspace.fetchImpl(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ limit, note }),
-    }).then(async (response) => {
-      // Only the answer the contract describes counts as sent: an empty or unreadable 200 is a failure, as in the
-      // relay client, so the banner keeps the typed note and offers another try.
-      if (!response.ok) return finish('failed');
-      let body: unknown;
-      try {
-        body = JSON.parse(await response.text()) as unknown;
-      } catch {
-        return finish('failed');
-      }
-      finish(parseMoreRequestResponse(body) === null ? 'failed' : 'sent');
-    }, () => finish('failed'));
+    // A request that never answers is given up after the same wait as the app's other short relay calls: only this
+    // request is aborted, what answers later is dropped, and the banner offers another try. Nothing is sent again by
+    // itself.
+    moreAsk.current?.stop();
+    const ask = askMoreRequest(workspace.fetchImpl, url, token, limit, note, LOOKUP_WAIT_MS);
+    moreAsk.current = ask;
+    void ask.done.then((parsed) => finish(parsed === null ? 'failed' : 'sent'));
   }, [lastStop, allowance, relayWorkspace, bannerStopKey, setMoreRequest]);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
@@ -1834,9 +1837,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // of its own. `accepted` runs once the press is taken (at once, before the question opens or the action runs), so a
   // caller's own state change (the list a draft was opened from, a closed delete question) never follows a refused
   // press (review 23).
-  // `leaves` says that the move closes the open draft, so the answer of a section being drafted is asked about too.
+  // `leaves` says that the move closes the open draft, so the answer of a section being drafted is asked about too;
+  // 'reload' (the Reload of the new-version line) also asks about a document reading whose answer is due, and only
+  // there, so the other ways of leaving ask exactly what they asked before.
   const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list',
-    accepted?: () => void, leaves = false): boolean => {
+    accepted?: () => void, leaves: boolean | 'reload' = false): boolean => {
     const handle = unsavedGuard.current;
     handle?.dropLeaving();
     // The unsaved-words question is already open (review 20, review 23): the first question stays and this press is
@@ -1895,6 +1900,127 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }, leaves);
     return true;
   }, [endHold]);
+
+  // Saves the open draft before the page goes to the same address (Reload): dictation still waiting is asked about
+  // first, then unsaved words and a due answer (leaves: the draft closes with the page; 'reload' also asks about a
+  // document reading whose answer is on its way), and only a saved draft goes. A save that answers false stays and
+  // refuses. Dictation started while the save was pending stops and asks the same question before the page goes;
+  // its "Close anyway" runs this whole way again, so the draft is saved once more and the questions asked again.
+  const saveBeforeLeaveRef = useRef<(then: () => void, onNotSaved: () => void) => void>(() => undefined);
+  const saveBeforeLeave = useCallback((then: () => void, onNotSaved: () => void): void => {
+    const save = (): void => {
+      // Anything already waiting here was answered by the guard before this save began (the advocate chose to leave
+      // it): only what starts while the save is on its way is looked for again before the page goes.
+      const keptAtStart = new Set(unsavedGuard.current?.pending('reload') ?? []);
+      const typedAtStart = formTypedRef.current;
+      const noteAtStart = allowanceUnfinishedRef.current;
+      void flushOpenDraft().then((saved) => {
+        if (!saved) {
+          onNotSaved();
+          return;
+        }
+        const late = dictationGuard.current;
+        if (late !== null && late.hasPending()) {
+          late.stopRecording();
+          setLeaveAsk({ kind: 'closeAnyway', proceed: () => saveBeforeLeaveRef.current(then, onNotSaved), onNotSaved });
+          return;
+        }
+        if (formTypedRef.current && !typedAtStart) {
+          setNewVersionTypedAsk(true);
+          return;
+        }
+        if (allowanceUnfinishedRef.current && !noteAtStart) {
+          setNewVersionNoteAsk(true);
+          return;
+        }
+        if (unsavedGuard.current?.isAsking() === true
+          || (unsavedGuard.current?.pending('reload') ?? []).some((id) => !keptAtStart.has(id))) {
+          askUnsaved(save, () => undefined, 'list', undefined, 'reload');
+          return;
+        }
+        then();
+      });
+    };
+    checkDictationLeave('closeAnyway', () => {
+      askUnsaved(save, () => undefined, 'list', undefined, 'reload');
+    }, onNotSaved);
+  }, [flushOpenDraft, checkDictationLeave, askUnsaved]);
+  saveBeforeLeaveRef.current = saveBeforeLeave;
+
+  // A new version is ready: shown only when nothing waits to be saved (asked again every 5 s while the version is
+  // found), kept once shown so it never blinks while typing, and Later hides it until the next page load. Nothing
+  // waits means unsaved words, an answer on its way (a section, the facts, or a document reading: a question, a
+  // summary or a review), dictation, and words typed in the new draft form. The press goes the guarded way above, and
+  // a save that fails stays and says nothing was reloaded.
+  const newVersionFound = useNewVersion();
+  const [newVersionShown, setNewVersionShown] = useState(false);
+  const [newVersionLater, setNewVersionLater] = useState(false);
+  const [newVersionUnsaved, setNewVersionUnsaved] = useState(false);
+  const [newVersionTypedAsk, setNewVersionTypedAsk] = useState(false);
+  // A Request more note typed or a send on its way: reported by the banner, asked about by Reload in words of its own.
+  const [newVersionNoteAsk, setNewVersionNoteAsk] = useState(false);
+  const allowanceUnfinishedRef = useRef(false);
+  const reportAllowanceUnfinished = useCallback((unfinished: boolean): void => {
+    allowanceUnfinishedRef.current = unfinished;
+  }, []);
+  const noteAskId = useId();
+  const noteAskStayRef = useRef<HTMLButtonElement | null>(null);
+  const typedAskId = useId();
+  const typedAskStayRef = useRef<HTMLButtonElement | null>(null);
+  const reloadButtonRef = useRef<HTMLButtonElement | null>(null);
+  // The typed new-draft question is read aloud once and takes the focus on Stay here, the answer that loses nothing,
+  // as the unsaved-words and leave-while-drafting choices do. Stay here gives the focus back to Reload.
+  useEffect(() => {
+    if (!newVersionTypedAsk) return;
+    announce(t('frame.new_version.typed'));
+    typedAskStayRef.current?.focus();
+  }, [newVersionTypedAsk, t]);
+  const stayOnTypedAsk = useCallback((): void => {
+    setNewVersionTypedAsk(false);
+    reloadButtonRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!newVersionNoteAsk) return;
+    announce(t('frame.new_version.unsent_request'));
+    noteAskStayRef.current?.focus();
+  }, [newVersionNoteAsk, t]);
+  const stayOnNoteAsk = useCallback((): void => {
+    setNewVersionNoteAsk(false);
+    reloadButtonRef.current?.focus();
+  }, []);
+  const formTypedRef = useRef(false);
+  const reportFormTyped = useCallback((typed: boolean): void => { formTypedRef.current = typed; }, []);
+  const versionBusy = useCallback((): boolean =>
+    unsavedGuard.current?.isAsking() === true ||
+    (unsavedGuard.current?.pending('reload').length ?? 0) > 0 ||
+    dictationGuard.current?.hasPending() === true ||
+    formTypedRef.current ||
+    allowanceUnfinishedRef.current, []);
+  useEffect(() => {
+    if (!newVersionFound || newVersionShown) return undefined;
+    const check = (): void => {
+      if (!versionBusy()) setNewVersionShown(true);
+    };
+    const id = setInterval(check, 5_000);
+    check();
+    return () => clearInterval(id);
+  }, [newVersionFound, newVersionShown, versionBusy]);
+  const reloadNow = useCallback((): void => {
+    setNewVersionUnsaved(false);
+    saveBeforeLeave(() => window.location.reload(), () => setNewVersionUnsaved(true));
+  }, [saveBeforeLeave]);
+  // Words typed in the new draft form are saved nowhere: Reload asks about them first, in words of their own.
+  const reloadForNewVersion = useCallback((): void => {
+    if (formTypedRef.current) {
+      setNewVersionTypedAsk(true);
+      return;
+    }
+    if (allowanceUnfinishedRef.current) {
+      setNewVersionNoteAsk(true);
+      return;
+    }
+    reloadNow();
+  }, [reloadNow]);
 
   // The one bounded sign-out save: it shows the signing-out state, races the open draft's flush against the limit
   // and calls onDone with the answer (or a timeout), unless the wait was called off first or the account changed.
@@ -2408,11 +2534,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (deleteAsking) keepButtonRef.current?.focus();
   }, [deleteAsking]);
 
-  // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked.
-  // The question sits inside the "Draft actions" menu, so its Escape is heard in the capture phase and goes no
-  // further: the menu stays open (the menu's own Escape would close it and take the focus off the question) and the
-  // press that asked, now back in the menu, takes the focus again. It acts only while the focus is inside the
-  // question: an Escape pressed anywhere else on the page is left to that place.
+  // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked,
+  // inside the still-open "Draft actions" panel. It stops there: the panel's own Escape would close it and take the
+  // focus off the question, so a second Escape closes the panel from "Delete this draft" and puts the focus on More.
+  // It acts only while the focus is inside the question: an Escape pressed anywhere else on the page is left to that
+  // place.
   useEffect(() => {
     if (!deleteAsking) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -2466,7 +2592,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const store = account.store;
     const stages = stageStore;
     const sub = sessionSub;
-    void drafts.removeDraft(id).then(async (outcome) => {
+    void drafts.removeDraft(id, deleteSeenRef.current ?? undefined).then(async (outcome) => {
       if (outcome === 'moved') {
         if (isOpen(store)) setDeleteFailedTick((tick) => tick + 1);
         return;
@@ -2651,7 +2777,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const opener = newPaperOpenerRef.current;
     if (opener !== null && opener.isConnected) opener.focus();
     if (opener !== null && document.activeElement === opener) return;
-    draftPageRef.current?.querySelector<HTMLElement>('[aria-haspopup="true"]')?.focus();
+    draftPageRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
   }, [newPaperFlow]);
   const closeNewPaper = useCallback((): void => {
     newPaperSeq.current += 1;
@@ -3240,7 +3366,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         >
           {t('new_paper.open')}
         </button>
-        <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+        <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => {
+          // The versions of the words the open editor shows. The list can be ahead of them, so a newer save is not
+          // deleted before its words have been on screen, however often the question is asked.
+          const shown = shownVersions(openRecord.meta.id)
+            ?? rows.find((meta) => meta.id === openRecord.meta.id)?.versions ?? openRecord.meta.versions;
+          deleteSeenRef.current = shown === undefined ? null : { ...shown };
+          setDeleteAsking(true);
+        }}>
           {t('drafts.delete_this')}
         </button>
       </>
@@ -3374,6 +3507,71 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     />
   ) : null;
 
+  // The line that says a new version is ready, beside the sign-in-again bar: never together with it and not while
+  // signing out. It appears above work in progress and never takes the focus. role="status" holds only its words:
+  // the buttons and the error stand beside it.
+  const signingOut = signOutWaiting || leaveAsk?.kind === 'signOut';
+  const newVersionBar =
+    newVersionFound && newVersionShown && !newVersionLater && !signingOut &&
+    !(redirectMode && oneSignIn !== null && oneSignIn.needsSignIn()) ? (
+      <>
+        <div className="app-banner app-banner--info">
+          <p role="status" style={{ margin: 0 }}>{t('frame.new_version.ready')}</p>
+          <button type="button" className="btn-primary" ref={reloadButtonRef} onClick={reloadForNewVersion}>
+            {t('frame.new_version.reload')}
+          </button>
+          <button type="button" className="btn-quiet" onClick={() => setNewVersionLater(true)}>
+            {t('frame.new_version.later')}
+          </button>
+          {newVersionUnsaved ? <p role="alert" style={{ margin: 0 }}>{t('frame.new_version.unsaved')}</p> : null}
+        </div>
+        {newVersionNoteAsk ? (
+          <div
+            className="app-banner app-banner--info" role="group" aria-labelledby={noteAskId}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              stayOnNoteAsk();
+            }}
+          >
+            <p id={noteAskId} style={{ margin: 0 }}>{t('frame.new_version.unsent_request')}</p>
+            <button type="button" className="btn-primary" ref={noteAskStayRef} onClick={stayOnNoteAsk}>
+              {t('stagesix_unsaved.stay')}
+            </button>
+            <button type="button" className="btn-quiet" onClick={() => {
+              setNewVersionNoteAsk(false);
+              reloadNow();
+            }}>
+              {t('frame.new_version.reload_anyway')}
+            </button>
+          </div>
+        ) : null}
+        {newVersionTypedAsk ? (
+          <div
+            className="app-banner app-banner--info" role="group" aria-labelledby={typedAskId}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              stayOnTypedAsk();
+            }}
+          >
+            <p id={typedAskId} style={{ margin: 0 }}>{t('frame.new_version.typed')}</p>
+            <button type="button" className="btn-primary" ref={typedAskStayRef} onClick={stayOnTypedAsk}>
+              {t('stagesix_unsaved.stay')}
+            </button>
+            <button type="button" className="btn-quiet" onClick={() => {
+              setNewVersionTypedAsk(false);
+              reloadNow();
+            }}>
+              {t('frame.new_version.reload_anyway')}
+            </button>
+          </div>
+        ) : null}
+      </>
+    ) : null;
+
   const body =
     view === 'backup' ? (
       // Keyed by account, so a finished link, a typed password or a notice never survives
@@ -3500,6 +3698,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             <NewDraftForm
               defaultDraftLanguage={draftLanguage}
               open={newDraftFormOpen}
+              // Words typed here are saved nowhere: the Reload of a new version asks about them first.
+              onTypedChange={reportFormTyped}
               // With drafts the form is a modal panel over the list and closes back to "+ New draft"; with none it is
               // the screen itself and has no Cancel.
               {...(rows.length > 0 ? { onClose: closeNewDraft } : {})}
@@ -3653,7 +3853,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         storage={safeStorage('local')}
       />
       <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest}
-        documentOpen={draftShown} />
+        documentOpen={draftShown} onUnfinished={reportAllowanceUnfinished} />
       {signInAgainBar}
       {stillOpenBar}
       {newPaperNotice === null ? null : (
@@ -3665,6 +3865,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </div>
       )}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
+      {newVersionBar}
       {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
       {pendingOpenId === null ? null : (
         <div role="alert" style={dictationNoticeStyle}>

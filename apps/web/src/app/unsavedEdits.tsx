@@ -20,6 +20,8 @@ import { LeaveDraftingChoice } from '../ui/LeaveDraftingChoice';
  * switch went off is refused the same way: `blockedNote` is the alert that says the words were not saved.
  * `label` names the edit in the choice (the paragraph, question or section label); without one the kind of edit is
  * named from its id. `reveal` brings the stage or step holding the edit in front before the choice asks about it.
+ * `reloadOnly` keeps the words out of every ordinary way of leaving (and out of the browser's close question) and
+ * names them only for the Reload of the new-version line.
  */
 export interface UnsavedEntry {
   save(): boolean | void;
@@ -28,6 +30,7 @@ export interface UnsavedEntry {
   reveal?(): void;
   blocked?: string;
   blockedNote?: string;
+  reloadOnly?: boolean;
 }
 
 /** The word the choice names an edit by when its registration gave no label: from the kind its id starts with. */
@@ -55,9 +58,10 @@ export interface UnsavedGuardHandle {
    * Answers false, running neither, when the unsaved-words question is already open: the first question stays, this
    * action is refused and the advocate is told to answer the open question first.
    * `leaves` says that the action closes the draft, which drops the answer of a section being drafted: that is asked
-   * about too, after the unfinished edits. A move inside the draft, and Sign out, leave it false.
+   * about too, after the unfinished edits. A move inside the draft, and Sign out, leave it false. 'reload' (the Reload
+   * of the new-version line) also asks about a document reading whose answer is due; no other way of leaving does.
    */
-  guard(action: () => void, onKeep?: OnKeep, leaves?: boolean): boolean;
+  guard(action: () => void, onKeep?: OnKeep, leaves?: boolean | 'reload'): boolean;
   /** Whether the unsaved-words question is open now. A caller asks this before any side effect of its own. */
   isAsking(): boolean;
   /**
@@ -65,8 +69,9 @@ export interface UnsavedGuardHandle {
    * move takes it back first and is then asked about for itself, so it can't keep Sign out waiting.
    */
   dropLeaving(): void;
-  /** What the guard would ask about; with `leaves`, the answer still on its way as well. */
-  pending(leaves?: boolean): readonly string[];
+  /** What the guard would ask about; with `leaves`, the answer still on its way as well; with 'reload', a document
+   *  reading on its way as well. */
+  pending(leaves?: boolean | 'reload'): readonly string[];
 }
 
 export const UnsavedEditsContext = createContext<UnsavedEdits | null>(null);
@@ -93,6 +98,9 @@ export function useReportUnsaved(id: string, entry: UnsavedEntry | null, label?:
     discard: () => latest.current?.discard(),
     get label() { return labelRef.current; },
     reveal: () => latest.current?.reveal?.(),
+    get blocked() { return latest.current?.blocked; },
+    get blockedNote() { return latest.current?.blockedNote; },
+    get reloadOnly() { return latest.current?.reloadOnly; },
   });
   const present = entry !== null;
   const reported = useRef<{ edits: UnsavedEdits; id: string } | null>(null);
@@ -124,6 +132,8 @@ interface Asking {
   only: ((id: string) => boolean) | undefined;
   /** A second guarded action came while this question was open and was refused: a line beside the question says so. */
   refused?: boolean;
+  /** The question includes the reload-only entries (only the Reload of the new-version line asks about them). */
+  withReload?: boolean;
 }
 
 const ALL = (): boolean => true;
@@ -143,11 +153,14 @@ const ANSWER_DUE = 'drafting';
  * out: on a shared computer it must not wait.
  */
 export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>, answerDue = false,
-  factsDue = false):
+  factsDue = false, reloadDue = false):
   { edits: UnsavedEdits; guard(action: () => void, onKeep?: OnKeep, only?: (id: string) => boolean): boolean;
     leave(action: () => void): void; isAsking(): boolean; choice: ReactNode } {
   const t = useT();
   const entries = useRef(new Map<string, UnsavedEntry>());
+  // Entries only the Reload of the new-version line asks about (an unsent typed question in a document reading):
+  // kept apart, so the Drafts list, sign out, place moves and the browser's close question never see them.
+  const reloadEntries = useRef(new Map<string, UnsavedEntry>());
   const [asking, setAsking] = useState<Asking | null>(null);
   // Set when Save changes was pressed on an edit that cannot be saved now: the question is gone and this says why.
   // It goes once that edit is saved, discarded or can be saved again.
@@ -156,8 +169,18 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   askingRef.current = asking;
   const dueRef = useRef(answerDue);
   dueRef.current = answerDue;
+  // Something on its way that only the Reload of the new-version line waits for (a document reading: a question, a
+  // summary or a review). Kept apart from `dueRef`, so the other ways of leaving ask exactly what they asked before.
+  const reloadRef = useRef(answerDue || reloadDue);
+  reloadRef.current = answerDue || reloadDue;
+  // How many answers have been waited for so far, so the one asked about is told from a later one of the same kind.
+  const waits = useRef({ answer: false, reading: false, count: 0 });
+  if (answerDue && !waits.current.answer) waits.current.count += 1;
+  if (reloadDue && !waits.current.reading) waits.current.count += 1;
+  waits.current.answer = answerDue;
+  waits.current.reading = reloadDue;
   // The leave-while-drafting question, when it is open.
-  const [leaving, setLeaving] = useState<Pick<Asking, 'action' | 'onKeep' | 'from'> | null>(null);
+  const [leaving, setLeaving] = useState<(Pick<Asking, 'action' | 'onKeep' | 'from'> & { document?: boolean }) | null>(null);
   const leavingRef = useRef(leaving);
   leavingRef.current = leaving;
 
@@ -172,22 +195,34 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   // Stable for the life of the workspace: effects and providers may hold on to it.
   const edits = useMemo<UnsavedEdits>(() => ({
     report: (id, entry) => {
-      if (entry === null) entries.current.delete(id);
-      else entries.current.set(id, entry);
+      if (entry === null) {
+        entries.current.delete(id);
+        reloadEntries.current.delete(id);
+      } else if (entry.reloadOnly === true) {
+        entries.current.delete(id);
+        reloadEntries.current.set(id, entry);
+      } else {
+        reloadEntries.current.delete(id);
+        entries.current.set(id, entry);
+      }
       if (entry?.blocked === undefined) setSaveNote((note) => (note?.id === id ? null : note));
     },
     pending: () => [...entries.current.keys()],
   }), []);
 
   // The pending edits a question is about, in the order they were reported.
-  const asked = (only: ((id: string) => boolean) | undefined): [string, UnsavedEntry][] =>
-    [...entries.current.entries()].filter(([id]) => (only ?? ALL)(id));
+  const asked = (only: ((id: string) => boolean) | undefined,
+    withReload = false): [string, UnsavedEntry][] => [
+    ...entries.current.entries(),
+    ...(withReload ? reloadEntries.current.entries() : []),
+  ].filter(([id]) => (only ?? ALL)(id));
 
   // `only` narrows the question to some edits (a section's paragraphs before a redraft replaces them): the action
   // runs at once when none of those is pending, whatever else is, unless a question is open.
   // Answers false only when it refused the action because a question was already open; true when the action ran or
-  // the question about it opened.
-  const guard = useCallback((action: () => void, onKeep?: OnKeep, only?: (id: string) => boolean): boolean => {
+  // the question about it opened. `withReload` adds the reload-only entries (the new-version line's Reload).
+  const guard = useCallback((action: () => void, onKeep?: OnKeep, only?: (id: string) => boolean,
+    withReload = false): boolean => {
     // A question is already open: the first is kept and this second action is refused, neither run nor kept, whatever
     // it is scoped to and whether or not any edit is still pending (review 23). A line beside the open question says
     // so, and the announcer reads it, so the advocate knows why nothing happened.
@@ -203,13 +238,16 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     }
     dropLeaving();
     setSaveNote(null);
-    const first = [...entries.current.entries()].find(([id]) => (only ?? ALL)(id));
+    const first = asked(only, withReload)[0];
     if (first === undefined) {
       action();
       return true;
     }
     const active = typeof document === 'undefined' ? null : document.activeElement;
-    const next: Asking = { action, onKeep, from: active instanceof HTMLElement ? active : null, turn: 0, only };
+    const next: Asking = {
+      action, onKeep, from: active instanceof HTMLElement ? active : null, turn: 0, only,
+      ...(withReload ? { withReload } : {}),
+    };
     // The stage or step that holds the edit asked about comes in front first, so the advocate sees what is meant.
     first[1].reveal?.();
     askingRef.current = next;
@@ -218,18 +256,19 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   }, [t, dropLeaving]);
   const isAsking = useCallback((): boolean => askingRef.current !== null, []);
 
-  // The unfinished edits are answered first; then, if the answer is still on its way, whether to lose it.
-  const guardLeaving = useCallback((action: () => void, onKeep?: OnKeep): boolean => {
+  // The unfinished edits are answered first; then, if the answer is still on its way, whether to lose it. `reload`
+  // also waits for a document reading on its way and names it in the question when that is the only one on its way.
+  const guardLeaving = useCallback((action: () => void, onKeep?: OnKeep, reload = false): boolean => {
     const active = typeof document === 'undefined' ? null : document.activeElement;
     const from = active instanceof HTMLElement ? active : null;
     return guard(() => {
-      if (!dueRef.current) {
+      if (!(reload ? reloadRef.current : dueRef.current)) {
         action();
         return;
       }
-      leavingRef.current = { action, onKeep, from };
+      leavingRef.current = { action, onKeep, from, ...(reload && !dueRef.current ? { document: true } : {}) };
       setLeaving(leavingRef.current);
-    }, onKeep);
+    }, onKeep, undefined, reload);
   }, [guard]);
   const leave = useCallback((action: () => void): void => { guardLeaving(action); }, [guardLeaving]);
   const answerLeave = (go: boolean): void => {
@@ -250,19 +289,27 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const answerLeaveRef = useRef(answerLeave);
   answerLeaveRef.current = answerLeave;
   useEffect(() => {
-    if (answerDue) return;
+    if (answerDue || reloadDue) return;
     if (document.activeElement?.closest('.unsaved-choice')) answerLeaveRef.current(false);
     else dropLeaving();
-  }, [answerDue, dropLeaving]);
+  }, [answerDue, reloadDue, dropLeaving]);
 
   // The app's handle: one stable object for the life of the workspace, emptied when the workspace goes away.
   useEffect(() => {
     if (handleRef === undefined) return undefined;
     const handle: UnsavedGuardHandle = {
-      guard: (action, onKeep, leaves = false) => (leaves ? guardLeaving(action, onKeep) : guard(action, onKeep)),
+      guard: (action, onKeep, leaves = false) => (leaves === 'reload' ? guardLeaving(action, onKeep, true)
+        : leaves ? guardLeaving(action, onKeep) : guard(action, onKeep)),
       isAsking,
       dropLeaving,
-      pending: (leaves = false) => (leaves && dueRef.current ? [...edits.pending(), ANSWER_DUE] : edits.pending()),
+      pending: (leaves = false) => {
+        if (leaves === 'reload') {
+          const reload = reloadRef.current ? [`${ANSWER_DUE}:${waits.current.count}`] : [];
+          return [...edits.pending(), ...reloadEntries.current.keys(), ...reload];
+        }
+        const due = leaves === true ? dueRef.current : false;
+        return due ? [...edits.pending(), ANSWER_DUE] : edits.pending();
+      },
     };
     handleRef.current = handle;
     return () => { if (handleRef.current === handle) handleRef.current = null; };
@@ -315,7 +362,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const finishAll = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
-    for (const [id, entry] of asked(ask.only)) {
+    for (const [id, entry] of asked(ask.only, ask.withReload)) {
       if (kind === 'save') {
         if (entry.blocked !== undefined) {
           refuseBlockedSave(id, entry, ask);
@@ -333,6 +380,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
         entry.discard();
       }
       entries.current.delete(id);
+      reloadEntries.current.delete(id);
     }
     askingRef.current = null;
     setAsking(null);
@@ -344,7 +392,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
   const finish = (kind: 'save' | 'discard'): void => {
     const ask = askingRef.current;
     if (ask === null) return;
-    const first = asked(ask.only)[0];
+    const first = asked(ask.only, ask.withReload)[0];
     if (first !== undefined) {
       const [id, entry] = first;
       if (kind === 'save') {
@@ -364,8 +412,9 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
         entry.discard();
       }
       entries.current.delete(id);
+      reloadEntries.current.delete(id);
     }
-    const left = asked(ask.only);
+    const left = asked(ask.only, ask.withReload);
     if (left.length > 0) {
       left[0]?.[1].reveal?.();
       const again: Asking = { ...ask, turn: ask.turn + 1, refused: false };
@@ -380,7 +429,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     ask.action();
   };
 
-  const askedNow = asking === null ? [] : asked(asking.only);
+  const askedNow = asking === null ? [] : asked(asking.only, asking.withReload);
   const firstPending = askedNow[0];
   const blocked = firstPending?.[1].blocked;
   // The alert is drawn as it appears, so the announcer reads it out when Save changes was refused.
@@ -388,7 +437,7 @@ export function useUnsavedGuard(handleRef?: RefObject<UnsavedGuardHandle | null>
     <p role="alert" className="muted" style={refusedLineStyle} data-save-blocked-note="">{saveNote.text}</p>
   );
   const leaveChoice = leaving === null ? null : (
-    <LeaveDraftingChoice facts={factsDue} onStay={() => answerLeave(false)}
+    <LeaveDraftingChoice facts={factsDue} document={leaving.document === true} onStay={() => answerLeave(false)}
       onLeave={() => answerLeave(true)} />
   );
   const choice = leaveChoice !== null ? leaveChoice : asking === null ? notice : (

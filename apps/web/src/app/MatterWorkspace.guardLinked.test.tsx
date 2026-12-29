@@ -326,7 +326,7 @@ describe('the paper a case began with', () => {
     const view = mount('rootPaper', matter, calls);
     await screen.findByLabelText('Bare facts');
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Draft' })); await new Promise((r) => setTimeout(r, 100)); });
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Draft this section' })[0]!); await new Promise((r) => setTimeout(r, 200)); });
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!); await new Promise((r) => setTimeout(r, 200)); });
     const send = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     await act(async () => { fireEvent.click(send); await new Promise((r) => setTimeout(r, 200)); });

@@ -159,16 +159,21 @@ const readDefinitions = (xml: string): { abstracts: Map<string, Abstract>; nums:
   return whole ? { abstracts, nums } : null;
 };
 
-const readStyles = (xml: string | null): { styles: Map<string, Style>; fallback: string | null } => {
+// Paragraph styles are what a paragraph can name; numbering styles are what a w:numStyleLink points at, and they
+// are kept apart because only a paragraph style can be a paragraph's own.
+const readStyles = (xml: string | null): { styles: Map<string, Style>; numbering: Map<string, Style>; fallback: string | null } => {
   const styles = new Map<string, Style>();
+  const numbering = new Map<string, Style>();
   let fallback: string | null = null;
   let style: Style | null = null;
   const whole = xml !== null && walk(xml, {
     open: (local, a, path) => {
       if (local === 'style') {
         style = null;
-        if (a['type'] !== 'paragraph') return;
+        const type = a['type'];
+        if (type !== 'paragraph' && type !== 'numbering') return;
         style = { basedOn: null, numId: null, level: null };
+        if (type === 'numbering') { numbering.set(a['styleId'] ?? '', style); return; }
         styles.set(a['styleId'] ?? '', style);
         if (a['default'] !== undefined && !isOff(a['default'])) fallback = a['styleId'] ?? null;
       } else if (style !== null) {
@@ -180,7 +185,22 @@ const readStyles = (xml: string | null): { styles: Map<string, Style>; fallback:
     },
     close: (local) => { if (local === 'style') style = null; },
   });
-  return whole ? { styles, fallback } : { styles: new Map(), fallback: null };
+  return whole ? { styles, numbering, fallback }
+    : { styles: new Map(), numbering: new Map(), fallback: null };
+};
+
+/** True when the default paragraph style, or the one it is based on, carries a list. */
+export const defaultStyleNumbered = (stylesXml: string | null): boolean => {
+  const { styles, fallback } = readStyles(stylesXml);
+  const seen = new Set<string>();
+  for (let at = fallback; at !== null && !seen.has(at) && seen.size < 20;) {
+    seen.add(at);
+    const style = styles.get(at);
+    if (style === undefined) return false;
+    if (style.numId !== null) return true;
+    at = style.basedOn;
+  }
+  return false;
 };
 
 const ROMAN: readonly (readonly [number, string])[] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'],
@@ -221,9 +241,12 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
   const definitions = readDefinitions(numberingXml);
   if (definitions === null) return null;
   const { abstracts, nums } = definitions;
-  const { styles, fallback } = readStyles(stylesXml);
+  const { styles, numbering, fallback } = readStyles(stylesXml);
   // Counters belong to the abstract list: two w:num of one list count on, unless one of them says where to start.
   const counters = new Map<string, (number | undefined)[]>();
+  // The start value the last parent paragraph gave each level it restarted: its own w:num override, else the
+  // level's start.
+  const restarts = new Map<string, (number | undefined)[]>();
   const started = new Set<string>();
 
   const fromStyle = (id: string | null): { numId: string | null; level: string | null } => {
@@ -241,14 +264,35 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
     return { numId, level };
   };
 
+  // The num a numbering style names, through the numbering styles it is based on.
+  const numberingNum = (id: string): string | null => {
+    let numId: string | null = null;
+    const seen = new Set<string>();
+    for (let at: string | null = id; at !== null && !seen.has(at) && seen.size < 20;) {
+      seen.add(at);
+      const style = numbering.get(at);
+      if (style === undefined) break;
+      numId ??= style.numId;
+      at = style.basedOn;
+    }
+    return numId;
+  };
+
   // A list that only points to a list style keeps its levels, and its counters, in the list the style names.
+  // A link that circles back gives no list, never a loop.
   const listOf = (id: string): [string, Abstract] | null => {
-    const list = abstracts.get(id);
-    if (list === undefined) return null;
-    if (list.numStyleLink === null) return [id, list];
-    const target = nums.get(fromStyle(list.numStyleLink).numId ?? '')?.abstract;
-    const linked = target === undefined ? undefined : abstracts.get(target);
-    return linked === undefined || linked.numStyleLink !== null ? null : [target as string, linked];
+    const seen = new Set<string>();
+    let key: string | null = id;
+    while (key !== null) {
+      if (seen.has(key)) return null;
+      seen.add(key);
+      const list = abstracts.get(key);
+      if (list === undefined) return null;
+      if (list.numStyleLink === null) return [key, list];
+      const numId = numberingNum(list.numStyleLink);
+      key = numId === null ? null : nums.get(numId)?.abstract ?? null;
+    }
+    return null;
   };
 
   return (styleId, directNum, directLevel) => {
@@ -271,14 +315,35 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
 
     let count = counters.get(key);
     if (count === undefined) { count = []; counters.set(key, count); }
+    let restartAt = restarts.get(key);
+    if (restartAt === undefined) { restartAt = []; restarts.set(key, restartAt); }
     const override = num.starts[index];
     const once = `${numId}:${index}`;
-    if (override !== undefined && !started.has(once)) { started.add(once); count[index] = override; }
-    else count[index] = count[index] === undefined ? level.start : (count[index] as number) + 1;
-    for (let i = 0; i < index; i += 1) count[i] ??= levels(i)?.start ?? 0;
+    // A level restarted by a parent paragraph of another w:num of the same list counts from that parent
+    // paragraph's start value; otherwise an override holds when the level first starts and again each time it
+    // restarts under a new parent. A w:num that names its own start may also take it when another w:num of the
+    // same list has already counted.
+    const restarted = restartAt[index];
+    restartAt[index] = undefined;
+    if (restarted !== undefined) {
+      // A child w:num that replaces the level keeps its own start there.
+      count[index] = num.levels[index] !== undefined ? (override ?? level.start) : restarted;
+      started.add(once);
+    } else if (override !== undefined && (count[index] === undefined || !started.has(once))) {
+      started.add(once);
+      count[index] = override;
+    } else count[index] = count[index] === undefined ? level.start : (count[index] as number) + 1;
+    for (let i = 0; i < index; i += 1) {
+      const fromParent = restartAt[i];
+      restartAt[i] = undefined;
+      count[i] ??= fromParent ?? levels(i)?.start ?? 0;
+    }
     for (let i = index + 1; i < LEVELS; i += 1) {
       const restart = levels(i)?.restart ?? null;
-      if (restart === null || (restart > 0 && index < restart)) count[i] = undefined;
+      if (restart === null || (restart > 0 && index < restart)) {
+        count[i] = undefined;
+        restartAt[i] = num.starts[i] ?? levels(i)?.start ?? 0;
+      }
     }
 
     if (level.hidden || level.format === 'bullet') return null;

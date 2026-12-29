@@ -43,6 +43,15 @@ export const defaultApplicationFor = (docTypeId?: string | null): string => {
   return base !== null && base.family === 'application' ? base.id : MAIN_PART_KEY
 }
 
+/**
+ * True when the main part is the petition: in a petition's own draft, and in an application's draft, whose own document
+ * stands under the application's name beside it. In every other draft (a notice, an appeal) it is that paper itself.
+ */
+export const mainPartIsPetition = (docTypeId?: string | null): boolean => {
+  const base = definitionOf(docTypeId)
+  return base === null || base.id === BASE_DOC_TYPE || base.family === 'application'
+}
+
 /** The stored application, trimmed, or nothing when it is absent, blank or not text. */
 export const normalizeApplication = (value: unknown): string | undefined => {
   if (typeof value !== 'string') return undefined

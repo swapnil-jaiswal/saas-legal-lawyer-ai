@@ -36,7 +36,7 @@ const open = async (papers?: unknown[], lawyer?: boolean) => {
 }
 const pressDraft = async () => {
   fireEvent.click(screen.getByRole('tab', { name: 'Draft' }))
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Draft this section' }))[0]!)
+  fireEvent.click((await screen.findAllByRole('button', { name: /^Draft this section / }))[0]!)
 }
 const switchOn = (): void => { vi.stubEnv('VITE_REFERENCE_PAPERS', 'on') }
 
@@ -168,7 +168,7 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
 
   it('Confirm and send waits while a page is still being read', async () => {
     mountCase([typed], true); await pause(); await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     expect(previewShown()).toBe(true)
     await tab('Brief')
     const file = new File(['x'], 'slow.txt', { type: 'text/plain' })
@@ -184,7 +184,7 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
 
   it('turning the switch on with the preview open makes Confirm and send wait', async () => {
     const { flip } = mountCase([unread], false); await pause(); await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     await flip(true)
     await press(btn('Confirm and send'))
     expect(screen.getByText(WAITS)).toBeInTheDocument()
@@ -221,7 +221,7 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
     await press(btn('Confirm and send'))
     expect(btn('Try again')).toBeTruthy()
     await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     expect(screen.getByText(WAITS)).toBeInTheDocument()
     await press(btn('Try again'))
     // the failed call was the extraction: its preview sheet must open again
@@ -230,7 +230,7 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
 
   it('the block notice does not come back when the switch goes off and on', async () => {
     const { flip } = mountCase([unread], true); await pause(); await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     await flip(false)
     expect(screen.queryByText(WAITS)).toBeNull()
     await flip(true)
@@ -239,7 +239,7 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
 
   it('the block notice does not come back when a new file is read after the papers were resolved', async () => {
     mountCase([unread], true); await pause(); await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     await tab('Brief')
     await press(btn(/Page 1.*not needed|not needed/i))
     expect(screen.queryByText(WAITS)).toBeNull()
@@ -251,14 +251,14 @@ describe('P2-6 repair: the gate, the notice, the focus and the typed words', () 
 
   it('Show the papers moves focus to the papers', async () => {
     mountCase([unread], true); await pause(); await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     await press(btn('Show the papers'))
     expect(document.querySelector('#reference-papers')!.contains(document.activeElement)).toBe(true)
   })
 
   it('Show the papers moves focus to the papers when Brief is already open', async () => {
     mountCase([unread], true); await pause(); await tab('Draft')
-    await press(screen.getAllByRole('button', { name: 'Draft this section' })[0]!)
+    await press(screen.getAllByRole('button', { name: /^Draft this section / })[0]!)
     await tab('Brief')
     await press(btn('Show the papers'))
     expect(document.querySelector('#reference-papers')!.contains(document.activeElement)).toBe(true)

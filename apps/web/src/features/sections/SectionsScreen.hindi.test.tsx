@@ -58,7 +58,7 @@ describe('SectionsScreen in Hindi', () => {
     renderHindi(<SectionsScreen {...p} />);
     const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
-    expect(groundsCard.getByRole('button', { name: 'यह खंड तैयार करें' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('button', { name: /^यह खंड तैयार करें / })).toBeInTheDocument();
     fireEvent.click(groundsCard.getByRole('button', { name: 'पहले के संस्करण' }));
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
     expect(groundsCard.getByRole('textbox', { name: 'बताएँ कि क्या बदलना है' })).toBeInTheDocument();
@@ -76,20 +76,20 @@ describe('SectionsScreen in Hindi', () => {
 
   it('keeps Draft this section disabled in Hindi while that section is busy', () => {
     renderHindi(<SectionsScreen {...props({ busy: 'synopsis' })} />);
-    expect(card(SYNOPSIS).getByRole('button', { name: 'यह खंड तैयार करें' })).toBeDisabled();
-    expect(card(GROUNDS).getByRole('button', { name: 'यह खंड तैयार करें' })).not.toBeDisabled();
+    expect(card(SYNOPSIS).getByRole('button', { name: /^यह खंड तैयार करें / })).toBeDisabled();
+    expect(card(GROUNDS).getByRole('button', { name: /^यह खंड तैयार करें / })).not.toBeDisabled();
     expect(englishLeft(document.body, TITLES)).toEqual([]);
   });
 
   it('sends the same section id from Hindi as from English', async () => {
     const hindi = props({ sections: { grounds } });
     renderHindi(<SectionsScreen {...hindi} />);
-    await userEvent.click(card(GROUNDS).getByRole('button', { name: 'यह खंड तैयार करें' }));
+    await userEvent.click(card(GROUNDS).getByRole('button', { name: /^यह खंड तैयार करें / }));
     cleanup();
 
     const english = props({ sections: { grounds } });
     render(<SectionsScreen {...english} />);
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'Draft this section' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: /^Draft this section / }));
     expect(hindi.onGenerate).toHaveBeenCalledWith('grounds');
     expect(english.onGenerate).toHaveBeenCalledWith('grounds');
   });

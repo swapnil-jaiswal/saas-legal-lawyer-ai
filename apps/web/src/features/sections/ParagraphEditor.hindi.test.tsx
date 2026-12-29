@@ -47,7 +47,7 @@ describe('editing a paragraph in Hindi', () => {
     expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'रद्द करें' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'यह खंड तैयार करें' }));
+    await userEvent.click(screen.getByRole('button', { name: /^यह खंड तैयार करें / }));
     expect(p.onGenerate).not.toHaveBeenCalled();
     expect(screen.getByText('इस खंड में आपके अपने शब्द हैं')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'मेरे शब्द रहने दें' })).toBeInTheDocument();

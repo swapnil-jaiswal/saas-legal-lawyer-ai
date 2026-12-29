@@ -436,7 +436,8 @@ const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceT
   // Some High Courts call the respondent's own reply to a writ a written statement.
   const papers = paper === undefined ? OTHER_PAPER : docTypeId === 'counter_affidavit' ? paper : `${paper}|${OTHER_PAPER}`
   const mark = String.raw`(?<![\p{L}\p{N}])(?:annexures?|annex\.)[\s.:\-\u2013]*(?:(?:nos?|numbers?)[\s.:\-\u2013]*)?`
-    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER}|\\s+(?:to|-|\\u2013)\\s+${ANNEXURE_NUMBER})*`
+    + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER}|\\s+to\\s+${ANNEXURE_NUMBER}`
+    + `|\\s*[-\\u2013\\u2014]\\s*${ANNEXURE_NUMBER})*`
   const theirs = new RegExp(mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?(?:` + papers + ')'
     + String.raw`(?![\p{L}\p{N}])`, 'giu')
   return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })

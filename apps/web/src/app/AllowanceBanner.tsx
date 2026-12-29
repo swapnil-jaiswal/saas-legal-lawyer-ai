@@ -31,6 +31,8 @@ export interface AllowanceBannerProps {
   onRequestMore(note: string): void;
   /** True while a document is open: only then the banner speaks of finished parts being saved. */
   documentOpen?: boolean;
+  /** Told when a typed note or a send on its way waits to be sent (for the Reload of the new-version line). */
+  onUnfinished?: (unfinished: boolean) => void;
 }
 
 const NOTE_MAX = 200;
@@ -75,7 +77,7 @@ const clampNote = (text: string): string => {
   return points.length > NOTE_MAX ? points.slice(0, NOTE_MAX).join('') : text;
 };
 
-export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRequestMore, documentOpen = false }) => {
+export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRequestMore, documentOpen = false, onUnfinished }) => {
   const t = useT();
   const lang = useUiLang();
   const inputId = useId();
@@ -93,6 +95,15 @@ export const AllowanceBanner: FC<AllowanceBannerProps> = ({ state, request, onRe
 
   const wantsRequest = allowsRequest(kind);
   const sending = request === 'sending';
+  const unfinished = note !== '' || sending;
+  const onUnfinishedRef = useRef(onUnfinished);
+  onUnfinishedRef.current = onUnfinished;
+
+  // A typed note and a send on its way are reported for the Reload guard; leaving the banner drops the report.
+  useEffect(() => {
+    onUnfinishedRef.current?.(unfinished);
+  }, [unfinished]);
+  useEffect(() => () => { onUnfinishedRef.current?.(false); }, []);
 
   // Opening the note box puts the keyboard in it.
   useEffect(() => {

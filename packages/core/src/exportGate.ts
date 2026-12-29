@@ -446,7 +446,7 @@ function tokenPlaces(printed: readonly PrintedText[]): string[] {
 // A text question the document type marks required that holds no answer yet. The detail names the question's own
 // label, never matter text. A required text answer must be a string with a visible character: a boolean or a run of
 // zero-width marks or NBSP is no answer and would leave a blank where the advocate must state it.
-function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinition | null): string[] {
+export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinition | null): string[] {
   if (definition === null) return [];
   return definition.questions
     .filter((question) => question.required === true)

@@ -10,9 +10,15 @@ describe('noSuchDate', () => {
     }
   });
   it('says nothing of a date that exists, or of anything that is not one clear full date', () => {
-    for (const text of ['', 'today', '29.02.2020', '12/13/2021', '31.02.20', '31.02', '31 February', 'February 2020',
+    for (const text of ['', 'today', '29.02.2020', 'dt. 29.02.2020', 'dated 12/03/2020', 'updated 31.02.2024', '12/13/2021', '31.02.20', '31.02', '31 February', 'February 2020',
       'on 31.02.2020', '31.02.2020 and after', '31.02-2020', '12 of 2020', '31.02.20205', 'आज', '1.1.2020']) {
       expect(noSuchDate(text), text).toBe(false);
+    }
+  });
+  it('speaks of a date no calendar holds when "dt." or "dated" stands before it', () => {
+    for (const text of ['dt. 31.02.2024', 'dt.31.02.2024', 'Dated 30/02/2025', 'dated: 30-02-2025', 'dtd. 31.02.2024',
+      'दिनांक ३१.०२.२०२४', 'dt. 31 February 2024', 'dated February 30, 2025']) {
+      expect(noSuchDate(text), text).toBe(true);
     }
   });
   it('is silent on every real day of four years, in each written form', () => {

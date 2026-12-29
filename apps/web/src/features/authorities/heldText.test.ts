@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
 import type { Party } from '@arzi/core/matter';
-import { heldTextOf } from './heldText';
+import { heldTextOf, heldTextReader } from './heldText';
 
 const PARTY: Party = { id: 'p1', role: 'petitioner', order: 1, name: 'Balmir Qoshelle', aliases: [], description: '' };
 const MAP = buildMaskMapFromParties([PARTY]);
@@ -46,5 +46,24 @@ describe('heldTextOf: part of a name or a number still visible', () => {
       '1998 2 SCC 44',
     ];
     for (const query of usual) expect(heldTextOf(query, MAP, [PARTY]), query).toBeNull();
+  });
+});
+
+describe('heldTextReader', () => {
+  it('answers as heldTextOf does, and reads a text once', () => {
+    const read = heldTextReader(MAP, [PARTY]);
+    for (const text of ['Qoshelle possession dispute', `cheque bounce ${PHONE}`, 'possession dispute', '']) {
+      const first = read(text);
+      expect(first).toEqual(heldTextOf(text, MAP, [PARTY]));
+      // The very same object again: the text was not read a second time.
+      expect(read(text)).toBe(first);
+    }
+  });
+
+  it('keeps nothing from one register for another', () => {
+    const before = heldTextReader(MAP, [PARTY]);
+    expect(before('Zorvan land')).toBeNull();
+    const renamed = { ...PARTY, name: 'Zorvan Qoshelle' };
+    expect(heldTextReader(buildMaskMapFromParties([renamed]), [renamed])('Zorvan land')?.names).toEqual(['Zorvan']);
   });
 });

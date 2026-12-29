@@ -5,11 +5,12 @@ import { useT } from '../i18n/language';
 import { announce } from './announce';
 import './unsavedChoice.css';
 
-export function LeaveDraftingChoice({ facts = false, onStay, onLeave }: { facts?: boolean; onStay(): void; onLeave(): void }) {
+export function LeaveDraftingChoice({ facts = false, document = false, onStay, onLeave }:
+  { facts?: boolean; document?: boolean; onStay(): void; onLeave(): void }) {
   const t = useT();
   const id = useId();
   const stayRef = useRef<HTMLButtonElement | null>(null);
-  const sentence = t(facts ? 'stagesix_unsaved.reading' : 'stagesix_unsaved.drafting');
+  const sentence = t(document ? 'stagesix_unsaved.docreading' : facts ? 'stagesix_unsaved.reading' : 'stagesix_unsaved.drafting');
   useEffect(() => {
     announce(sentence);
     stayRef.current?.focus();

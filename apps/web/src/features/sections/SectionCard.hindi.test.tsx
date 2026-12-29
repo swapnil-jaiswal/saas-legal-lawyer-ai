@@ -51,7 +51,7 @@ describe('SectionCard in Hindi', () => {
     renderHindi(<SectionsScreen {...props()} />);
     const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
-    expect(groundsCard.getByRole('button', { name: 'यह खंड तैयार करें' })).toBeInTheDocument();
+    expect(groundsCard.getByRole('button', { name: /^यह खंड तैयार करें / })).toBeInTheDocument();
     fireEvent.click(groundsCard.getByRole('button', { name: 'पहले के संस्करण' }));
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'फिर से तैयार करें' })).toBeInTheDocument();
@@ -144,7 +144,7 @@ const CAUSE_TITLE = 'पक्षों का शीर्ष';
 describe('SectionCard in Hindi: the one next step', () => {
   it('marks यह खंड तैयार करें while the section has no draft', () => {
     renderHindi(<SectionsScreen {...props({ sections: {} })} />);
-    expect((card(GROUNDS).getByRole('button', { name: 'यह खंड तैयार करें' }) as HTMLElement).className).toContain('btn-primary');
+    expect((card(GROUNDS).getByRole('button', { name: /^यह खंड तैयार करें / }) as HTMLElement).className).toContain('btn-primary');
   });
 
   it('marks स्वीकृत करें while the draft is not approved, and nothing once it is', () => {

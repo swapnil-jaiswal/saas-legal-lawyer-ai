@@ -52,9 +52,110 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
+import { capRevisions, revisionInForce } from '@arzi/core/sections';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
+import { STOP_WAITING_AFTER_MS } from './useDrafting';
+
+// An answer on its way for a paper: a section drafted or revised, facts read, a document read, a check. While one
+// is on its way the remote body of that paper is not taken up under it: the read of Drive when the advocate comes
+// back waits for that paper (syncSession.ts), and a version another device stored meanwhile is not taken up here
+// (reload below), because that would move the line the answer is written into and the answer would land nowhere.
+// The other papers of the list sync as ever. A request that never ends blocks nothing for good: its hold ends after
+// the time a request can take.
+const answersOnWay = new Map<string, Map<string, number>>();
+const answerOnWayListeners = new Set<() => void>();
+const tellAnswersOnWay = (): void => {
+  for (const listener of Array.from(answerOnWayListeners)) listener();
+};
+
+/** Notes that an answer for the paper is on its way, as `holder` (one for each request or source of requests). */
+export const markAnswerOnWay = (draftId: string, holder: string): void => {
+  const held = answersOnWay.get(draftId) ?? new Map<string, number>();
+  held.set(holder, Date.now());
+  answersOnWay.set(draftId, held);
+  tellAnswersOnWay();
+};
+
+/** The answer of `holder` has landed or failed. */
+export const clearAnswerOnWay = (draftId: string, holder: string): void => {
+  const held = answersOnWay.get(draftId);
+  if (held === undefined || !held.delete(holder)) return;
+  if (held.size === 0) answersOnWay.delete(draftId);
+  tellAnswersOnWay();
+};
+
+/** When the last answer on its way for the paper stops holding it (a request's own time limit), else null. */
+export const answerOnWayUntil = (draftId: string): number | null => {
+  const held = answersOnWay.get(draftId);
+  if (held === undefined || held.size === 0) return null;
+  let until = 0;
+  for (const since of held.values()) until = Math.max(until, since + STOP_WAITING_AFTER_MS);
+  return until;
+};
+
+/** True while an answer for the paper is on its way. */
+export const answerOnWay = (draftId: string, at: number = Date.now()): boolean => {
+  const until = answerOnWayUntil(draftId);
+  return until !== null && at < until;
+};
+
+/** The papers with an answer on its way now. */
+export const papersWithAnswerOnWay = (at: number = Date.now()): string[] =>
+  [...answersOnWay.keys()].filter((id) => answerOnWay(id, at));
+
+/** Calls the listener whenever a hold changes, for a read set aside until the last answer ends. */
+export const subscribeAnswersOnWay = (listener: () => void): (() => void) => {
+  answerOnWayListeners.add(listener);
+  return () => { answerOnWayListeners.delete(listener); };
+};
+
+// The versions of the record whose words each open editor shows. The drafts list and the store can be ahead of them:
+// while an answer is on its way, while words are being typed, or while the store is still being read.
+const versionsShown = new Map<string, DraftRecord['meta']['versions']>();
+
+/** The versions of the words an open editor shows for the paper; undefined when no editor has it open. */
+export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] | undefined => versionsShown.get(draftId);
+
+let answerLineSeq = 0;
+
+/**
+ * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
+ * screen is still held, and each section that changed holds exactly what adding its new revisions (those not on
+ * screen) to the screen's list gives, one after the other, the way appendRevision adds them: each one is capped by
+ * capRevisions with the revision in force beside it, which is the screen's revision in force for the first and the
+ * revision just added for each one after. The order is never described by hand, so a revision the cap keeps in force
+ * while it drops its neighbour counts as drafted too. Any other list is another version, never "only drafted".
+ * Nothing was taken from what an answer asked for here was made from, and the rule that adds a late answer
+ * still weighs it against these words.
+ */
+const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
+  if (!screen.questions.every((held) => stored.questions.some((row) => row.id === held.id && row.text === held.text))) {
+    return false;
+  }
+  type SectionKey = keyof MatterBodyV1['sections'];
+  const sectionOf = (matter: MatterBodyV1, id: string) => matter.sections[id as SectionKey];
+  const changed = [...new Set([...Object.keys(screen.sections), ...Object.keys(stored.sections)])]
+    .filter((id) => sortedJson(sectionOf(screen, id) ?? null) !== sortedJson(sectionOf(stored, id) ?? null));
+  if (changed.length === 0) return screen.questions.length === stored.questions.length;
+  return changed.every((id) => {
+    const onScreen = sectionOf(screen, id);
+    const saved = sectionOf(stored, id);
+    if (saved === undefined) return false;
+    const before = onScreen?.revisions ?? [];
+    const known = new Set(before.map((revision) => sortedJson(revision)));
+    const added = saved.revisions.filter((revision) => !known.has(sortedJson(revision)));
+    if (added.length === 0) return false;
+    let revisions = [...before];
+    let held = revisionInForce(onScreen);
+    for (const revision of added) {
+      revisions = capRevisions([...revisions, revision], held);
+      held = revision;
+    }
+    return sortedJson(revisions) === sortedJson(saved.revisions);
+  });
+};
 
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
@@ -251,6 +352,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const setMovedToCopy = useCallback((v: boolean): void => { if (mountedRef.current) setMovedToCopyState(v); }, []);
 
   const baseRef = useRef<DraftRecord>(initial);
+  /** Notes what this editor shows. Once it is closed it shows nothing: a read or a save that ends later notes nothing. */
+  const noteShown = useCallback((record: DraftRecord): void => {
+    if (mountedRef.current) versionsShown.set(record.meta.id, record.meta.versions);
+  }, []);
   const matterRef = useRef<MatterBodyV1>(matter);
   /** Advances on every edit, so a save that waited can tell whether the body on screen moved on. */
   const genRef = useRef(0);
@@ -271,6 +376,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const reloadRef = useRef<() => Promise<void>>(async (): Promise<void> => undefined);
   /** The body already written as a conflict copy, so one divergence never makes two copies. */
   const copiedRef = useRef<DraftRecord | null>(null);
+  /** Set when a version stored elsewhere was not taken up because an answer for this paper was on its way. */
+  const answerReloadRef = useRef(false);
+  /** Wakes that reload when the hold runs out by itself, for an answer that never ends. */
+  const answerReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The version on screen, and for each earlier one the copy that holds its words. */
   const lineRef = useRef(draftId);
   const linesRef = useRef(new Map<string, string>());
@@ -303,6 +412,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   const adopt = useCallback((record: DraftRecord, ownSave: boolean): void => {
     baseRef.current = record;
+    noteShown(record);
     const next = matterOf(record.body);
     matterRef.current = next;
     setMatter(next);
@@ -310,16 +420,19 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // editor already carries its own fields, and writing the values of the old render over them would put this
     // editor's stale value back (a court changed on the other device, say) with an extra write.
     if (ownSave) onSaved?.(record);
-  }, [onSaved, setMatter]);
+  }, [noteShown, onSaved, setMatter]);
 
   /**
    * Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. The
    * case details and the hearing diary are no words an answer is made into, so a change of those alone (an advocate's
-   * name or a next date typed in another tab) keeps the version, and the paid answer is still added.
+   * name or a next date typed in another tab) keeps the version, and the paid answer is still added. So does a change
+   * that only drafted section text beside them (another section drafted in another tab).
    */
   const takeOther = useCallback((record: DraftRecord): void => {
-    const words = ({ caseDetails: _details, diary: _diary, ...rest }: Record<string, unknown>) => rest;
-    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))) lineRef.current = `${lineRef.current}+`;
+    const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions, ...rest }:
+      Record<string, unknown>) => rest;
+    if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))
+      || !onlyDrafted(matterRef.current, matterOf(record.body))) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
   }, [adopt]);
 
@@ -495,6 +608,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (written) {
           // The written record is the new base, so this editor's own later saves never refuse each other.
           baseRef.current = next;
+          noteShown(next);
           writingRef.current = null;
           setNotice(null);
           lostReportedRef.current = false;
@@ -582,6 +696,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           // Only the meta or the versions moved: the body on screen is still current, so it is written again on
           // fresh's versions. One more round, no copy.
           baseRef.current = fresh;
+          noteShown(fresh);
           pendingRef.current = true;
           continue;
         }
@@ -623,8 +738,13 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         reloadWantedRef.current = false;
         void reloadRef.current();
       }
+      // A stored version set aside while an answer was on its way is read once the last answer has ended.
+      if (answerReloadRef.current && !answerOnWay(baseRef.current.meta.id)) {
+        answerReloadRef.current = false;
+        void reloadRef.current();
+      }
     }
-  }, [store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
+  }, [noteShown, store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();
@@ -750,7 +870,25 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       // nothing: the words on screen stay as they are, and the next save reports what the store holds.
       return;
     }
-    if (nothingNew) return;
+    if (nothingNew) {
+      noteShown(record);
+      return;
+    }
+    // An answer for this paper is on its way: taking another version up now would move the line the answer is
+    // written into, and the paid reply would land nowhere. The stored version is read once the last answer has
+    // landed or failed.
+    if (answerOnWay(baseRef.current.meta.id)) {
+      answerReloadRef.current = true;
+      if (answerReloadTimer.current !== null) clearTimeout(answerReloadTimer.current);
+      const until = answerOnWayUntil(record.meta.id) ?? Date.now();
+      answerReloadTimer.current = setTimeout(() => {
+        answerReloadTimer.current = null;
+        if (!mountedRef.current || !answerReloadRef.current) return;
+        answerReloadRef.current = false;
+        void reloadRef.current();
+      }, Math.max(0, until - Date.now()) + 50);
+      return;
+    }
     // Words typed here and not yet written are never flushed because another device stored this draft meanwhile: that
     // write would be refused, and the rule for a refused write would move the screen to the other text while the
     // advocate is still typing. Nothing is written and nothing is taken up here; the next save meets the change the
@@ -770,16 +908,31 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     takeOther(record);
     setNotice(null);
     setCopyUnsaved(false);
-  }, [store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
+  }, [noteShown, store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;
 
+  // While an answer for this paper is on its way it holds the paper: the sync leaves the paper be, and a version
+  // stored meanwhile is not taken up. Once the last answer has landed or failed, the version set aside is read.
+  useEffect(() => subscribeAnswersOnWay(() => {
+    if (!mountedRef.current || busyRef.current) return;
+    if (!answerReloadRef.current || answerOnWay(baseRef.current.meta.id)) return;
+    answerReloadRef.current = false;
+    void reloadRef.current();
+  }), []);
+
   useEffect(() => {
     mountedRef.current = true;
+    const opened = baseRef.current.meta.id;
+    noteShown(baseRef.current);
     return () => {
       mountedRef.current = false;
+      if (answerReloadTimer.current !== null) clearTimeout(answerReloadTimer.current);
+      answerReloadTimer.current = null;
+      versionsShown.delete(opened);
+      versionsShown.delete(baseRef.current.meta.id);
     };
-  }, []);
+  }, [noteShown]);
 
   // Flush on blur, on tab hide, on unload and when the workspace leaves.
   useEffect(() => {
@@ -819,6 +972,11 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const savedRecord = useCallback((): DraftRecord => baseRef.current, []);
   const editLine = useCallback(async (line: string, change: (current: MatterBodyV1) => MatterBodyV1):
     Promise<'here' | 'copy' | 'gone'> => {
+    // The answer is landing: the paper stays held until it is written, so no other version moves under it.
+    const holder = `line-${++answerLineSeq}`;
+    const held = baseRef.current.meta.id;
+    markAnswerOnWay(held, holder);
+    try {
     for (let tries = 0; tries < MAX_ROUNDS; tries += 1) {
       if (line === lineRef.current && !unreadableRef.current) {
         editWith(change);
@@ -849,6 +1007,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       }
     }
     return 'gone';
+    } finally {
+      clearAnswerOnWay(held, holder);
+    }
   }, [store, deviceId, now, editWith]);
 
   return { matter, saving, pending, notice, conflictCopyId, copyUnsaved, unreadable, edit, editWith, flush, dropPending,
