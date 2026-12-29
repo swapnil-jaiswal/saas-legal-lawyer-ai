@@ -90,15 +90,15 @@ const english = (): { title: string; sides: readonly string[]; headings: readonl
   placeLabel: 'Place',
   dateLabel: 'Date',
 });
-// In Hindi the headings and the side words print in Hindi. The title stays the type's own English title: its Hindi
-// catalogue word is screen text with English in brackets ('प्रत्युत्तर शपथपत्र (Rejoinder affidavit)'), which a court
-// paper never prints (packages/core/src/hindiPrint.ts; pinned by writRejoinder.build.test.ts).
-// Known gaps (LOW): the printed title, the cause title's "VERSUS", the affidavit opening sentence and the template's
+// In Hindi the headings, the side words and the title print in Hindi. The title prints its Devanagari print word
+// ('प्रत्युत्तर शपथपत्र'), not the catalogue's bracketed screen word (packages/core/src/hindiPrint.ts, PRINT_DOCUMENT_TITLES;
+// pinned by writRejoinder.build.test.ts).
+// Known gaps (LOW): the cause title's "VERSUS", the affidavit opening sentence and the template's
 // "Place:" / "Date:" labels are English-only today (court-delhi-hc.v1.json). They are recorded here as the current
 // output, not claimed as a Hindi expectation; when the template gets its Hindi lines, move these to the Hindi words.
 const hindi = (): { title: string; sides: readonly string[]; headings: readonly string[];
   placeLabel: string; dateLabel: string } => ({
-  title: en('doctype.title.writ_rejoinder_affidavit'),
+  title: 'प्रत्युत्तर शपथपत्र',
   sides: [`…${hi('parties.role.petitioner')}(गण)`, `…${hi('parties.role.respondent')}(गण)`],
   headings: [
     hi('sections.title.reply_to_the_preliminary_submissions'),

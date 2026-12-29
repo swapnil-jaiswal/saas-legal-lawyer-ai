@@ -80,6 +80,17 @@ const PRINT_DOCUMENT_TITLES: Readonly<Record<string, string>> = {
   fafo: 'अपील का ज्ञापन',
   // translator: check
   special_appeal: 'अपील का ज्ञापन',
+  // The five papers below carried their Hindi in brackets on the screen only; these are their printed titles.
+  // translator: check
+  injunction_application: 'अस्थायी निषेधाज्ञा आवेदन',
+  // translator: check
+  other_party_application: 'पक्षकार बनाए जाने हेतु आवेदन',
+  // translator: check
+  interim_order_application: 'अंतरिम आदेश निरस्त करने हेतु आवेदन',
+  // translator: check
+  criminal_application: 'ज़मानत आवेदन',
+  // translator: check
+  writ_rejoinder_affidavit: 'प्रत्युत्तर शपथपत्र',
 };
 
 // The plain Hindi words for the printed title variants of those papers.

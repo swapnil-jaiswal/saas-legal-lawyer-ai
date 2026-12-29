@@ -165,7 +165,9 @@ describe('Hindi print words', () => {
 
   it('refuses a catalogue word that carries its English in brackets for a court paper', () => {
     expect(catalogueHindi('doctype.title.injunction_application')).toBeNull()
-    expect(hindiDocumentTitle('injunction_application')).toBeNull()
+    // Decision: the five named papers print their Devanagari title from the print table in hindiPrint.ts even
+    // though their catalogue word carries its English in brackets.
+    expect(hindiDocumentTitle('injunction_application')).toBe('अस्थायी निषेधाज्ञा आवेदन')
     expect(hindiDocumentTitle('counter_affidavit')).toBeNull()
     expect(catalogueHindi('doctype.title_variant.substitution_application.setting_aside_abatement.yes')).toBeNull()
     // A plain court word without brackets still prints.
@@ -252,12 +254,13 @@ describe('Hindi buildDocument', () => {
     expect(allTextsOf(en)).toContain('DEPONENT')
   })
 
-  it('keeps the APPLICATION FOR INTERIM RELIEF heading English and the document title without its screen bracket', () => {
+  it('keeps the APPLICATION FOR INTERIM RELIEF heading English and prints the injunction title in Devanagari', () => {
     const stay = buildType('stay', 'hi')
     expect(headingsOf(stay)).toContain('APPLICATION FOR INTERIM RELIEF')
     expect(headingsOf(stay)).not.toContain(translate('hi', 'sections.title.application_for_stay'))
     const injunction = buildType('injunction_application', 'hi')
-    expect(headingsOf(injunction)).toContain('Application for temporary injunction')
+    // Decision: a Hindi paper prints its Devanagari title from the print table; the bracketed screen word never prints.
+    expect(headingsOf(injunction)).toContain('अस्थायी निषेधाज्ञा आवेदन')
     expect(headingsOf(injunction)).not.toContain(translate('hi', 'doctype.title.injunction_application'))
     expect(allTextsOf(injunction).join('\n')).not.toContain('(Application for temporary injunction)')
   })
@@ -271,10 +274,10 @@ describe('Hindi buildDocument', () => {
     amendment_application: ['संशोधन आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     substitution_application: ['प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_relief_application: ['अंतरिम राहत आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    criminal_application: ['Bail application', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
+    other_party_application: ['पक्षकार बनाए जाने हेतु आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    interim_order_application: ['अंतरिम आदेश निरस्त करने हेतु आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    criminal_application: ['ज़मानत आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    injunction_application: ['अस्थायी निषेधाज्ञा आवेदन', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
       'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     notice_tpa_106: ['विधिक नोटिस'],
     notice_ni_138: ['विधिक नोटिस'],
@@ -289,7 +292,7 @@ describe('Hindi buildDocument', () => {
     // Decision: two catalogue entries hold the same Hindi for the para-wise heading, so a Hindi counter affidavit
     // prints that Hindi heading.
     counter_affidavit: ['प्रतिवादी संख्या 1 की ओर से प्रति शपथपत्र', 'प्रारंभिक प्रस्तुतियाँ', 'रिट याचिका का पैरा-वार उत्तर', 'सत्यापन'],
-    writ_rejoinder_affidavit: ['Rejoinder affidavit', 'प्रारंभिक प्रस्तुतियों का उत्तर',
+    writ_rejoinder_affidavit: ['प्रत्युत्तर शपथपत्र', 'प्रारंभिक प्रस्तुतियों का उत्तर',
       'प्रति शपथपत्र का पैरा-वार उत्तर', 'सत्यापन'],
   }
 

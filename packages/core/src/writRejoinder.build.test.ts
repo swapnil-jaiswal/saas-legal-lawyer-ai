@@ -57,11 +57,12 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     expect(titleCount(doc)).toBe(1)
   })
 
-  it('prints its title once in a Hindi draft too, in English, until a translator gives a Hindi title without brackets', () => {
+  it('prints its title once in a Hindi draft in Devanagari (decision: the print table now holds the title)', () => {
     const doc = build(filled({ draftLanguage: 'hi', draftNumerals: 'devanagari' }))
     expect(printedSections(doc)).toEqual([...SECTIONS])
-    expect(hindiDocumentTitle(DOC)).toBeNull()
-    expect(titleCount(doc)).toBe(1)
+    expect(hindiDocumentTitle(DOC)).toBe('प्रत्युत्तर शपथपत्र')
+    expect(JSON.stringify(doc).split('प्रत्युत्तर शपथपत्र').length - 1).toBe(1)
+    expect(titleCount(doc)).toBe(0)
   })
 
   it('leaves out the preliminary reply when it has no text, and the rest still prints', () => {

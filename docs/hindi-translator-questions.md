@@ -32,7 +32,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Civil Misc. Stay Application No. | Stay title, first numbered line | none | | सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या (old form: सिविल मिस. स्थगन आवेदन संख्या) |
 | In re: | Stay title, line above the case number | none | | प्रकरण: (old form: के मामले में) |
 | APPLICATION FOR INTERIM RELIEF | Stay application section heading | none for this heading; the screen card of the section says Application for stay — स्थगन के लिए आवेदन, which means stay and is not used here | | अंतरिम राहत के लिए प्रार्थना पत्र (old form: अंतरिम राहत के लिए आवेदन) |
-| Application for temporary injunction | Injunction application document title heading | अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction) — screen text with English in brackets, so it stays English on paper | |  |
+| Application for temporary injunction | Injunction application document title heading | अस्थायी निषेधाज्ञा आवेदन — printed on a Hindi paper, translator: check | |  |
 | Application for substitution and for setting aside abatement | Substitution application title heading when the setting-aside-abatement answer is yes | प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन — printed on a Hindi paper, translator: check | |  |
 | Plaintiff | Suit-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | | वादी |
 | Defendant | Opposite-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | | प्रतिवादी |
@@ -46,12 +46,12 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Witness | Evidence affidavit: party label defined for the deponent's side | none | | साक्षी |
 | Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |  |
 | Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन — printed on a Hindi paper, translator: check | |  |
-| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |  |
-| Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |  |
-| Bail application | Bail application document title heading | ज़मानत आवेदन (Bail application), screen text with English in brackets | |  |
+| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन — printed on a Hindi paper, translator: check | |  |
+| Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन — printed on a Hindi paper, translator: check | |  |
+| Bail application | Bail application document title heading | ज़मानत आवेदन — printed on a Hindi paper, translator: check | |  |
 | Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | |  |
 | Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | | रिट याचिका का पैरा-वार उत्तर |
-| Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र (Rejoinder affidavit): choose प्रत्युत्तर शपथपत्र or another word, since जवाबी शपथपत्र clashes with the counter affidavit | |  |
+| Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र — printed on a Hindi paper, translator: check | |  |
 | Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | | प्रारंभिक प्रस्तुतियों का उत्तर |
 | Para-wise reply to the counter affidavit | Rejoinder affidavit section heading | प्रति शपथपत्र का पैरा-वार उत्तर: no confirmed word yet | | प्रति शपथपत्र का पैरा-वार उत्तर |
 | No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | | इस वाद हेतुक से याची/याचियों द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है। (old form: इस वाद कारण से याचिकाकर्ता/याचिकाकर्ताओं द्वारा …) |
@@ -83,9 +83,11 @@ uses none of them.
   `headingTitle`; `packages/core/src/hindiPrint.ts`, `hindiHeading` (the fallback from a template
   heading to the definition's screen title was removed; `sections.title.application_for_stay` is not used
   for this heading).
-- Application for temporary injunction / Application for substitution and for setting aside abatement:
+- Application for temporary injunction, Application for impleadment, Application to vacate the interim order,
+  Bail application, Rejoinder affidavit / Application for substitution and for setting aside abatement:
   `definition.title` and `doctype.title_variant.substitution_application.setting_aside_abatement.yes`;
-  `packages/core/src/hindiPrint.ts`, `catalogueHindi` rejects a catalogue word with English in brackets;
+  `packages/core/src/hindiPrint.ts`, `PRINT_DOCUMENT_TITLES` holds the Devanagari title of the five named
+  papers, and `catalogueHindi` still rejects a catalogue word with English in brackets;
   `packages/core/src/docAnswers.ts`, `titleVariantTextFor`.
 - Party labels Plaintiff, Defendant, Applicant, Opposite party, Appellant, Respondent, Sender,
   Addressee and Witness: `definition.parties[].label` in `packages/core/src/doctypes/*.ts`. Matching is
