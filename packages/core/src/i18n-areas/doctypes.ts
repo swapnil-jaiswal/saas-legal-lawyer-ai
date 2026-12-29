@@ -168,6 +168,14 @@ export const doctypeWords: UiCatalogue = {
     hi: 'ग्राह्यता और वैकल्पिक उपचार (Maintainability and alternative remedy)',
   },
   'doctype.question.delay': { en: 'Delay', hi: 'देरी (Delay)' },
+  'doctype.question.replication.delay': {
+    en: 'Is this reply being filed late? If so, why?',
+    hi: 'क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों?',
+  },
+  'doctype.question.rejoinder.delay': {
+    en: 'Is this reply being filed late? If so, why?',
+    hi: 'क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों?',
+  },
   'doctype.question.earlier_proceedings': {
     en: 'Earlier proceedings',
     hi: 'पूर्व कार्यवाहियाँ (Earlier proceedings)',

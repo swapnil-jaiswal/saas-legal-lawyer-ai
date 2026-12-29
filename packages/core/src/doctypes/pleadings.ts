@@ -32,6 +32,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = ([
     ],
     questions: [
       { key: 'reply_being_answered', label: 'Which reply this answers', interviewKey: null },
+      { key: 'delay', label: 'Is this reply being filed late? If so, why?', interviewKey: 'delay' },
     ],
     dateFields: [
       { key: 'reply_served_date', label: 'Date the reply was served', required: true },
@@ -63,6 +64,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = ([
     ],
     questions: [
       { key: 'reply_being_answered', label: 'Which reply this answers', interviewKey: null },
+      { key: 'delay', label: 'Is this reply being filed late? If so, why?', interviewKey: 'delay' },
     ],
     dateFields: [
       { key: 'reply_served_date', label: 'Date the reply was served', required: true },
