@@ -1,5 +1,6 @@
 // Piece PG5-WEB-DRAFT. Fails today: DraftPagePanel is a stub. Props: apps/web/src/contractPages.ts.
 // The keys named here are fixed by this test; the piece writes their words in i18n-areas/pages_draft.ts.
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { loadCatalogue } from '@arzi/core/courtTemplate'
@@ -170,6 +171,34 @@ describe('DraftPagePanel', () => {
     fireEvent.change(screen.getByLabelText('[pages_form.top]'), { target: { value: String(standardValues.topMm) } });
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
+
+  it('says the standard values only while every shown value is the standard one, as the lawyer edits it', () => {
+    // A stateful host: the panel's own changes come back in as its settings, as the export screen does.
+    const Host = () => {
+      const [draft, setDraft] = useState<DraftPageSettings | null>(null)
+      return <DraftPagePanel {...base} settings={draft} onChange={setDraft} />
+    }
+    render(<Host />)
+    expect(screen.getByText('[pages_draft.using_standard]')).toBeInTheDocument()
+    change('[pages_form.top]', '30')
+    expect(screen.queryByText('[pages_draft.using_standard]')).toBeNull()
+    expect(screen.getByText('[pages_draft.own_values]')).toBeInTheDocument()
+    change('[pages_form.top]', '')
+    expect(screen.getByText('[pages_draft.using_standard]')).toBeInTheDocument()
+  })
+
+  it('says the standard values only when every shown value is the standard one', () => {
+    // No set, but a stored value that is not the standard: the line must not say standard.
+    const { unmount } = render(<DraftPagePanel {...base} settings={{ kind: 'arzi-draft-page', version: 1, setId: null,
+      setName: null, fromSet: { topMm: 30 }, own: {} }} />)
+    expect(screen.queryByText('[pages_draft.using_standard]')).toBeNull()
+    expect(screen.getByText('[pages_draft.own_values]')).toBeInTheDocument()
+    unmount()
+    // A stored value that equals the standard one is still the standard.
+    render(<DraftPagePanel {...base} settings={{ kind: 'arzi-draft-page', version: 1, setId: null, setName: null,
+      fromSet: {}, own: { topMm: standardValues.topMm } }} />)
+    expect(screen.getByText('[pages_draft.using_standard]')).toBeInTheDocument()
+  })
 
   it('reads in Hindi with no English left but the data', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)

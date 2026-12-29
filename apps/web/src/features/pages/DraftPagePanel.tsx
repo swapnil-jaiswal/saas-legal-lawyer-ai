@@ -49,15 +49,21 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
   // The draft's set may be gone from this device; the select still shows the name the draft keeps.
   const inLibrary = setId !== null && library.sets.some((set) => set.id === setId)
 
+  // The standard values only when every value the draft prints with is the standard one, paper size included. The
+  // list of own keys alone is not enough: a stored value can equal the standard, or a copy can differ with no set.
+  const standardValues = standardPageValues(standard, paperSize)
+  const shown = effectivePageValues(settings)
+  const atStandard = PAGE_VALUE_KEYS.every((key) => sameValue(shown[key] ?? standardValues[key], standardValues[key]))
+
   const statusLine = link === 'same'
     ? t('pages_draft.using_set', { name: setName })
     : link === 'set_changed'
       ? t('pages_draft.set_changed', { name: setName })
       : link === 'set_missing'
         ? t('pages_draft.set_missing', { name: setName })
-        : ownKeys.length > 0
-          ? t('pages_draft.own_values')
-          : t('pages_draft.using_standard')
+        : atStandard
+          ? t('pages_draft.using_standard')
+          : t('pages_draft.own_values')
 
   const chooseSet = (value: string): void => {
     if (value === '') {
@@ -72,7 +78,6 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
   // advocate chose differs from what the draft would print without one: the set's copy of that value, or the standard
   // value where the set names none. A key the form leaves out means the standard value, so it is the draft's own when
   // the set says otherwise. A value equal to the set's copy is the set's again, not repeated in the draft.
-  const standardValues = standardPageValues(standard, paperSize)
   const chosenOrStandard = (next: PageValues, key: PageValueKey): PageValues[PageValueKey] =>
     next[key] === undefined ? standardValues[key] : next[key]
   const changeValues = (next: PageValues): void => {

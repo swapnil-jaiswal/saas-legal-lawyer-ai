@@ -35,6 +35,17 @@ describe('DraftPagePanel in Hindi', () => {
     expect(englishLeft(container, data)).toEqual([])
   })
 
+  it('says the standard values only when every shown value is the standard one', () => {
+    const { unmount } = panel({ settings: { kind: 'arzi-draft-page', version: 1, setId: null, setName: null,
+      fromSet: { topMm: 30 }, own: {} } })
+    expect(screen.queryByText(translate('hi', 'pages_draft.using_standard'))).toBeNull()
+    expect(screen.getByText(translate('hi', 'pages_draft.own_values'))).toBeInTheDocument()
+    unmount()
+    panel({ settings: { kind: 'arzi-draft-page', version: 1, setId: null, setName: null, fromSet: {},
+      own: { topMm: 30 } } })
+    expect(screen.queryByText(translate('hi', 'pages_draft.using_standard'))).toBeNull()
+  })
+
   it('names the set in use', () => {
     const { container } = panel({ settings: fromA })
     expect(screen.getByText(translate('hi', 'pages_draft.using_set', { name: 'Invented Bench' }))).toBeInTheDocument()
