@@ -4,6 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import type { GoogleSession } from '../contract';
+import type { OneSignIn } from '../contractAuth';
 import { App } from './App';
 import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
@@ -95,12 +97,35 @@ const workspaceProps = {
   fetchImpl: (async () => new Response('{}', { status: 500 })) as unknown as typeof fetch,
 };
 
-const renderApp = (dictation = false) => {
+const fakeOneSignIn = (o: { granted?: boolean; needsSignIn?: boolean } = {}) => {
+  const session: GoogleSession = sessionA;
+  const granted = o.granted ?? false;
+  const needs = o.needsSignIn ?? false;
+  const tokens = { getAccessToken: vi.fn(async () => 'fake-drive-token'), revoke: vi.fn() };
+  const auth: OneSignIn = {
+    init: vi.fn(async () => undefined),
+    renderButton: vi.fn(),
+    current: vi.fn(() => session),
+    onChange: vi.fn(() => () => undefined),
+    signOut: vi.fn(),
+    mode: vi.fn((): 'redirect' | 'button' => 'redirect'),
+    notice: vi.fn(() => null),
+    needsSignIn: vi.fn(() => needs),
+    onState: vi.fn(() => () => undefined),
+    begin: vi.fn(),
+    driveGranted: vi.fn(() => granted),
+    driveTokens: vi.fn(() => tokens),
+    disconnectDrive: vi.fn(async () => true),
+  };
+  return { auth };
+};
+
+const renderApp = (dictation = false, one?: OneSignIn) => {
   const fake = fakeStore([record({ id: 'd1', title: 'Invented first draft' }, {})]);
   const { auth, emit } = fakeAuth(sessionA);
   render(
     <App
-      auth={auth}
+      auth={one ?? auth}
       relay={fakeRelay({
         ok: true,
         data: dictation ? { ...meOk, dictation: { enabled: true, secondsLeftToday: 600 } } : meOk,
@@ -184,6 +209,48 @@ describe('Sign out with an unsaved paragraph edit (finding C)', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible();
     expect(screen.queryByText('You have an unfinished edit.')).toBeNull();
+  }, 20_000);
+
+  it('Sign in again asks about the unfinished edit before leaving for Google', async () => {
+    const one = fakeOneSignIn({ granted: true, needsSignIn: true });
+    renderApp(false, one.auth);
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Type in paragraph 7' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    expect(screen.getByText('You have an unfinished edit.')).toBeTruthy();
+    expect(one.auth.begin).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('You have an unfinished edit.')).toBeNull();
+    expect(one.auth.begin).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(one.auth.begin).toHaveBeenCalledWith({ drive: true }));
+  }, 20_000);
+
+  it('Connect Google Drive asks about the unfinished edit before leaving for Google', async () => {
+    const one = fakeOneSignIn({ granted: false });
+    renderApp(false, one.auth);
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Type in paragraph 7' }));
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Due' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
+    expect(screen.getByText('You have an unfinished edit.')).toBeTruthy();
+    expect(one.auth.begin).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('You have an unfinished edit.')).toBeNull();
+    expect(one.auth.begin).not.toHaveBeenCalled();
+    // The question brought the draft into front: back to Due for the Drive button.
+    fireEvent.click(within(nav).getByRole('button', { name: 'Due' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(one.auth.begin).toHaveBeenCalledWith({ drive: true }));
   }, 20_000);
 });
 

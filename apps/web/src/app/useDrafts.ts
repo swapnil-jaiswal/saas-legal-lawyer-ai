@@ -129,6 +129,11 @@ export interface UseDraftsOptions {
    */
   guardLeave?: (go: () => void, onNotSaved: () => void) => boolean;
   /**
+   * Asks the workspace's unsaved-edit question before Connect Google Drive leaves the page, as Sign out does: a
+   * pending paragraph edit is saved, discarded or kept by the advocate's answer before `proceed` runs.
+   */
+  askUnsaved?: (proceed: () => void, refuse: () => void) => void;
+  /**
    * The id and versions of the open draft as this tab's own last save stored them, or null when this tab has not
    * saved it. Read only after a flush that answered true.
    */
@@ -235,6 +240,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   flushOpenRef.current = o.flushOpenDraft;
   const guardLeaveRef = useRef(o.guardLeave);
   guardLeaveRef.current = o.guardLeave;
+  const askUnsavedRef = useRef(o.askUnsaved);
+  askUnsavedRef.current = o.askUnsaved;
   const ownSavedRef = useRef(o.ownSavedOpenDraft);
   ownSavedRef.current = o.ownSavedOpenDraft;
   const openIdRef = useRef<string | null>(openId);
@@ -827,9 +834,14 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           one.begin({ drive: true });
         })();
       };
-      // Dictation still waiting asks in the page before anything is flushed or Google is asked for the grant.
-      const guardLeave = guardLeaveRef.current;
-      if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
+      // Unfinished edits ask first, as Sign out does; then dictation still waiting asks in the page before anything
+      // is flushed or Google is asked for the grant.
+      const ask = askUnsavedRef.current;
+      const guarded = (): void => {
+        const guardLeave = guardLeaveRef.current;
+        if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
+      };
+      if (ask === undefined) guarded(); else ask(guarded, () => undefined);
       return;
     }
     if (syncRef.current !== null) askDrive(syncRef.current);

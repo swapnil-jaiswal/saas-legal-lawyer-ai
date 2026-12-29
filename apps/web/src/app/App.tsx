@@ -935,6 +935,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [askDictationLeave]);
   const guardDriveLeave = useCallback((go: () => void, onNotSaved: () => void): boolean =>
     askDictationLeave('closeAnyway', go, onNotSaved), [askDictationLeave]);
+  // The workspace's unsaved-edit question, for Connect Google Drive's leave (useDrafts): filled with askUnsaved below.
+  const askUnsavedRef = useRef<((proceed: () => void, refuse: () => void) => boolean) | null>(null);
+  const askUnsavedForDrive = useCallback((proceed: () => void, refuse: () => void): void => {
+    const ask = askUnsavedRef.current;
+    if (ask === null) proceed();
+    else ask(proceed, refuse);
+  }, []);
   // A changed account starts with no question left from the one before it. A lost-change notice is kept per account
   // in memory and shown on the next sign-in of the same account in this tab, so it is not cleared here.
   useEffect(() => {
@@ -986,6 +993,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
     flushOpenDraft,
     guardLeave: guardDriveLeave,
+    askUnsaved: askUnsavedForDrive,
     ownSavedOpenDraft,
   });
   const { account, reload, isOpen, open: setOpenId } = drafts;
@@ -1529,9 +1537,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         oneSignIn.begin({ drive });
       });
     };
-    checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
+    const leaveNow = (): void => {
+      checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
+    };
+    const ask = askUnsavedRef.current;
+    if (ask === null) leaveNow();
+    else ask(leaveNow, () => undefined);
   }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave, setSignInAgainFailed]);
-
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
   const disconnectGoogle = useCallback(async (): Promise<boolean> => {
@@ -1904,6 +1916,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }, leaves);
     return true;
   }, [endHold]);
+  askUnsavedRef.current = askUnsaved;
 
   // Saves the open draft before the page goes to the same address (Reload): dictation still waiting is asked about
   // first, then unsaved words and a due answer (leaves: the draft closes with the page; 'reload' also asks about a
