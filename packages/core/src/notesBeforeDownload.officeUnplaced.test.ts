@@ -38,8 +38,13 @@ const unplaced = (list: readonly DownloadNote[]): DownloadNote[] =>
   list.filter((note) => note.kind === 'office_unplaced')
 
 describe('notesBeforeDownload: an office that could not be placed', () => {
-  it('names each office left out when more than one party signs in an office and neither matches the deponent', () => {
-    const list = unplaced(notes(paper()))
+  it('names each office left out when more than one deponent-role party signs in an office and neither matches the printed name', () => {
+    const list = unplaced(notes(paper({
+      parties: [
+        party('d-1', 'deponent', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+        party('d-2', 'deponent', 2, 'Sita Devi', { signingAs: 'next_friend' }),
+      ],
+    })))
     expect(list.map((note) => note.detail)).toEqual(['guardian', 'next_friend'])
     expect(list.map((note) => note.place)).toEqual(['Party register', 'Party register'])
     expect(list.map((note) => note.sectionId)).toEqual([PARTY_REGISTER_PLACE, PARTY_REGISTER_PLACE])
@@ -52,7 +57,22 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
     expect(unplaced(notes(m))).toEqual([])
   })
 
-  it('stays quiet when only one party signs in an office, which is then placed', () => {
+  it('stays quiet when the printed name carries a title and the deponent entry matches by folded name', () => {
+    const m = paper({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+        party('r-1', 'respondent', 1, 'Mirel Tandakar', { signingAs: 'attorney' }),
+        party('r-2', 'respondent', 2, 'Zorvan Quillfeather', { signingAs: 'guardian' }),
+        party('d-1', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane' }),
+      ],
+      caseDetails: { deponent: 'Shri Ram Prakash' },
+    })
+    expect(unplaced(notes(m))).toEqual([])
+  })
+
+  it('stays quiet when only a non-deponent party signs in an office, which is not borrowed', () => {
     const m = paper({
       parties: [
         party('p-1', 'petitioner', 1, 'Ram Prakash', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
@@ -60,6 +80,10 @@ describe('notesBeforeDownload: an office that could not be placed', () => {
       ],
     })
     expect(unplaced(notes(m))).toEqual([])
+  })
+
+  it('stays quiet when no deponent-role party carries an office, even with two signing parties left out', () => {
+    expect(unplaced(notes(paper()))).toEqual([])
   })
 
   it('stays quiet where the paper prints no signature or opening line', () => {
