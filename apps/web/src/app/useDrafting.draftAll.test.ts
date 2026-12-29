@@ -195,6 +195,30 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().canGoOn).toBe(true);
   });
 
+  it('stops and shows it when a new possible name appears in a request final body', async () => {
+    const core = coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]) as DraftingCore;
+    const withMark = baseMatter({ authorities: [{
+      authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
+        court: 'Invented High Court', date: '2001-01-01', fetchedAt: AT },
+      source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
+    } as MatterBodyV1['authorities'][number]] });
+    const t = setup({ matter: withMark, core });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The notice went to Ramesh yesterday.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(getDraftAll().message).toContain('Ramesh');
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(getDraftAll().canGoOn).toBe(true);
+  });
+
   it('stops cleanly on Stop, keeps finished sections, and Go on never sends a section twice', async () => {
     const t = setup();
     act(() => { draftAllActions.start(); });
