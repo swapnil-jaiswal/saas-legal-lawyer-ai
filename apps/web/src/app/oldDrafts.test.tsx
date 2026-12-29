@@ -382,12 +382,16 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(doc.warnings.some((warning) => warning.code === 'verification_empty')).toBe(false);
   });
 
-  it('notice: same text, plus the empty UNDER line the Filed under question added in 3d89076b', () => {
+  it('notice: same text, plus the empty UNDER line and the printed notice date line', () => {
     const doc = buildOld(byId('old-notice'), 'notice_tpa_106');
     const lines = printedLines(doc);
     const under = lines.filter((line) => line.endsWith('|UNDER __________'));
     expect(under).toHaveLength(1);
-    const withoutUnder = lines.filter((line) => !line.endsWith('|UNDER __________'));
+    const dated = lines.filter((line) => line === 'advocate_block|paragraph|Dated: 1 March 2099');
+    expect(dated).toHaveLength(1);
+    const withoutUnder = lines
+      .filter((line) => !line.endsWith('|UNDER __________'))
+      .map((line) => (line === dated[0] ? 'advocate_block|paragraph|Date: 1 March 2099' : line));
     expect(withoutUnder).toEqual(mainText['old-notice']!.lines);
     // It is printed directly below the opening heading, centred.
     const at = lines.indexOf(under[0]!);
