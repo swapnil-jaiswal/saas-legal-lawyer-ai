@@ -29,7 +29,7 @@ const hasBlank = (m: MatterBodyV1) => notes(m).some((one) => one.kind === 'blank
 
 describe('notesBeforeDownload: reviewer sentences keep the release result for references', () => {
   it.each([
-    ['The said application was allowed by the trial court', []],
+    ['The said application was allowed by the trial court', ['application']],
     ['The said application is still pending before the Sessions Court', []],
     ['The said application was withdrawn', []],
     ['The said application was refused', []],

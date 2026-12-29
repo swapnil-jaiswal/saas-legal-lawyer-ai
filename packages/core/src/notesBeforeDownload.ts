@@ -478,14 +478,28 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const familyOf = definitionFor(document)?.family
   const isNotice = familyOf === 'notice'
   // A paper that speaks of itself needs no note: an application says "the application" of itself (and an affidavit,
-  // petition, appeal, plaint or reply its own word, which is no reference family in this file).
-  const speaksOfItself = (what: ReferenceWhat): boolean => familyOf === 'application' && what === 'application'
+  // petition, appeal, plaint or reply its own word, which is no reference family in this file). On an application
+  // paper "the said application" is silent only where the sentence does not point to another application: allowed by,
+  // rejected by, dated or filed earlier name a different one.
+  const anotherApplication = new RegExp([
+    String.raw`\b(?:allowed|rejected|dismissed|refused)\s+by\b`,
+    String.raw`\bdated\b`,
+    String.raw`\b(?:filed|moved)\s+earlier\b`,
+    String.raw`\bearlier\s+filed\b`,
+    String.raw`द्वारा\s+(?:अनुमत|अस्वीकृत|खारिज|नामंजूर)`,
+    'दिनांकित',
+    String.raw`(?:पहले|पूर्व\s+में)\s+(?:दाखिल|आवेदित)`,
+  ].join('|'), 'iu')
+  const speaksOfItself = (what: ReferenceWhat, text: string): boolean =>
+    familyOf === 'application' && what === 'application' && !anotherApplication.test(text)
   // In an appeal the judgment, decree and order of the decision under appeal are one thing: once one of them is dated
   // anywhere in the paper, or the answer gives the date of the order under challenge, all three count as named.
+  // The impugned order's date counts only as a real calendar date, and an order with a number elsewhere (an interim
+  // order in the facts) is not the decision under appeal.
   const appealDecisionDated = familyOf === 'appeal' && (() => {
     const orderDate = m.impugnedOrder?.date
-    if (typeof orderDate === 'string' && orderDate.trim() !== '') return true
-    if (identifies(corpus, 'judgment') || identifies(corpus, 'order')) return true
+    if (typeof orderDate === 'string' && isIsoDate(orderDate.trim())) return true
+    if (identifies(corpus, 'judgment')) return true
     return corpus.some((text) => sentencesOf(text).some((sentence) =>
       /\bdecrees?\b|डिक्री|डिग्री/iu.test(sentence)
       && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
@@ -501,7 +515,7 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
-        if (speaksOfItself(family.what)) continue
+        if (speaksOfItself(family.what, plain)) continue
         if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
