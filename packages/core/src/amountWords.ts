@@ -8,7 +8,7 @@ import { docAnswerOf } from './docAnswers'
 import { UI_CATALOGUE } from './i18n'
 import type { DocumentId, MatterBodyV1 } from './matter'
 
-const PREFIX = /^(?:rupees|rs\.?|₹|रुपये|रु\.?)[ \t]*/iu
+const PREFIX = /^(?:rupees|rs\.?|inr\.?|₹|रुपये|रु\.?)[ \t]*/iu
 const FIGURE = /^(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?/
 const TAIL = /^(?:[ \t]*\/-)?(?:[ \t]*(?:only|मात्र|केवल))?(?:[ \t]*\([ \t]*[^\p{L}\p{N}()]*[ \t]*\))?(?:[ \t]*(?:only|मात्र|केवल))?[ \t]*$/iu
 const groupingValid = (integer: string): boolean => {
