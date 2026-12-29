@@ -308,7 +308,7 @@ describe('Hindi buildDocument', () => {
     injunction_application: ['Plaintiff', 'Defendant'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['Plaintiff', 'Defendant'],
+    replication: ['…वादी(गण)', '…प्रतिवादी(गण)'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     evidence_affidavit: ['Plaintiff', 'Defendant'],
     first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
@@ -351,7 +351,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी|वादी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -393,7 +393,7 @@ describe('Hindi buildDocument', () => {
       // Same words as before; its UNDER line now keeps with the subject line below it.
       notice_tpa_106: '27499f49ab1d8cbc57857e12a27487e18147697d8a4ba447d7db9ec053844fdd',
       notice_ni_138: '4c9548bc47ce177d5a2efad7eda5ab0f07e485523289266f1d29a454dff3d97a',
-      replication: 'f337f43eb7f83131b963d159f970add5beb11d879d6bcdeeb19b8fca9c30f477',
+      replication: '02637f9d47dd630f6864e05aef19f8a25af82278f438b4c48fbb2d7261763fda',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
       first_appeal: '31d524de43b0acade1a00e9a633bacc3c609f449198b1d406c74380082daa081',
