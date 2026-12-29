@@ -249,7 +249,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       {comparedWith !== undefined && comparedWith !== '' && (
         <p className="muted" data-testid="final-word-compared-with">{t('final_word.compares_with', { name: comparedWith })}</p>
       )}
-      <p className="muted">{t('final_word.limits')}</p>
+      <p className="muted">{t('final_word.checks')}</p>
       <label htmlFor={`${id}-file`} className="final-word__label">{t('final_word.file')}</label>
       <input
         id={`${id}-file`}

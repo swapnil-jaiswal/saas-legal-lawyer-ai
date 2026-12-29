@@ -143,7 +143,7 @@ describe('the final Word check in the tools panel', () => {
     fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
     rerender(view(matter('Rs. 7,000/-')));
     release();
-    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No changed citation/), { timeout: 10_000 });
+    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No difference found/), { timeout: 10_000 });
     expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
   });
 });
