@@ -9,7 +9,7 @@ import { nextStep } from '@arzi/core/nextStep';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { sectionRequiresFacts } from '@arzi/core/buildDocument';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
-import { buildNextState } from './useNextState';
+import { buildNextState, nextSummaryOf } from './useNextState';
 
 const NOW = '2026-12-01T10:00:00.000Z';
 const party = (role: 'petitioner' | 'respondent', name: string): Party =>
@@ -97,6 +97,23 @@ describe('buildNextState: judgments asked only before a section whose definition
     const label = translate('hi', step.button ?? '', step.buttonParams ?? {});
     expect(label).toContain('तथ्य');
     expect(label).not.toContain('Facts');
+  });
+
+  it('the saved summary holds the section key, never the English title, so the start card names it in its language', () => {
+    const matter = body({ parties: named(), facts: confirmedFact(),
+      sections: { synopsis: sectionDraft('synopsis', 'approved') } as unknown as MatterBodyV1['sections'] });
+    const summary = nextSummaryOf('petition', matter);
+    expect(summary.key).toBe('next_step.section');
+    expect(summary.params).toEqual({ name: 'facts' });
+    expect(summary.focus).toBe('facts');
+  });
+
+  it('an appeal saves the grounds of appeal key, and the judgments line saves it too', () => {
+    const matter = body({ parties: named(), facts: confirmedFact(),
+      sections: { facts: sectionDraft('facts', 'approved') } as unknown as MatterBodyV1['sections'] });
+    const summary = nextSummaryOf('first_appeal', matter);
+    expect(summary.key).toBe('next_step.authorities_add');
+    expect(summary.params).toEqual({ name: 'grounds_of_appeal' });
   });
 
   it('an appeal with an open question reads the remedies line; a plaint is its own kind', () => {

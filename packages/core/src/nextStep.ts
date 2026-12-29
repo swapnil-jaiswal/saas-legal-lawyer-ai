@@ -226,7 +226,8 @@ export function nextStep(state: NextState): NextStep {
 }
 
 /** The small answer a saved draft carries so the start screen knows its next step without reading the whole draft:
- *  the kind of paper and the count (the stopping items left). */
+ *  the kind of paper and the count (the stopping items left). A section is named by its key in `params.name`, never
+ *  by its title, so the start card names it in the language on screen when it draws (rx43). */
 export interface NextSummary {
   docKind: NextDocKind;
   count: number;
@@ -240,6 +241,11 @@ export interface NextSummary {
 
 export function nextSummary(state: NextState): NextSummary {
   const step = nextStep(state);
+  // A section is saved by its key, never by its words: the start card names it in the language on screen when it
+  // draws, so a summary saved in one language reads right in the other (rx43).
+  const nextKey = state.sections.nextKey;
+  const params = typeof step.params.name === 'string' && typeof nextKey === 'string' && nextKey !== ''
+    ? { ...step.params, name: nextKey } : step.params;
   // The saved summary cannot know whether something stops the download or whether it was already downloaded, so it
   // never claims the download is ready: the card says to check before download (gf77 point 1).
   if (step.place === 'download') {
@@ -247,7 +253,7 @@ export function nextSummary(state: NextState): NextSummary {
       key: 'next_step.check_before_download', params: {} };
   }
   return { docKind: state.docKind, count: step.count, place: step.place, stage: step.stage, focus: step.focus,
-    key: step.key, params: step.params };
+    key: step.key, params };
 }
 
 /** The saved-time half of the start screen's one card line. The screen joins it to `t(step.key, step.params)` with a

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContinueCard } from './ContinueCard';
+import { UiLangProvider } from '../../i18n/language';
 
 const LAST = { id: 'd1', title: 'Invented bail plea' };
 
@@ -138,5 +139,47 @@ describe('ContinueCard saved line', () => {
   it('draws no saved line when the draft carries no stored next step', () => {
     render(<ContinueCard last={LAST} onContinue={vi.fn()} onNew={vi.fn()} />);
     expect(document.querySelector('.continue-card__next')).toBeNull();
+  });
+
+  // rx43: the saved summary holds the section key; the card names the section in the language on screen when it draws.
+  const SECTION_SUMMARY = { docKind: 'petition' as const, count: 3, place: 'section' as const, stage: 'draft' as const,
+    focus: 'facts', key: 'next_step.section', params: { name: 'facts' } };
+  const drawSaved = (nextSummary: typeof SECTION_SUMMARY, lang: 'en' | 'hi') => render(
+    <UiLangProvider value={lang}>
+      <ContinueCard last={{ ...LAST, updatedAt: '2026-12-12T15:01:00.000Z', nextSummary }}
+        today="2026-12-12" onContinue={vi.fn()} onNew={vi.fn()} />
+    </UiLangProvider>,
+  );
+
+  it('names the saved section in Hindi on a Hindi screen, from the saved key', () => {
+    drawSaved(SECTION_SUMMARY, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/आगे: तथ्य तैयार करें/);
+    expect(line).not.toMatch(/Facts/);
+  });
+
+  it('names the same saved section in English on an English screen', () => {
+    drawSaved(SECTION_SUMMARY, 'en');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/Next: draft the Facts/);
+  });
+
+  it('shows an older saved summary that holds a title as it is', () => {
+    drawSaved({ ...SECTION_SUMMARY, params: { name: 'Facts' } }, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/आगे: Facts तैयार करें/);
+  });
+
+  it.each([
+    ['notice_subject', 'नोटिस का विषय'],
+    ['reply', 'उत्तर'],
+    ['grounds_of_appeal', 'अपील के आधार'],
+    ['stay_application', 'स्थगन के लिए आवेदन'],
+    ['application_affidavit', 'समर्थन में शपथपत्र'],
+  ])('names section key %s in Hindi for every paper, never its key', (key, hindi) => {
+    drawSaved({ ...SECTION_SUMMARY, params: { name: key } }, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toContain(`आगे: ${hindi} तैयार करें`);
+    expect(line).not.toContain(key);
   });
 });

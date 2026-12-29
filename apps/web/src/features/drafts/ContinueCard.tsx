@@ -3,11 +3,37 @@
 // opens on, and the card names the draft, review 20). One filled button is the next thing to do; the outline button
 // beside it starts a new draft. Both wrap onto their own line on a phone.
 import { useId, type CSSProperties } from 'react';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { sectionTitleKey } from '@arzi/core/hindiPrint';
 import { useT, useUiLang } from '../../i18n/language';
 import type { NextSummary } from '@arzi/core/nextStep';
 import { savedWordsFor } from '../next/savedWords';
 import { STAGES, type Stage } from '../../app/stages';
 import './home.css';
+
+// The heading of each section key: the saved summary holds a section by its key (rx43), and the card names it in the
+// language on screen when it draws. A key two types head differently is read as its own words.
+const SECTION_TITLE_OF_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) => definition.sections).map(({ key }) => {
+    const titles = new Set(ALL_DEFINITIONS.flatMap((definition) =>
+      definition.sections.filter((section) => section.key === key).map((section) => section.title)));
+    const words = key.replace(/_/g, ' ');
+    return [key, titles.size === 1 ? [...titles][0] ?? words : words.charAt(0).toUpperCase() + words.slice(1)] as const;
+  }),
+);
+
+// The section's words in the screen's language for a saved key; null when the summary holds a title, not a key (an
+// older saved summary), which is shown as it is.
+const sectionKeyWords = (t: ReturnType<typeof useT>, key: string): string | null => {
+  if (!SECTION_TITLE_OF_KEY.has(key)) return null;
+  for (const direct of [`export_panel.section_id.${key}`, `sections.title.${key}`]) {
+    if (Object.hasOwn(UI_CATALOGUE, direct)) return t(direct);
+  }
+  const title = SECTION_TITLE_OF_KEY.get(key) ?? key;
+  const titleKey = sectionTitleKey(title);
+  return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : title;
+};
 
 export interface ContinueCardProps {
   // The stage the draft opens on, when the shell hands it. Its dates and Urgent mark are not said on the card (phone
@@ -72,6 +98,13 @@ export function ContinueCard({ last, onContinue, onNew, plainStart = false, toda
   }
   const stageName = t(stageLabelKey(last.stage));
   const saved = last.updatedAt === undefined || today === undefined ? null : savedWordsFor(last.updatedAt, today, lang);
+  // The summary's section name is a key; the card draws it in the language on screen.
+  const summaryParams = (params: NextSummary['params']): NextSummary['params'] => {
+    const name = params.name;
+    if (typeof name !== 'string') return params;
+    const words = sectionKeyWords(t, name);
+    return words === null ? params : { ...params, name: words };
+  };
   return (
     <div className="continue-card">
       {/* The title is the advocate's own words: shown as they came. It also describes the Continue button, so a
@@ -81,7 +114,7 @@ export function ContinueCard({ last, onContinue, onNew, plainStart = false, toda
       </p>
       {saved !== null && last.nextSummary !== undefined ? (
         <p className="continue-card__next" style={titleLineStyle}>
-          {t(saved.key, saved.params)} {t(last.nextSummary.key, last.nextSummary.params)}
+          {t(saved.key, saved.params)} {t(last.nextSummary.key, summaryParams(last.nextSummary.params))}
         </p>
       ) : null}
       <button

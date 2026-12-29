@@ -169,6 +169,23 @@ describe('nextStep: the whole order in one table', () => {
     expect(translate('hi', saved.key, saved.params)).toMatch(/[\u0900-\u097F]/)
   })
 
+  // rx43: the saved summary holds the section's key, never its title, so the start card names it in its own language.
+  it('saves the section key, not its English title, so the start card can name it in either language', () => {
+    const state = { ...base(papers[0] as Paper),
+      sections: { total: 3, drafted: 1, nextName: 'Facts', nextKey: 'facts' } }
+    const summary = nextSummary(state)
+    expect(summary).toMatchObject({ key: 'next_step.section', params: { name: 'facts' }, focus: 'facts' })
+    expect(summary.params.name).not.toBe('Facts')
+  })
+
+  it('saves the next section key too when the judgments are asked for before it', () => {
+    const state = { ...base(papers[0] as Paper), nextSectionTakesAuthorities: true,
+      sections: { total: 3, drafted: 1, nextName: 'Grounds', nextKey: 'grounds' } }
+    const summary = nextSummary(state)
+    expect(summary.key).toBe('next_step.authorities_add')
+    expect((summary.params as Record<string, unknown>).name).toBe('grounds')
+  })
+
   it('never claims the download on the start card, and carries the stage and focus its line names', () => {
     const ready = nextSummary(base(papers[0] as Paper))
     expect(ready.place).toBe('download')
