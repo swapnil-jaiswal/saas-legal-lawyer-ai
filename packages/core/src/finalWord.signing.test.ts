@@ -22,4 +22,25 @@ describe('signing lines that leave a blank', () => {
     'the petitioner ____ the respondent', 'प्रतिवादी संख्या ____ के हस्ताक्षर'])('reports the blank of %s', (line) => {
     expect(checkFinalWord(base, `${base}\n${line}`).findings.some((row) => row.kind === 'blank')).toBe(true)
   })
+  it.each([
+    ['dated ____ Place ____', 'Through: ____'],
+    ['Through: ____', 'dated ____ Place ____'],
+  ])('leaves a signing block with %s and %s alone', (first, second) => {
+    const end = [
+      'VERIFICATION',
+      'Verified at Meerpur.',
+      'Deponent ______',
+      first,
+      second,
+      'Advocate for the Respondent: ______',
+    ].join('\n')
+    expect(checkFinalWord(base, `${base}\n${end}`).findings).toEqual([])
+  })
+  it.each([
+    'The reply dated ____ Place ____ was sent on 12.03.2030.',
+    'The notice was sent through: ____ by the board.',
+  ])('reports the blank of an ordinary paragraph: %s', (line) => {
+    const edited = [base, line, 'Deponent ______', 'Advocate for the Respondent: ______'].join('\n')
+    expect(checkFinalWord(base, edited).findings.some((row) => row.kind === 'blank' && row.line === line)).toBe(true)
+  })
 })
