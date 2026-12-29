@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeDateLines, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -672,6 +672,15 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       const place = `${title}, paragraph ${placed}`;
       out.push({ place, section: title, text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
+    });
+  }
+
+  // The dates a notice prints under its opening heading are text of the file like any paragraph, read by the same
+  // rule the writer uses (one rule for both, so the gate never reports a date the file really shows).
+  if (definition !== null && definition.family === 'notice' && sectionsOf(document).includes('notice_subject')) {
+    noticeDateLines(m, definition).forEach((line, at) => {
+      out.push({ place: `Date line ${String(at + 1)}`, section: 'Legal notice', text: line,
+        sectionId: 'notice_subject', itemId: `notice_date_${String(at + 1)}`, checked: false });
     });
   }
 

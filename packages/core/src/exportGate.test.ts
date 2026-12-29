@@ -1118,10 +1118,9 @@ describe('exportGate: the dates the document type asks for', () => {
   const gateFor = (m: MatterBodyV1, documentId: 'notice_ni_138' | 'petition' = 'notice_ni_138') =>
     exportGate(input({ matter: m, documentId }))
 
-  it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
+  it('prints the entered dates of a notice, so the check no longer names them and nothing blocks', () => {
     const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
-    expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque', 'Date of the notice'] })
+    expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
     expect(g.blockedBy).toEqual([])
     expect(g.canExport).toBe(true)
   })
@@ -1138,19 +1137,18 @@ describe('exportGate: the dates the document type asks for', () => {
     expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual([])
   })
 
-  it('names only the fields the advocate filled in', () => {
+  it('prints the one field the advocate filled in, and leaves an empty field out', () => {
     const m = notice({ dateValues: { cheque_date: '', notice_date: '2026-12-01' } })
-    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date of the notice'])
+    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual([])
   })
 
   it('does not look for an entered date in a case detail the document never prints', () => {
     // A notice leaves the sender and reaches the addressee: its filing order holds no cause title, so the court,
     // the bench and the case number reach no page of it. A date standing only in the court field is not in the
-    // file, and the cheque date it was entered for is still named.
+    // file; the cheque date the advocate entered is printed on its own date line.
     const m = notice({ dateValues: { cheque_date: '2026-10-13' },
       caseDetails: { ...DETAILS, court: 'Zq District Court, dated 13 October 2026' } })
-    expect(item(gateFor(m), 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque'] })
+    expect(item(gateFor(m), 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
   })
 
   it('still looks for it in the causes a petition prints, and not in the one it does not', () => {
