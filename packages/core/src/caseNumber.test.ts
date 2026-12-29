@@ -229,7 +229,7 @@ const PENDING_CASE_FORMS = [
 ]
 
 describe('the pending case answer prints whole in every paper that shows the case number', () => {
-  const gateGaps = (m: MatterBodyV1): string[] => {
+  const gateGaps = (m: MatterBodyV1): readonly string[] => {
     const input: ExportGateInput = { matter: m, template: template(), unconfirmed: [], documentId: 'interim_relief_application',
       citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
       importPending: false, defects: [] }
