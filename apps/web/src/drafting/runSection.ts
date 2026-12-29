@@ -11,6 +11,7 @@ import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
+import { settlePartyMarks } from '@arzi/core/partyMarks';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Check facts and dates, not an Entry tab.
@@ -174,7 +175,8 @@ export const runSection: RunSection = async (input, deps) => {
   // Real names come back only here, after every check has run on the masked text. A paragraph the clean-up left with
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
-  const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map);
+  const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map)
+    .map((p) => ({ ...p, text: settlePartyMarks(p.text, map).text }));
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
   // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.
