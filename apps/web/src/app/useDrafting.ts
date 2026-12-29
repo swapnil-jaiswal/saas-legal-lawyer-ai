@@ -32,6 +32,7 @@ import { docAnswerLines } from '@arzi/core/docAnswers';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
+import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
@@ -71,7 +72,6 @@ const BASIS_MISSING = 'workspace.msg.basis_missing';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
 const NO_REGISTER = 'workspace.msg.no_register';
 const PREVIEW_OUT_OF_DATE = 'workspace.msg.preview_out_of_date';
-const STALE_REASON = 'what this section was drafted from changed while it was drafted';
 // One call at a time: a press that cannot run says why instead of doing nothing.
 const WAIT_FOR_EXTRACTION = 'workspace.msg.wait_for_extraction';
 const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
@@ -879,7 +879,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // version it is given, so a store that runs it later, or more than once, is reported by its last call.
       const calls: { added: boolean; questions: number; stale: boolean }[] = [];
       const change = (current: MatterBodyV1): MatterBodyV1 => {
-        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON,
+        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, DRAFTED_MEANWHILE_REASON,
             chosenDocType ?? sending.basedOn.docTypeId, passageText);
         if (next === null) {
           calls.push({ added: false, questions: 0, stale: false });
