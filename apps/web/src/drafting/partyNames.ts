@@ -12,14 +12,25 @@ const plain = (text: string): string => text.normalize('NFC')
   .replace(/[\u00ad\u200b-\u200d\ufeff]|\*\*|\[\[[^\]]*\]\]/g, '').replace(/[\u2018\u2019\u02bc\u2032`\u00b4]/g, "'")
   .replace(/(?<![\p{L}\p{M}\p{N}])(\p{L})\.(?!\p{N})/gu, '$1 ').replace(/[\s\u2010-\u2015\u2212-]+/g, ' ').trim();
 
-// Titles that are also names ("Kumari Devi") are read past only when two words or more are left.
-const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|sh|mr|mrs|ms|km|dr|prof|adv|advocate|capt|col|maj|lt|er|the|messrs|m\/s|late|श्रीमान|श्रीमती|श्रीमति|श्री|सुश्री|अधिवक्ता|डॉ|डा|स्व|मेसर्स)(?:\. ?| )|(?:miss|kumari|justice|ca|कुमारी)(?:\. ?| )(?=\S+ \S))+/iu;
+// Titles that are also names ("Kumari Devi") are read past only when two words or more are left before a comma.
+const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|sh|mr|mrs|ms|km|dr|prof|adv|advocate|capt|col|maj|lt|er|the|messrs|m\/s|late|श्रीमान|श्रीमती|श्रीमति|श्री|सुश्री|अधिवक्ता|डॉ|डा|स्व|मेसर्स)(?:\. ?| ))+/iu;
+const NAME_TITLE = /^(?:miss|kumari|justice|ca|कुमारी)(?:\. ?| )/iu;
+const unTitled = (name: string): string => {
+  let left = name;
+  for (;;) {
+    const bare = left.replace(HONORIFIC, '');
+    if (bare !== left) { left = bare; continue; }
+    const cut = left.replace(NAME_TITLE, '');
+    if (cut !== left && cut.split(',')[0]!.trim().split(/\s+/).length > 1) { left = cut; continue; }
+    return left;
+  }
+};
 // What follows the name itself: parentage, another name, who stands for it, age or place.
 const RELATION = /(?:@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक|(?:&(?:amp;)?|and) ?(?:ors|anr|others|another)|(?:व|और|एवं|तथा) अन्य|आयु|aged (?:about )?\p{N}+|c ?\/ ?o|\(minor\)|minor\)?$)(?![\p{L}\p{M}])).*$/iu;
 /** A name without honorific, parentage and closing stop, and its part before a comma: an office, or the name alone. */
 interface Spelling { full: string; head: string }
 const namesOf = (party: Party): Spelling[] => [party.name, ...party.aliases]
-  .map((name) => plain(name).replace(HONORIFIC, '').replace(RELATION, '').replace(/[.,;: ]+$/, ''))
+  .map((name) => unTitled(plain(name)).replace(RELATION, '').replace(/[.,;: ]+$/, ''))
   .filter((name) => name !== '').map((full) => ({ full, head: full.split(',')[0]!.trim() || full }));
 export const nameKey = (name: string): string => name.toLowerCase();
 
@@ -63,12 +74,12 @@ export const wrongNames = (before: readonly Party[], now: readonly Party[], side
     const side = sides ? sideOf(party) : null;
     return namesOf(party).flatMap(({ full, head }) => {
       // "Secretary, Ministry of ..." is the same office only with the same ministry; a place or a detail added after a
-      // comma, or taken off, is no change.
-      const sameName = (other: Spelling): boolean => nameKey(other.full) === nameKey(full)
-        || (nameKey(other.head) === nameKey(head) && (other.full === other.head || full === head));
+      // comma, or taken off, is no change only on the party that held the name, never on another that holds the head.
+      const sameName = (one: string, other: Spelling): boolean => nameKey(other.full) === nameKey(full)
+        || (one === party.id && nameKey(other.head) === nameKey(head) && (other.full === other.head || full === head));
       const whole = wholeName(full);
       const right = carried.some((one) => (side === null || one.side === null || one.side === side)
-        && one.names.some((other) => sameName(other) || (one.id === party.id && whole !== null
+        && one.names.some((other) => sameName(one.id, other) || (one.id === party.id && whole !== null
           && other.full.length > full.length && other.full.search(whole) >= 0 && INSTITUTION.test(other.full))));
       if (right) return [];
       // The part before the comma is searched for by itself only when it is more than one word and no party has it now.
