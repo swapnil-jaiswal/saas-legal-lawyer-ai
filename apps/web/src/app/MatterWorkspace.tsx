@@ -4122,6 +4122,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         )}
         <MaskPreview
           preview={preview}
+          docType={matter.docTypeId ?? 'petition'}
           suggestedNotInRegister={suggestedNotInRegister}
           suggestedPlaces={suggestedPlaces}
           hiddenWords={hiddenWords}

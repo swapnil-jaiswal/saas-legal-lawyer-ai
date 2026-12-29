@@ -11,7 +11,9 @@ import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { causeSideLabelsFor } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -26,25 +28,42 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
 // A notice and an appeal title their two sides in their own words, not a writ petition's. Only the word shown changes:
-// the stored role is the same. An application follows the main petition (causeTitleContext.ts), so it is not here.
-export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
-  const found = paper === undefined ? undefined : definitionFor(paper);
+// the stored role is the same. The screen follows the word the built paper prints, mapped to a catalogue key so no
+// English word reaches a Hindi screen.
+const SIDE_KEYS: readonly (readonly [string, string])[] = [
+  ['Appellant', 'parties.side.appellant'],
+  ['Petitioner', 'parties.role.petitioner'],
+  ['Respondent', 'parties.role.respondent'],
+  ['Plaintiff', 'parties.shown.plaintiff'],
+  ['Defendant', 'parties.shown.defendant'],
+  ['Applicant', 'doctype.side.criminal_application.applicant'],
+  ['Opposite party', 'doctype.side.criminal_application.opposite_party'],
+  ['Revisionist', 'parties.shown.revisionist'],
+];
+const sideKeyFor = (word: string): string | undefined =>
+  SIDE_KEYS.find(([english]) => sameEnglishLabel(word, english))?.[1];
+
+// The side word the paper itself prints for this role, before it is turned into a catalogue key.
+const printedSideWord = (definition: DocTypeDefinition, role: 'petitioner' | 'respondent'): string | undefined => {
+  const cause = causeSideLabelsFor(definition);
+  if (cause !== undefined) return role === 'petitioner' ? cause.petitioner : cause.respondent;
+  // A type with its own cause-title questions (a suit's injunction) or a notice prints its definition's labels.
+  if (definition.causeTitleQuestions !== undefined || definition.family === 'notice') {
+    return definition.parties.find((side) => side.role === role)?.label;
+  }
+  return undefined;
+};
+
+export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinition): string => {
+  const found = paper === undefined ? undefined
+    : typeof paper === 'string' ? definitionFor(paper) : paper;
   const definition = found === null ? undefined : found;
-  const family = definition?.family;
-  if (family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
-  if (family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
-  if (family === 'appeal' && role === 'petitioner') return 'parties.side.appellant';
-  if (definition !== undefined && (family !== 'application' || definition.causeTitleQuestions !== undefined)
-    && (role === 'petitioner' || role === 'respondent')) {
-    const side = definition.parties.find((one) => one.role === role);
-    const usual = role === 'petitioner' ? 'Petitioner' : 'Respondent';
-    if (side !== undefined && !sameEnglishLabel(side.label, usual)) {
-      const lower = side.label.trim().toLowerCase();
-      if (lower === 'appellant') return 'parties.side.appellant';
-      if (lower === 'applicant') return 'doctype.side.criminal_application.applicant';
-      if (lower === 'opposite party') return 'doctype.side.criminal_application.opposite_party';
-      return side.label;
-    }
+  if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
+  if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
+  if (definition !== undefined && (role === 'petitioner' || role === 'respondent')) {
+    const word = printedSideWord(definition, role);
+    const key = word === undefined ? undefined : sideKeyFor(word);
+    if (key !== undefined) return key;
   }
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };

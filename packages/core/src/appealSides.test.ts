@@ -1,4 +1,5 @@
-// Side words of an appeal, a revision and a suit in the built paper and in the missing-side check.
+// Side words of an appeal in the built paper and of a revision in its cause-title context. The appeal's missing side
+// is named in exportGate.sideWords.test.ts, and its screen words are rendered in AppealSides.screens.test.tsx.
 // Invented names and words only.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
@@ -40,7 +41,7 @@ const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
 })
 const docLines = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
 
-describe('side words of the suite papers', () => {
+describe('side words of a revision', () => {
   it('names a revision Revisionist and Opposite party, as a paper of its own labels says', () => {
     const revision = {
       kind: 'arzi-doctype', version: 1, id: 'revision_petition', title: 'Revision', family: 'application',
