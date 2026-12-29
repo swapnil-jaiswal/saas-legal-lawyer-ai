@@ -3,7 +3,8 @@ import type { PageEdits, PageFacts, ScanColour, ScanOptions, ScanPage } from '@a
 import { dpiOf, packBits, placePicture } from '@arzi/core/scans/layout'
 import type { PlacedPage } from '@arzi/core/scans/layout'
 import type { BuildScanDeps, BuildScanPdf } from './contractScans'
-import { fullPagePlane, releasePlane } from './pagePlane'
+import { oneAtATime } from './decodeOne'
+import { makeFullPage, releasePlane } from './pagePlane'
 import { planeCanvas } from './planeCanvas'
 
 /** One finished page, kept until the PDF is saved: its bits or its JPEG, and where it stands. */
@@ -45,10 +46,10 @@ const deflateOf = async (bytes: Uint8Array, deps?: BuildScanDeps): Promise<Uint8
  * One page: drawn once at full size by the one shared maker, edited and pressed in the colour the advocate chose for
  * this page. The picture is let go as soon as its JPEG or its bits are made.
  */
-const pressPage = async (
+const pressPage = (
   page: ScanPage, edits: PageEdits, options: ScanOptions, colour: ScanColour, quality: number, deps?: BuildScanDeps,
-): Promise<Pressed> => {
-  const plane = await fullPagePlane(page, edits, options.paper, colour)
+): Promise<Pressed> => oneAtATime(async () => {
+  const plane = await makeFullPage(page, edits, options.paper, colour)
   const width = plane.width
   const height = plane.height
   const place = placePicture(width / height, options.paper)
@@ -77,7 +78,7 @@ const pressPage = async (
   }
   const deflated = await deflateOf(raw, deps)
   return { kind: 'bits', width, height, place, bytes: deflated ?? raw, deflated: deflated !== null, facts }
-}
+})
 
 /** The pressed pages as one PDF. */
 const assemble = async (pages: readonly Pressed[]): Promise<Uint8Array> => {
