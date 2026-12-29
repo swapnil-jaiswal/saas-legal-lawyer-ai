@@ -315,10 +315,13 @@ export const DueList = ({ items, today, onOpen, continueDated = false, onUpdateM
   const placeOf = (item: DraftMeta): DraftMeta => (heldPlace !== null && item.id === heldPlace.id ? heldPlace : item);
   // A filed or archived draft is finished business: its work is no longer due (as in Week and the Tracker). A hearing
   // still to come keeps it here, by that date alone, so no court date leaves the page. It also keeps its row while its
-  // own sheet is open, and while a change to it is not saved, so Try again stays in reach.
+  // own sheet is open, and while a change to it is not saved, so Try again stays in reach; even then its old due date
+  // is not shown, so it is never called overdue.
   const waiting = (item: DraftMeta): DraftMeta[] => {
     const held = placeOf(item);
-    if ((held.status !== 'filed' && held.status !== 'archived') || item.id === datesFor || store.failedOf(item.id)) return [item];
+    if ((held.status !== 'filed' && held.status !== 'archived') || item.id === datesFor || store.failedOf(item.id)) {
+      return (held.status === 'filed' || held.status === 'archived') ? [{ ...item, dueDate: null }] : [item];
+    }
     return typeof item.nextDate === 'string' && item.nextDate >= today ? [{ ...item, dueDate: null }] : [];
   };
   const rows = liveOf(items).flatMap(waiting).sort((a, b) => byNextEvent(placeOf(a), placeOf(b)));

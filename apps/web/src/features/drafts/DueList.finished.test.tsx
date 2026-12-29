@@ -48,6 +48,19 @@ describe('a finished draft on Due', () => {
     expect(screen.queryByText(/Overdue/)).toBeNull();
   });
 
+  it('opened in its own sheet, a filed draft shows only its hearing, never its old due date as overdue', async () => {
+    const filed = { ...meta('d1', 'Invented listed plea', 'filed'), nextDate: '2026-12-28' };
+    render(<DueList items={[filed]} today={TODAY} onOpen={vi.fn()} statuses={['in_progress', 'ready', 'filed', 'archived']}
+      onUpdateMeta={vi.fn()} />);
+    expect(screen.queryByText(/Overdue/)).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change dates' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invented listed plea' })).toBeInTheDocument();
+    expect(screen.queryByText(/Overdue/)).toBeNull();
+    expect(screen.queryByText(/Work due/)).toBeNull();
+  });
+
   it('marked as filed in its own sheet, it leaves when the sheet closes and the keyboard goes to the heading', async () => {
     render(<Harness />);
     await fileFirst();
