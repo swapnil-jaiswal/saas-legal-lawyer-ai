@@ -161,6 +161,27 @@ export const sectionsWords: UiCatalogue = {
   // The basis of a paragraph on oath. The stored values never change with the language.
   'sections.basis': { en: 'Basis', hi: 'आधार' },
   'sections.basis_not_set': { en: 'Not set', hi: 'तय नहीं' },
+  // One choice for the whole draft (oneBasis.ts): used by every sworn paragraph that has no basis of its own, and the
+  // verification words that choice produces stand beside it.
+  'sections.basis_draft': { en: 'Basis for the whole draft', hi: 'पूरे प्रारूप का आधार' },
+  'sections.basis_draft_hint': {
+    en: 'Used for sworn paragraphs with no basis of their own.',
+    hi: 'जिन शपथ पैराग्राफ़ों का अपना आधार नहीं है, उनके लिए।',
+  },
+  'sections.basis_verification_words': {
+    en: 'Verification will read: {words}',
+    hi: 'सत्यापन में लिखा जाएगा: {words}',
+  },
+  // translator: check
+  'sections.basis_verification.personal_knowledge': {
+    en: 'are true to my personal knowledge',
+    hi: 'मेरी निजी जानकारी के अनुसार सत्य हैं',
+  },
+  'sections.basis_verification.records': { en: 'are true as per records', hi: 'अभिलेखों के अनुसार सत्य हैं' },
+  'sections.basis_verification.legal_advice': {
+    en: 'are based on legal advice, which I believe to be true',
+    hi: 'कानूनी सलाह पर आधारित हैं, जिन्हें मैं सत्य मानता हूँ',
+  },
   'sections.basis.personal_knowledge': { en: 'Personal knowledge', hi: 'निजी जानकारी' },
   'sections.basis.records': { en: 'Records', hi: 'अभिलेख' },
   'sections.basis.legal_advice': { en: 'Legal advice', hi: 'कानूनी सलाह' },
