@@ -6,6 +6,25 @@ import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, stripPageMarks } from './pageFieldText
 // Typed paragraph number at a line start: "12." or "12)" or "१२.", but not the "12." of "12.03.2030", and not a line
 // that holds only a figure with a full stop ("65000."), which is a value.
 const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])(?=[^\n]*\S)/u
+// A paragraph label the exporter wrote without a stop or bracket, as "2 " before its text. It is read as a number
+// only when the document's own lines show such a run: the numbering form comes from the text, never from a guess.
+const BARE_LABEL = /^(\s*)([0-9\u0966-\u096F]+)([.)])?(\s+)(?=\S)/u
+const bareNumbering = (lines: readonly string[]): boolean => {
+  let run: { n: number; bare: boolean }[] = []
+  const flush = (): boolean => run.length >= 2 && run[0]!.n === 1 && run.some((one) => one.bare)
+  for (const line of lines) {
+    const hit = BARE_LABEL.exec(line)
+    if (!hit) { if (flush()) return true; run = []; continue }
+    const one = { n: Number(asAscii(hit[2] ?? '')), bare: hit[3] === undefined }
+    if (run.length > 0 && one.n === run[run.length - 1]!.n + 1) run.push(one)
+    else { if (flush()) return true; run = [one] }
+  }
+  return flush()
+}
+const withNumberedLabels = (lines: string[]): string[] => bareNumbering(lines)
+  ? lines.map((line) => line.replace(BARE_LABEL, (whole, lead: string, digits: string, stop: string | undefined) =>
+    stop === undefined ? `${lead}${digits}. ` : whole))
+  : lines
 // Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
@@ -1273,8 +1292,8 @@ const pairNumbers = (draft: ReadLine[], edited: ReadLine[]): [number, number][] 
 }
 
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
-  const draftLines = cleanLines(draft).map(readLine)
-  const editedLines = cleanLines(edited).map(readLine)
+  const draftLines = withNumberedLabels(cleanLines(draft)).map(readLine)
+  const editedLines = withNumberedLabels(cleanLines(edited)).map(readLine)
   // A file far too long to compare in the panel's time is refused at once, rather than a freeze; nothing is checked.
   if (draftLines.length + editedLines.length > 40000) {
     return { findings: [], unlike: false, referencesChecked: false, tooLong: true }
