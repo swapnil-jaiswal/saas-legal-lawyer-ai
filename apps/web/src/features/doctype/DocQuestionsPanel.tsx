@@ -4,7 +4,7 @@
 import { useId, useRef } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
-import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
+import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer, plainSuitCourtName } from '@arzi/core/civilCourts';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
@@ -167,7 +167,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
           // court line saved before this choice stays as it is until the advocate chooses a court here.
           const boxId = `${prefix}-${question.key}`;
           const raw = typeof held === 'string' ? held : '';
-          const parsed = parseSuitCourtAnswer(raw);
+          const parsed = parseSuitCourtAnswer(raw) ?? plainSuitCourtName(raw);
           const unknown = raw.trim() !== '' && parsed === null ? raw : null;
           const chosen = parsed?.court.en ?? '';
           const number = parsed?.number ?? '';

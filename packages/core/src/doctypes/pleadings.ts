@@ -3,7 +3,15 @@
 // verifies its reply; an evidence affidavit swears every section it carries. Nothing here is worded or computed.
 import type { DocTypeDefinition } from '../doctype'
 
-export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
+// One rule for all three papers: a required section that holds only whitespace prints no bare heading and blocks the
+// download, exactly as an empty one does.
+const withRequiredSectionsHoldingText = (definition: DocTypeDefinition): DocTypeDefinition => ({
+  ...definition,
+  sections: definition.sections.map((section) => section.required && section.source === 'model'
+    ? { ...section, blocksWhenEmpty: true, printOnlyWithText: true } : section),
+})
+
+export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = ([ 
   {
     kind: 'arzi-doctype', version: 1,
     id: 'replication',
@@ -12,7 +20,7 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
     parties: [{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' }],
     sections: [
       { key: 'reply', title: 'Reply to the written statement', source: 'model', sworn: false, required: true,
-        requiresFacts: true, contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
+        requiresFacts: true, contextFrom: [] },
       { key: 'verification', title: 'Verification', source: 'model', sworn: true, required: true,
         requiresFacts: false, contextFrom: ['reply'] },
     ],
@@ -105,4 +113,4 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       affidavit_closing: { group: 'affidavit', style: 'arabic' },
     },
   },
-]
+] as DocTypeDefinition[]).map(withRequiredSectionsHoldingText)
