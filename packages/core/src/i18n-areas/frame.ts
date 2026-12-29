@@ -123,6 +123,27 @@ export const frameWords: UiCatalogue = {
     en: 'Your open draft could not be saved. Try again.',
     hi: 'आपका खुला मसौदा सहेजा नहीं जा सका। फिर कोशिश करें।',
   },
+  // The line at the top of the page when a new version of the app is ready, beside the sign-in-again bar.
+  'frame.new_version.ready': {
+    en: 'A new version of Arzi is ready.',
+    // translator: check
+    hi: 'अरज़ी का नया संस्करण तैयार है।',
+  },
+  'frame.new_version.reload': {
+    en: 'Reload',
+    // translator: check
+    hi: 'फिर से लोड करें',
+  },
+  'frame.new_version.later': {
+    en: 'Later',
+    // translator: check
+    hi: 'बाद में',
+  },
+  'frame.new_version.unsaved': {
+    en: 'The draft could not be saved, so the page was not reloaded.',
+    // translator: check
+    hi: 'मसौदा सहेजा नहीं जा सका, इसलिए पृष्ठ फिर से लोड नहीं किया गया।',
+  },
   // A change to a draft that was open in this tab could not be saved after the draft closed (the save and its
   // bounded retries all failed). {title} is the draft's own title, quoted.
   'frame.last_change_lost': {

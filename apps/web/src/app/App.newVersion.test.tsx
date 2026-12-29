@@ -1,0 +1,291 @@
+// The new-version line on the real App: shown only when nothing is waiting to be saved, the press saves first and
+// reloads once, a failed save stays and says so, Later hides it, and it is off without the page's own main script.
+// The workspace is a stub using the real unsaved-edits guard and handed the App's dictation guard ref.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { App } from './App';
+import { createApprovalStore } from './approval';
+import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
+
+const OLD = '/assets/main-old123.js';
+const NEW = '/assets/main-new456.js';
+const READY = 'A new version of Arzi is ready.';
+const UNSAVED = 'The draft could not be saved, so the page was not reloaded.';
+const TITLE = 'Invented bail plea';
+
+const spy = vi.hoisted(() => ({
+  served: '/assets/main-old123.js',
+  indexCalls: 0,
+  flush: null as (() => Promise<boolean>) | null,
+  order: [] as string[],
+}));
+
+vi.mock('./MatterWorkspace', async () => {
+  const React = await import('react');
+  const unsaved = await import('./unsavedEdits');
+  const entry = { save: () => true, discard: () => undefined };
+  const Editor = ({ typed }: { typed: boolean }) => {
+    unsaved.useReportUnsaved('paragraph:facts:p7', typed ? entry : null, 'Facts, paragraph 7');
+    return null;
+  };
+  type P = {
+    draftId: string;
+    unsavedGuardRef?: React.RefObject<never>;
+    dictationGuardRef?: React.RefObject<unknown>;
+    registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  };
+  return {
+    MatterWorkspace: (p: P) => {
+      const [typed, setTyped] = React.useState(false);
+      const [due, setDue] = React.useState(false);
+      const [dictating, setDictating] = React.useState(false);
+      const dictatingRef = React.useRef(false);
+      dictatingRef.current = dictating;
+      const { edits, choice } = unsaved.useUnsavedGuard(p.unsavedGuardRef as never, due, false);
+      const registerFlush = p.registerFlush;
+      React.useLayoutEffect(() => {
+        if (registerFlush === undefined) return undefined;
+        registerFlush(() => {
+          const flush = spy.flush;
+          if (flush === null) return Promise.resolve(true);
+          spy.order.push('save');
+          return flush();
+        });
+        return () => registerFlush(null);
+      }, [registerFlush]);
+      const guardRef = p.dictationGuardRef;
+      React.useLayoutEffect(() => {
+        if (guardRef === undefined) return undefined;
+        guardRef.current = {
+          hasPending: () => dictatingRef.current,
+          stopRecording: () => undefined,
+          discardPending: () => undefined,
+          onStart: () => () => undefined,
+        };
+        return () => { guardRef.current = null; };
+      }, [guardRef]);
+      return React.createElement('div', null,
+        React.createElement('div', null, `Workspace ${p.draftId}`),
+        React.createElement('button', { type: 'button', onClick: () => setTyped((v) => !v) }, 'Typed words'),
+        React.createElement('button', { type: 'button', onClick: () => setDue((v) => !v) }, 'Answer on its way'),
+        React.createElement('button', { type: 'button', onClick: () => setDictating((v) => !v) }, 'Dictation waiting'),
+        React.createElement(unsaved.UnsavedEditsContext.Provider, { value: edits },
+          React.createElement(Editor, { typed }), choice));
+    },
+  };
+});
+
+const approvalStore = () =>
+  createApprovalStore({ getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+
+const addMainScript = (): HTMLScriptElement => {
+  const el = document.createElement('script');
+  el.type = 'module';
+  el.src = OLD;
+  document.head.appendChild(el);
+  return el;
+};
+
+const renderApp = () => {
+  const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+  render(
+    <App
+      auth={fakeAuth(sessionA).auth}
+      relay={fakeRelay({ ok: true, data: meOk })}
+      openStore={async () => fake.store}
+      deviceIdFor={() => DEVICE}
+      startSync={fakeStartSync().startSync}
+      clientId="test-client-id"
+      today={() => '2026-12-12'}
+      now={() => NOW}
+      newId={() => 'new-1'}
+      approval={approvalStore()}
+      workspace={{
+        templates: [DEFAULT_TEMPLATE],
+        relayBaseUrl: 'https://relay.example.com',
+        getIdToken: () => sessionA.idToken,
+        fetchImpl: (async () => new Response('{}', { status: 500 })) as unknown as typeof fetch,
+      }}
+    />,
+  );
+  return fake;
+};
+
+const pass = async (ms: number): Promise<void> => {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+};
+const pageText = (): string => document.body.textContent ?? '';
+const line = (): HTMLElement | null => screen.queryByText(READY);
+
+const openDraft = async (): Promise<void> => {
+  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+  fireEvent.click(await screen.findByRole('button', { name: TITLE }));
+  await screen.findByText('Workspace d1');
+};
+
+// Two looks at the new name a minute apart: the line is confirmed.
+// Only for the Reload tests: window.location is replaced by a live view whose reload is a spy.
+const fakeLocation = (): ReturnType<typeof vi.fn> => {
+  const real = window.location;
+  const reload = vi.fn(() => { spy.order.push('reload'); });
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: {
+      get href() { return real.href; }, get hash() { return real.hash; }, get origin() { return real.origin; },
+      get pathname() { return real.pathname; }, get search() { return real.search; },
+      reload, assign: (u: string) => real.assign(u), replace: (u: string) => real.replace(u),
+      toString: () => real.href,
+    },
+  });
+  return reload;
+};
+
+const setPhone = (phone: boolean): void => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string): MediaQueryList => ({
+      matches: query.includes('max-width') ? phone : !phone,
+      media: query, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }) as MediaQueryList,
+  });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  localStorage.clear();
+  document.documentElement.lang = 'en';
+  window.history.replaceState(null, '', '/');
+  spy.served = OLD;
+  spy.indexCalls = 0;
+  spy.flush = null;
+  spy.order = [];
+  document.head.querySelectorAll('script').forEach((el) => el.remove());
+  addMainScript();
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-type': 'text/javascript' } });
+    spy.indexCalls += 1;
+    return new Response(`<html><head><script type="module" src="${spy.served}"></script></head></html>`, {
+      status: 200, headers: { 'content-type': 'text/html' },
+    });
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(window, 'matchMedia');
+  localStorage.clear();
+});
+
+describe('the new-version line', () => {
+  it('stays away while unsaved words wait, and appears once they are gone', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Typed words' }));
+    await pass(60_000);
+    expect(line()).toBeNull();
+    await pass(10_000);
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Typed words' }));
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Reload' }));
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Later' }));
+  }, 30_000);
+
+  it('stays away while a section answer is on its way, and appears once it lands', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Answer on its way' }));
+    await pass(60_000);
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Answer on its way' }));
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+  }, 30_000);
+
+  it('stays away while dictation waits, and appears once it ends', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Dictation waiting' }));
+    await pass(60_000);
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Dictation waiting' }));
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+  }, 30_000);
+
+  it('Reload saves the open draft first, then reloads once', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    spy.flush = vi.fn(async () => true);
+    await pass(60_000);
+    await pass(5_000);
+    const reload = fakeLocation();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(spy.flush).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(spy.order).toEqual(['save', 'reload']);
+  }, 30_000);
+
+  it('a failed save stays on the page, says so, and does not reload', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    spy.flush = vi.fn(async () => false);
+    await pass(60_000);
+    await pass(5_000);
+    const reload = fakeLocation();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText(UNSAVED)).toBeTruthy();
+    expect(line()).not.toBeNull();
+  }, 30_000);
+
+  it('Later hides the line until the next page load', async () => {
+    spy.served = NEW;
+    renderApp();
+    await pass(60_000);
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(line()).toBeNull();
+    await pass(60 * 60_000);
+    expect(line()).toBeNull();
+    expect(pageText()).not.toContain(READY);
+  }, 30_000);
+
+  it('no line without a main script on the page, and the site is not asked', async () => {
+    document.head.querySelectorAll('script').forEach((el) => el.remove());
+    spy.served = NEW;
+    renderApp();
+    await pass(60_000);
+    await pass(60 * 60_000);
+    expect(line()).toBeNull();
+    expect(spy.indexCalls).toBe(0);
+  }, 30_000);
+
+  it('on a phone width the line is the in-flow wrapping banner, with both buttons inside it', async () => {
+    setPhone(true);
+    spy.served = NEW;
+    renderApp();
+    await pass(60_000);
+    await pass(5_000);
+    const banner = screen.getByText(READY).closest('[role="status"]') as HTMLElement;
+    expect(banner.className).toBe('app-banner app-banner--info');
+    expect(within(banner).getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(within(banner).getByRole('button', { name: 'Later' })).toBeTruthy();
+    expect(banner.closest('[role="dialog"]')).toBeNull();
+  }, 30_000);
+});

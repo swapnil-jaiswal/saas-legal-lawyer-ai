@@ -84,6 +84,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { useNewVersion } from './useNewVersion';
 import { SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
@@ -1493,37 +1494,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     clearFactDetailCache();
   }, [drafts.openId]);
 
-  // Sign in again writes the open draft first and leaves for Google only when it answered true. Pressing it keeps
-  // the advocate's present Drive choice: a session with the Drive grant asks for Drive again, one without asks for
-  // the sign-in alone. False or a rejection keeps the page and says the draft could not be saved.
-  const signInAgain = useCallback((): void => {
-    if (oneSignIn === null) return;
-    setSignInAgainFailed(false);
-    const drive = oneSignIn.driveGranted();
-    if (drafts.openId === null) {
-      oneSignIn.begin({ drive });
-      return;
-    }
-    const leave = (): void => {
-      void flushOpenDraft().then((saved) => {
-        if (!saved) {
-          setSignInAgainFailed(true);
-          return;
-        }
-        // Dictation started while the save was pending stops and asks the same question before the page goes. Its
-        // "Close anyway" runs this whole leave again: the draft is saved once more before the page goes.
-        const late = dictationGuard.current;
-        if (late !== null && late.hasPending()) {
-          late.stopRecording();
-          setLeaveAsk({ kind: 'closeAnyway', proceed: leave, onNotSaved: () => setSignInAgainFailed(true) });
-          return;
-        }
-        oneSignIn.begin({ drive });
-      });
-    };
-    checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
-  }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave, setSignInAgainFailed]);
-
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
   const disconnectGoogle = useCallback(async (): Promise<boolean> => {
@@ -1894,6 +1864,73 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }, leaves);
     return true;
   }, [endHold]);
+
+  // Saves the open draft before the page goes, whether to Google (Sign in again) or to the same address (Reload):
+  // dictation still waiting is asked about first, then unsaved words and an answer on its way (leaves: the draft
+  // closes with the page), and only a saved draft goes. A save that answers false stays and refuses. Dictation
+  // started while the save was pending stops and asks the same question before the page goes; its "Close anyway"
+  // runs this whole way again, so the draft is saved once more and the questions asked again.
+  const saveBeforeLeaveRef = useRef<(then: () => void, onNotSaved: () => void) => void>(() => undefined);
+  const saveBeforeLeave = useCallback((then: () => void, onNotSaved: () => void): void => {
+    const save = (): void => {
+      void flushOpenDraft().then((saved) => {
+        if (!saved) {
+          onNotSaved();
+          return;
+        }
+        const late = dictationGuard.current;
+        if (late !== null && late.hasPending()) {
+          late.stopRecording();
+          setLeaveAsk({ kind: 'closeAnyway', proceed: () => saveBeforeLeaveRef.current(then, onNotSaved), onNotSaved });
+          return;
+        }
+        then();
+      });
+    };
+    checkDictationLeave('closeAnyway', () => {
+      askUnsaved(save, () => undefined, 'list', undefined, true);
+    }, onNotSaved);
+  }, [flushOpenDraft, checkDictationLeave, askUnsaved]);
+  saveBeforeLeaveRef.current = saveBeforeLeave;
+
+  // Sign in again writes the open draft first (the shared way above) and leaves for Google only when it answered
+  // true. Pressing it keeps the advocate's present Drive choice: a session with the Drive grant asks for Drive
+  // again, one without asks for the sign-in alone. False or a rejection keeps the page and says so.
+  const signInAgain = useCallback((): void => {
+    if (oneSignIn === null) return;
+    setSignInAgainFailed(false);
+    const drive = oneSignIn.driveGranted();
+    if (drafts.openId === null) {
+      oneSignIn.begin({ drive });
+      return;
+    }
+    saveBeforeLeave(() => oneSignIn.begin({ drive }), () => setSignInAgainFailed(true));
+  }, [oneSignIn, drafts.openId, saveBeforeLeave, setSignInAgainFailed]);
+
+  // A new version is ready: shown only when nothing waits to be saved (asked again every 5 s while the version is
+  // found), kept once shown so it never blinks while typing, and Later hides it until the next page load. The
+  // press goes the same guarded way as Sign in again, and a save that fails stays and says nothing was reloaded.
+  const newVersionFound = useNewVersion();
+  const [newVersionShown, setNewVersionShown] = useState(false);
+  const [newVersionLater, setNewVersionLater] = useState(false);
+  const [newVersionUnsaved, setNewVersionUnsaved] = useState(false);
+  const versionBusy = useCallback((): boolean =>
+    unsavedGuard.current?.isAsking() === true ||
+    (unsavedGuard.current?.pending(true).length ?? 0) > 0 ||
+    dictationGuard.current?.hasPending() === true, []);
+  useEffect(() => {
+    if (!newVersionFound || newVersionShown) return undefined;
+    const check = (): void => {
+      if (!versionBusy()) setNewVersionShown(true);
+    };
+    const id = setInterval(check, 5_000);
+    check();
+    return () => clearInterval(id);
+  }, [newVersionFound, newVersionShown, versionBusy]);
+  const reloadForNewVersion = useCallback((): void => {
+    setNewVersionUnsaved(false);
+    saveBeforeLeave(() => window.location.reload(), () => setNewVersionUnsaved(true));
+  }, [saveBeforeLeave]);
 
   // The one bounded sign-out save: it shows the signing-out state, races the open draft's flush against the limit
   // and calls onDone with the answer (or a timeout), unless the wait was called off first or the account changed.
@@ -3373,6 +3410,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     />
   ) : null;
 
+  // The line that says a new version is ready, beside the sign-in-again bar: never together with it and not while
+  // signing out. It appears above work in progress and never takes the focus.
+  const signingOut = signOutWaiting || leaveAsk?.kind === 'signOut';
+  const newVersionBar =
+    newVersionFound && newVersionShown && !newVersionLater && signInAgainBar === null && !signingOut ? (
+      <div className="app-banner app-banner--info" role="status">
+        <p style={{ margin: 0 }}>{t('frame.new_version.ready')}</p>
+        <button type="button" className="btn-primary" onClick={reloadForNewVersion}>
+          {t('frame.new_version.reload')}
+        </button>
+        <button type="button" className="btn-quiet" onClick={() => setNewVersionLater(true)}>
+          {t('frame.new_version.later')}
+        </button>
+        {newVersionUnsaved ? <p role="alert" style={{ margin: 0 }}>{t('frame.new_version.unsaved')}</p> : null}
+      </div>
+    ) : null;
+
   const body =
     view === 'backup' ? (
       // Keyed by account, so a finished link, a typed password or a notice never survives
@@ -3654,6 +3708,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest}
         documentOpen={draftShown} />
       {signInAgainBar}
+      {newVersionBar}
       {stillOpenBar}
       {newPaperNotice === null ? null : (
         <div className="app-banner" role="alert">
