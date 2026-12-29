@@ -151,19 +151,23 @@ const TEXT_ESCAPES: Readonly<Record<string, string>> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
 };
 
-// Escapes the five XML characters (& first) and drops characters XML 1.0 forbids: everything below 0x20 except
-// tab, newline and carriage return, the surrogate range, and the two noncharacters at the end of the BMP.
+// Characters XML 1.0 forbids: everything below 0x20 except tab, newline and carriage return, the surrogate range,
+// and the two noncharacters at the end of the BMP. Word never sees them, so they are dropped before text is measured.
+const allowedXml = (code: number): boolean => code === 0x9 || code === 0xa || code === 0xd
+  || (code >= 0x20 && code <= 0xd7ff)
+  || (code >= 0xe000 && code <= 0xfffd)
+  || (code >= 0x10000 && code <= 0x10ffff);
+
+const stripForbidden = (s: string): string => {
+  let out = '';
+  for (const ch of s) if (allowedXml(ch.codePointAt(0) ?? 0)) out += ch;
+  return out;
+};
+
+// Escapes the five XML characters (& first) and drops characters XML 1.0 forbids.
 export const escapeXml: EscapeXmlFn = (s) => {
   let out = '';
-  for (const ch of s) {
-    const code = ch.codePointAt(0) ?? 0;
-    const allowed = code === 0x9 || code === 0xa || code === 0xd
-      || (code >= 0x20 && code <= 0xd7ff)
-      || (code >= 0xe000 && code <= 0xfffd)
-      || (code >= 0x10000 && code <= 0x10ffff);
-    if (!allowed) continue;
-    out += TEXT_ESCAPES[ch] ?? ch;
-  }
+  for (const ch of stripForbidden(s)) out += TEXT_ESCAPES[ch] ?? ch;
   return out;
 };
 
@@ -211,7 +215,11 @@ function textRun(text: string, bold: boolean, italic: boolean): string {
     if (piece === '') return '';
     if (piece === '\t') return '<w:tab/>';
     if (/^[\r\n\u2028]+$/u.test(piece)) return '<w:br/>';
-    return `<w:t${piece !== piece.trim() ? ' xml:space="preserve"' : ''}>${escapeXml(piece)}</w:t>`;
+    // A forbidden character Word would never see is dropped first: only the text Word is given decides whether a
+    // leading or trailing space needs keeping.
+    const shown = stripForbidden(piece);
+    if (shown === '') return '';
+    return `<w:t${shown !== shown.trim() ? ' xml:space="preserve"' : ''}>${escapeXml(shown)}</w:t>`;
   }).join('');
   return `<w:r>${props}${content}</w:r>`;
 }
