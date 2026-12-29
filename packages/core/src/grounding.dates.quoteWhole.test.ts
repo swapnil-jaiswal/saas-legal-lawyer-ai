@@ -93,3 +93,9 @@ describe('dates beside a full stop that is no sentence end', () => {
     }
   })
 })
+
+it('reads no date in list numbers that end in a short figure', () => {
+  const quote = 'Items 1. 2. 30 bags were seized on 16 April 2031'
+  expect(run(quote, '16 April 2031').chronology).toHaveLength(1)
+  expect(run(quote, '1 February 2030').chronology).toEqual([])
+})
