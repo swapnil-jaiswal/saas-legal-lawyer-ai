@@ -268,9 +268,10 @@ export const REPORTED_KINDS: readonly FinalWordValueKind[] = ['citation', 'date'
 // is not one. A code that stands in the draft too is not reported.
 const PARTY_NAME = '(?:PARTY|ＰＡＲＴＹ|[Pp][Aa][Rr][Tt][Yy]|ｐａｒｔｙ)'
 const CODE_ID = '(?:[0-9０-９]+[A-Za-z]?|[A-Z])'
+const CODE_ID_NUM = '(?:[0-9０-９]+[A-Za-z]?)'
 const NAME_CODE = new RegExp([
-  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}(?:[ \\t_＿]*${CODE_ID})?[ \\t]*[\\]］]{1,2}`,
-  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}[ \\t]*[_＿][ \\t]*[0-9０-９]+[A-Za-z]?`,
+  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}(?:[ \\t_＿]*${CODE_ID_NUM})?[ \\t]*[\\]］]{1,2}`,
+  `[\\[［]{1,2}[ \\t]*${PARTY_NAME}[ \\t]*[_＿][ \\t]*${CODE_ID}[ \\t]*[\\]］]{0,2}`,
   `[\\[［]{1,2}[ \\t]*${PARTY_NAME}[ \\t]+[0-9０-９]+[A-Za-z]?`,
   `(?<![\\p{L}\\p{N}])${PARTY_NAME}[ \\t]*[_＿][ \\t]*[0-9０-９]+[A-Za-z]?(?![\\p{L}\\p{N}])`,
 ].join('|'), 'gu')
