@@ -446,6 +446,11 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
 const QUOTED_DAY_LIST = new RegExp(
   `\\b(\\d{1,2})(?:st|nd|rd|th)?((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?)*)`
   + `\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_PATTERN})\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z])`, 'gi')
+// The same list or range with the month first: 'March 3 and 5, 2031', 'March 3 to 7, 2031'.
+const QUOTED_MONTH_DAY_LIST = new RegExp(
+  `(?<![\\p{L}\\p{N}])(${MONTH_PATTERN})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`
+  + `((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?(?!\\d))*)`
+  + `(?:\\s*,?\\s*(\\d{4})(?!\\d))?(?![\\p{L}\\p{N}])`, 'giu')
 
 // A quote holds every full date it states, every day it names in a range or list, and a day named without its year
 // where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
@@ -467,6 +472,17 @@ const datesInQuote = (quote: string): ParsedDate[] => {
       const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
       if (month === 0) continue
       for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
+        if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
+        else for (const year of years) add(CALENDAR(Number(dayText), month, year))
+      }
+    }
+    for (const match of sentence.matchAll(QUOTED_MONTH_DAY_LIST)) {
+      const name = match[1] ?? ''
+      const yearText = match[4]
+      if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
+      const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
+      if (month === 0) continue
+      for (const dayText of `${match[2] ?? ''} ${match[3] ?? ''}`.match(/\d{1,2}/g) ?? []) {
         if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
         else for (const year of years) add(CALENDAR(Number(dayText), month, year))
       }
