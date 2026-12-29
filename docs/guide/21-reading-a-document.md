@@ -54,7 +54,7 @@ If a run fails, the error line says so. The earlier result stays below it under 
 
 ## A reading that stops
 
-A limit can stop a long reading part way. The parts already read are kept and the result says how many. After an hourly or daily limit, press "Go on" at the time shown. Only the missing parts are sent. Keep the document open for this. After a reload, or after you read another document, choose it again and it is read from the start.
+A limit can stop a long reading part way. The parts already read are kept and the result says how many. After an hourly or daily limit, press "Go on" at the time or date shown. A stop with no time stays until your administrator renews it. Only the missing parts are sent. Keep the document open for this. After a reload, or after you read another document, choose it again and it is read from the start.
 
 ## The limits of the note
 

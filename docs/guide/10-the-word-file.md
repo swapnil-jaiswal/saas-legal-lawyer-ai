@@ -40,7 +40,7 @@ For a petition or a stay application the stage opens with a verdict line, then t
 - "Back up" or "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
 - "Download Word file" writes the file. While it is off, the line under it says why.
 
-The name is your title with dashes, then the date, then .docx. Refused characters become dashes and a long title is cut short, so the name is safe on any computer.
+The name is your title with dashes, then the date, then .docx. A stay application adds stay-application before the date. Refused characters become dashes and a long title is cut short, so the name is safe on any computer.
 
 The file is built in your browser. No draft, name or file name is sent anywhere to make it.
 
