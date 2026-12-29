@@ -719,7 +719,7 @@ const POINTS_HERE = /\b(?:hereinabove|hereinbefore|hereof|herein|supra|above|afo
 const isAnswered = (safe: string, at: number, end: number, draftKind: string | null): boolean => {
   if (draftKind === null || !REPLY_KINDS.has(draftKind)) return false
   const before = safe.slice(Math.max(0, at - 70), at)
-  const after = safe.slice(end)
+  const after = safe.slice(end).replace(/^\s*\([\p{L}\p{M}]{1,2}\)/u, '')
   if (/^\s+of\s/iu.test(after) || POINTS_HERE.test(after.slice(0, 30)) || POINTS_HERE.test(before.slice(-20))) return false
   return REPLY_TO.test(before) || (CONTENTS_OF.test(before) && DENIED.test(after)) || DENIED_HI.test(after)
 }
@@ -793,15 +793,19 @@ const SET_WORDS = new Set(('that the of in to is are be as it and or for not a a
 const contentWords = (text: string): Set<string> =>
   new Set((text.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []).filter((word) => word.length > 1 && !SET_WORDS.has(word)).map((word) => word.slice(0, 6)))
 
-// Which draft line each edited line was: the same wording apart from numbers first, then the best shared content words,
+// Which draft line each edited line was: a line untouched at its own number, then the same wording apart from numbers first, then the best shared content words,
 // with the place between the lines already paired deciding ties. A new line has none.
 const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> => {
   const pairs = new Map<number, number>()
   const taken = new Set<number>()
   const pair = (e: number, d: number): void => { if (!pairs.has(e) && !taken.has(d)) { pairs.set(e, d); taken.add(d) } }
-  const grouped = (lines: ReadLine[]): Map<string, number[]> => {
+  const standing = new Map<string, number[]>()
+  draft.forEach((line, d) => standing.set(line.safe, [...(standing.get(line.safe) ?? []), d]))
+  edited.forEach((line, e) => { const d = standing.get(line.safe)?.shift(); if (d !== undefined) pair(e, d) })
+  const grouped = (lines: ReadLine[], done: (at: number) => boolean): Map<string, number[]> => {
     const map = new Map<string, number[]>()
     lines.forEach((line, at) => {
+      if (done(at)) return
       const key = line.norm.replace(NUMBER, '#')
       const list = map.get(key)
       if (list) list.push(at)
@@ -809,8 +813,8 @@ const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> =
     })
     return map
   }
-  const old = grouped(draft)
-  for (const [key, mine] of grouped(edited)) {
+  const old = grouped(draft, (d) => taken.has(d))
+  for (const [key, mine] of grouped(edited, (e) => pairs.has(e))) {
     const theirs = old.get(key) ?? []
     if (theirs.length === mine.length) mine.forEach((e, at) => pair(e, theirs[at] as number))
     else {
@@ -824,8 +828,9 @@ const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> =
   words.forEach((set, d) => { for (const word of set) { const list = index.get(word); if (list) list.push(d); else index.set(word, [d]) } })
   const next: number[] = []
   for (let e = edited.length - 1, after = draft.length; e >= 0; e -= 1) { next[e] = after; after = pairs.get(e) ?? after }
-  const options: { e: number; d: number; score: number; inGap: number; like: number; far: number }[] = []
+  const options: { e: number; d: number; rank: number; stray: number; inGap: number; far: number }[] = []
   const refers = (line: ReadLine): boolean => /para|पैरा|प्रस्तर|अनुच्छेद/iu.test(line.safe)
+  const numbers = (line: ReadLine): string[] => asAscii(line.norm).match(/\d+/g) ?? []
   for (let e = 0, last = -1, since = 1; e < edited.length; e += 1, since += 1) {
     const anchor = pairs.get(e)
     if (anchor !== undefined) { last = anchor; since = 0; continue }
@@ -839,16 +844,22 @@ const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> =
       for (const word of mine) if (theirs.has(word)) common += 1
       const score = common === 0 ? 0 : (2 * common) / (mine.size + theirs.size)
       const inGap = d > last && d < (next[e] as number) ? 1 : 0
-      const like = refers(edited[e] as ReadLine) === refers(draft[d] as ReadLine) ? 1 : 0
-      if (inGap || score >= 0.3) options.push({ e, d, score, inGap, like, far: Math.abs(d - last - since) })
+      const mineRefers = refers(edited[e] as ReadLine)
+      const theirsRefers = refers(draft[d] as ReadLine)
+      // When the wording ties or nearly ties, the old line with the same kind of content and the same number wins.
+      const theirNumbers = numbers(draft[d] as ReadLine)
+      const rank = score + (mineRefers === theirsRefers ? 0.2 : 0) + (numbers(edited[e] as ReadLine).some((n) => theirNumbers.includes(n)) ? 0.1 : 0)
+      // An old line with a reference goes to the half of a split line that still has one.
+      const stray = theirsRefers && !mineRefers ? 1 : 0
+      if (inGap || score >= 0.3) options.push({ e, d, rank, stray, inGap, far: Math.abs(d - last - since) })
     }
   }
-  options.sort((a, b) => b.score + 0.2 * b.like - a.score - 0.2 * a.like || b.inGap - a.inGap || a.far - b.far)
+  options.sort((a, b) => a.stray - b.stray || b.rank - a.rank || b.inGap - a.inGap || a.far - b.far)
   for (const one of options) pair(one.e, one.d)
   return pairs
 }
 
-interface ParagraphRef { words: string; at: number; numbers: number[]; answered: boolean; pointsHere: boolean }
+interface ParagraphRef { words: string; at: number; written: number[]; numbers: number[]; answered: boolean; pointsHere: boolean }
 
 // The paragraph references of a line with ranges widened to their numbers. "Answered" ones are the other paper's.
 const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
@@ -861,12 +872,13 @@ const refsOf = (safe: string, draftKind: string): ParagraphRef[] => {
     const article = hit[0].startsWith('अनुच्छेद')
     const answered = isAnswered(safe, at, end, draftKind)
     if (article && !answered && OF_CONSTITUTION.test(safe.slice(end))) return []
-    const numbers = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
+    const written = (hit[0].match(NUMBER) ?? []).map((digits) => Number(asAscii(digits)))
+    const numbers = [...written]
     for (const range of asAscii(hit[0]).matchAll(/(\d+)\s*(?:-|–|to|से)\s*(?=(\d+))/g)) {
       for (let n = Number(range[1]) + 1; n < Number(range[2]) && n < Number(range[1]) + 200; n += 1) numbers.push(n)
     }
     const pointsHere = POINTS_HERE.test(safe.slice(end, end + 30)) || POINTS_HERE.test(safe.slice(Math.max(0, at - 20), at))
-    return [{ words: hit[0], at, numbers, pointsHere, answered: answered || (!article && standingOf(scan, at, end, draftKind) === 'other') }]
+    return [{ words: hit[0], at, written, numbers, pointsHere, answered: answered || (!article && standingOf(scan, at, end, draftKind) === 'other') }]
   })
 }
 
@@ -891,9 +903,13 @@ const compareAnswers = (draft: ReadLine[], edited: ReadLine[], draftKind: string
     const joined = [...was].every((n) => now.has(n)) && [...now].every((n) => was.has(n) || loose.has(n))
     const wasAnswered = old.some((ref) => ref.answered)
     const answers: LineAnswers = { changed: [], kept: new Set() }
+    const renumbered = (ref: ParagraphRef, from: number, to: number | undefined): boolean => !ref.answered && renumber.get(from) === to
+    // A number added beside the old ones is no change: one of the line's old numbers has to be gone from it.
+    const still = new Set(refs.flatMap((ref) => ref.written))
+    const left = old.some((ref) => ref.written.some((n) => !still.has(n) && ![...still].some((m) => renumbered(ref, n, m))))
     for (const ref of refs) {
-      const moved = was.size > 0 && !joined && ref.numbers.some((n) => !was.has(n) && (wasAnswered || ref.answered || answeredAnywhere.has(n))
-        && !(!ref.answered && old.some((one) => !one.answered && one.numbers.some((m) => renumber.get(m) === n))))
+      const moved = left && !joined && ref.numbers.some((n) => !was.has(n) && (wasAnswered || ref.answered || answeredAnywhere.has(n))
+        && !(!ref.answered && old.some((one) => one.numbers.some((m) => renumbered(one, m, n)))))
       if (moved) answers.changed.push({ kind: 'reference', words: ref.words, line: line.display })
       else if (!ref.pointsHere && ref.numbers.every((n) => (partner === undefined ? answeredAnywhere.has(n) && !own.has(n)
         : old.some((one) => one.answered && one.numbers.includes(n)) || (joined && loose.has(n) && answeredAnywhere.has(n))))) answers.kept.add(ref.at)

@@ -134,3 +134,58 @@ describe('a changed range or list in a reworded answer', () => {
     expect(found([`3. That the contents of ${from} are denied.`], [after])).toEqual([at(to, after)])
   })
 })
+
+describe('a number only added beside the one the line keeps', () => {
+  const wall = '3. That the contents of para 15 are denied as the boundary wall is old'
+  it.each([', as stated in para 2 above.', '. See para 32 of the judgment.', ', as admitted in para 8 of the petition.',
+    ', and para 2 of this affidavit is repeated.', ', as also stated in reply to para 20.'])('%s', (tail) => {
+    expect(found(['2. The shop is open.', `${wall}.`], ['2. The shop is open.', `${wall}${tail}`])).toEqual([])
+  })
+  it('is silent in Hindi, also for an article of the Constitution', () => {
+    const line = '3. यह कि याचिका के पैरा १५ के कथन असत्य हैं क्योंकि दीवार पुरानी है'
+    const draft = ['2. दुकान खुली है।', `${line}।`]
+    for (const tail of [' और संविधान के अनुच्छेद १४ का कोई प्रश्न नहीं उठता।', ' जैसा कि उपरोक्त पैरा २ में कहा गया है।']) {
+      expect(found(draft, ['2. दुकान खुली है।', `${line}${tail}`], 'प्रति शपथपत्र'), tail).toEqual([])
+    }
+  })
+  it('is silent for a second own paragraph', () => {
+    const own = '11. As stated in para 3 above, the land was never acquired.'
+    expect(found(['3. The shop is open.', '4. The fee was paid.', own],
+      ['3. The shop is open.', '4. The fee was paid.', '11. As stated in paras 3 and 4 above, the land was never acquired and the notice was served.'])).toEqual([])
+  })
+})
+
+describe('which old line a changed line was', () => {
+  const wall = '3. That the contents of para 15 are denied as the boundary wall is old.'
+  const notice = '4. That the contents of para 20 are denied as the notice was served.'
+  const W15 = '4. That para 15 is wholly denied.'
+  const W20 = '5. That para 20 is wholly denied.'
+  it('is the one with the same number when the wording ties', () => {
+    expect(found([wall, notice], ['3. That a school was opened nearby.', W15, W20])).toEqual([])
+    expect(found(['2. The shop is open.', wall, notice], ['2. That para 15 is wholly denied.', '3. That para 20 is wholly denied.'])).toEqual([])
+  })
+  it('leaves a new answer and a deleted one silent', () => {
+    const added = '4. That para 16 is denied as false.'
+    // The new line is no changed answer; only the older check for a paragraph this paper does not have names it.
+    expect(found([wall, notice], [wall, added, '5. That para 20 is not accepted.'])).toEqual([at('para 16', added)])
+    expect(found([wall, notice], [wall, '4. That the contents of para 16 are denied as false.', '5. That para 20 is not accepted.'])).toEqual([])
+    expect(found([wall, notice], ['3. That para 20 is wholly denied.'])).toEqual([])
+  })
+  it('is not the old line that still stands at its own number', () => {
+    const bare = (at: number, n: number): string => `${at}. That the contents of para ${n} are denied.`
+    const changed = bare(2, 12)
+    expect(found([bare(2, 2), bare(7, 7), bare(10, 12)], [changed, bare(10, 12)])).toEqual([at('para 12', changed)])
+  })
+  it('keeps its old partner through the half of a split line that holds the reference', () => {
+    const half = '8. That the contents of para 51 are denied.'
+    expect(found(['8. That the contents of para 15 are denied as the land was never acquired by the board.'],
+      [half, '8A. The land was never acquired by the board.'])).toEqual([at('para 51', half)])
+  })
+})
+
+describe('a sub-paragraph whose main number changed', () => {
+  it('is reported', () => {
+    const after = '2. That para 4(a) is wholly wrong.'
+    expect(found(['2. That the contents of para 3(a) are denied as the wall is old.'], [after])).toEqual([at('para 4', after)])
+  })
+})
