@@ -1266,7 +1266,8 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
           </ul>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <button type="button" className="btn-primary" style={buttonStyle} disabled={busy}
-              onClick={() => { setAsked(false); onExport(); }}>
+              // One press, one file here too: the second click of a double press carries detail 2 and is dropped.
+              onClick={(event) => { if (event.detail <= 1) { setAsked(false); onExport(); } }}>
               {t('export_panel.download_anyway_yes')}
             </button>
             <button type="button" className="btn-quiet" style={buttonStyle} disabled={busy}
