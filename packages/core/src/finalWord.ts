@@ -476,7 +476,7 @@ const MONTH_NUMBER_WORD: Readonly<Record<string, number>> = (() => {
 })()
 const MONTH_ALT = Object.keys(MONTH_NUMBER_WORD).sort((a, b) => b.length - a.length).join('|')
 const MONTH_WORD = `(?<![\\p{L}\\p{M}])(${MONTH_ALT})(?![\\p{L}\\p{M}])`
-const DAY_LIST_DATE = new RegExp(`(\\d{1,2}(?:st|nd|rd|th)?(?:\\s*${HINDI_JOIN}\\s*\\d{1,2}(?:st|nd|rd|th)?)*)\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
+const DAY_LIST_DATE = new RegExp(`(?<!\\d)(\\d{1,2}(?:st|nd|rd|th)?(?:\\s*${HINDI_JOIN}\\s*\\d{1,2}(?:st|nd|rd|th)?)*)\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
 const SPACED_DATE = /(?<!\d)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4})(?!\d)/gu
 const HINDI_DAY_ALT = [...HINDI_NUMBER.entries()].filter(([, value]) => value >= 1 && value <= 31)
   .map(([word]) => word).sort((a, b) => b.length - a.length).join('|')

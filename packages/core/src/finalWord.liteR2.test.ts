@@ -125,3 +125,11 @@ describe('पौने and ordinal days in a date list are read', () => {
     expect(findings.length).toBeGreaterThan(0)
   })
 })
+
+describe('a year before a date is no day of a date list', () => {
+  it('gives no false date 29 when "of 2029, 12 March 2030" is restyled 12.03.2030', () => {
+    const draft = text('1. The order of 2029, 12 March 2030 is challenged.')
+    const edited = text('1. The order of 2029, 12.03.2030 is challenged.')
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+})
