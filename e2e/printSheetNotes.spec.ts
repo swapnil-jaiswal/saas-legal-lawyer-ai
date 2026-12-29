@@ -1,7 +1,7 @@
 // The paper printed with Ctrl+P in the reading view: the first-draft note still prints under the sheet
-// (theme.css says it prints with the sheet), and a relay fault notice prints although its wrapper is a plain div.
-// Checked by the computed style and layout in Chromium under print media, beside the private panels that stay off
-// the page.
+// (theme.css says it prints with the sheet), a relay fault notice prints although its wrapper is a plain div, and
+// the screen's "Reading view, not the final Word layout" label is not printed on the paper. Checked by the computed
+// style and layout in Chromium under print media, beside the private panels that stay off the page.
 import { expect, test, type Page } from '@playwright/test';
 import { fakeWorld, NAME_A, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
 
@@ -97,4 +97,14 @@ test('a relay fault alert inside a plain wrapper div prints with the paper', asy
   // Private panels still stay off the printed page.
   await expect(page.locator('#questions-in-draft')).toBeHidden();
   await expect(page.locator('.draft-view-switch')).toBeHidden();
+});
+
+test('the reading-view label of the screen is not printed on the paper', async ({ page }) => {
+  await openReadingView(page, 'Invented print label writ', 1366);
+  const label = page.locator('article.paper-sheet .paper-sheet__label');
+  await expect(label).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  const print = await label.evaluate((el) => getComputedStyle(el).display);
+  expect(print).toBe('none');
+  await expect(label).toBeHidden();
 });

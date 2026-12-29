@@ -536,7 +536,9 @@
   .paper-sheet__basis,
   .paper-sheet__empty-row,
   .paper-sheet__section-end,
-  .draft-view-switch {
+  .draft-view-switch,
+  /* "Reading view, not the final Word layout" is a word of the screen, not printed on the paper. */
+  .paper-sheet__label {
     display: none;
   }
 
