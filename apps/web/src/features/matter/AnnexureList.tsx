@@ -273,11 +273,12 @@ const Places = ({ references, heading, note }: { references: readonly AnnexureRe
 // `used` is the highest number ever used in this matter, so a removed number is never given to another paper. The
 // second argument of onChange is true only for the advocate's own "Number again in this order".
 export interface AnnexureListReferencesProps { references?: readonly AnnexureReference[]; used?: number;
-  /** The draft's document type, for the applications the select offers. Absent reads as the main petition. */
-  docType?: string;
+  /** The draft's document type, for the applications the select offers. Absent reads as the main petition. */ docType?: string;
+  /** True when the draft holds a saved PDF filing order: the index and the PDF follow it, not the list shown here. */
+  filingOrder?: boolean;
   onChange(annexures: Annexure[], numberedAgain?: boolean): void }
 
-export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0, docType }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
+export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0, docType, filingOrder = false }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
   const t = useT();
   const applicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
   const defaultApplication = defaultApplicationFor(docType);
@@ -440,6 +441,10 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
 
       {labelsInForce ? (
         <p style={noteStyle}>{t('annexures.list.labels_in_force')}</p>
+      ) : null}
+
+      {filingOrder ? (
+        <p style={noteStyle}>{t('annexures.list.filing_order_note')}</p>
       ) : null}
 
       {numbering.differs ? (
