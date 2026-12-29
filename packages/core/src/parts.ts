@@ -122,8 +122,8 @@ export const printedDeponentFor = (m: MatterBodyV1, v: PartValues, document?: Do
   const registered = deponentOnRegisterFor(m, ALL_DEFINITIONS.find((one) => one.id === document) ?? null);
   if (registered !== null && hasVisibleText(registered.name)) return registered.name;
   if (document === 'replication') {
-    const plaintiff = realParties(m.parties).filter((p) => p.role === 'petitioner' && p.roleChosen !== false)
-      .sort(byRegisterOrder)[0];
+    const plaintiff = realParties(m.parties).filter((p) => p.role === 'petitioner' && p.roleChosen !== false
+      && hasVisibleText(p.name)).sort(byRegisterOrder)[0];
     if (plaintiff !== undefined && hasVisibleText(plaintiff.name)) return plaintiff.name;
   }
   return BLANK_DETAIL;
