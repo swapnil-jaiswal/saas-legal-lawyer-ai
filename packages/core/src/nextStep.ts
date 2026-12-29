@@ -2,7 +2,7 @@
 // the screen already holds and returns the first thing that is true for this draft and paper type. Every word is an
 // i18n key (next_step.*), in English and Hindi. One line and one button at a time; singular forms where one is meant.
 
-export type NextDocKind = 'petition' | 'application' | 'notice' | 'plaint' | 'vakalatnama' | 'other';
+export type NextDocKind = 'petition' | 'application' | 'notice' | 'plaint' | 'appeal' | 'vakalatnama' | 'other';
 
 /** The place the main button takes the advocate to; `place` names the item focus lands on. */
 export type NextPlace = 'parties' | 'order' | 'facts' | 'dates' | 'questions' | 'section' | 'review' | 'basis'
@@ -129,7 +129,7 @@ function nextStepCore(state: NextState): NextStep {
   // Questions open and nothing else to do first: they never stop the draft, but look at them before filing.
   const questions = state.stoppingQuestions + (state.openQuestions ?? 0);
   if (questions > 0) {
-    const remedies = state.extraRemedies ?? state.docKind === 'petition';
+    const remedies = state.extraRemedies ?? (state.docKind === 'petition' || state.docKind === 'appeal');
     return { place: 'questions', stage: 'brief', focus: 'questions', count: questions,
       key: remedies ? 'next_step.questions_remedies' : 'next_step.questions_plain', params: {},
       button: 'next_step.btn_answer_now' };
@@ -159,13 +159,15 @@ function nextStepCore(state: NextState): NextStep {
       return { place: 'revise_grounds', stage: 'draft', focus: 'Grounds', count: 1,
         key: 'next_step.marked_passage', params: {}, button: 'next_step.btn_revise_grounds' };
     }
-    if (state.sections.nextName === 'Grounds') {
-      return { place: 'section', stage: 'draft', focus: 'Grounds', count: 1,
+    if (state.sections.nextKey !== undefined && state.sections.nextKey !== null
+      ? state.sections.nextKey === 'grounds' : state.sections.nextName === 'Grounds') {
+      return { place: 'section', stage: 'draft', focus: state.sections.nextKey ?? 'Grounds', count: 1,
         key: 'next_step.marked_passage', params: {}, button: 'next_step.btn_draft_grounds' };
     }
     if (!allDrafted && state.sections.nextName !== null) {
       const name = state.sections.nextName;
-      return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
+      return { place: 'section', stage: 'draft', focus: state.sections.nextKey ?? name,
+        count: state.sections.total - state.sections.drafted,
         key: 'next_step.marked_passage', params: {}, button: 'next_step.btn_go_to_draft' };
     }
   }
@@ -180,7 +182,7 @@ function nextStepCore(state: NextState): NextStep {
     const name = state.sections.nextName;
     // A section that takes authorities asks for them first, once per draft: it stops nothing, and "Draft without
     // judgments" goes on and is remembered for this draft. Only judgments with a passage marked travel at all.
-    const takes = state.nextSectionTakesAuthorities !== false;
+    const takes = state.nextSectionTakesAuthorities === true;
     if (takes && !state.draftWithoutJudgments && marked === 0) {
       const count = state.sections.total - state.sections.drafted;
       if (listed === 0) {
@@ -192,7 +194,8 @@ function nextStepCore(state: NextState): NextStep {
         key: listed === 1 ? 'next_step.authorities_mark_one' : 'next_step.authorities_mark_many',
         params: { n: listed, name }, button: 'next_step.btn_open_judgment', alt: 'draft_without_judgments' };
     }
-    return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
+    return { place: 'section', stage: 'draft', focus: state.sections.nextKey ?? name,
+      count: state.sections.total - state.sections.drafted,
       key: 'next_step.section', params: { name }, button: 'next_step.btn_draft_section', buttonParams: { name } };
   }
   // Check and download, sections not approved: said, never stops the download.

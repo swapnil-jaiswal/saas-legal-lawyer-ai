@@ -305,7 +305,8 @@ export const SectionCard = ({
   ) : null;
 
   return (
-    <section id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} className="card" style={cardStyle}>
+    <section id={`section-${spec.id}`} data-section-key={spec.id} aria-label={titleInLang(t, spec.title)}
+      className="card" style={cardStyle}>
       {/* Paper only where there is drafted text to read on it: an empty section stays one short row. */}
       <div className={draft === undefined ? undefined : 'sheet'} style={{ marginBottom: canGenerate ? 12 : 0 }}>
         <div style={headerStyle}>

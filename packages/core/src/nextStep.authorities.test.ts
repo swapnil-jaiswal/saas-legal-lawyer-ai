@@ -66,6 +66,22 @@ describe('nextStep authorities', () => {
     expect(step.alt).toBeUndefined()
   })
 
+  it('a state that does not say the section cites judgments asks nothing for them', () => {
+    const { nextSectionTakesAuthorities: _unused, ...rest } = base
+    const step = nextStep({ ...rest, authoritiesListed: 0, authoritiesMarked: 0 })
+    expect(step.place).toBe('section')
+    expect(translate('en', step.key, step.params)).toBe('Next: draft the Grounds')
+    expect(step.alt).toBeUndefined()
+  })
+
+  it('the section jump names the section key, never its words', () => {
+    const step = nextStep({ ...base, sections: { total: 3, drafted: 2, nextName: 'तथ्य', nextKey: 'facts' },
+      authoritiesListed: 0, authoritiesMarked: 0, nextSectionTakesAuthorities: false })
+    expect(step.place).toBe('section')
+    expect(step.focus).toBe('facts')
+    expect(translate('hi', step.key, step.params)).toBe('आगे: तथ्य तैयार करें')
+  })
+
   it('a passage marked before Grounds was drafted leads to Draft Grounds', () => {
     const step = nextStep({ ...base, authoritiesListed: 1, authoritiesMarked: 1 })
     expect(translate('en', step.key, step.params))

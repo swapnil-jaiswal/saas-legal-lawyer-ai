@@ -56,6 +56,70 @@ describe('buildNextState: every paper names its own two sides', () => {
   });
 });
 
+const confirmedFact = () => [{ id: 'f1', text: 'Invented fact.', source: 'bare_facts' as const, status: 'confirmed' as const,
+  quote: null, createdAt: NOW }];
+const sectionDraft = (key: string, status: string) => ({
+  sectionId: key, status, currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: 'p1', text: 'Invented paragraph.', factIds: [], basis: 'personal_knowledge' }] }],
+});
+
+describe('buildNextState: judgments asked only before a section whose definition cites them', () => {
+  it('a petition with synopsis approved and no judgments drafts the Facts next, never asking for judgments', () => {
+    const state = stateOf({ parties: named(), facts: confirmedFact(),
+      sections: { synopsis: sectionDraft('synopsis', 'approved') } as unknown as MatterBodyV1['sections'] });
+    const step = nextStep(state);
+    expect(state.nextSectionTakesAuthorities).toBe(false);
+    expect(step.place).toBe('section');
+    expect(translate('en', step.key, step.params)).toBe('Next: draft the Facts');
+    expect(step.alt).toBeUndefined();
+  });
+
+  it('before the Grounds, whose definition cites judgments, a petition asks for them with the way on', () => {
+    const state = stateOf({ parties: named(), facts: confirmedFact(),
+      sections: { synopsis: sectionDraft('synopsis', 'approved'),
+        facts: sectionDraft('facts', 'approved') } as unknown as MatterBodyV1['sections'] });
+    const step = nextStep(state);
+    expect(state.nextSectionTakesAuthorities).toBe(true);
+    expect(step.place).toBe('authorities');
+    expect(translate('en', step.key, step.params)).toBe('Next: add the judgments you rely on, then draft the Grounds.');
+    expect(step.alt).toBe('draft_without_judgments');
+  });
+
+  it('in Hindi the section title is Hindi and the jump names the section key', () => {
+    const state = stateOf({ parties: named(), facts: confirmedFact(),
+      sections: { synopsis: sectionDraft('synopsis', 'approved') } as unknown as MatterBodyV1['sections'] }, 'hi');
+    expect(state.sections.nextName).toBe('तथ्य');
+    const step = nextStep(state);
+    expect(step.place).toBe('section');
+    expect(step.focus).toBe('facts');
+    expect(translate('hi', step.key, step.params)).toBe('आगे: तथ्य तैयार करें');
+    const label = translate('hi', step.button ?? '', step.buttonParams ?? {});
+    expect(label).toContain('तथ्य');
+    expect(label).not.toContain('Facts');
+  });
+
+  it('an appeal with an open question reads the remedies line; a plaint is its own kind', () => {
+    const appeal = ALL_DEFINITIONS.find((d) => d.id === 'first_appeal') ?? null;
+    const matter = body({ parties: named(), facts: confirmedFact(),
+      sections: { facts: sectionDraft('facts', 'approved') } as unknown as MatterBodyV1['sections'] });
+    const state = buildNextState({ docType: 'first_appeal', matter, definition: appeal, blockingCount: 0,
+      lastDownloaded: null, openQuestions: 1 });
+    expect(state.extraRemedies).toBe(true);
+    const step = nextStep(state);
+    expect(step.place).toBe('questions');
+    expect(translate('en', step.key, step.params))
+      .toBe('You can draft without these. Check delay and other remedies before filing.');
+    const pleading = ALL_DEFINITIONS.find((d) => d.family === 'pleading' && !/vakalat/i.test(d.id)) ?? null;
+    if (pleading !== null) {
+      const plaint = buildNextState({ docType: pleading.id, matter, definition: pleading, blockingCount: 0,
+        lastDownloaded: null });
+      expect(plaint.docKind).toBe('plaint');
+      expect(plaint.extraRemedies).toBe(false);
+    }
+  });
+});
+
 describe('buildNextState: 25 states, the button the line leads to is usable', () => {
   const typed = [false, true];
   const facts: ('none' | 'proposed' | 'confirmed')[] = ['none', 'proposed', 'confirmed'];

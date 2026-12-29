@@ -31,6 +31,8 @@ export interface DocSectionDef {
   sworn: boolean                      // sworn sections need a basis for every paragraph (v1 rule in sections.ts)
   required: boolean                   // the export gate names it when empty
   requiresFacts: boolean
+  /** True: this section cites judgments, so the next-step line asks for them before it is drafted. */
+  citesJudgments?: boolean
   contextFrom: readonly SectionKey[]  // keys of this definition, or of its parent definition
   /** A model section that prints only when its revision in force holds a paragraph with text. */
   printOnlyWithText?: boolean

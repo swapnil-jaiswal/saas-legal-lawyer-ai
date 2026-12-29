@@ -73,10 +73,10 @@ describe('The one next step, with no annexure and no hearing', () => {
   it('offers the next section to draft once every needed step is done', async () => {
     const { line, button } = await nextLine({
       ...ready('confirmed'), sections: { facts: { ...factsSection, status: 'approved' as const } } });
-    // A section that takes authorities asks for judgments first; the line names the next section and offers a way on.
-    expect(line).toBe('Next: add the judgments you rely on, then draft the Synopsis.');
-    expect(button.textContent).toBe('Go to Authorities');
-    expect(screen.getByRole('link', { name: 'Draft without judgments' })).toBeInTheDocument();
+    // Synopsis does not cite judgments (only Grounds does), so the line simply offers the next section to draft.
+    expect(line).toBe('Next: draft the Synopsis');
+    expect(button.textContent).toBe('Draft the Synopsis');
+    expect(screen.queryByRole('link', { name: 'Draft without judgments' })).toBeNull();
     expect(line).not.toMatch(/Annexures|Hearing diary/);
   });
 

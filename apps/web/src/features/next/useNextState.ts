@@ -7,6 +7,7 @@ import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
 import { hindiSideLabel } from '@arzi/core/hindiPrint';
+import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';
 
@@ -30,8 +31,15 @@ const docKindOf = (docType: string, definition: DocTypeDefinition | null): NextD
   if (docType === 'petition') return 'petition';
   if (docType === 'stay' || definition?.family === 'application') return 'application';
   if (definition?.family === 'notice') return 'notice';
-  if (definition?.family === 'pleading' && /vakalat/i.test(docType)) return 'vakalatnama';
+  if (definition?.family === 'pleading') return /vakalat/i.test(docType) ? 'vakalatnama' : 'plaint';
+  if (definition?.family === 'appeal') return 'appeal';
   return 'other';
+};
+
+// The heading the screen draws for a section title, in the screen's language (the same key SectionCard reads).
+const titleInLang = (title: string, lang: 'en' | 'hi'): string => {
+  const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+  return Object.hasOwn(UI_CATALOGUE, key) ? translate(lang, key) : title;
 };
 
 // A section counts as drafted once a revision of it is in force; a stale one still has text and is drafted.
@@ -101,12 +109,15 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
       && definition.parties.some((side) => side.role === 'respondent'),
     partyFirst: sideWord('petitioner'),
     partySecond: sideWord('respondent'),
+    // Writs and appeals only carry further remedies to look at before filing (delay, etc.).
+    extraRemedies: docType === 'petition' || definition?.family === 'appeal',
     orderAndFactsGiven: factsBroughtBack,
     typedAwaitingSend,
     factsUnconfirmed: matter.facts.filter((fact) => fact.status === 'proposed').length,
     datesUnconfirmed: matter.chronology.filter((row) => row.status === 'proposed').length,
     stoppingQuestions: requiredQuestionGaps(matter, definition).length,
-    sections: { total: sectionsList.length, drafted, nextName: undrafted?.title ?? null,
+    sections: { total: sectionsList.length, drafted,
+      nextName: undrafted === undefined || undrafted === null ? null : titleInLang(undrafted.title, lang ?? 'en'),
       nextKey: undrafted?.key ?? null },
     sectionsToReview,
     sectionsAwaiting,
@@ -115,8 +126,8 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     downloadBlockers: blockingCount,
     downloaded: lastDownloaded !== null,
     lastDownloaded,
-    // A model section's request carries the authorities (sections.ts); a section written by code drafts none.
-    nextSectionTakesAuthorities: undrafted != null && (undrafted.source ?? 'model') === 'model',
+    // Judgments are asked for only before a section whose definition says it cites them (Grounds, grounds of appeal).
+    nextSectionTakesAuthorities: undrafted?.citesJudgments === true,
     authoritiesListed: matter.authorities.length,
     authoritiesMarked: authoritiesMarked.length,
     draftWithoutJudgments: draftWithoutJudgments === true,
@@ -160,9 +171,12 @@ export function useNextGo({ setStage, setStep, requestReveal, setDraftView }: Ne
         window.requestAnimationFrame(() => {
           const panel = document.getElementById('panel-draft');
           const headings = panel === null ? [] : Array.from(panel.querySelectorAll('h2, h3, h4'));
+          // A section step names the section's key, never its words: the card carries it as data-section-key.
+          const byKey = step.place === 'section' && step.focus !== ''
+            ? panel?.querySelector(`[data-section-key="${step.focus}"] h2`) ?? null : null;
           const target = step.place === 'basis'
             ? panel?.querySelector('button, [tabindex]') ?? null
-            : headings.find((heading) => (heading.textContent ?? '').trim() === step.focus) ?? null;
+            : byKey ?? headings.find((heading) => (heading.textContent ?? '').trim() === step.focus) ?? null;
           if (target instanceof HTMLElement) {
             if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
             target.scrollIntoView?.({ block: 'start' });

@@ -71,7 +71,7 @@ const APPELLANT_AND_RESPONDENT = [
 const modelSection = (
   key: string,
   title: string,
-  o: { required: boolean; requiresFacts: boolean; contextFrom?: readonly string[] },
+  o: { required: boolean; requiresFacts: boolean; contextFrom?: readonly string[]; citesJudgments?: boolean },
 ): DocSectionDef => ({
   key,
   title,
@@ -79,12 +79,14 @@ const modelSection = (
   sworn: false,
   required: o.required,
   requiresFacts: o.requiresFacts,
+  ...(o.citesJudgments === true ? { citesJudgments: true } : {}),
   contextFrom: o.contextFrom ?? [],
 })
 
 const facts = (): DocSectionDef => modelSection('facts', 'Facts', { required: true, requiresFacts: true })
 const grounds = (contextFrom: readonly string[]): DocSectionDef =>
-  modelSection('grounds_of_appeal', 'Grounds of appeal', { required: true, requiresFacts: true, contextFrom })
+  modelSection('grounds_of_appeal', 'Grounds of appeal',
+    { required: true, requiresFacts: true, citesJudgments: true, contextFrom })
 const questionsOfLaw = (): DocSectionDef =>
   modelSection('questions_of_law', 'Questions of law', { required: true, requiresFacts: false, contextFrom: ['facts'] })
 const prayer = (): DocSectionDef =>

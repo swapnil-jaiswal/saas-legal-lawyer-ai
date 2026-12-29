@@ -3011,14 +3011,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     }
     goNext(step);
   }, [reviseGrounds, goNext, markedTitle, nextSectionKey, setStage, setStep, setDraftView, startDraft]);
-  // Draft without judgments: remembered for this draft; goes on to the section that was next.
+  // Draft without judgments: remembered for this draft and starts that draft in the same press, as the send branch
+  // does (startDraft opens the normal "What will be sent" preview), so one press carries on.
   const onNextAlt = useCallback((step: NextStep): void => {
     if (step.alt !== 'draft_without_judgments') return;
     setDraftWithoutJudgments(true);
-    const name = nextState.sections.nextName;
-    if (name === null) return;
-    goNext({ ...step, alt: undefined, place: 'section', focus: name, key: 'next_step.section', params: { name } });
-  }, [goNext, nextState.sections.nextName]);
+    if (nextSectionKey === null) return;
+    setStage('draft');
+    setDraftView('cards');
+    startDraft(nextSectionKey as ModelSectionId, null);
+  }, [nextSectionKey, setStage, setDraftView, startDraft]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
