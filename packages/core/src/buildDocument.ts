@@ -1109,11 +1109,21 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
 
   const placedBody = filedUnderSection(body).map(withStartBookmark);
-  const index = indexSection(placedBody);
-  const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
   // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places
-  // they hold in the file and only trade places among themselves, so no pleading text moves.
-  const ordered = applyPaperOrder(inFile, choices);
+  // they hold in the file and only trade places among themselves, so no pleading text moves. The index rows read
+  // the paper in that same final order, so the list the reader turns to names the parts as they are printed.
+  let ordered: readonly DocSection[];
+  if (!printsIndex(definition, t)) {
+    ordered = applyPaperOrder(placedBody, choices);
+  } else {
+    const marker: DocSection = { id: '', sectionId: null, part: 'index', startOnNewPage: false, blocks: [] };
+    const orderedWithMarker = applyPaperOrder([marker, ...placedBody], choices);
+    const orderedBody = orderedWithMarker.filter((section) => section !== marker);
+    const index = indexSection(orderedBody);
+    ordered = index === null
+      ? orderedBody
+      : orderedWithMarker.map((section) => (section === marker ? index : section));
+  }
   const placed = placePageStarts(ordered, t);
   const sections = wantsBreakBeforeFacts(choices) ? breakBefore(placed, 'facts') : placed;
 
