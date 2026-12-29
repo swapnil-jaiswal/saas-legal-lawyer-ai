@@ -79,6 +79,17 @@ describe('the section 138 notice amount', () => {
     expect(result.blockedBy).toEqual([])
   })
 
+  it('passes when the equal figure is followed by words', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,25,000 15 days' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
+    expect(result.blockedBy).toEqual([])
+  })
+
+  it('warns when both amounts are written only in words', () => {
+    const result = gate(notice({ cheque_amount: 'Rupees one lakh', demand_amount: 'Rupees two lakh' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+  })
+
   it('warns when the demand is written only in words beside a cheque figure', () => {
     const result = gate(notice({ cheque_amount: '1,25,000',
       demand_amount: 'Rupees one lakh thirty thousand only' }))

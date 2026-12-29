@@ -79,7 +79,7 @@ const readDates = (values: ChequeDateValues, today: IsoDate):
     const earlier = ORDER.slice(0, index).reverse()
       .find((k) => {
         const pair = (key === 'notice_return_date' && k === 'notice_refusal_date')
-          || (key === 'notice_refusal_date' && k === 'notice_return_date')
+          || (key === 'notice_refusal_date' && (k === 'notice_return_date' || k === 'notice_received_date'))
         return dates[k] !== undefined && !pair && (key !== 'bank_information_date' || k !== 'return_memo_date')
       })
     if (!isIsoDate(typed) || typed < FIRST_YEAR || typed >= END_YEAR) problems.push({ key, problem: 'not_a_date' })
