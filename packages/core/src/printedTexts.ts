@@ -115,9 +115,14 @@ export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = 
 // waiting for confirmation again, so it never prints while it is still 'proposed': the advocate confirms it in the new
 // paper first. A row whose status is anything but 'proposed', a row stored with no status at all included, prints as
 // before: nothing is worked out about it, and no row a file printed before is lost.
+// A row the advocate added and left empty — no date chosen, no date written and no event — prints nothing: it is no
+// blank row on the page and it is not counted as a row waiting for confirmation. A row with a date or with text
+// behaves as the rule above says.
 export const chronologyPrints = (entry: ChronologyEntry): boolean =>
-  entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
-    && entry.carriedFrom !== 'earlier_paper');
+  (entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model'
+    && entry.carriedFrom !== 'earlier_paper'))
+  && ((typeof entry.date === 'string' && isIsoDate(entry.date)) || hasVisibleText(entry.dateText)
+    || hasVisibleText(entry.event));
 
 /** The rows of the list of dates one document prints, in the order the matter holds them. */
 export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
