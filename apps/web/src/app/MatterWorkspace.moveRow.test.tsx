@@ -44,6 +44,9 @@ describe('a row of the list of dates that is earlier than the row above it', () 
       onClose={() => undefined} />);
     await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull(), { timeout: 10_000 });
     fireEvent.click(await screen.findByRole('tab', { name: 'Check and download' }, { timeout: 10_000 }));
+    // The notes of the shorter screen are folded behind their count: open the fold before pressing the note's button.
+    const fold = await screen.findByRole('button', { name: /^\d+ notes?$/ }, { timeout: 10_000 });
+    if (fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
     const button = (await screen.findAllByRole('button', { name: 'Move it up to its place' }, { timeout: 10_000 }))[0]!;
     button.focus();
     fireEvent.click(button, { detail: 0 });

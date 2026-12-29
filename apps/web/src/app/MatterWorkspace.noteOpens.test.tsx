@@ -62,6 +62,9 @@ const openNote = async (place: RegExp, held: MatterBodyV1 = body()) => {
   mount(store);
   await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull(), { timeout: 10_000 });
   fireEvent.click(await screen.findByRole('tab', { name: 'Check and download' }, { timeout: 10_000 }));
+  // The notes of the shorter screen are folded behind their count: open the fold before pressing a note's button.
+  const fold = await screen.findByRole('button', { name: /^\d+ notes?$/ }, { timeout: 10_000 });
+  if (fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
   fireEvent.click((await screen.findAllByRole('button', { name: place }))[0]!);
 };
 
