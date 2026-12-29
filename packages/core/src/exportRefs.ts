@@ -104,7 +104,16 @@ const targetAt = (spans: readonly SentenceSpan[], offset: number, full: string):
   return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
 };
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
+  // A joined list of paragraphs of the verification ("paragraphs {{v1}} and {{v2}} of the verification") is one phrase
+  // too: every mark in it must be the verification, then the whole list becomes "the verification" (capital at start).
   let out = text.replace(
+    /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:[A-Za-z0-9_-]+\}\}(?:\s*(?:,\s*(?:and\s+|&\s+)?|and\s+|&\s+)(?:(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+)?\{\{para:[A-Za-z0-9_-]+\}\})+\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
+    (whole: string, offset: number, full: string) => {
+      const ids = [...whole.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1]);
+      if (!ids.every(isVerification)) return whole;
+      return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
+    });
+  out = out.replace(
     /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
     (whole: string, id: string, offset: number, full: string) => (isVerification(id)
       ? (atSentenceStart(full, offset) ? 'The verification' : 'the verification') : whole));

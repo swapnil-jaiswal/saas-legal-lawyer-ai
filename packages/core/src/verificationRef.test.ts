@@ -156,6 +156,25 @@ describe('a reference to the verification paragraph of an old draft', () => {
       .toContain('As sworn in the verification says so.')
   })
 
+  it('replaces a joined list of verification paragraphs as one grammatical phrase', () => {
+    for (const reply of ['As sworn in paragraphs {{para:v1}} and {{para:v2}} of the verification.',
+      'As sworn in paragraph {{para:v1}} and paragraph {{para:v2}} of the verification.']) {
+      const m = matter(reply, {
+        sections: {
+          preliminary_submissions: sec('preliminary_submissions', [['ps1', 'Invented preliminary one.']]),
+          para_wise_reply: sec('para_wise_reply', [['pr1', reply]]),
+          verification: sec('verification', [['v1', 'I verify.'], ['v2', 'I also verify.']]),
+        },
+      })
+      const text = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
+      expect(text, reply).toContain('As sworn in the verification.')
+      expect(text, reply).not.toContain('{{para:')
+      expect(text, reply).not.toContain(BLANK_DETAIL)
+      const g = gate(m)
+      expect(g.items.find((one) => one.id === 'refs_missing')?.status, reply).toBe('pass')
+    }
+  })
+
   it('replaces every mark in a mixed text, never half leaving one as typed', () => {
     const m = matter('As sworn in paragraph {{para:v1}} of the verification and see paragraph {{para:v1}} above.')
     const built = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
