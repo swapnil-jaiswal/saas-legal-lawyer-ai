@@ -2,6 +2,7 @@
 // so a case here carries a neutral reference and no party names: the choice of the title and the names is offered
 // only when the advocate turns it on, and the file therefore never writes a title or a name by default.
 import { definitionFor } from '@arzi/core/buildDocument';
+import { translate } from '@arzi/core/i18n';
 import { isIsoDate } from '@arzi/core/drafts';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { DraftMeta } from '@arzi/core/types';
@@ -25,8 +26,7 @@ export const paperKindOf = (docType: string | undefined, t?: T): string => {
   const definition = definitionFor(id === '' ? 'petition' : id);
   if (definition === null) return 'Draft';
   const key = `doctype.title.${definition.id}`;
-  if (t === undefined) return definition.title;
-  const word = t(key);
+  const word = t === undefined ? translate('en', key) : t(key);
   return word === key ? definition.title : word;
 };
 
