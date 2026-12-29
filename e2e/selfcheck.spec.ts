@@ -287,7 +287,8 @@ for (const width of [375, 1280]) {
     // edited in place, which no screen of this app offers.
     await reviseFacts(page);
     await openTab(page, 'Authorities');
-    await expect(page.getByText('Checked by you, not by the app')).toHaveCount(0);
+    // A stage that is not open keeps its last drawing until it is shown again, so only what is on the screen counts.
+    await expect(page.getByText('Checked by you, not by the app').filter({ visible: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'I checked this citation myself' }).first()).toBeVisible();
     await openTab(page, 'Export');
     await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
