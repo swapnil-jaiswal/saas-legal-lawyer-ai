@@ -112,6 +112,17 @@ const restoreNamesIn = (text: string, partiesInput: unknown): string => putBack(
 /** The same rule the sheet follows on every line, for a caller that shows a draft's words beside it. */
 export { restoreNamesIn as restoreNames }
 
+// The export gate's own answer for a manual confirmation: a paragraph number stands in the sheet only when the gate's
+// rule accepts the confirmation (one shared function, never a second check that could drift from it).
+const acceptedConfirmation = (entry: AuthorityEntry) => {
+  try {
+    return acceptedManualConfirmation(entry)
+  } catch {
+    // A damaged record counts as no confirmation, never a throw.
+    return null
+  }
+}
+
 // The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
@@ -344,11 +355,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
   const seen = new Set<string>()
   const noteOf = (entry: AuthorityEntry): HearingSheetCitationNote => {
-    try {
-      if (acceptedManualConfirmation(entry) !== null) return ''
-    } catch {
-      // A damaged record counts as no confirmation, never a throw.
-    }
+    if (acceptedConfirmation(entry) !== null) return ''
     const identity = typeof entry.identity === 'string' ? entry.identity : ''
     if (identity === 'found') return ''
     if (identity === 'details_differ') return 'details_differ'
@@ -363,9 +370,8 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
         if (seen.has(id)) return []
         seen.add(id)
       }
-      const record = entry.manualConfirmation
-      const confirmed = isRecord(record) && record.affirmed === true && record.authorityId === id
-      const paragraph = confirmed ? restoreNames(textOf(record.paragraphNumber)) : ''
+      const record = acceptedConfirmation(entry)
+      const paragraph = record !== null ? restoreNames(textOf(record.paragraphNumber)) : ''
       return [{ title: restoreNames(textOf(entry.authority.title)), citation: restoreNames(textOf(entry.authority.citation)), paragraph, citationNote: noteOf(entry) }]
     })
     .filter((one) => one.title !== '' || one.citation !== '')
