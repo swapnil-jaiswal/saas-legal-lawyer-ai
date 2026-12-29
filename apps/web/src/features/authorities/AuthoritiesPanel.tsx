@@ -400,6 +400,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
 
   // A list entry exists only from a search or a pasted Indian Kanoon link, so any entry means their data is shown here.
   const entriesCameFromIk = entries.some((entry) => entry.authority.ikDocId.trim() !== '');
+  // The search answer as one polite status line that is on the page before and after every search.
+  const resultsShown = results !== null && !(searchError && results.hits.length === 0);
+  const resultsStatus = results === null || !resultsShown ? ''
+    : results.hits.length > 0 ? `${t('authorities.search.results')}: ${results.hits.length}`
+    : t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results');
 
   return (
     <div style={panelStyle}>
@@ -450,6 +455,12 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             {t('authorities.search.submit')}
           </button>
         </form>
+        )}
+        {registerHasParty === false ? null : (
+          <p role="status" aria-live="polite" data-search-results-status style={emptyStyle}
+            className={results !== null && resultsShown && results.hits.length === 0 ? 'muted' : 'visually-hidden'}>
+            {resultsStatus}
+          </p>
         )}
         {held !== null && registerHasParty !== false ? (
           <div>
@@ -531,9 +542,6 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             <p role="status" style={noticeStyle}>
               {lineText(hitNotice, t)}
             </p>
-          ) : null}
-          {results.hits.length === 0 ? (
-            <p className="muted" style={emptyStyle}>{t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results')}</p>
           ) : null}
           {results.hits.length === 0 ? null : (
             <button type="button"
