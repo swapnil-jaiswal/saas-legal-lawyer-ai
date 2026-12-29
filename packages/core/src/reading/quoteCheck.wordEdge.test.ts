@@ -16,6 +16,19 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['A decree for Rs. 1,25,000 was passed by the court.', '25,000 was passed by the court'],
     ['The interest was fixed at 7.5 per cent a year.', 'the interest was fixed at 7'],
     ['The order was passed on 12.03.2019 in his absence.', 'order was passed on 12.03'],
+    ['He paid Rs. 5.50. The receipt was given to him.', 'He paid Rs. 5'],
+    ['He paid Rs. 5.50. The receipt was given to him.', 'He paid Rs. 5.'],
+    ['He paid INR 5.50. The receipt was given to him.', 'He paid INR 5'],
+    ['The buyer paid ₹ 5.50. The receipt was given to him.', 'The buyer paid ₹ 5'],
+    ['He paid Rs 5.50. The receipt was given to him.', 'He paid Rs 5'],
+    ['He paid रु. 5.50. The receipt was given to him.', 'He paid रु. 5'],
+  ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
+
+  it.each([
+    ['Charges under Section 302-A were framed against him.', 'Charges under Section 302'],
+    ['Charges under Section 302-A were framed against him.', 'A were framed against him'],
+    ['Charges under Section 125(1)(a) were framed against him.', 'Charges under Section 125'],
+    ['Charges under Section 125(1)(a) were framed against him.', '(1)(a) were framed'],
   ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
 
   it.each([
@@ -39,6 +52,10 @@ describe('a quotation does not cut a word or a number of the page', () => {
   it.each([
     ['The tenant is in possession of the house.3 He has not left.', 'possession of the house'],
     ['The tenant is in possession of the house3 and has not left.', 'possession of the house'],
+    ['The tenant is in possession of the house.3He has not left.', 'He has not left'],
+    ['Charges under Section 302-A were framed against him.', 'Section 302-A were framed'],
+    ['Charges under Section 125(1)(a) were framed against him.', 'Section 125(1)(a) were framed'],
+    ['Charges under Section 125(1)(a) were framed against him.', 'under Section 125(1)(a)'],
     ['The offence alleged is non-bailable in its nature.', 'bailable in its nature'],
     ['He paid Rs. 5000, and no receipt was given to him.', 'He paid Rs. 5000'],
     ['unlawful entry was made. The lawful entry was denied.', 'lawful entry was'],
