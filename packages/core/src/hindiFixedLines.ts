@@ -111,11 +111,31 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   { en: 'Date', hi: 'दिनांक', reuse: true },
   { en: 'Event', hi: 'घटना', reuse: true },
   { en: 'Application for temporary injunction', hi: 'अस्थायी निषेधाज्ञा आवेदन', reuse: true },
+  // translator: check
+  { en: 'Annexure No. {n}', hi: 'अनुलग्नक संख्या {n}' },
+  // translator: check
+  { en: 'Application for substitution and for setting aside abatement', hi: 'प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन' },
+  // translator: check
+  { en: 'Application for impleadment', hi: 'पक्षकार बनाए जाने हेतु आवेदन' },
+  // translator: check
+  { en: 'Application to vacate the interim order', hi: 'अंतरिम आदेश निरस्त करने हेतु आवेदन' },
+  // translator: check
+  { en: 'Bail application', hi: 'ज़मानत आवेदन' },
+  // translator: check
+  { en: 'Application for anticipatory bail', hi: 'अग्रिम ज़मानत हेतु आवेदन' },
+  // translator: check
+  { en: 'Rejoinder affidavit', hi: 'प्रत्युत्तर शपथपत्र' },
 ];
 
 const BY_EN: ReadonlyMap<string, HindiFixedLine> = new Map(
   HINDI_FIXED_LINES.map((entry) => [entry.en, entry] as const),
 );
+// A row whose English carries one placeholder number ({n}): matched as a whole and the number kept.
+const PLACEHOLDERS = HINDI_FIXED_LINES.filter((entry) => entry.en.includes('{n}'));
+const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const patternOf = (entry: HindiFixedLine): RegExp =>
+  new RegExp(`^${entry.en.split('{n}').map(escapeRegex).join('([0-9]+)')}$`);
+const matches = PLACEHOLDERS.map((entry) => ({ entry, pattern: patternOf(entry) }));
 
 export interface HindiFixedLineOptions {
   /** The draft's whole matter, or its print language. */
@@ -149,7 +169,7 @@ export const hindiFixedLine = (english: string, options: HindiFixedLineOptions =
   if (language !== 'hi') return english;
   const on = options.hindiLines === true;
   const translate = (entry: HindiFixedLine): string =>
-    blanks(gender(count(entry.hi, options.petitioners), options.gender), options);
+    blanks(count(entry.hi, options.petitioners), options);
   const exact = BY_EN.get(english);
   if (exact !== undefined && (on || exact.reuse === true)) return translate(exact);
   if (!on) {
@@ -162,6 +182,10 @@ export const hindiFixedLine = (english: string, options: HindiFixedLineOptions =
     const rest = english.slice(entry.en.length);
     if (!/^\s*\{\{/.test(rest)) continue;
     return `${count(entry.hi, options.petitioners)}${rest}`;
+  }
+  for (const { entry, pattern } of matches) {
+    const found = pattern.exec(english);
+    if (found !== null) return entry.hi.replace('{n}', found[1] ?? '');
   }
   return english;
 };

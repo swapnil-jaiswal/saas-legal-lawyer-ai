@@ -171,11 +171,12 @@ describe('point 9: the index and memo of parties headings print in Hindi on a bu
     expect(all.join('\n')).not.toContain('INDEX')
     expect(all.join('\n')).not.toContain('MEMO OF PARTIES')
   })
-  it('keeps the English headings with the switch off', () => {
+  it('keeps the English headings with the switch off, save the words already printed in Hindi on screen', () => {
     const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
       parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }] } as unknown as MatterBodyV1,
       'petition'))
-    expect(all).toContain('INDEX')
+    expect(all).toContain('अनुक्रमणिका')
+    expect(all).not.toContain('INDEX')
     expect(all).toContain('MEMO OF PARTIES')
   })
 })
