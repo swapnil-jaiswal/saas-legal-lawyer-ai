@@ -320,7 +320,7 @@ export const SectionsScreen = ({
         <label style={{ display: 'block', fontSize: 14, marginBottom: 4 }} htmlFor={draftBasisId}>
           {t('sections.basis_draft')}
         </label>
-        <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>{t('sections.basis_draft_hint')}</p>
+        <p className="muted" style={{ margin: '0 0 4px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_hint')}</p>
         <select
           id={draftBasisId}
           style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: 16 }}
@@ -338,12 +338,12 @@ export const SectionsScreen = ({
         </select>
         {oneBasis === null ? null : (
           <>
-            <p style={{ margin: '4px 0 0', fontSize: 13 }}>
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>
               {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${oneBasis}`) })}
             </p>
             {covered.length === 0 ? null : (
               <ul aria-label={t('sections.basis_draft_paragraphs')}
-                style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 13 }}>
+                style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 'var(--small-text, 13px)' }}>
                 {covered.map((entry) => (
                   <li key={entry.key}>
                     {entry.label === undefined ? null : <span style={{ marginRight: 4 }}>{entry.label}</span>}
@@ -352,7 +352,7 @@ export const SectionsScreen = ({
                 ))}
               </ul>
             )}
-            <p style={{ margin: '4px 0 0', fontSize: 13 }}>{t('sections.basis_draft_confirm')}</p>
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_confirm')}</p>
           </>
         )}
       </div>
