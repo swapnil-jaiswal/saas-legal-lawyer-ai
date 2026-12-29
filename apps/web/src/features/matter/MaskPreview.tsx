@@ -10,6 +10,7 @@ import type { HiddenWord, MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
+import { applicationSidesOfParty } from '@arzi/core/causeLabels';
 import { roleLabelKeyFor } from './PartySheet';
 import { Icon } from '../../ui/Icon';
 import { SheetFootContext } from '../../ui/SideSheet';
@@ -38,13 +39,13 @@ const NO_PARTIES: readonly NamedParty[] = [];
  * reads as the party's role word with its number among the parties of that role ("Petitioner 1", "Respondent 1").
  */
 export const tokenLabels = (parties: readonly NamedParty[], label: (key: string) => string,
-  paper?: string): Map<string, string> => {
+  paper?: string, newNames?: boolean): Map<string, string> => {
   const real = parties.slice().sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
   const labels = new Map<string, string>();
   const counts = new Map<PartyRole, number>();
   real.forEach((party, index) => {
     if (party.role === undefined || party.roleChosen === false) return;
-    const roleKey = roleLabelKeyFor(party.role, paper);
+    const roleKey = roleLabelKeyFor(party.role, paper, newNames);
     const ordinal = (counts.get(party.role) ?? 0) + 1;
     counts.set(party.role, ordinal);
     labels.set(`[[PARTY_${index + 1}]]`, `${label(roleKey)} ${ordinal}`);
@@ -426,7 +427,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   const wordWaits = word.trim() !== '';
   const blocked = stale || leaks || checked.waits || wordWaits;
   const partyList = parties ?? NO_PARTIES;
-  const labels = useMemo(() => tokenLabels(partyList, t, docType === '' ? undefined : docType), [partyList, t, docType]);
+  const newNames = applicationSidesOfParty(partyList[0]);
+  const labels = useMemo(() => tokenLabels(partyList, t, docType === '' ? undefined : docType, newNames),
+    [partyList, t, docType, newNames]);
 
   // The preview is made again by itself as soon as the text or the register changes, so the usual case needs no
   // press. Only when this same out-of-date preview is still here after that try does "Try again" appear.

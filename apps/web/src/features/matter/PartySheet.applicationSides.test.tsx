@@ -16,7 +16,7 @@ const zorvan: Party = { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Qu
   description: '' };
 
 const sheet = (paper: string, lang: 'en' | 'hi') => {
-  const ui = <PartySheet open paper={paper} party={zorvan} onPatch={() => {}} onClose={() => {}} />;
+  const ui = <PartySheet newNames open paper={paper} party={zorvan} onPatch={() => {}} onClose={() => {}} />;
   return lang === 'hi' ? render(<UiLangProvider value="hi">{ui}</UiLangProvider>) : render(ui);
 };
 
@@ -45,7 +45,7 @@ describe('the party sheet role choice of the five general applications', () => {
     const stored: Party = { id: 'p1', role: 'deponent', order: 1, name: 'Zorvan Quillfeather', aliases: [],
       description: '' };
     const onPatch = vi.fn();
-    render(<PartySheet open paper={paper} party={stored} onPatch={onPatch} onClose={() => {}} />);
+    render(<PartySheet newNames open paper={paper} party={stored} onPatch={onPatch} onClose={() => {}} />);
     const select = screen.getByLabelText('Choose the role') as HTMLSelectElement;
     expect(within(select).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['Applicant', 'Opposite party', 'Deponent']);
@@ -59,7 +59,7 @@ describe('the party sheet role choice of the five general applications', () => {
     const stored: Party = { id: 'p1', role: 'deponent', order: 1, name: 'Zorvan Quillfeather', aliases: [],
       description: '' };
     const onPatch = vi.fn();
-    render(<UiLangProvider value="hi"><PartySheet open paper={paper} party={stored} onPatch={onPatch} onClose={() => {}} /></UiLangProvider>);
+    render(<UiLangProvider value="hi"><PartySheet newNames open paper={paper} party={stored} onPatch={onPatch} onClose={() => {}} /></UiLangProvider>);
     const select = screen.getByLabelText('भूमिका चुनें') as HTMLSelectElement;
     expect(within(select).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['आवेदक', 'प्रत्यर्थी', 'शपथकर्ता']);
@@ -83,7 +83,7 @@ describe('the party sheet role choice of the five general applications', () => {
       const stored: Party = { id: 'p1', role, order: 1, name: 'Zorvan Quillfeather', aliases: [],
         description: '' };
       const onPatch = vi.fn();
-      render(<PartySheet open paper={paper} party={stored} onPatch={onPatch} onClose={() => {}} />);
+      render(<PartySheet newNames open paper={paper} party={stored} onPatch={onPatch} onClose={() => {}} />);
       const select = screen.getByLabelText('Choose the role') as HTMLSelectElement;
       expect(within(select).getAllByRole('option').map((option) => option.textContent))
         .toEqual(['Choose a role', 'Applicant', 'Opposite party', 'Deponent']);
@@ -99,7 +99,7 @@ describe('the party sheet role choice of the five general applications', () => {
     (paper, role) => {
       const stored: Party = { id: 'p1', role, order: 1, name: 'Zorvan Quillfeather', aliases: [],
         description: '' };
-      render(<UiLangProvider value="hi"><PartySheet open paper={paper} party={stored} onPatch={() => {}} onClose={() => {}} /></UiLangProvider>);
+      render(<UiLangProvider value="hi"><PartySheet newNames open paper={paper} party={stored} onPatch={() => {}} onClose={() => {}} /></UiLangProvider>);
       const select = screen.getByLabelText('भूमिका चुनें') as HTMLSelectElement;
       expect(within(select).getAllByRole('option').map((option) => option.textContent))
         .toEqual(['भूमिका चुनें', 'आवेदक', 'प्रत्यर्थी', 'शपथकर्ता']);
