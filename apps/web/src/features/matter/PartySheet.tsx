@@ -1,6 +1,7 @@
 // One party in the side sheet (decision 6.5): name as it should appear in court and the role first, everything else
 // behind the fold "Address and other details". Controlled: every change leaves through onPatch and nothing here keeps
 // a copy of a name. The aliases are rows of spellings; text is trimmed only when stored, never while it is typed.
+import { signsForOffered } from './signsForSetting';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
@@ -431,8 +432,10 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
                   }}
                 >
                   <option value="">{t('parties.register.signing_as_none')}</option>
-                  <option value="guardian">{t('parties.register.signing_as_guardian')}</option>
-                  <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option>
+                  {signsForOffered() || party.signingAs === 'guardian'
+                    ? <option value="guardian">{t('parties.register.signing_as_guardian')}</option> : null}
+                  {signsForOffered() || party.signingAs === 'next_friend'
+                    ? <option value="next_friend">{t('parties.register.signing_as_next_friend')}</option> : null}
                   <option value="attorney">{t('parties.register.signing_as_attorney')}</option>
                 </select>
                 <span className="muted" style={labelStyle} id={`${roleId}-signing-hint`}>
