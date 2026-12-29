@@ -99,6 +99,7 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
   // Words typed for an offer that has dropped out of the list stay reported and on screen until saved or discarded.
   const kept = Object.entries(picks).flatMap(([id, c]) => (!offerIds.has(id) && typedWords(c) && c.shown !== null ? [{ id, c, offer: c.shown }] : []));
   const typed = Object.values(picks).some(typedWords);
+  const empty = offers.length === 0 && kept.length === 0;
 
   // Starts the save and answers whether it was started. The answer comes later: a stored save lets the ticked words go,
   // a refused or failed one shows the not-saved words and keeps everything typed. A screen that has closed saves nothing.
@@ -171,6 +172,17 @@ export const AddToRegister: FC<AddToRegisterProps> = ({ t, offers, lookAlikesOf,
     discard,
     label: t('case_register.add_to_register'),
   } : null);
+
+  if (empty) {
+    return (
+      <section className="case-register-form">
+        <p>{t('case_register.nothing_to_give')}</p>
+        <div className="case-register-actions">
+          <button type="button" onClick={onCancel}>{t('case_register.cancel')}</button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="case-register-form">

@@ -284,8 +284,9 @@ test.describe('the case register at 1280 x 800', () => {
     await openAddToCase(page);
     await page.getByRole('radio', { name: CASE, exact: true }).click();
     await page.getByRole('button', { name: /^Join/ }).click();
-    // The joined paper opens its give view, with nothing of its own to give: Cancel goes to the paper's panel.
-    await expect(page.getByRole('button', { name: 'Add to case register', exact: true })).toBeVisible({ timeout: 10_000 });
+    // The joined paper opens its give view, with nothing of its own to give: a sentence and only the way back.
+    await expect(page.getByText('This paper has no confirmed facts or dates to give.', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('button', { name: 'Add to case register', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await openRegister(page);
     await expect(page.getByText(CASE).first()).toBeVisible();

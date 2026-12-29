@@ -77,6 +77,15 @@ it('answers not saved when the register stored the items but the paper refused t
   expect(w.rows.get('d1')!.entries).toHaveLength(1);
   expect(w.matter).toBe(before);
 });
+it('says a paper has no confirmed facts or dates to give, and offers only the way back', () => {
+  const { guard, onClose } = show(world({ matter: inCase({}) }));
+  expect(screen.getByText('This paper has no confirmed facts or dates to give.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Add to case register' })).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(guard).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
 it('answers not saved when the paper could not store its links', async () => {
   const w = world({ records: [caseRecordOf({ entries: [entryOf('e0', versionOf('v0'))] })], matter: inCase({ facts: [facts[0]!] }) });
   w.refuse.paper = true;

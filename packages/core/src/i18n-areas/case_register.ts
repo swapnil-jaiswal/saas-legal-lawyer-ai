@@ -17,6 +17,14 @@ export const caseRegisterWords: UiCatalogue = {
     en: "Join '{paper}' to the case '{case}' with {count} papers",
     hi: "'{paper}' को मुकदमे '{case}' में जोड़ें, जिसमें {count} मसौदे हैं",
   },
+  // The count beside a case in the join list: the same unit as the join button below.
+  'case_register.paper_count_one': { en: '1 paper', hi: '1 मसौदा' },
+  'case_register.paper_count_many': { en: '{count} papers', hi: '{count} मसौदे' },
+  // translator: check
+  'case_register.nothing_to_give': {
+    en: 'This paper has no confirmed facts or dates to give.',
+    hi: 'इस मसौदे में देने के लिए कोई पुष्ट तथ्य या तारीख नहीं है।',
+  },
   'case_register.start_case': { en: 'Start a new case', hi: 'नया मुकदमा शुरू करें' },
   'case_register.case_name': { en: 'Name of the case', hi: 'मुकदमे का नाम' },
   'case_register.missing': {

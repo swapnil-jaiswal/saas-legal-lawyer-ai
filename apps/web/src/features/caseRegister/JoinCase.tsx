@@ -82,7 +82,9 @@ export const JoinCase: FC<JoinCaseProps> = ({ t, paperTitle, cases, onJoin, onSt
                 onChange={() => setChosen(c.id)} />
               <span>{c.name}</span>
             </label>
-            <span className="muted">{c.papers}</span>
+            <span className="muted">
+              {t(c.papers === 1 ? 'case_register.paper_count_one' : 'case_register.paper_count_many', { count: c.papers })}
+            </span>
           </div>
         ))}
       </fieldset>
