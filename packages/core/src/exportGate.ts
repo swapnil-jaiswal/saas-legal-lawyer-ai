@@ -32,13 +32,13 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentOnRegister } from './filingChoices';
+import { deponentOnRegister, earlierPetitionStatement } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { chequeDemand } from './amountWords';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'earlier_petition', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
@@ -672,6 +672,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>
     question.origin === 'citation' && question.status === 'open').length;
+  const earlierStatement = earlierPetitionStatement(input.matter);
+  const earlierRecorded = (input.matter.interview ?? []).some((given) => given.key === 'earlier_proceedings'
+    && !given.notApplicable && hasVisibleText(given.answer))
+    || (input.matter.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+  const earlierWarning = earlierStatement === 'conflict' || (earlierStatement === 'unset' && earlierRecorded);
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
@@ -696,6 +701,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // A required answer of this document type is empty: the file would carry a blank where the advocate must state
     // it. The detail names the questions by their own labels, never matter text.
     required_answer_missing: { status: requiredAnswers.length > 0 ? 'block' : 'pass', detail: requiredAnswers },
+    // The earlier-petition choice is missing while an answer or a recorded case speaks of earlier proceedings, or the
+    // choice contradicts the recorded cases: a warning only, and the detail names the state, never matter text.
+    earlier_petition: { status: earlierWarning ? 'warn' : 'pass',
+      detail: earlierWarning ? [earlierStatement === 'conflict' ? 'conflict' : 'unset'] : [] },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },

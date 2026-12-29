@@ -819,13 +819,16 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (statement !== 'unset') return partSection('earlier_proceedings', null);
     warnings.push({ code: 'earlier_petition_unset', detail: null });
     const refs = earlierPetitionRefsPrinted(m);
-    if (refs.length === 0) return null;
+    const said = m.interview.filter((given) => given.key === 'earlier_proceedings'
+      && !given.notApplicable && hasVisibleText(given.answer));
+    if (refs.length === 0 && said.length === 0) return null;
     const align = t.parts.earlierProceedings.align;
-    const blocks: DocBlock[] = refs.map((ref) => ({
+    const texts = [...refs.map((ref) => referencesOf(ref).text), ...said.map((given) => referencesOf(given.answer).text)];
+    const blocks: DocBlock[] = texts.map((text) => ({
       kind: 'paragraph',
       id: i.newId(),
       label: null,
-      runs: [runFor(referencesOf(ref).text, null, 'earlier_proceedings')],
+      runs: [runFor(text, null, 'earlier_proceedings')],
       align,
       keepWithNext: false,
       bookmark: null,
