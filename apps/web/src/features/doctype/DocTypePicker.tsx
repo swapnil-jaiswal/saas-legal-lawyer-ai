@@ -7,6 +7,17 @@ import type { CSSProperties, FC } from 'react';
 import type { DocTypePickerProps } from '../../contractNext';
 import { docTypeName } from './docTypeName';
 
+// The headings of the paper list, in the order they are read, and the definition families under each. A heading
+// with no paper of its family in the given choices is left out.
+const GROUPS: readonly { labelKey: string; families: readonly string[] }[] = [
+  { labelKey: 'doctype.group.writ_and_applications', families: ['petition', 'application'] },
+  { labelKey: 'doctype.group.affidavits_and_replies', families: ['affidavit', 'pleading'] },
+  { labelKey: 'doctype.group.appeals', families: ['appeal'] },
+  { labelKey: 'doctype.group.suits', families: ['suit'] },
+  { labelKey: 'doctype.group.notices', families: ['notice'] },
+];
+const GROUPED_FAMILIES: ReadonlySet<string> = new Set(GROUPS.flatMap((group) => group.families));
+
 const styles = {
   box: { boxSizing: 'border-box', maxWidth: '100%' },
   label: { display: 'block', fontSize: 14, marginBottom: 4 },
@@ -22,6 +33,11 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
   // would otherwise display the first option while the badge, which follows the value, said nothing.
   const matched = chosen !== undefined;
   const unconfirmed = chosen !== undefined && !chosen.confirmed;
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    choices: choices.filter((choice) => group.families.includes(choice.family)),
+  })).filter((group) => group.choices.length > 0);
+  const ungrouped = choices.filter((choice) => !GROUPED_FAMILIES.has(choice.family));
 
   return (
     <div style={styles.box}>
@@ -38,15 +54,22 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
         style={styles.select}
       >
         {matched ? null : <option value="" hidden />}
-        {choices.map((choice) => (
+        {groups.map((group) => (
+          <optgroup key={group.labelKey} label={t(group.labelKey)}>
+            {group.choices.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {docTypeName(choice.id, t)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+        {ungrouped.map((choice) => (
           <option key={choice.id} value={choice.id}>
-            {choice.confirmed
-              ? docTypeName(choice.id, t)
-              : `${docTypeName(choice.id, t)} ${t('doctype.unconfirmed')}`}
+            {docTypeName(choice.id, t)}
           </option>
         ))}
       </select>
-      {/* Only for the type actually chosen: the mark in the option text covers the rest of the list. */}
+      {/* One line for the chosen type only: the options carry plain names and the groups carry the headings. */}
       {unconfirmed ? (
         <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
           {t('doctype.unconfirmed')}
