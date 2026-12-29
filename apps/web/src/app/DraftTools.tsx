@@ -25,7 +25,7 @@ import { readHearingSheetSetting } from '../features/hearingSheet/hearingSheetSe
 import { readScansSetting } from '../features/scans/scansSetting';
 import { VakalatnamaPanel } from '../features/vakalatnama/VakalatnamaPanel';
 import type { VakalatnamaCore, VakalatnamaSaveResult } from '../features/vakalatnama/VakalatnamaPanel';
-import { readNewPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
+import { readNewPapersSetting, readReadyPapersSetting, readTryPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import type { ScansPanelProps } from '../scans/contractScans';
 
 // The scans tool is large and seldom used, so it is fetched when it is opened. A failed fetch says so in its place and
@@ -96,13 +96,18 @@ export const draftToolsFor = (tools: readonly DraftTool[], docTypeId: DocTypeId 
 /** The tools that are switched on, in the order of the menu. */
 export const readDraftTools = (
   env: Record<string, string | undefined> = import.meta.env as Record<string, string | undefined>,
-): readonly DraftTool[] => [
-  ...(readHearingSheetSetting(env).enabled ? ['hearing_sheet' as const] : []),
-  ...(readFinalWordSetting(env).enabled ? ['final_word' as const] : []),
-  ...(readClientQuestionsSetting(env).enabled ? ['client_questions' as const] : []),
-  ...(readScansSetting(env).enabled ? ['scans' as const] : []),
-  ...(readNewPapersSetting(env).enabled ? ['vakalatnama' as const] : []),
-];
+): readonly DraftTool[] => {
+  const ready = readReadyPapersSetting(env).enabled;
+  const tryPapers = readTryPapersSetting(env).enabled;
+  const vakalatnama = readNewPapersSetting(env).enabled || ready.has('vakalatnama') || tryPapers.has('vakalatnama');
+  return [
+    ...(readHearingSheetSetting(env).enabled ? ['hearing_sheet' as const] : []),
+    ...(readFinalWordSetting(env).enabled ? ['final_word' as const] : []),
+    ...(readClientQuestionsSetting(env).enabled ? ['client_questions' as const] : []),
+    ...(readScansSetting(env).enabled ? ['scans' as const] : []),
+    ...(vakalatnama ? ['vakalatnama' as const] : []),
+  ];
+};
 
 export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => (
   <>

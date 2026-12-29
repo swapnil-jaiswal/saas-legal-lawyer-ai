@@ -27,18 +27,19 @@ import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 import { docAnswerOf } from './docAnswers';
-import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
+import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
+import { chequeDemand } from './amountWords';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
-  'format_unconfirmed', 'import_pending',
+  'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -47,7 +48,6 @@ const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'regi
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraphPrints(paragraph);
-
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
 // its own paragraphs and every paragraph of each section its definition names in contextFrom. Only a section whose
@@ -586,7 +586,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
   // names it, or the check speaks of another paper's party.
   const sideWord = (role: 'petitioner' | 'respondent'): string => {
-    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!);
+    const sides = definitionFor(document) === null ? undefined : causeSideLabelsFor(definitionFor(document)!, m);
     if (sides === undefined) return role;
     const raw = role === 'petitioner' ? sides.petitioner : sides.respondent;
     return raw.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
@@ -623,8 +623,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const unknownType = definition === null;
   // An application, appeal or notice must say which provision it is filed under: the builder prints the same answer
   // as a centred UNDER line, and an empty one leaves a blank line in the filed document. Petitions do not ask it.
-  const filedUnderMissing = definition !== null && filedUnderRequired(definition)
-    && filedUnderAnswer(input.matter, definition) === '';
+  const filedUnderMissing = definition !== null && definition.questions.some((question) => question.key === 'filed_under')
+    && ((filedUnderRequired(definition) && filedUnderAnswer(input.matter, definition) === '')
+      || filedUnderHasBlank(input.matter, definition));
   // A nonempty affidavit that prints no closing verification is held with the sworn texts: the file would swear to it unsigned.
   const sworn = [...new Set([...swornWithoutBasis(input.matter, document),
     ...(definition === null ? [] : unclosedAffidavitTitles(input.matter, definition))])];
@@ -716,6 +717,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
+    // The notice compares the demand with the cheque amount: a different figure warns and names both typed values.
+    cheque_demand_amount: chequeDemand(input.matter, document),
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the
@@ -739,8 +742,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // held back until it is read.
     register_unread: { status: register?.unread === true ? 'block' : 'pass', detail: [] },
   };
-  const reported = register === undefined
-    ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id)) : ITEM_ORDER;
+  const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138' && id === 'cheque_demand_amount')
+    && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)

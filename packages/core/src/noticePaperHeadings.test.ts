@@ -93,6 +93,26 @@ describe('notice paper', () => {
     expect(lines.join('\n')).not.toContain('Subject:')
   })
 
+  it('drops a typed Subject: or विषय: from the printed subject and keeps the stored text', () => {
+    const typed = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['Subject: Vacate the made-up shop.']),
+      notice_body: sec('notice_body', ['The shop was let on rent.']),
+    }, { docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    const lines = blocks(build(typed, 'notice_tpa_106')).map(text)
+    expect(lines).toContain('Subject: Vacate the made-up shop.')
+    expect(lines.join('\n')).not.toContain('Subject: Subject:')
+    expect(typed.sections.notice_subject?.revisions[0]?.paragraphs[0]?.text).toBe('Subject: Vacate the made-up shop.')
+    const hindi = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['विषय: दुकान खाली करें।']),
+      notice_body: sec('notice_body', ['दुकान किराए पर दी गई थी।']),
+    }, { draftLanguage: 'hi', docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    const hindiLines = blocks(build(hindi, 'notice_tpa_106')).map(text)
+    expect(hindiLines).toContain('विषय: दुकान खाली करें।')
+    expect(hindiLines.join('\n')).not.toContain('विषय: विषय:')
+    const printed = printedTexts(typed, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    expect(printed[0]?.text).toBe('Subject: Vacate the made-up shop.')
+  })
+
   it('reads each notice subject paragraph under its own id in printedTexts', () => {
     const one = make('notice_tpa_106', {
       notice_subject: sec('notice_subject', ['Vacate as stated in paragraph {{para:notice_body-1}} of this notice.']),

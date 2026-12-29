@@ -14,8 +14,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); window.matchMedia = realMatchMedia; });
 
-const GONE = ['Maintainability and alternative remedy', "Deponent's authority"];
-const ALL = ['Territorial jurisdiction', 'Delay', 'Earlier proceedings', 'Necessary parties', 'Urgency', ...GONE];
+// A notice files nothing in court, so of the topics only the delay can apply to it.
+const GONE = ['Territorial jurisdiction', 'Earlier proceedings', 'Necessary parties', 'Urgency',
+  'Maintainability and alternative remedy', "Deponent's authority"];
+const ALL = ['Delay', ...GONE];
+/** The topics a paper is not asked: a counter affidavit answers a petition already before the court. */
+const notAsked = (paper: string): string[] =>
+  paper.startsWith('notice_') ? GONE : paper === 'counter_affidavit' ? ['Urgency'] : [];
 
 type Stay = { sought: boolean; interimRelief: string };
 function Paper({ paper, held = [], stay = { sought: false, interimRelief: '' }, mode = 'full_form' }: {
@@ -36,7 +41,7 @@ describe('the interview asks a paper only what can apply to it', () => {
   it.each(ALL_DEFINITIONS.map((definition) => definition.id))('%s', (paper) => {
     render(<Paper paper={paper} />);
     const notice = paper.startsWith('notice_');
-    expect(shown()).toEqual(ALL.filter((name) => !notice || !GONE.includes(name)).sort());
+    expect(shown()).toEqual(ALL.filter((name) => !notAsked(paper).includes(name)).sort());
     expect(stayShown()).toBe(!notice && paper !== 'evidence_affidavit');
   });
 
@@ -46,19 +51,24 @@ describe('the interview asks a paper only what can apply to it', () => {
       { key: 'deponent_authority', answer: 'Invented words', notApplicable: false, answeredAt: at },
       { key: 'maintainability_alternative_remedy', answer: '', notApplicable: true, answeredAt: at },
     ]} />);
-    expect(shown()).toEqual([...ALL].sort());
+    const held = ['Delay', "Deponent's authority", 'Maintainability and alternative remedy'];
+    expect(shown()).toEqual(held);
     fireEvent.change(screen.getByRole('textbox', { name: "Deponent's authority" }), { target: { value: '' } });
     fireEvent.click(screen.getAllByRole('checkbox', { name: 'Not applicable' })[1]!);
     fireEvent.change(screen.getByRole('textbox', { name: 'Interim relief' }), { target: { value: '' } });
-    expect(shown()).toEqual([...ALL].sort());
+    expect(shown()).toEqual(held);
     expect(stayShown()).toBe(true);
   });
 
   it('counts only the topics it shows, one at a time', () => {
     render(<Paper paper="notice_tpa_106" mode="interview" />);
-    expect(screen.getByText('Topic 1 of 5')).toBeTruthy();
-    for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('Topic 5 of 5')).toBeTruthy();
+    expect(screen.getByText('Topic 1 of 1')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    render(<Paper paper="counter_affidavit" mode="interview" />);
+    expect(screen.getByText('Topic 1 of 6')).toBeTruthy();
+    for (let i = 0; i < 5; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Topic 6 of 6')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

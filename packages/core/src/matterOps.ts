@@ -58,6 +58,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
+  'groundsNumbering', 'applicationSides',
   'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
@@ -220,11 +221,16 @@ const parseParties = (value: unknown, errors: string[], inCase = false): Party[]
     }
     const hidden = readHidden(raw.hidden, `${at}.hidden`, errors)
     const roleChosen = readRoleChosen(raw.roleChosen, `${at}.roleChosen`, errors)
+    const signingAs = raw.signingAs === undefined ? undefined
+      : readEnum(raw.signingAs, `${at}.signingAs`, ['guardian', 'next_friend', 'attorney'] as const, errors, 'guardian')
+    const signingFor = readParticular(raw.signingFor, `${at}.signingFor`, errors)
     parties.push({
       id, role, order, name,
       aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
+      ...(signingAs === undefined ? {} : { signingAs }),
+      ...(signingFor === undefined ? {} : { signingFor }),
       ...(hidden === true ? { hidden: true as const } : {}),
       // The case register's mark on a hidden word (hiddenWords.ts), kept only while the paper belongs to a case.
       ...(inCase && hidden === true && raw.guard === true ? { guard: true as const } : {}),
@@ -604,6 +610,10 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (docAnswers !== null) matter.docAnswers = docAnswers
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
+  // Absent on an older draft, which keeps its lettered grounds; a damaged value is dropped like the others.
+  if (isOneOf(body.groundsNumbering, ['letters', 'roman'] as const)) matter.groundsNumbering = body.groundsNumbering
+  // Absent on an older draft, whose side words stay Petitioner and Respondent; a damaged value is dropped.
+  if (isOneOf(body.applicationSides, ['applicant'] as const)) matter.applicationSides = body.applicationSides
   // The ticks are read by the ids every shipped checklist names, whatever paper type they belong to: a tick either
   // paper type does not show stays in the matter, never shown or counted. The stay application of a petition draft
   // keeps its own ticks in its own field, so a tick of one file never shows on the other.

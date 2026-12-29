@@ -25,11 +25,19 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.field.notice_received_date': { en: 'the date the notice was received', hi: 'चेक जारी करने वाले को माँग नोटिस मिलने की तिथि' },
   // translator: check
+  'cheque.field.notice_return_date': { en: 'the day the notice came back', hi: 'माँग नोटिस वापस आने का दिन' },
+  // translator: check
+  'cheque.field.notice_refusal_date': { en: 'the day the notice was refused', hi: 'माँग नोटिस लेने से इनकार करने का दिन' },
+  // translator: check
   'cheque.label.bank_information_date': { en: 'Date the bank’s information was received (optional)', hi: 'बैंक की सूचना प्राप्त होने की तिथि (वैकल्पिक)' },
   // translator: check
   'cheque.label.notice_received_date': { en: 'Date the drawer received the notice (optional)', hi: 'चेक जारी करने वाले को माँग नोटिस मिलने की तिथि (वैकल्पिक)' },
   // translator: check
-  'cheque.refused_note': { en: 'If the notice was refused or came back unclaimed, courts look at the facts to decide the day of receipt. Type the day you rely on. Arzi does not work it out.', hi: 'यदि माँग नोटिस लेने से इनकार किया गया या बिना दावे के लौट आया, तो प्राप्ति का दिन तय करने के लिए अदालतें तथ्य देखती हैं। जिस दिन पर आप भरोसा करते हैं, वह दिन टाइप करें। Arzi इसकी गणना नहीं करता।' },
+  'cheque.label.notice_return_date': { en: 'Date the notice came back unclaimed (optional)', hi: 'माँग नोटिस बिना दावे के वापस आने की तिथि (वैकल्पिक)' },
+  // translator: check
+  'cheque.label.notice_refusal_date': { en: 'Date the notice was refused (optional)', hi: 'माँग नोटिस से इनकार की तिथि (वैकल्पिक)' },
+  // translator: check
+  'cheque.refused_note': { en: 'If the notice came back unclaimed, Arzi counts the 15 days from the day it came back. If it was refused, the 15 days are waited out from the day it came back, and the last day for the complaint is counted from the day of the refusal.', hi: 'यदि माँग नोटिस बिना दावे के वापस आया है, तो Arzi वापस आने के दिन से 15 दिन गिनता है। यदि इनकार किया गया है, तो 15 दिन वापस आने के दिन से पूरे गिने जाते हैं, और परिवाद का अंतिम दिन इनकार के दिन से गिना जाता है।' },
   // translator: check
   'cheque.problem.not_a_date': { en: 'Check {field}: this is not a real date.', hi: '{field} की जाँच करें: यह सही तिथि नहीं है।' },
   // translator: check
@@ -48,6 +56,8 @@ export const chequeDatesWords: UiCatalogue = {
   'cheque.status.held_not_shown': { en: 'Do not rely on this day yet: an earlier step is not shown as done in time.', hi: 'इस दिन पर अभी भरोसा न करें: इससे पहले का एक चरण समय पर पूरा हुआ नहीं दिखता।' },
   // translator: check
   'cheque.status.held_missing': { en: 'Do not rely on this day yet: type the earlier dates first.', hi: 'इस दिन पर अभी भरोसा न करें: पहले पिछली तिथियाँ टाइप करें।' },
+  // translator: check
+  'cheque.status.held_dates_order': { en: 'Do not rely on this day yet: the first day to file a complaint falls after the last day. Check the receipt dates.', hi: 'इस दिन पर अभी भरोसा न करें: परिवाद दाखिल करने का पहला दिन अंतिम दिन के बाद पड़ता है। प्राप्ति तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.date_problem': { en: 'One of the dates you typed cannot be used. Correct it before you rely on the days shown.', hi: 'आपकी टाइप की गई तिथियों में से एक का उपयोग नहीं किया जा सकता। दिखाए गए दिनों पर भरोसा करने से पहले उसे सुधारें।' },
   // translator: check
@@ -97,13 +107,19 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.disputed_note': { en: 'Some may count this month to {date}. Use the earlier day.', hi: 'कुछ लोग इस महीने की गिनती {date} तक मानते हैं। पहला वाला दिन इस्तेमाल करें।' },
   // translator: check
-  'cheque.present_note': { en: 'The cheque must reach the drawer’s own bank by this day. Giving it to your bank on this day may be too late.', hi: 'चेक इसी दिन तक चेक जारी करने वाले के अपने बैंक तक पहुँचना चाहिए। इस दिन अपने बैंक को देने पर देर हो सकती है।' },
+  'cheque.present_note': { en: 'The cheque must reach the drawer’s own bank within its period of validity, by this day. Giving it to your bank on this day may be too late.', hi: 'चेक इसी दिन तक, अपनी वैधता अवधि के भीतर, चेक जारी करने वाले के अपने बैंक तक पहुँचना चाहिए। इस दिन अपने बैंक को देने पर देर हो सकती है।' },
   // translator: check
   'cheque.warning.information_before_memo': { en: 'The bank’s information is dated before the return memo. Arzi counts from the information. Check both dates.', hi: 'बैंक की सूचना वापसी मेमो से पहले की तिथि की है। Arzi सूचना से गिनती करता है। दोनों तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.warning.notice_planned_late': { en: 'The notice is dated after its last day. Send it earlier.', hi: 'माँग नोटिस की तिथि उसके अंतिम दिन के बाद की है। इसे पहले भेजें।' },
   // translator: check
   'cheque.warning.notice_planned_late_passed': { en: 'The notice is dated after the last day shown, and that day has passed. Check the dates you typed.', hi: 'माँग नोटिस की तिथि नीचे दिखाए गए अंतिम दिन के बाद की है, और वह दिन बीत चुका है। टाइप की गई तिथियों की जाँच कर लें।' },
+  // translator: check
+  'cheque.warning.notice_refusal_no_day': { en: 'The notice came back so late that the earliest day to file falls after the last day counted from the refusal. The two counts leave no day safe on both views: the advocate must decide.', hi: 'नोटिस इतनी देर से वापस आया कि परिवाद दाखिल करने का सबसे पहला दिन इनकार से गिने गए अंतिम दिन के बाद पड़ता है। दोनों गिनतियों से ऐसा कोई दिन नहीं बचता जो दोनों मतों पर सुरक्षित हो: यह निर्णय अधिवक्ता को करना है।' },
+  // translator: check
+  'cheque.warning.notice_refusal_few_days': { en: 'The earliest day to file and the last day counted from the refusal are only a few days (three or fewer) apart. Check these dates carefully.', hi: 'परिवाद दाखिल करने का सबसे पहला दिन और इनकार से गिना गया अंतिम दिन केवल कुछ दिन (तीन या कम) के अंतर पर हैं। इन तिथियों को ध्यान से जाँचें।' },
+  // translator: check
+  'cheque.warning.receipt_dates_order': { en: 'The first day to file is after the last day, going by the receipt dates you typed. Check those dates before you rely on the complaint days.', hi: 'आपकी टाइप की गई प्राप्ति तिथियों के अनुसार परिवाद दाखिल करने का पहला दिन अंतिम दिन के बाद पड़ता है। परिवाद के दिनों पर भरोसा करने से पहले उन तिथियों की जाँच कर लें।' },
   // translator: check
   'cheque.sunday_notice': { en: 'This is a Sunday. Send the notice before it.', hi: 'यह रविवार है। नोटिस इससे पहले भेज दें।' },
   // translator: check
@@ -137,6 +153,8 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.count.month_end': { en: 'The last month has no such day, so its last day is used.', hi: 'अंतिम महीने में ऐसा दिन नहीं है, इसलिए उसका अंतिम दिन इस्तेमाल किया गया है।' },
   // translator: check
+  'cheque.count.refusal': { en: 'On the refusal view the 15 days start on the refusal on {date}, so the cause of action arises on {cause}. The last day is the earlier of 30 days and one calendar month from that day.', hi: 'इनकार के मत से 15 दिन {date} को इनकार से शुरू होते हैं, इसलिए वाद हेतुक {cause} को उत्पन्न होता है। अंतिम दिन उस दिन से 30 दिन और एक कैलेंडर महीने में से जो पहले आता है, वह है।' },
+  // translator: check
   'cheque.count.cause': { en: 'The cause of action arises on {date}, the day after the 15 days end.', hi: 'वाद हेतुक {date} को उत्पन्न होता है, जो 15 दिन समाप्त होने के अगले दिन है।' },
   // translator: check
   'cheque.rule.present': { en: 'Section 138, proviso (a), with the Reserve Bank’s circular of 4 November 2011: three months from the date on the cheque. Arzi does not know of a shorter validity printed on the cheque: check that yourself.', hi: 'धारा 138, परंतुक (a), भारतीय रिज़र्व बैंक के 4 नवंबर 2011 के परिपत्र सहित: चेक पर लिखी तिथि से तीन महीने। Arzi को चेक पर छपी कम वैधता की जानकारी नहीं है: इसे स्वयं जाँच लें।' },
@@ -147,9 +165,9 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.rule.pay': { en: 'Section 138, proviso (c): 15 days from the day the notice was received.', hi: 'धारा 138, परंतुक (c): माँग नोटिस प्राप्त होने के दिन से 15 दिन।' },
   // translator: check
-  'cheque.rule.complaint_from': { en: 'Yogendra Pratap Singh v. Savitri Pandey (Supreme Court, 2014): a complaint filed before the 15 days end is premature.', hi: 'योगेंद्र प्रताप सिंह बनाम सावित्री पांडेय (सर्वोच्च न्यायालय, 2014): 15 दिन समाप्त होने से पहले दाखिल परिवाद समय-पूर्व है।' },
+  'cheque.rule.complaint_from': { en: 'A complaint filed before the 15 days end is premature.', hi: '15 दिन समाप्त होने से पहले दाखिल परिवाद समय-पूर्व है।' },
   // translator: check
-  'cheque.rule.complaint_by': { en: 'Section 142(1)(b): one month from the cause of action. Econ Antri v. Rom Industries (Supreme Court, 2013): the first day is left out.', hi: 'धारा 142(1)(b): वाद हेतुक उत्पन्न होने से एक महीना। Econ Antri बनाम Rom Industries (सर्वोच्च न्यायालय, 2013): पहला दिन गिनती से बाहर रखा जाता है।' },
+  'cheque.rule.complaint_by': { en: 'Section 142(1)(b): the earlier of 30 days and one month from the cause of action. The first day is left out.', hi: 'धारा 142(1)(b): वाद हेतुक उत्पन्न होने से 30 दिन और एक महीना, इनमें जो पहले हो। पहला दिन गिनती से बाहर रखा जाता है।' },
   // translator: check
   'cheque.copy': { en: 'Copy this date', hi: 'यह तिथि कॉपी करें' },
   // translator: check

@@ -15,7 +15,9 @@ const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+  numbering: { facts: { group: 'facts', style: 'arabic' }, grounds: { group: 'grounds', style: 'arabic' },
+    prayer: { group: 'prayer', style: 'arabic' } } } as unknown as CourtTemplateV1
 
 const para = (id: string, basis: Basis | null): Paragraph =>
   ({ id, text: `Zorvan Quillfeather says ${id} for Mirel Tandakar.`, factIds: [], basis })
@@ -67,6 +69,12 @@ describe('exportGate', () => {
     expect(g.blockedBy).toEqual([])
     expect([...g.items.map((i) => i.id)].sort()).toEqual([...ORDER].sort())
     for (const i of g.items) expect(i.status).toBe('pass')
+  })
+
+  it('reports the section 138 amount check only for that notice', () => {
+    expect(exportGate(input()).items.map((i) => i.id)).not.toContain('cheque_demand_amount')
+    expect(exportGate(input({ documentId: 'notice_ni_138' })).items.map((i) => i.id))
+      .toContain('cheque_demand_amount')
   })
 
   it('citationGate allowed false blocks', () => {
@@ -693,7 +701,7 @@ describe('exportGate: a citation split by any white space or invisible character
     const refGate = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds: section('grounds',
       [para('g-1', null), { id: 'g-ref', text: ref, factIds: [], basis: null }]) })) }))
     // The mark breaks the reference, so the export cannot settle it and the page would print a blank line.
-    expect(item(refGate, 'placeholder_left')?.detail).toEqual(['Grounds, paragraph 2: a placeholder is still in '
+    expect(item(refGate, 'placeholder_left')?.detail).toEqual(['Grounds, paragraph 3: a placeholder is still in '
       + 'the text here. Write the words out, or remove it.'])
   })
 })

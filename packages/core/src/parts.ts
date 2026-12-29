@@ -44,7 +44,10 @@ export const partyLabel = (label: string, count: number): string => {
   const stem = label.slice(0, found.index).replace(/\s+$/, '');
   if (count === 1) return stem;
   const plural = found[1] ?? '';
-  return plural === 's' ? `${stem}s` : `${stem}${plural}`;
+  if (plural === 's' || plural === 'ies') {
+    return /[^aeiou]y$/i.test(stem) ? `${stem.slice(0, -1)}ies` : `${stem}${plural}`;
+  }
+  return `${stem}${plural}`;
 };
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
@@ -155,6 +158,56 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     respondents: names(onTheOtherSide(r)),
     parties: all,
   };
+}
+
+// The capacity a deponent signs in, read only from the signingAs and signingFor fields of the deponent-role party in
+// the register. The paper prints the capacity in brackets beside the signature and states the authority in the
+// affidavit; an ordinary deponent prints as before.
+const CAPACITY_KEY = {
+  guardian: 'parties.capacity.guardian',
+  next_friend: 'parties.capacity.next_friend',
+  attorney: 'parties.capacity.attorney',
+} as const;
+type SigningCapacity = NonNullable<Party['signingAs']>;
+/** The deponent-role parties recorded as signing in a capacity, in register order. */
+function deponentSigners(m: MatterBodyV1): Party[] {
+  return realParties(m.parties)
+    .filter((p) => p.role === 'deponent' && p.signingAs !== undefined)
+    .slice().sort(byRegisterOrder);
+}
+function deponentCapacity(m: MatterBodyV1, printedName: string | null | undefined): { phrase(lang: 'en' | 'hi'): string } | null {
+  const signers = deponentSigners(m);
+  const entry = signers[0];
+  if (signers.length !== 1 || entry === undefined) return null;
+  if (typeof printedName !== 'string' || entry.name.trim() !== printedName.trim()) return null;
+  const capacity = entry.signingAs as SigningCapacity;
+  const word = (lang: 'en' | 'hi'): string => translate(lang, CAPACITY_KEY[capacity]);
+  const forName = capacity === 'guardian' || capacity === 'next_friend' ? (entry.signingFor ?? '').trim() : '';
+  if (forName === '') return { phrase: (lang) => word(lang) };
+  return {
+    phrase: (lang) => {
+      if (lang === 'hi') {
+        if (capacity === 'guardian') return word('hi').replace(' का ', ` ${forName} के `);
+        return `${forName} के ${word('hi')}`;
+      }
+      return capacity === 'next_friend' ? `${word('en')} of ${forName}` : `${word('en')} ${forName}`;
+    },
+  };
+}
+
+/**
+ * The capacities a paper cannot place beside the deponent's signature: more than one deponent-role party is recorded as
+ * signing in a capacity, so the signature prints DEPONENT and the notes before the download say so once. Empty where
+ * no deponent-role party signs in a capacity or exactly one does.
+ */
+export function unplacedSigningCapacities(m: MatterBodyV1): SigningCapacity[] {
+  const signers = deponentSigners(m);
+  if (signers.length < 2) return [];
+  const out: SigningCapacity[] = [];
+  for (const p of signers) {
+    if (p.signingAs !== undefined && !out.includes(p.signingAs)) out.push(p.signingAs);
+  }
+  return out;
 }
 
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
@@ -472,12 +525,37 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     }
 
     // A line of template wording set inside a drafted section. A template written before these blocks prints none.
-    case 'affidavit_opening':
-      return done(t.parts.affidavitOpening === undefined ? [] : block(t.parts.affidavitOpening));
+    case 'affidavit_opening': {
+      const spec = t.parts.affidavitOpening;
+      if (spec === undefined) return done([]);
+      const deponentName = values.deponent ?? null;
+      const capacity = deponentCapacity(ctx.matter, deponentName);
+      const extra = capacity === null ? [] : [paragraph(
+        translate(hindiDraft ? 'hi' : 'en', 'parties.capacity.authority',
+          { deponent: deponentName ?? BLANK_DETAIL, capacity: capacity.phrase(hindiDraft ? 'hi' : 'en') }),
+        spec.align)];
+      return done(block(spec, extra));
+    }
 
     case 'deponent_signature': {
       const spec = t.parts.deponentSignature;
       if (spec === undefined) return done([]);
+      const deponentName = values.deponent ?? null;
+      const capacity = deponentCapacity(ctx.matter, deponentName);
+      if (capacity !== null) {
+        const name = deponentName === null || !hasVisibleText(deponentName) ? BLANK_DETAIL : deponentName.trim();
+        const capLine = hindiDraft ? `${capacity.phrase('hi')} ${name}` : `${name} (${capacity.phrase('en')})`;
+        const roleWord = hindiRoleLabel('deponent');
+        const lines: string[] = [];
+        let placed = false;
+        for (const raw of spec.lines) {
+          const isRole = raw.trim().toLowerCase() === 'deponent' || raw.trim() === (roleWord ?? '');
+          lines.push(hindiDraft && raw.trim().toLowerCase() === 'deponent' ? (roleWord ?? raw) : raw);
+          if (isRole && !placed) { lines.push(capLine); placed = true; }
+        }
+        if (!placed) lines.push(capLine);
+        return done(block({ ...spec, lines }));
+      }
       const word = hindiDraft ? hindiRoleLabel('deponent') : null;
       const lines = word === null ? spec.lines
         : spec.lines.map((line) => (line.trim().toLowerCase() === 'deponent' ? word : line));

@@ -9,6 +9,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import { docAnswerScreenLine } from '@arzi/core/docAnswers';
 import type { ScreenLanguage } from '@arzi/core/docAnswers';
 import type { DocumentId } from '@arzi/core/matter';
+import { applicationSidesOfParty } from '@arzi/core/causeLabels';
 import { Fold } from '../../ui/Fold';
 import { readableNodes, tokenLabels } from '../matter/MaskPreview';
 import { sectionName } from '../questions/questionGroups';
@@ -229,7 +230,9 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '' }: SentCo
     [json, t, language, docType]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
   // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
-  const labels = useMemo(() => tokenLabels(parties, t), [parties, t]);
+  const newNames = applicationSidesOfParty(parties[0]);
+  const labels = useMemo(() => tokenLabels(parties, t, docType === '' ? undefined : docType, newNames),
+    [parties, t, docType, newNames]);
   // Every line of the readable view is drawn with its party tokens as role chips; the exact text keeps the tokens.
   const readable = (text: string, keyPrefix: string): ReactNode[] => readableNodes(text, labels, keyPrefix);
 

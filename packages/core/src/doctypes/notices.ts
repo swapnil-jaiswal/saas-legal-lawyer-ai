@@ -91,6 +91,10 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       senderLabelQuestion('Payee or Holder in due course'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
+      { key: 'cheque_amount', label: 'The amount of the cheque', interviewKey: null,
+        guidance: 'The figure written on the cheque.' },
+      { key: 'demand_amount', label: 'The amount demanded in the notice', interviewKey: null,
+        guidance: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.' },
     ],
     dateFields: [
       { key: 'cheque_date', label: 'Date on the cheque', required: true },

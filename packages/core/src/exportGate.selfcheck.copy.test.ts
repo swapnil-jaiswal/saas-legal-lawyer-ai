@@ -15,7 +15,8 @@ import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import { selfCheckPlace } from './selfCheck'
 
 const AT = '2099-01-01T00:00:00Z'
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+  numbering: { grounds: { group: 'grounds', style: 'arabic' }, prayer: { group: 'prayer', style: 'arabic' } } } as unknown as CourtTemplateV1
 const OTHER = ['(2032)', '9', 'ZQX', '13'].join(' ')
 // The two sentences the reviewer's probe uses: one citation, one id, two texts in one section.
 const FIRST_TEXT = `Relied on ${OTHER} for the first point.`
@@ -99,7 +100,7 @@ describe('exportGate: the place names the copy of a paragraph, not only its id',
     // A paragraph holding nothing prints nothing, so the citation stands in the first printed copy of that id.
     const m = matter([p('g-9', ''), p('g-9', `See ${OTHER}.`)])
     const g = exportGate(input(m, { selfCheckedCitations: [PLACE('g-9', 0, 0)] }))
-    expect(citations(g)).toEqual({ id: 'citations', status: 'warn', detail: ['Grounds, paragraph 2'] })
+    expect(citations(g)).toEqual({ id: 'citations', status: 'warn', detail: ['Grounds, paragraph 1'] })
     expect(g.canExport).toBe(true)
   })
 

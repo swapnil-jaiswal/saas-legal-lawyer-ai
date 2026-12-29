@@ -3,6 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { buildDocRequest } from './useDrafting';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS }
+  from '../../../../packages/core/test-support/provisionBlanks';
 
 const AT = '2026-12-21T10:00:00.000Z';
 
@@ -76,5 +79,84 @@ describe('document-type answers in the drafting request', () => {
     expect(request(injunction()).matter.answers).toContainEqual(prefilled);
     expect(request(injunction({ docAnswers: { court: 'Invented Court' } })).matter.answers).toContainEqual(prefilled);
     expect(request(injunction({ docAnswers: { filed_under: '' } })).matter.answers).toEqual([]);
+  });
+
+  it('omits the impleadment provision while it holds the blank rule token, from the request body', () => {
+    const blank = 'Order I Rule __ of the Code of Civil Procedure, 1908';
+    const impleadment = (over: Partial<MatterBodyV1> = {}) => buildDocRequest({
+      matter: matter({ docTypeId: 'other_party_application', ...over }), matterId: 'd1',
+      docType: 'other_party_application', sectionId: 'application', instruction: null, requestId: 'r-1',
+      passageText: () => null,
+    });
+    for (const over of [{}, { docAnswers: { filed_under: blank } }]) {
+      const req = impleadment(over);
+      expect(JSON.stringify(req.matter.answers)).not.toContain('Rule __');
+      expect(req.matter.answers.some((line) => line.question.startsWith('Filed under'))).toBe(false);
+    }
+    const typed = impleadment({ docAnswers: { filed_under: 'Order I Rule 10 of the Code of Civil Procedure, 1908' } });
+    expect(typed.matter.answers).toContainEqual({
+      question: 'Filed under (section, order or rule, and the Act)',
+      answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908',
+    });
+  });
+
+  it('omits the impleadment provision held in the interview or an answered question, from the request body', () => {
+    const blank = 'Order I Rule __ of the Code of Civil Procedure, 1908';
+    const label = 'Filed under (section, order or rule, and the Act)';
+    const impleadment = (over: Partial<MatterBodyV1> = {}) => buildDocRequest({
+      matter: matter({ docTypeId: 'other_party_application', ...over }), matterId: 'd1',
+      docType: 'other_party_application', sectionId: 'application', instruction: null, requestId: 'r-1',
+      passageText: () => null,
+    });
+    const question = (over: Partial<MatterBodyV1['questions'][number]> = {}) => ({
+      id: 'q1', origin: 'extraction' as const, sectionId: null, text: label, factKey: 'filed_under',
+      status: 'answered' as const, answer: blank, createdAt: AT, answeredAt: AT, ...over,
+    });
+    const interview = impleadment({ interview: [
+      { key: 'filed_under', answer: blank, notApplicable: false, answeredAt: AT },
+    ] });
+    expect(JSON.stringify(interview)).not.toContain('Rule __');
+    expect(interview.matter.interview).toEqual([]);
+    const answered = impleadment({ questions: [question()] });
+    expect(JSON.stringify(answered)).not.toContain('Rule __');
+    expect(answered.matter.answers).toEqual([]);
+    const byLabel = impleadment({ questions: [question({ factKey: null })] });
+    expect(JSON.stringify(byLabel)).not.toContain('Rule __');
+    expect(byLabel.matter.answers).toEqual([]);
+    // A typed provision in either place still travels.
+    const real = 'Order I Rule 10 of the Code of Civil Procedure, 1908';
+    const kept = impleadment({
+      interview: [{ key: 'filed_under', answer: real, notApplicable: false, answeredAt: AT }],
+      questions: [question({ answer: real })],
+    });
+    expect(kept.matter.interview).toEqual([{ key: 'filed_under', answer: real }]);
+    expect(kept.matter.answers).toContainEqual({ question: label, answer: real });
+  });
+
+  it('omits every blank provision form and keeps every typed provision in the request body', () => {
+    for (const docType of ['stay', 'interim_order_application', 'other_party_application'] as const) {
+      for (const blank of BLANK_PROVISION_TEXTS) {
+        for (const over of [
+          { docAnswers: { filed_under: blank } },
+          { interview: [{ key: 'filed_under' as const, answer: blank, notApplicable: false, answeredAt: AT }] },
+        ]) {
+          const sectionId = definitionFor(docType)!.sections[0]!.key;
+          const req = buildDocRequest({ matter: matter({ docTypeId: docType, ...over }), matterId: 'd1',
+            docType, sectionId, instruction: null, requestId: 'r-1', passageText: () => null });
+          expect(JSON.stringify(req.matter), `${docType} ${blank}`).not.toContain(blank);
+          expect(req.matter.answers.some((line) => line.question.startsWith('Filed under')),
+            `${docType} ${blank}`).toBe(false);
+        }
+      }
+      for (const typed of TYPED_PROVISION_TEXTS) {
+        const sectionId = definitionFor(docType)!.sections[0]!.key;
+        const req = buildDocRequest({ matter: matter({ docTypeId: docType, docAnswers: { filed_under: typed } }),
+          matterId: 'd1', docType, sectionId, instruction: null, requestId: 'r-1',
+          passageText: () => null });
+        expect(req.matter.answers, `${docType} ${typed}`).toContainEqual({
+          question: 'Filed under (section, order or rule, and the Act)', answer: typed,
+        });
+      }
+    }
   });
 });

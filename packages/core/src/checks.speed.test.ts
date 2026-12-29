@@ -213,6 +213,10 @@ describe('the same results on 200 seeded drafts', () => {
       total += found.detail.length + found.notes.length + found.gate.items.length + found.contradictions.length;
     }
     expect(total).toBeGreaterThan(200);
-    expect((digest >>> 0).toString(16)).toBe('50e66982');
+    // Changed in 36c3484a "Place names use the printed paragraph number", 27e9ec60 "Place names keep their number
+    // without a template" and 052732b2 "Notes keep their paragraph numbers": a note's place names the paragraph's
+    // printed label (Grounds, paragraph C) in place of its position (Grounds, paragraph 3); every other value is
+    // byte for byte the same.
+    expect((digest >>> 0).toString(16)).toBe('34dd44cc');
   }, 120000);
 });

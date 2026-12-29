@@ -175,7 +175,7 @@ export const relayFaultWords: UiCatalogue = {
   'relay_fault.reading.follow_up_uncertain.happened': {
     en: 'This follow-up question could not be asked: either this reading has used all its follow-up questions or the month\'s allowance is used up. The monthly allowance is shown on the first page.',
     // translator: check
-    hi: 'यह आगे का प्रश्न पूछा नहीं जा सका: या तो इस पढ़ाई के सारे आगे के प्रश्न पूरे हो गए हैं, या इस महीने की सीमा पूरी हो गई है। मासिक सीमा पहले पेज पर दिखती है।',
+    hi: 'यह आगे का प्रश्न पूछा नहीं जा सका: या तो इस दस्तावेज़ को पढ़ने के साथ पूछे जा सकने वाले सारे आगे के प्रश्न पूरे हो गए हैं, या इस महीने की सीमा पूरी हो गई है। मासिक सीमा पहले पेज पर दिखती है।',
   },
   'relay_fault.reading.follow_up_uncertain.now': {
     en: 'Read the document again as a new reading to ask more questions of it, or wait for the month to begin again.',

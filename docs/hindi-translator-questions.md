@@ -15,7 +15,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |  |
 | Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |  |
 | Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |  |
-| Early hearing application | Early hearing application document title | शीघ्र सुनावाई आवेदन — printed on a Hindi paper, translator: check | |  |
+| Early hearing application | Early hearing application document title | शीघ्र सुनवाई आवेदन — printed on a Hindi paper, translator: check | |  |
 | Amendment application | Amendment application document title | संशोधन आवेदन — printed on a Hindi paper, translator: check | |  |
 | Substitution application | Substitution application document title | प्रतिस्थापन आवेदन — printed on a Hindi paper, translator: check | |  |
 | INDEX | Index page heading | none | | अनुक्रमणिका |
@@ -39,6 +39,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | | प्रार्थी (old form: आवेदक) |
 | Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | | विपक्षी |
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | | अपीलार्थी |
+| Revisionist | Moving-side party label in the cause title and memo of parties of a revision | पुनरीक्षणकर्ता — translator: check | |  |
 | Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | | प्रत्यर्थी (old form: प्रतिवादी; विपक्षी also used) |
 | Sender | Notice: party label of the side that sends the notice | none | | प्रेषक |
 | Addressee | Notice: party label of the side that receives the notice | none | | प्रेषिती |

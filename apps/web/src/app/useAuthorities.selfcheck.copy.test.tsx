@@ -97,11 +97,12 @@ describe('a self-check frees the copy it hashed, through the real hook', () => {
     await waitFor(() => expect(hook.result.current.selfCheckedCitations.length).toBe(1));
     // The place names the copy: section, paragraph id, citation number, copy 0.
     expect([...hook.result.current.selfCheckedCitations]).toEqual([selfCheckPlace('grounds', 'g-9', 0, 0)]);
+    // Places name the printed paragraph label since 36c3484a/27e9ec60/052732b2 (Grounds prints upper-alpha).
     const gate = decision(m, hook.result.current.selfCheckedCitations);
-    expect(citations(gate)).toEqual({ id: 'citations', status: 'block', detail: ['Grounds, paragraph 2'] });
+    expect(citations(gate)).toEqual({ id: 'citations', status: 'block', detail: ['Grounds, paragraph B'] });
     expect(gate.canExport).toBe(false);
     // With no record at all both copies stop it: the place above is what lifted the one it did.
     expect(citations(decision(m, []))).toEqual({ id: 'citations', status: 'block',
-      detail: ['Grounds, paragraph 1', 'Grounds, paragraph 2'] });
+      detail: ['Grounds, paragraph A', 'Grounds, paragraph B'] });
   });
 });

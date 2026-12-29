@@ -254,3 +254,161 @@ describe('the pending case answer prints whole in every paper that shows the cas
     expect(gateGaps(m)).not.toContain('case number')
   })
 })
+
+describe('only a main_case answer that looks like a case number prints', () => {
+  const gap = (m: MatterBodyV1): readonly string[] => {
+    const input: ExportGateInput = { matter: m, template: template(), unconfirmed: [], documentId: 'interim_relief_application',
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+      importPending: false, defects: [] }
+    return exportGate(input).items.find((i) => i.id === 'details_missing')?.detail ?? []
+  }
+
+  it.each([
+    'It was filed 3 weeks ago by my client in the High Court',
+    'My client instructed me on 5 January and the matter is pending',
+    'The application runs to 4 pages and was sworn yesterday',
+  ])('prints nothing for an answer that is not a case number: %s', (answer) => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: answer } }
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe('')
+    expect(gap(m)).toContain('case number')
+    expect(documentText(build(m, 'interim_relief_application'))).not.toContain(answer)
+  })
+
+  it('prints nothing for a long sentence that carries a number and a year', () => {
+    const answer = 'The writ petition was filed before the High Court at Sampurnagar in Writ Petition No. 12 of 2031 on a '
+      + 'Monday morning and came up for hearing many times since then before the learned judge'
+    expect(answer.length).toBeGreaterThan(120)
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: answer } }
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe('')
+    expect(gap(m)).toContain('case number')
+  })
+
+  it.each([
+    'Writ - C No. 1234 of 2031',
+    'W.P.(C) 12/2031 and connected matters',
+    'Case Crime No. 44 of 2031, P.S. Meerpur',
+    'Diary No. 55-2031',
+    'रिट याचिका संख्या 12 वर्ष 2031',
+    'No. 45 of 2030',
+  ])('prints a case number whole and untouched: %s', (answer) => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: answer } }
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe(answer)
+    expect(gap(m)).not.toContain('case number')
+  })
+})
+
+describe('a date in the pending case answer', () => {
+  const paper = ALL_DEFINITIONS.find((d) => d.questions.some((q) => q.key === 'main_case') && d.causeTitleQuestions?.suitNumber === undefined)!.id
+  const shown = (answer: string): string =>
+    caseNumberFor({ docTypeId: paper, caseDetails: {}, docAnswers: { main_case: answer } }, paper)
+  it.each(['The writ petition filed on 12 March 2031, number awaited', 'Writ petition of 12.03.2031, not yet numbered',
+    'Writ petition against the order dated 12-03-2031', 'रिट याचिका 12 मार्च 2031 को दाखिल, संख्या प्रतीक्षित'])('is no case number: %s', (answer) => {
+    expect(shown(answer)).toBe('')
+  })
+  it.each(['Writ - C No. 1234 of 2031 dated 12.03.2031', 'O.S. No. 12 of 2031', 'W.P.(C) 12/2031 and connected matters'])('leaves the number: %s', (answer) => {
+    expect(shown(answer)).toBe(answer)
+  })
+})
+
+// The rule turned round: an answer prints as typed when it holds a digit outside a written date, and is refused
+// only when it holds none, reads as a sentence with no plain case number in it, or is a bare date. Fifty answers
+// that print and twenty-five refused, English and Hindi. Invented data only.
+const PRINTS_AS_TYPED = [
+  'CWP-1234-2031',
+  'WP/1234/2031',
+  'O.S. No.12/31',
+  'SLP (C) Nos. 45-46/2031',
+  'W.P.(C) 1234 (MB) of 2031',
+  'FAFO 77/2031',
+  'Crl.A. 5 of 31',
+  '1234/2031',
+  'No. 12 of 2031',
+  'रिट-सी संख्या १२३४ सन् २०३१',
+  'Writ Petition No. 77 of 2030, filed on 3 May 2030',
+  'रिट याचिका संख्या 12/2031 दाखिल हो चुकी है',
+  'W.P. 123 of 2031 pending before the High Court',
+  'W.P.(C) 12/2031 and connected matters',
+  'Case Crime No. 44 of 2031, P.S. Meerpur',
+  'Diary No. 55-2031',
+  'रिट याचिका संख्या 12 वर्ष 2031',
+  'No. 45 of 2030',
+  'Writ - C No. 1234 of 2031 dated 12.03.2031',
+  'O.S. No. 12 of 2031',
+  'Asha Verma v. Bhanu Rao, W.P. 123/2031',
+  'Writ Petition No. 45 of 2030 of Asha Verma',
+  'Title Suit No. 45 of 2029',
+  'Money Suit No. 12 of 2028',
+  'Eviction Petition No. 3 of 2027',
+  'POCSO Case No. 5 of 2028',
+  'NDPS Case No. 9 of 2027',
+  'W.P. Nos. 45/2029 & 46/2029',
+  'Crl. Misc. Bail Application No. 5/2026',
+  'C.S. (COMM) No. 123/2026',
+  'S.L.P. (Civil) No. 1234 of 2026',
+  'Contempt Petition No. 4 of 2028',
+  'W.P. 45/2029 in the Court of the Chief Judicial Magistrate, Sampurnagar',
+  'मूल वाद संख्या ४५/२०२९',
+  'विविध वाद संख्या १२/२०२८',
+  'दीवानी वाद संख्या १७/२०३१',
+  'फौजदारी मुकदमा संख्या २२/२०२७',
+  'रिट याचिका संख्या ५२/२०२६',
+  'रिट बंदी प्रत्यक्षीकरण याचिका संख्या ५२/२०२६',
+  'रिट याचिका क्रमांक ५२ वर्ष २०२६',
+  'आपराधिक अपील संख्या १५/२०२६',
+  'सिविल अपील संख्या ७/२०२९',
+  'मोटर दुर्घटना दावा संख्या ९/२०२६',
+  'उपभोक्ता शिकायत संख्या १४/२०२०',
+  'श्रम न्यायालय मामला संख्या ३/२०२७',
+  'पारिवारिक न्यायालय मामला संख्या २१/२०२०',
+  'राजस्व वाद संख्या ६/२०२६',
+  'अवमानना याचिका संख्या ४/२०२८',
+  'निष्पादन अर्जी संख्या ११/२०२७',
+  'मूल वाद संख्या ४५/२०२९ स्थित न्यायालय श्रीमान सिविल न्यायाधीश, संपूर्णनगर',
+]
+
+const REFUSED_ANSWERS = [
+  'The writ petition filed on 12 March 2031, number awaited',
+  'It was filed 3 weeks ago by my client',
+  'Petition filed in 2031',
+  'Writ petition of 12.03.2031, not yet numbered',
+  'रिट याचिका 12 मार्च 2031 को दाखिल, संख्या प्रतीक्षित',
+  'Writ petition against the order dated 12-03-2031',
+  '12.03.2031',
+  '3 May 2030',
+  '१२ मार्च २०३१',
+  '2031-03-12',
+  'My client instructed me on 5 January and the matter is pending',
+  'The application runs to 4 pages and was sworn yesterday',
+  'The number 12 is awaited',
+  'The matter was filed in 2031',
+  'Number 45 to be numbered',
+  'अभी संख्या नहीं मिली 12',
+  'यह याचिका ३ सप्ताह पहले दाखिल हुई',
+  'याचिका 2031 में दाखिल हुई',
+  'The petition has been pending since 2029',
+  'Application 14 was filed on 3.4.2031',
+  'Writ petition 7 was filed, number awaited',
+  'यह मामला था जो 12 दिन पहले आया',
+  'The complaint is of 2031',
+  'Matter was listed 4 times',
+  'The petition was filed on 12-03-2031',
+]
+
+describe('the case number answer prints as typed unless it is a date or a plain sentence', () => {
+  const paper = ALL_DEFINITIONS.find((d) => d.questions.some((q) => q.key === 'main_case') && d.causeTitleQuestions?.suitNumber === undefined)!.id
+  const shown = (answer: string): string =>
+    caseNumberFor({ docTypeId: paper, caseDetails: {}, docAnswers: { main_case: answer } }, paper)
+  it('has fifty answers that print and twenty-five that are refused, in English and Hindi', () => {
+    expect(PRINTS_AS_TYPED).toHaveLength(50)
+    expect(REFUSED_ANSWERS).toHaveLength(25)
+  })
+  it.each(PRINTS_AS_TYPED)('prints as typed: %s', (answer) => {
+    expect(shown(answer)).toBe(answer)
+  })
+  it.each(REFUSED_ANSWERS)('refuses: %s', (answer) => {
+    expect(shown(answer)).toBe('')
+  })
+})

@@ -1,7 +1,7 @@
-// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; an application keeps the
-// template's Petitioner and Respondent (its main case is not chosen explicitly yet); the injunction, replication and
-// evidence affidavit keep the labels they print today. The existing
-// partyLabelsByCount choice keeps working for the new labels.
+// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; the five general
+// applications print Applicant and Opposite party while the excluded papers keep the template's Petitioner and
+// Respondent (the main case is not chosen explicitly yet); the injunction, replication and evidence affidavit keep
+// the labels they print today. The existing partyLabelsByCount choice keeps working for the new labels.
 import { describe, expect, it } from 'vitest';
 import { buildCaseDocument, definitionFor } from './buildDocument';
 import { causeTitleContextFor } from './causeTitleContext';
@@ -32,6 +32,7 @@ const matter = (docTypeId: MatterBodyV1['docTypeId'], lang: 'en' | 'hi', over: P
   ...emptyMatter(),
   docTypeId,
   draftLanguage: lang,
+  applicationSides: 'applicant',
   parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Mirel Tandakar')],
   ...over,
 });
@@ -74,27 +75,47 @@ describe('cause-title side labels', () => {
 
   // Built the way the workspace builds an application draft: docTypeId is the application's own id. No answer, not
   // even one that names an appeal, changes the pair: the main case is not chosen explicitly yet.
-  it('keeps Petitioner and Respondent for every application, whatever its main-case answer says', () => {
+  it('gives the five general applications Applicant and Opposite party, and keeps interim relief Petitioner and Respondent, whatever the main-case answer says', () => {
+    const APPLICANT_APPS = ['misc_application', 'condonation_application', 'early_hearing_application',
+      'amendment_application', 'substitution_application'] as const;
     for (const app of APPLICATION_IDS) {
       for (const over of [{}, { docAnswers: { main_case: '' } }, { docAnswers: { main_case: 'Writ Petition No. 7 of 2091' } },
         { docAnswers: { main_case: 'Appealing facts were noted' } }, { docAnswers: { main_case: 'First Appeal No. 12 of 2091' } }]) {
         const en = causeTexts(build(matter(app, 'en', over), app));
-        expect(en, app).toContain('…Petitioner(s)');
-        expect(en, app).not.toContain('…Appellant(s)');
+        if ((APPLICANT_APPS as readonly string[]).includes(app)) {
+          expect(en, app).toContain('…Applicant(s)');
+          expect(en, app).toContain('…Opposite party(ies)');
+          expect(en, app).not.toContain('…Petitioner(s)');
+          expect(en, app).not.toContain('…Respondent(s)');
+        } else {
+          expect(en, app).toContain('…Petitioner(s)');
+          expect(en, app).not.toContain('…Appellant(s)');
+        }
       }
     }
   });
 
-  it('keeps Petitioner and Respondent for an application filed in a petition, in English and Hindi', () => {
+  it('gives the five general applications Applicant and Opposite party in English and Hindi, and keeps interim relief Petitioner and Respondent', () => {
+    const APPLICANT_APPS = ['misc_application', 'condonation_application', 'early_hearing_application',
+      'amendment_application', 'substitution_application'] as const;
     for (const app of APPLICATION_IDS) {
       const en = causeTexts(build(matter(app, 'en'), app));
-      expect(en, app).toContain('…Petitioner(s)');
-      expect(en, app).toContain('…Respondent(s)');
       const hi = causeTexts(build(matter(app, 'hi'), app));
-      expect(hi, app).toContain('…याचिकाकर्ता(गण)');
-      expect(hi, app).toContain('…प्रतिवादी(गण)');
-      expect(hi.join('\n'), app).not.toContain('Applicant');
-      expect(hi.join('\n'), app).not.toContain('Opposite party');
+      if ((APPLICANT_APPS as readonly string[]).includes(app)) {
+        expect(en, app).toContain('…Applicant(s)');
+        expect(en, app).toContain('…Opposite party(ies)');
+        expect(hi, app).toContain('…आवेदक(गण)');
+        expect(hi, app).toContain('…प्रत्यर्थी(गण)');
+        expect(hi.join('\n'), app).not.toContain('Applicant');
+        expect(hi.join('\n'), app).not.toContain('Opposite party');
+      } else {
+        expect(en, app).toContain('…Petitioner(s)');
+        expect(en, app).toContain('…Respondent(s)');
+        expect(hi, app).toContain('…याचिकाकर्ता(गण)');
+        expect(hi, app).toContain('…प्रतिवादी(गण)');
+        expect(hi.join('\n'), app).not.toContain('Applicant');
+        expect(hi.join('\n'), app).not.toContain('Opposite party');
+      }
     }
   });
 

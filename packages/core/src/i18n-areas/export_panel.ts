@@ -61,6 +61,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.dates_not_printed': { en: 'Entered dates found in the text', hi: 'दर्ज तारीखें पाठ में' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
   'export_panel.check.import_pending': { en: 'Imported text', hi: 'आयातित पाठ' },
+  // translator: check
+  'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },
@@ -116,6 +118,16 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.places.verification_numbers': {
     en: 'Numbers the paragraphs now have',
     hi: 'अनुच्छेदों के अभी के नंबर',
+  },
+  'export_panel.places.cheque_demand_amount': {
+    en: 'The amounts typed in the notice',
+    hi: 'नोटिस में लिखी दोनों राशियाँ',
+  },
+  'export_panel.detail.cheque_amount': { en: 'Cheque amount: {amount}', hi: 'चेक की राशि: {amount}' },
+  'export_panel.detail.demand_amount': { en: 'Amount demanded: {amount}', hi: 'माँगी गई राशि: {amount}' },
+  'export_panel.detail.amount_check_same': {
+    en: 'Check that both amounts are the same',
+    hi: 'जाँचें कि दोनों राशियाँ एक ही हैं',
   },
   'export_panel.detail.preliminary_numbers': {
     en: 'Preliminary submissions: {numbers}',

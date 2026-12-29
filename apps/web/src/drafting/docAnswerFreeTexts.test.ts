@@ -19,6 +19,7 @@ import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { buildMaskMapFromParties, maskDeep, unmaskDeep } from '@arzi/core/masking';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { withOutgoingHidden } from './docAnswerNames';
+import { docAnswerFreeTexts } from '@arzi/core/docAnswers';
 
 const REGISTERED = 'Zorvan Quillfeather';
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: REGISTERED, aliases: [],
@@ -45,6 +46,18 @@ const maskedBy = (definition: DocTypeDefinition, answers: Record<string, string 
   const map = mapOf(definition, answers, interview);
   return { masked: (maskDeep({ text: ANSWER }, map) as { text: string }).text, map };
 };
+
+describe('the court answer of an injunction application', () => {
+  it('stays among the free texts scanned, names in it included', () => {
+    const definition = definitionFor(INJUNCTION);
+    expect(definition).not.toBeNull();
+    if (definition === null) return;
+    const answers = { court: 'In the Court of Shri Ram Kumar, District Judge', subject_matter: 'Plot 5',
+      ex_parte_ad_interim: true };
+    expect(docAnswerFreeTexts(definition, answers))
+      .toEqual(['In the Court of Shri Ram Kumar, District Judge', 'Plot 5']);
+  });
+});
 
 describe('every free-text answer field of every document type is masked', () => {
   for (const definition of ALL_DEFINITIONS) {

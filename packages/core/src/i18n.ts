@@ -71,6 +71,10 @@ const BASE_WORDS: UiCatalogue = {
   'date.required': { en: 'This date is needed.', hi: 'यह तिथि ज़रूरी है।' },
 
   // Settings: language.
+  // translator: check
+  'settings.try_on': { en: 'Trial features are on in this browser', hi: 'इस ब्राउज़र में परीक्षण सुविधाएँ चालू हैं' },
+  // translator: check
+  'settings.try_off': { en: 'Turn off', hi: 'बंद करें' },
   'settings.ui_language': { en: 'Interface language', hi: 'इंटरफ़ेस की भाषा' },
   'settings.lang.en': { en: 'English', hi: 'English' },
   'settings.lang.hi': { en: 'हिन्दी', hi: 'हिन्दी' },

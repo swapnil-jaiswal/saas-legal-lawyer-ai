@@ -10,6 +10,10 @@ export interface Party { id: string; role: PartyRole; order: number; name: strin
   // Typed by the advocate in the register, printed only in the deponent's affidavit line; absent or blank prints the
   // blank rule, never a guessed value. A draft saved before these fields opens unchanged.
   age?: string; parentage?: string; address?: string;
+  // The capacity in which a deponent signs for another: guardian of a minor, next friend of a person of unsound mind,
+  // or attorney under a power of attorney. Absent means the deponent signs in their own person. signingFor names the
+  // person the deponent signs for, printed after the capacity in the bracket for a guardian.
+  signingAs?: 'guardian' | 'next_friend' | 'attorney'; signingFor?: string;
   // Set to false on a party added in the register whose role the advocate has not chosen yet. The role above is then
   // only a placeholder: the party is never counted or printed under it, the row shows "Role not chosen" and the
   // export gate blocks with a repair until a role is picked. Absent (or true) means the role is the advocate's own:
@@ -111,6 +115,13 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // when none are entered, so every matter saved before them opens and saves exactly as it was.
   fieldValues?: Record<string, string>;
   draftNumerals?: 'latin' | 'devanagari';
+  // A new writ petition numbers its grounds (i), (ii), (iii): 'roman' is set when the draft is made. Absent on a
+  // draft begun before that rule, whose grounds keep their letters so a reference it already holds still matches.
+  groundsNumbering?: 'letters' | 'roman';
+  // The five general applications name their sides Applicant and Opposite party in a draft begun with this version.
+  // Absent on a draft saved before that rule, whose side words stay Petitioner and Respondent until the draft
+  // carries an explicit side-words answer; adding, editing or removing a party never sets it.
+  applicationSides?: 'applicant';
   // Answers to the questions the document type asks (doctype.ts DocQuestion), kept with the draft. A yes/no question
   // holds true or false; a text question holds text. Absent on a draft whose type asks nothing or that predates the
   // field, so an older draft opens and saves back exactly as it was.

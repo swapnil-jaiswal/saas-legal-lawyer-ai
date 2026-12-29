@@ -199,6 +199,26 @@ export const doctypeWords: UiCatalogue = {
     en: 'The particulars of the cheque',
     hi: 'चेक का विवरण (The particulars of the cheque)',
   },
+  // translator: check
+  'doctype.question.cheque_amount': {
+    en: 'The amount of the cheque',
+    hi: 'चेक की राशि',
+  },
+  // translator: check
+  'doctype.guidance.notice_ni_138.cheque_amount': {
+    en: 'The figure written on the cheque.',
+    hi: 'चेक पर लिखी हुई राशि।',
+  },
+  // translator: check
+  'doctype.question.demand_amount': {
+    en: 'The amount demanded in the notice',
+    hi: 'नोटिस में माँगी गई राशि',
+  },
+  // translator: check
+  'doctype.guidance.notice_ni_138.demand_amount': {
+    en: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.',
+    hi: 'ठीक चेक की राशि की माँग करें। ब्याज या खर्च उससे अलग लिखें। माँग नोटिस चेक जारी करने वाले से कहता है कि वह इसे प्राप्त करने के 15 दिन के भीतर भुगतान करे।',
+  },
   'doctype.question.deponent_knowledge': {
     en: 'How the deponent knows the facts',
     hi: 'शपथकर्ता को तथ्यों का ज्ञान कैसे है (How the deponent knows the facts)',
@@ -218,6 +238,26 @@ export const doctypeWords: UiCatalogue = {
   'doctype.question.injunction_application.court': {
     en: 'Court',
     hi: 'न्यायालय (Court)',
+  },
+  'doctype.court.choose': {
+    en: 'Choose a court',
+    hi: 'न्यायालय चुनें', // translator: check
+  },
+  'doctype.court.other': {
+    en: 'Other court, as typed',
+    hi: 'अन्य न्यायालय, जैसा लिखा हो', // translator: check
+  },
+  'doctype.court_place': {
+    en: 'Place or district',
+    hi: 'स्थान या ज़िला', // translator: check
+  },
+  'doctype.court_number': {
+    en: 'Court number',
+    hi: 'कोर्ट नंबर', // translator: check
+  },
+  'doctype.court_number_needs_court': {
+    en: 'Choose a court to add a court number',
+    hi: 'कोर्ट नंबर जोड़ने के लिए न्यायालय चुनें', // translator: check
   },
   'doctype.question.injunction_application.suit_number': {
     en: 'Suit number and date of filing',

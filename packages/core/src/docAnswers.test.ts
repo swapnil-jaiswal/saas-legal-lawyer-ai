@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from './buildDocument'
 import { docAnswerLines, docAnswerOf, docAnswerScreenLine, docQuestionScreenLabel, documentTitleFor,
   matchingTitleVariant } from './docAnswers'
+import { formatSuitCourtAnswer } from './civilCourts'
 import { ALL_DEFINITIONS } from './doctypes/index'
 import { translate, UI_CATALOGUE } from './i18n'
 import { emptyMatter, parseMatterBody } from './matterOps'
@@ -13,6 +14,7 @@ import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
+import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS } from '../test-support/provisionBlanks'
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
@@ -72,6 +74,37 @@ describe('docAnswerLines', () => {
     expect(cleared.some((line) => line.question.startsWith('Filed under'))).toBe(false);
     const edited = docAnswerLines(definition, { filed_under: 'Order XXXIX Rule 3' });
     expect(edited).toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: 'Order XXXIX Rule 3' });
+  });
+
+  it('shows a chosen civil court as the court name, not its stored marker', () => {
+    const marker = formatSuitCourtAnswer('district_judge', '3');
+    expect(docAnswerLines(definition, { court: marker })).toContainEqual({
+      question: 'Court', answer: 'District Judge, Court No. 3',
+    });
+    expect(docAnswerScreenLine(definition, { question: 'Court', answer: marker }, 'en')).toEqual({
+      question: 'Court', answer: 'District Judge, Court No. 3',
+    });
+  });
+
+  it('leaves out a provision that is only its pre-filled default with the rule number left blank', () => {
+    const impleadment = definitionFor('other_party_application')!;
+    const label = 'Filed under (section, order or rule, and the Act)';
+    expect(docAnswerLines(impleadment, undefined).some((line) => line.question === label)).toBe(false);
+    expect(docAnswerLines(impleadment, { filed_under: 'Order I Rule __ of the Code of Civil Procedure, 1908' })
+      .some((line) => line.question === label)).toBe(false);
+    expect(docAnswerLines(impleadment, { filed_under: 'Order I Rule 10 of the Code of Civil Procedure, 1908' }))
+      .toContainEqual({ question: label, answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908' });
+  });
+
+  it('leaves out every blank provision form and keeps every typed provision in docAnswerLines', () => {
+    for (const blank of BLANK_PROVISION_TEXTS) {
+      expect(docAnswerLines(definition, { filed_under: blank }).some((line) => line.question.startsWith('Filed under')),
+        blank).toBe(false);
+    }
+    for (const typed of TYPED_PROVISION_TEXTS) {
+      expect(docAnswerLines(definition, { filed_under: typed }), typed)
+        .toContainEqual({ question: 'Filed under (section, order or rule, and the Act)', answer: typed });
+    }
   });
 });
 

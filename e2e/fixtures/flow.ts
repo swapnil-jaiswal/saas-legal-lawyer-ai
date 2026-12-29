@@ -79,12 +79,16 @@ type Json = Record<string, unknown>;
 const ok = (req: Json, output: unknown) => ({ status: 200, json: { task: req.task, requestId: req.requestId,
   truncated: false, usage, drafts: counter, output } });
 
+export type DraftWords = (sectionId: string, lang: 'en' | 'hi') => string;
+
 /**
  * Answers like a model that follows the rules: extract quotes the masked line back as one fact; a section is one
  * paragraph made of the first confirmed (masked) fact plus a cite marker for the first marked passage it was given;
- * a support check says the passage supports the point. Everything it returns comes from the masked request.
+ * a support check says the passage supports the point. Everything it returns comes from the masked request. A caller
+ * may pass the words to add for each section, keyed off the request's sectionId and language, so sections can be told
+ * apart in the printed paper.
  */
-export const modelAnswer = (req: Json): { status: number; json: unknown } => {
+export const modelAnswer = (req: Json, draftWords?: DraftWords): { status: number; json: unknown } => {
   if (req.task === 'extract') {
     const line = String(req.maskedText).trim();
     return ok(req, { facts: [{ text: line, quote: line }], chronology: [], questions: [] });
@@ -97,7 +101,11 @@ export const modelAnswer = (req: Json): { status: number; json: unknown } => {
     const first = authorities[0];
     const cite = first === undefined || first.passages[0] === undefined ? ''
       : ` {{cite:${first.id}#${first.passages[0].id}}}`;
-    return ok(req, { paragraphs: [{ id: 'new-1', text: `${fact.text}${cite}`, factIds: [fact.id] }], questions: [] });
+    const sectionId = typeof req.sectionId === 'string' ? req.sectionId : '';
+    const lang = req.language === 'hi' ? 'hi' : 'en';
+    const extra = draftWords?.(sectionId, lang) ?? '';
+    const text = `${fact.text}${extra === '' ? '' : ` ${extra}`}${cite}`;
+    return ok(req, { paragraphs: [{ id: 'new-1', text, factIds: [fact.id] }], questions: [] });
   }
   if (req.task === 'support_check') return ok(req, { verdict: 'supports', reason: 'The invented passage states it.' });
   return { status: 400, json: { error: { code: 'bad_request', message: 'generic' } } };
@@ -125,6 +133,8 @@ export interface World {
 
 export interface WorldOptions {
   me?: { status: number; json: unknown };
+  /** Words the fake model adds to each drafted section, by the request's sectionId and draft language. */
+  draftWords?: DraftWords;
 }
 
 /**
@@ -162,7 +172,7 @@ export const fakeWorld = async (page: Page, opts: WorldOptions = {}): Promise<Wo
     const body = req.postData() ?? '';
     sent.push({ path, body });
     const parsed = body === '' ? {} : (JSON.parse(body) as Json);
-    const a = path === '/v1/model' ? modelAnswer(parsed) : ikAnswer(path);
+    const a = path === '/v1/model' ? modelAnswer(parsed, opts.draftWords) : ikAnswer(path);
     return route.fulfill({ status: a.status, headers, body: JSON.stringify(a.json) });
   });
   return { sent, escaped, meCalls: () => meCalls };
@@ -241,7 +251,9 @@ export const openStep = async (page: Page, name: string): Promise<void> => {
   await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
-export const addParty = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' = 'Petitioner'): Promise<void> => {
+export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party';
+
+export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 'Petitioner'): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const dialog = page.getByRole('dialog');

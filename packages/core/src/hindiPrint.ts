@@ -61,7 +61,7 @@ const PRINT_DOCUMENT_TITLES: Readonly<Record<string, string>> = {
   // translator: check
   condonation_application: 'विलंब की क्षमा',
   // translator: check
-  early_hearing_application: 'शीघ्र सुनावाई आवेदन',
+  early_hearing_application: 'शीघ्र सुनवाई आवेदन',
   // translator: check
   amendment_application: 'संशोधन आवेदन',
   // translator: check
@@ -150,8 +150,8 @@ export const sameEnglishLabel = (a: string, b: string): boolean => {
 
 /**
  * The Hindi form of one English party label, or null when the catalogue holds no exact word for it. The leading
- * ellipsis and the bracketed plural of the court format are kept, with '(s)' written as '(गण)' so the label of a
- * side still follows the number of parties.
+ * ellipsis and the bracketed plural of the court format are kept, with '(s)' or '(ies)' written as '(गण)' so the
+ * label of a side still follows the number of parties.
  */
 export const hindiPartyLabel = (englishLabel: string, hindiLines = false): string | null => {
   const label = englishLabel.trim();
@@ -167,7 +167,7 @@ export const hindiPartyLabel = (englishLabel: string, hindiLines = false): strin
   const wordHindi = fromTable !== word ? fromTable : hindiWordForEnglish(word);
   if (wordHindi === null) return null;
   const bracket = plural === null ? ''
-    : /^\(\s*(?:s|es)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
+    : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
   return `${lead}${wordHindi}${bracket}`;
 };
 

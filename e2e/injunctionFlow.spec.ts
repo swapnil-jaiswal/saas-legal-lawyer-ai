@@ -70,7 +70,9 @@ const answerQuestions = async (
 ): Promise<void> => {
   const panel = await openQuestions(page);
   if (values.court !== undefined) {
-    const court = panel.getByLabel('Court', { exact: true });
+    // A court that is not in the list is typed in its own line, and prints as typed.
+    await panel.getByLabel('Court', { exact: true }).selectOption('__other__');
+    const court = panel.getByLabel('Other court, as typed', { exact: true });
     await court.fill(values.court);
     await expect(court).toHaveValue(values.court);
   }
@@ -88,8 +90,8 @@ const answerQuestions = async (
 
 /** Adds the two sides with their roles, pastes the bare facts, extracts them and confirms the fact. */
 const enterPartiesAndFacts = async (page: Page, world: World): Promise<void> => {
-  await addParty(page, NAME_A, 'Petitioner');
-  await addParty(page, NAME_B, 'Respondent');
+  await addParty(page, NAME_A, 'Plaintiff');
+  await addParty(page, NAME_B, 'Defendant');
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();

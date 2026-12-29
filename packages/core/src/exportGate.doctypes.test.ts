@@ -10,7 +10,9 @@ import type { MatterBodyV1, SectionDraft } from './matter'
 
 const AT = '2099-01-01T00:00:00Z'
 const PLAIN = 'See (2031) 4 ZQX 912 on this.'
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3,
+  numbering: Object.fromEntries(ALL_DEFINITIONS.flatMap((definition) =>
+    definition.sections.map((section) => [section.key, { group: `section:${section.key}`, style: 'arabic' }]))) } as CourtTemplateV1
 const draft = (sectionId: string, text: string): SectionDraft => ({ sectionId, status: 'approved', currentRev: 1,
   staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
     paragraphs: [{ id: `${sectionId}-p`, text, factIds: [], basis: 'records' }] }] }) as SectionDraft

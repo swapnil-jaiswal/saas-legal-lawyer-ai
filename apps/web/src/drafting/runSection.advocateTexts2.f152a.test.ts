@@ -14,6 +14,7 @@ import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../co
 import { buildOutgoing } from './outgoing';
 import { advocateTextsOf, runSection } from './runSection';
 import { buildDocRequest } from '../app/useDrafting';
+import { definitionFor } from '@arzi/core/buildDocument';
 
 const AT = '2026-12-13T10:00:00.000Z';
 const MATTER_ID = '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f';
@@ -178,5 +179,12 @@ describe('runSection: the texts the check reads are the texts the request carrie
     expect(texts).not.toContain('An event.');
     // One list, the confirmed one, and the same fields the request carries.
     expect(texts).toEqual([...new Set(texts)]);
+  });
+
+  it('leaves out an impleadment provision that holds only the blank rule token', () => {
+    const definition = definitionFor('other_party_application')!;
+    const texts = advocateTextsOf(matter({ docTypeId: 'other_party_application' }), null, definition);
+    expect(texts.join('\n')).not.toContain('Rule __');
+    expect(texts.some((text) => text.includes('Filed under'))).toBe(false);
   });
 });
