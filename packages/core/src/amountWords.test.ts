@@ -89,6 +89,25 @@ describe('section 138 amount reading', () => {
     }
   })
 
+  it('compares compound Hindi and mixed amounts when both sides are read', () => {
+    const crore = itemFor('एक करोड़ बीस लाख', 'एक करोड़')
+    expect(crore?.status).toBe('warn')
+    expect(crore?.detail).toEqual(['Cheque amount: एक करोड़ बीस लाख', 'Amount demanded: एक करोड़'])
+    const lakh = itemFor('एक लाख पचास हजार', '1,00,000')
+    expect(lakh?.status).toBe('warn')
+    expect(lakh?.detail).toEqual(['Cheque amount: एक लाख पचास हजार', 'Amount demanded: 1,00,000'])
+  })
+
+  it('reads comma-separated parts and never passes a partly read amount', () => {
+    const comma = itemFor('5 lakh, 50 thousand', '5 lakh')
+    expect(comma?.status).toBe('warn')
+    expect(comma?.detail).toEqual(['Cheque amount: 5 lakh, 50 thousand', 'Amount demanded: 5 lakh'])
+    const trailing = itemFor('1 lakh 500', '1,00,000')
+    expect(trailing?.status).toBe('warn')
+    expect(trailing?.detail).toEqual([SAME_NOTE])
+    expect(itemFor('5 lakh, 50 thousand', '5,50,000')?.status).toBe('pass')
+  })
+
   it('names both typed amounts from the catalogue when both are read and differ', () => {
     const item = itemFor('5 lakh', '5 crore')
     expect(item?.status).toBe('warn')
