@@ -16,7 +16,7 @@
 // "Reading | Edit" switch beside an Outline button that opens the outline in a SideSheet, with "View citations" in
 // that sheet and the note on the reading view at its foot; on a laptop "Review <section>" and "Draft the next
 // section" stand in one row with an 8 px gap and the outline is a rail on the white card ground (paperSheet.css).
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
@@ -283,6 +283,7 @@ export function PaperSheet({
   const t = useT();
   // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const outlineSheetId = useId();
   // The section an outline row asked for: jumped to once the sheet is closed and the focus is back on the paper.
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   // Catalogue order is the order on the page: filter, never sort.
@@ -435,7 +436,8 @@ export function PaperSheet({
           {view === undefined || onView === undefined ? null
             : <DraftViewSwitch view={view} onView={onView} compact />}
           <button type="button" ref={outlineOpenRef} className="paper-sheet__outline-open" style={{ minHeight: 48 }}
-            aria-haspopup="dialog" onClick={() => setOutlineOpen(true)}>
+            aria-haspopup="dialog" aria-expanded={outlineOpen} aria-controls={outlineSheetId}
+            onClick={() => setOutlineOpen(true)}>
             {t('stagesix_paper.outline')}
           </button>
         </div>
@@ -731,7 +733,7 @@ export function PaperSheet({
       {wide || !outlineOpen ? null : (
         // The phone's outline sheet: every section with its status, the way to the cited authorities, and the note on
         // the reading view at its foot (final design check, item 4).
-        <SideSheet open title={t('stagesix_paper.outline')} onClose={() => setOutlineOpen(false)}
+        <SideSheet open id={outlineSheetId} title={t('stagesix_paper.outline')} onClose={() => setOutlineOpen(false)}
           closeLabel={t('stagesix_parties.close')}>
           {outline}
           {onViewCitations === undefined ? null : (
