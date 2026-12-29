@@ -19,7 +19,7 @@ import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
-  unconfirmedChronology } from './printedTexts';
+  templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
@@ -592,6 +592,10 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const definition = definitionFor(document);
   const titled = definition === null || printsCauseTitle(definition);
   for (const { field, label } of neededCaseDetailsFor(document)) {
+    // The court, bench and case number are blanks only where this template's own parts place them: a Delhi stay
+    // title has a fixed court heading and no bench line, so neither detail leaves a blank to fill by hand.
+    if ((field === 'court' || field === 'bench' || field === 'caseNumber') && definition !== null
+      && !templatePrintsCaseDetail(m, document, template, field)) continue;
     const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) {

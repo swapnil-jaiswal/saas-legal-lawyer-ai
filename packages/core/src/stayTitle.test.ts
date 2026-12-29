@@ -194,6 +194,36 @@ describe('stay title override: laying the lines over the template', () => {
     expect(built.warnings).toContainEqual({ code: 'placeholder_missing', detail: '{{invented_thing}}' })
   })
 
+  it('reports a malformed or uppercase placeholder as unknown', () => {
+    expect(unknownStayTitlePlaceholders(['x {{Court}} y'])).toEqual(['{{Court}}'])
+    expect(unknownStayTitlePlaceholders(['x {{ court name }} y'])).toEqual(['{{ court name }}'])
+    expect(unknownStayTitlePlaceholders(['x {{court1}} y'])).toEqual(['{{court1}}'])
+    expect(unknownStayTitlePlaceholders(['x {{ COURT }} y'])).toEqual(['{{ COURT }}'])
+  })
+
+  it('prints an unknown malformed token as underscores and reports it missing', () => {
+    const t = tpl()
+    for (const [line, token] of [['x {{Court}} y', '{{Court}}'], ['x {{ court name }} y', '{{ court name }}'],
+      ['x {{court1}} y', '{{court1}}'], ['x {{ COURT }} y', '{{ COURT }}']] as const) {
+      const m = withStayTitleOverride(matter(), [line])
+      const built = stayTitle(applyStayTitleOverride(t, readStayTitleOverride(m)), m)
+      expect(lines(built.blocks), line).toEqual([line.replace(token, BLANK_DETAIL)])
+      expect(built.warnings, line).toContainEqual({ code: 'placeholder_missing', detail: token })
+    }
+  })
+
+  it('puts the UNDER line below the application number line when no case number line stands', () => {
+    const t = tpl()
+    const m = withStayTitleOverride(matter({ caseDetails: { applicationNumber: 'Zq-App-7', court: 'Invented Court' } }),
+      ['{{court}}', 'C.M. Application No. {{application_number}}', '{{parties}}'])
+    let n = 0
+    const ctx: PartContext = { matter: m, template: applyStayTitleOverride(t, readStayTitleOverride(m)),
+      labels: new Map(), values: VALUES, underLine: 'UNDER Section 22 of the Invented Act' }
+    const built = buildPart('stay_title', ctx, () => `id-${++n}`)
+    const body = lines(built.blocks)
+    expect(body.indexOf('UNDER Section 22 of the Invented Act')).toBeGreaterThan(body.indexOf('C.M. Application No. Zq-App-7'))
+  })
+
   it('caps stored lines at the documented limits', () => {
     const long = 'x'.repeat(400)
     const many = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`)
