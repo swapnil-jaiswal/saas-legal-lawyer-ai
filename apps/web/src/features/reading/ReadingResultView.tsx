@@ -151,13 +151,24 @@ const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
 // only once it has happened.
 const NEW_RESULT_WINDOW_MS = 30_000
 const ANNOUNCED_LIMIT = 64
-const announced = new Set<string>()
+// A remembered result stays remembered until its arrival window has passed, even after it has been evicted from the
+// current set: an evicted key moves to `retired` and is dropped only once its window ends.
+const announced = new Map<string, number>()
+const retired = new Map<string, number>()
+const pruneAnnounced = (map: Map<string, number>, now: number): void => {
+  for (const [key, until] of map) if (until <= now) map.delete(key)
+}
+const isAnnounced = (key: string): boolean => announced.has(key) || retired.has(key)
 const rememberAnnounced = (key: string): void => {
-  announced.add(key)
+  const now = Date.now()
+  pruneAnnounced(announced, now)
+  pruneAnnounced(retired, now)
+  announced.set(key, now + NEW_RESULT_WINDOW_MS)
   while (announced.size > ANNOUNCED_LIMIT) {
-    const oldest = announced.values().next().value
+    const oldest = announced.entries().next().value
     if (oldest === undefined) break
-    announced.delete(oldest)
+    announced.delete(oldest[0])
+    retired.set(oldest[0], oldest[1])
   }
 }
 const typingNow = (): boolean => {
@@ -281,7 +292,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   useEffect(() => {
     const { id, createdAt, results } = record
     const key = `${id}:${createdAt}:${results.length}`
-    if (results.length === 0 || announced.has(key)) return
+    if (results.length === 0 || isAnnounced(key)) return
     const at = Date.parse(createdAt)
     if (!Number.isFinite(at) || Date.now() - at > NEW_RESULT_WINDOW_MS) return
     let stopped = false
