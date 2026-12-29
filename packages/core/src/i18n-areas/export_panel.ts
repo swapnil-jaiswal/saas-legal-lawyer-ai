@@ -265,6 +265,25 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.fold_notes_many': { en: '{count} notes', hi: '{count} बातें' },
   'export_panel.fold_report_one': { en: '1 check', hi: '1 जाँच' },
   'export_panel.fold_report_many': { en: '{count} checks', hi: '{count} जाँचें' },
+  // translator: check
+  // What the verdict names in plain words, each a link to its place, and never a stop: a side not yet added, a blank
+  // court or advocate, and the facts and dates not confirmed that the draft leaves out.
+  'export_panel.verdict.no_side': { en: 'No {side} has been added', hi: 'कोई {side} नहीं जोड़ा गया है' },
+  'export_panel.verdict.missing_label': { en: 'What is missing', hi: 'क्या कमी है' },
+  'export_panel.verdict.blank_detail': { en: '{detail} is blank', hi: '{detail} खाली है' },
+  'export_panel.verdict.fact_one': { en: '1 fact', hi: '1 तथ्य' },
+  'export_panel.verdict.fact_many': { en: '{count} facts', hi: '{count} तथ्य' },
+  'export_panel.verdict.date_one': { en: '1 date', hi: '1 तारीख' },
+  'export_panel.verdict.date_many': { en: '{count} dates', hi: '{count} तारीखें' },
+  'export_panel.verdict.and': { en: 'and', hi: 'और' },
+  'export_panel.verdict.left_out_one': {
+    en: '{what} is not confirmed and is left out of the draft',
+    hi: '{what} पुष्ट नहीं है और मसौदे से छोड़ दिया गया है',
+  },
+  'export_panel.verdict.left_out_many': {
+    en: '{what} are not confirmed and are left out of the draft',
+    hi: '{what} पुष्ट नहीं हैं और मसौदे से छोड़ दिए गए हैं',
+  },
   // The one warning over the drafted sections nobody has approved yet; the section links follow the colon. translator: check
   'export_panel.unapproved_one': { en: '1 section is not approved yet:', hi: '1 खंड अभी स्वीकृत नहीं है:' },
   'export_panel.unapproved_many': { en: '{count} sections are not approved yet:', hi: '{count} खंड अभी स्वीकृत नहीं हैं:' },

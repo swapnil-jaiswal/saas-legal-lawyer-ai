@@ -39,11 +39,11 @@ import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, store
 import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
-import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
+import { appendRevision, buildSectionRequest, factsLeftOut, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
+import { printedChronology, sectionsOf, unconfirmedChronology } from '@arzi/core/printedTexts';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -97,6 +97,7 @@ import { AnnexureList } from '../features/matter/AnnexureList';
 import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
+import { FactsLeftOutNote } from '../features/sections/FactsLeftOutNote';
 import { DetailGaps } from '../features/sections/DetailGaps';
 import { detailGaps, leftOutEntry } from '@arzi/core/factDetails';
 import type { DetailGap } from '@arzi/core/factDetails';
@@ -694,11 +695,12 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
 function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes,
-  unapprovedSections, onOpenSection }: { t: T;
+  unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
   onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[];
-  unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void }) {
+  unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void;
+  unconfirmedFacts?: number; unconfirmedDates?: number }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -734,7 +736,8 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
           {t('workspace.export.checks_heading')}
         </h2>
         <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair}
-          unapproved={unapprovedSections} onOpenSection={onOpenSection} />
+          unapproved={unapprovedSections} onOpenSection={onOpenSection}
+          unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -3329,6 +3332,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The drafted sections nobody has approved yet, for the paper this screen would download: one warning under the
   // verdict of Check and download, never a stop.
   const unapprovedSections = draftedNotApproved(definitionFor(document) ?? definition, matter.sections);
+  // What the draft leaves out and the advocate has not confirmed yet: facts by the same selection that builds the
+  // request, dates from the list's own rule. Said on Draft, on What will be sent and under the verdict; never a stop.
+  const unconfirmedFacts = factsLeftOut(matter);
+  const unconfirmedDates = unconfirmedChronology(matter).length;
 
   // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
   // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
@@ -3979,6 +3986,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <StagePanel id="draft" shown={stage === 'draft'}
         foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
         <div>
+          <FactsLeftOutNote count={unconfirmedFacts} onOpenFacts={openFacts} />
           {/* Final design check, item 4: in the reading view on a phone the paper draws the one 48 px row above
               itself (the "Reading | Edit" switch and the Outline button), and "View citations" lives in the outline
               sheet; a laptop and the cards keep the switch and the link here. */}
@@ -4024,6 +4032,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onConfirm={onConfirmSend}
               onCancel={onCancelSend}
               onRefresh={drafting.refreshPreview}
+              factsLeftOut={unconfirmedFacts}
+              onOpenFacts={openFacts}
             />
           ) : null}
           <DetailGaps
@@ -4252,6 +4262,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onRepair={onExportRepair}
               unapprovedSections={unapprovedSections}
               onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
+              unconfirmedFacts={unconfirmedFacts}
+              unconfirmedDates={unconfirmedDates}
               notesCount={openNotes.length}
               notes={notesPanel}
               fileTools={exportFileTools}
@@ -4265,7 +4277,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 marginNotes={marginNotes}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair}
                 unapprovedSections={unapprovedSections}
-                onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }} />
+                onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
+                unconfirmedFacts={unconfirmedFacts}
+                unconfirmedDates={unconfirmedDates} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}

@@ -119,6 +119,9 @@ export const ExportPanel: FC<ExportPanelProps & {
   /** Drafted sections nobody has approved yet, by key: one warning under the verdict, each a link to its section. */
   unapprovedSections?: readonly string[];
   onOpenSection?(sectionId: string): void;
+  /** Facts and dates the advocate has not confirmed: named under the verdict, never a stop. */
+  unconfirmedFacts?: number;
+  unconfirmedDates?: number;
 }> = ({
   documentId,
   onDocument,
@@ -156,6 +159,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   severalPapers,
   unapprovedSections,
   onOpenSection,
+  unconfirmedFacts,
+  unconfirmedDates,
 }: ExportPanelProps & {
   /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
   severalPapers?: boolean
@@ -179,6 +184,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginNotes?: readonly number[];
   unapprovedSections?: readonly string[];
   onOpenSection?(sectionId: string): void;
+  unconfirmedFacts?: number;
+  unconfirmedDates?: number;
 }) => {
   const ids = {
     document: useId(),
@@ -233,7 +240,8 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* The short screen: the verdict in one line, then only what stops the download with its button, then the
           items to review, then the download. Everything else is in one fold, closed until asked for. */}
       <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} gateText={gateText} onRepair={onRepair}
-        unapproved={unapprovedSections} onOpenSection={onOpenSection} />
+        unapproved={unapprovedSections} onOpenSection={onOpenSection}
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} />
 
       {exportWarnings.length > 0 ? (
         <Fold

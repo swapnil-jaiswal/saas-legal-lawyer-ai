@@ -616,12 +616,58 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   onRepair?(target: string, fold?: string, fieldId?: string): void;
   /** Drafted sections nobody has approved yet, by key: one warning under the verdict, never a stop. */
   unapproved?: readonly string[];
-  onOpenSection?(sectionId: string): void }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
-  unapproved = [], onOpenSection }) => {
+  onOpenSection?(sectionId: string): void;
+  /** Facts and dates the advocate has not confirmed: the draft leaves them out, said in the verdict, never a stop. */
+  unconfirmedFacts?: number;
+  unconfirmedDates?: number }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
+  unapproved = [], onOpenSection, unconfirmedFacts = 0, unconfirmedDates = 0 }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
+  // What the verdict names in plain words, each a link to its place: a side not yet added, a blank court or advocate,
+  // and the facts and dates not confirmed that the draft leaves out. A point to review only: nothing here holds the
+  // download back.
+  const missing: { text: string; fold: string }[] = [];
+  const details = gate.items.find((item) => item.id === 'details_missing')?.detail ?? [];
+  const sideLabel = (label: string): boolean => !DETAIL_LABELS.some((entry) => entry.label === label)
+    && label !== 'stay application number' && !ROLE_NOT_PRINTED.test(label) && !/^\d+ part/.test(label);
+  for (const label of details) {
+    if (sideLabel(label)) {
+      const word = detailWords(t, label).trim() || label;
+      const side = lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
+      const text = t('export_panel.verdict.no_side', { side });
+      if (!missing.some((one) => one.text === text)) missing.push({ text, fold: 'parties' });
+    } else if (label === 'court' || label === 'advocate name' || label === 'advocate enrolment') {
+      const text = t('export_panel.verdict.blank_detail', { detail: detailWords(t, label).trim() || label });
+      if (!missing.some((one) => one.text === text)) missing.push({ text, fold: 'case' });
+    }
+  }
+  const facts = unconfirmedFacts > 0
+    ? t(unconfirmedFacts === 1 ? 'export_panel.verdict.fact_one' : 'export_panel.verdict.fact_many',
+      { count: String(unconfirmedFacts) }) : '';
+  const dates = unconfirmedDates > 0
+    ? t(unconfirmedDates === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many',
+      { count: String(unconfirmedDates) }) : '';
+  if (facts !== '' || dates !== '') {
+    const what = facts !== '' && dates !== '' ? `${facts} ${t('export_panel.verdict.and')} ${dates}` : facts || dates;
+    const text = t(unconfirmedFacts + unconfirmedDates === 1
+      ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many', { what });
+    missing.push({ text, fold: 'facts' });
+  }
+  const missingWarning = missing.length === 0 ? null : (
+    <ul className="check-verdict__missing" style={{ ...listStyle, marginTop: 6 }} aria-label={t('export_panel.verdict.missing_label')}>
+      {missing.map((one) => (
+        <li key={one.text} style={lineStyle}>
+          {onRepair === undefined ? one.text : (
+            <button type="button" style={verdictLinkStyle} onClick={() => { onRepair('entry', one.fold); }}>
+              {one.text}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
   // "Ready" must be true: a paper with an empty required section or no party at all may still be downloaded, and the
   // verdict says what is missing from it.
   const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
@@ -670,6 +716,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   if (ready) {
     return <>
       <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>
+      {missingWarning}
       {unapprovedWarning}
     </>;
   }
@@ -682,6 +729,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   return (
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
+      {missingWarning}
       {unapprovedWarning}
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
@@ -756,6 +804,9 @@ export const ExportChecks: FC<{
   /** Drafted sections nobody has approved yet, by key: one warning under the verdict, never a stop. */
   unapproved?: readonly string[];
   onOpenSection?(sectionId: string): void;
+  /** Facts and dates the advocate has not confirmed: named under the verdict, never a stop. */
+  unconfirmedFacts?: number;
+  unconfirmedDates?: number;
 }> = ({
   gate,
   gateText,
@@ -766,6 +817,8 @@ export const ExportChecks: FC<{
   notesCount,
   unapproved,
   onOpenSection,
+  unconfirmedFacts,
+  unconfirmedDates,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -783,7 +836,8 @@ export const ExportChecks: FC<{
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
       {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair}
-        unapproved={unapproved} onOpenSection={onOpenSection} />}
+        unapproved={unapproved} onOpenSection={onOpenSection}
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
