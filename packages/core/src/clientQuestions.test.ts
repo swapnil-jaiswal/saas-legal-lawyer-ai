@@ -71,8 +71,16 @@ describe('clientQuestions', () => {
     expect(list.map((one) => one.suggested)).toEqual([false, false])
     expect(clientQuestionText(list, ['a', 'b'], 'Please answer:')).toBe('')
   })
+  it('holds back a stand-in that opens a question before a small word, in English and Hindi', () => {
+    const held = ['PARTY 3 was served with the notice?', 'PARTY 2 paid the fee?', 'PARTY 3 को नोटिस मिला?']
+    for (const text of held) {
+      const list = clientQuestions([ask('h', text)])
+      expect(list.map((one) => one.suggested)).toEqual([false])
+      expect(clientQuestionText(list, ['h'], 'Please answer:')).toBe('')
+    }
+  })
   it('treats ordinary words about a party as ordinary and still stops the stand-in spellings', () => {
-    const ordinary = ['Has party 3 filed its reply?', 'party 3 days before']
+    const ordinary = ['Has party 3 filed its reply?', 'party 3 days before', 'Party 3 days before']
     for (const text of ordinary) {
       const list = clientQuestions([ask('o', text)])
       expect(list.map((one) => one.suggested)).toEqual([true])
