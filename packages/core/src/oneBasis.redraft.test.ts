@@ -85,6 +85,13 @@ describe('a change of basis on an approved section', () => {
     expect(setOneBasis(m, 'records').sections.facts?.status).toBe('approved')
   })
 
+  it('leaves an approved facts section of an appeal definition approved when the draft-wide choice is set', () => {
+    const m = draft(base({ docTypeId: 'first_appeal', oneBasis: 'records' }), 'facts', [para('f1', null, ['fact-1'])], 'approved')
+    const out = setOneBasis(m, 'legal_advice')
+    expect(out.sections.facts?.status).toBe('approved')
+    expect(out.sections.facts?.staleBecause).toBeNull()
+  })
+
   it('leaves approved grounds and prayer approved when the draft-wide choice is set', () => {
     const p: Paragraph = { id: 'p1', text: 'Invented words.', factIds: [], basis: null }
     const drafted = draft(draft(base(), 'grounds', [p], 'approved'), 'prayer', [p], 'approved')

@@ -1,10 +1,9 @@
 // One basis for the whole draft (piece d-one-basis). A paragraph with no stated basis of its own reads the draft's
 // choice; a paragraph that states one always keeps it. Pure and small: setOneBasis writes only the top-level field and
 // never touches a paragraph, so every stored basis stays exactly as the advocate chose it.
-import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import type { Basis, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 import { BASIS_STALE_REASON, withReason } from './staleReasons'
 import { sectionAsksBasis } from './buildDocument'
-import { ALL_DEFINITIONS } from './doctypes'
 
 /** The section id the existing onSetBasis callback carries the draft-wide choice through, with no paragraph id. */
 export const ONE_BASIS_SECTION = '__one_basis__' as SectionId
@@ -27,11 +26,10 @@ const lapseInherited = (sections: Partial<Record<SectionId, SectionDraft>>,
   return out
 }
 
-// Only a section some definition asks a basis for inherits the draft-wide choice; the grounds and the prayer never do.
-const inheritsDraftBasis = (id: SectionId, section: SectionDraft): boolean => {
-  const asks = ALL_DEFINITIONS.some((definition) =>
-    definition.sections.some((one) => one.key === id) && sectionAsksBasis(definition.id, id))
-  if (!asks) return false
+// Only a section the open paper asks a basis for inherits the draft-wide choice; the grounds, the prayer and a
+// section the paper does not swear to never do. A draft with no document type is the version 1 petition.
+const inheritsDraftBasis = (document: DocumentId, id: SectionId, section: SectionDraft): boolean => {
+  if (!sectionAsksBasis(document, id)) return false
   let revision: SectionDraft['revisions'][number] | undefined
   for (let index = section.revisions.length - 1; index >= 0; index -= 1) {
     const one = section.revisions[index]
@@ -50,7 +48,8 @@ export const setOneBasis = (m: MatterBodyV1, basis: Basis | null): MatterBodyV1 
       return rest
     })()
     : { ...m, oneBasis: basis }
-  return { ...next, sections: lapseInherited(next.sections, inheritsDraftBasis) }
+  const document = next.docTypeId ?? 'petition'
+  return { ...next, sections: lapseInherited(next.sections, (id, section) => inheritsDraftBasis(document, id, section)) }
 }
 
 // The draft-wide choice shown beside the cards and the paper, which receive only the sections map. The workspace
