@@ -611,6 +611,7 @@ const blanksIn = (line: string, quoteOpen = false, block = false): FinalWordFind
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length, quoteOpen))
     .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
+    .slice(0, 1)
 }
 
 // Sentence bounds of one line, found once per line so a long line with many references is read in one pass.
