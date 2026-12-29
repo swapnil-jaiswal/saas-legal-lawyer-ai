@@ -57,6 +57,15 @@ const caretOf = (field: HTMLTextAreaElement): number => {
   return Math.min(start, field.value.length)
 }
 
+/** Where the text just put in ends: the caret, or the far end of a selection left over it after a drop. */
+const editEndOf = (field: HTMLTextAreaElement): number => {
+  const start = caretOf(field)
+  const end = field.selectionEnd
+  if (typeof end !== 'number' || Number.isFinite(end) === false) return start
+  const capped = Math.min(Math.max(end, 0), field.value.length)
+  return Math.max(start, capped)
+}
+
 const beforeCaretWord = (text: string, caret: number): string => {
   let at = Math.max(0, Math.min(Math.trunc(caret), text.length))
   while (at > 0 && /\S/.test(text.charAt(at - 1))) at -= 1
@@ -403,7 +412,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           const held = heldOf.current.get(field)
           if (base !== undefined && held !== undefined && held.base === base) {
             const sourceText = field.value
-            const caret = caretOf(field)
+            const caret = editEndOf(field)
             const pending = pendingAfterEdit(sourceText, held, caret, true, true)
             if (pending !== null) {
               const pendingWord = sourceText.slice(pending.start, pending.end)
