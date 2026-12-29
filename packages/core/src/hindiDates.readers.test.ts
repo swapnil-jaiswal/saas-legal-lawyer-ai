@@ -97,10 +97,10 @@ describe('Hindi dates: the reported inputs', () => {
     expect(rowDay(row('October 13 2026'))).toBe('2026-10-13')
   })
 
-  it('does not read a polite हाँ नहीं as yes', () => {
-    for (const answer of ['जी हाँ नहीं', 'जी हाँ, नहीं']) {
-      expect(isAppealLate('fafo', appealMatter(answer)), answer).toBe(false)
-      expect(suggestedApplicationsFor('fafo', appealMatter(answer)), answer).toEqual([])
+  it('reads an answer starting with yes as yes, as before the Hindi yes words', () => {
+    for (const answer of ['Yes, not within time', 'yes, not filed in time', 'जी हाँ नहीं', 'जी हाँ, नहीं']) {
+      expect(isAppealLate('fafo', appealMatter(answer)), answer).toBe(true)
+      expect(suggestedApplicationsFor('fafo', appealMatter(answer)), answer).toEqual(['condonation_application'])
     }
   })
 
