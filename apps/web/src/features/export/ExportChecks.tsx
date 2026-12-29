@@ -2,7 +2,7 @@
 // layout nobody has confirmed and the one Download with its reason. Both the version 1 panel and the panel of a
 // document type draw these, so the two screens can never say different words about the same file.
 // Nothing here knows a court, a paper size or a format value: every action is a prop and every word is a catalogue key.
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
@@ -613,7 +613,11 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks?: () => void;
   gateText?(id: ExportGateItemId): string;
-  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair }) => {
+  onRepair?(target: string, fold?: string, fieldId?: string): void;
+  /** Drafted sections nobody has approved yet, by key: one warning under the verdict, never a stop. */
+  unapproved?: readonly string[];
+  onOpenSection?(sectionId: string): void }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
+  unapproved = [], onOpenSection }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -641,8 +645,33 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   // a fragment link would overwrite the draft's own address (#/draft/<id>/check) and add a history entry, so a reload
   // or Back would lose the draft. The panel hands in `onChecks`, which opens the fold and puts the keyboard on its
   // button; the address stays.
+  // One warning over every drafted section not approved yet: each name is a link to its own section, and the line
+  // never holds the download back.
+  const unapprovedWarning = unapproved.length === 0 ? null : (
+    <p className="check-verdict__unapproved callout callout--warn" style={lineStyle}>
+      {t(unapproved.length === 1 ? 'export_panel.unapproved_one' : 'export_panel.unapproved_many',
+        { count: String(unapproved.length) })}{' '}
+      {unapproved.map((sectionId, index) => (
+        <Fragment key={sectionId}>
+          {index > 0 ? ', ' : null}
+          {onOpenSection === undefined ? sectionKeyWords(t, sectionId) : (
+            <button
+              type="button"
+              style={verdictLinkStyle}
+              onClick={() => { onOpenSection(sectionId); }}
+            >
+              {sectionKeyWords(t, sectionId)}
+            </button>
+          )}
+        </Fragment>
+      ))}
+    </p>
+  );
   if (ready) {
-    return <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>;
+    return <>
+      <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>
+      {unapprovedWarning}
+    </>;
   }
   const link = !ready && onChecks !== undefined;
   const countLine = link ? (
@@ -653,6 +682,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   return (
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
+      {unapprovedWarning}
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
           const repair = repairOf(item);
@@ -723,6 +753,9 @@ export const ExportChecks: FC<{
   /** Leave the blocked rows out of the list, where the screen above already names each of them once. */
   hideBlocked?: boolean;
   notesCount?: number;
+  /** Drafted sections nobody has approved yet, by key: one warning under the verdict, never a stop. */
+  unapproved?: readonly string[];
+  onOpenSection?(sectionId: string): void;
 }> = ({
   gate,
   gateText,
@@ -731,6 +764,8 @@ export const ExportChecks: FC<{
   hideVerdict,
   hideBlocked,
   notesCount,
+  unapproved,
+  onOpenSection,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -747,7 +782,8 @@ export const ExportChecks: FC<{
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair} />}
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair}
+        unapproved={unapproved} onOpenSection={onOpenSection} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (

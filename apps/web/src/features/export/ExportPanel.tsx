@@ -114,8 +114,11 @@ export const ExportPanel: FC<ExportPanelProps & {
   onMargins?(next: MarginOverride | null): void
   marginError?: boolean
   /** Stored sides outside 0.25 to 3 inches for this document: named beside the margin fields, as DocTypeExport does. */
-  marginNotes?: readonly number[]
-  severalPapers?: boolean
+  marginNotes?: readonly number[];
+  severalPapers?: boolean;
+  /** Drafted sections nobody has approved yet, by key: one warning under the verdict, each a link to its section. */
+  unapprovedSections?: readonly string[];
+  onOpenSection?(sectionId: string): void;
 }> = ({
   documentId,
   onDocument,
@@ -151,6 +154,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   marginError,
   marginNotes,
   severalPapers,
+  unapprovedSections,
+  onOpenSection,
 }: ExportPanelProps & {
   /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
   severalPapers?: boolean
@@ -170,8 +175,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   margins?: MarginOverride | null
   marginDefaults?: MarginOverride | null
   onMargins?(next: MarginOverride | null): void
-  marginError?: boolean
-  marginNotes?: readonly number[]
+  marginError?: boolean;
+  marginNotes?: readonly number[];
+  unapprovedSections?: readonly string[];
+  onOpenSection?(sectionId: string): void;
 }) => {
   const ids = {
     document: useId(),
@@ -225,7 +232,8 @@ export const ExportPanel: FC<ExportPanelProps & {
       <h2 className="visually-hidden" style={{ margin: 0 }} id={ids.heading}>{t('export_panel.heading')}</h2>
       {/* The short screen: the verdict in one line, then only what stops the download with its button, then the
           items to review, then the download. Everything else is in one fold, closed until asked for. */}
-      <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} gateText={gateText} onRepair={onRepair} />
+      <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} gateText={gateText} onRepair={onRepair}
+        unapproved={unapprovedSections} onOpenSection={onOpenSection} />
 
       {exportWarnings.length > 0 ? (
         <Fold

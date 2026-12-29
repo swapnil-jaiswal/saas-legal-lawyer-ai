@@ -265,6 +265,9 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.fold_notes_many': { en: '{count} notes', hi: '{count} बातें' },
   'export_panel.fold_report_one': { en: '1 check', hi: '1 जाँच' },
   'export_panel.fold_report_many': { en: '{count} checks', hi: '{count} जाँचें' },
+  // The one warning over the drafted sections nobody has approved yet; the section links follow the colon. translator: check
+  'export_panel.unapproved_one': { en: '1 section is not approved yet:', hi: '1 खंड अभी स्वीकृत नहीं है:' },
+  'export_panel.unapproved_many': { en: '{count} sections are not approved yet:', hi: '{count} खंड अभी स्वीकृत नहीं हैं:' },
   'export_panel.fold_page': { en: 'Page settings', hi: 'पृष्ठ सेटिंग' },
   'export_panel.fold_file': { en: 'File name and index', hi: 'फ़ाइल का नाम और अनुक्रमणिका' },
   // translator: check

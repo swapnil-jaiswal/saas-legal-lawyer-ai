@@ -124,6 +124,7 @@ import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
 import { IkCredit, IkNotConnected } from '../features/authorities/IkNotice';
 import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
+import { draftedNotApproved } from '../features/export/unapprovedSections';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
@@ -692,10 +693,12 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes,
+  unapprovedSections, onOpenSection }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[];
+  unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -730,7 +733,8 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair}
+          unapproved={unapprovedSections} onOpenSection={onOpenSection} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -3322,6 +3326,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
 
+  // The drafted sections nobody has approved yet, for the paper this screen would download: one warning under the
+  // verdict of Check and download, never a stop.
+  const unapprovedSections = draftedNotApproved(definitionFor(document) ?? definition, matter.sections);
+
   // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
   // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
   const askingPaper = stayDocument ? definitionFor('stay') : definition;
@@ -4242,6 +4250,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               selfChecked={freedBySelfCheck(exporter.gate)}
               checklist={filingChecklist}
               onRepair={onExportRepair}
+              unapprovedSections={unapprovedSections}
+              onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
               notesCount={openNotes.length}
               notes={notesPanel}
               fileTools={exportFileTools}
@@ -4253,7 +4263,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 marginError={marginErrorByDoc[document] === true}
                 marginNotes={marginNotes}
-                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
+                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair}
+                unapprovedSections={unapprovedSections}
+                onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}
