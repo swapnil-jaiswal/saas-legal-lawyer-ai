@@ -2,7 +2,7 @@
 // by two; a paper linked to the case; a request that waits with the question card while a word is unanswered; Hide,
 // Leave and answering later; the body that is really sent; the paper showing the names again; the answer kept
 // across a reload; a document request; the spellings changed on the case page; keyboard only; and pictures at
-// 360 x 780 and 1366 x 768 in English and Hindi. Only the outside world is faked: the relay and Google sign-in of
+// 360 x 780, 390 x 844 and 1366 x 768 in English and Hindi. Only the outside world is faked: the relay and Google sign-in of
 // fixtures/flow.ts, and the hidden Drive folder, Drive token client and reading reply in memory below. The app, its
 // screens are the real ones. Every person is invented. The switch is off in the normal build, so the spec skips
 // itself unless VITE_CASE_REGISTER is 'on'. Pictures go to CASE_PEOPLE_SHOTS or the system's temporary folder.
@@ -587,6 +587,8 @@ test.describe('pictures of the question card', () => {
   for (const { lang, width, height } of [
     { lang: 'en', width: 360, height: 780 },
     { lang: 'hi', width: 360, height: 780 },
+    { lang: 'en', width: 390, height: 844 },
+    { lang: 'hi', width: 390, height: 844 },
     { lang: 'en', width: 1366, height: 768 },
     { lang: 'hi', width: 1366, height: 768 },
   ]) {

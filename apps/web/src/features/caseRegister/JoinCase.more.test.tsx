@@ -8,6 +8,19 @@ import { t } from './testWords';
 
 const cases = [{ id: 'd1', name: 'Invented case', papers: 3 }];
 
+it('says what the count beside a case counts, with one paper and with more', () => {
+  const { rerender } = render(
+    <JoinCase t={t} paperTitle="Stay application" cases={[{ id: 'd1', name: 'Invented case', papers: 1 }]}
+      onJoin={() => Promise.resolve(true)} onStart={() => Promise.resolve(true)} onCancel={() => {}} />,
+  );
+  expect(screen.getByText('1 paper')).toBeVisible();
+  rerender(
+    <JoinCase t={t} paperTitle="Stay application" cases={[{ id: 'd1', name: 'Invented case', papers: 2 }]}
+      onJoin={() => Promise.resolve(true)} onStart={() => Promise.resolve(true)} onCancel={() => {}} />,
+  );
+  expect(screen.getByText('2 papers')).toBeVisible();
+});
+
 it('reports a typed case name as unsaved until it is saved or discarded', () => {
   const report = vi.fn();
   const edits: UnsavedEdits = { report, pending: () => [] };

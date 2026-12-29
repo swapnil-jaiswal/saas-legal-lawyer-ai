@@ -1,4 +1,7 @@
 // C3b-3: giving a paper's items to the register, and joining a case.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { entryOf, factOf, versionOf } from '@arzi/core/caseFixtures';
@@ -52,4 +55,8 @@ it('names both sides before a draft joins a case', () => {
   expect(onJoin).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: "Join 'Stay application' to the case 'Invented case' with 3 papers" }));
   expect(onJoin).toHaveBeenCalledWith('d1');
+});
+it('gives every label in the give view a 44 px tap height', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'addToRegister.css'), 'utf8');
+  expect(css).toMatch(/\.case-register-list\s*>\s*li\s*>\s*label\s*\{[^}]*min-height:\s*44px/);
 });
