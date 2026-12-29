@@ -132,11 +132,6 @@ function splitAtGutter(lines: Line[], gutter: number, pageWidth: number):
   const left: Line[] = []
   const right: Line[] = []
   const spanning: Line[] = []
-  type Shape = { kind: 'column'; cut: number } | { kind: 'left' } | { kind: 'right' }
-    | { kind: 'spanning' } | { kind: 'both' }
-  const shapes: Shape[] = []
-  const rightEdges: number[] = []
-  const leftEnds: number[] = []
   for (const line of lines) {
     let cut = -1
     for (let i = 1; i < line.items.length; i++) {
@@ -147,64 +142,14 @@ function splitAtGutter(lines: Line[], gutter: number, pageWidth: number):
       if (Math.abs(mid - gutter) <= tol) { cut = i; break }
     }
     if (cut > 0) {
-      const first = line.items[cut]
-      const lastLeft = line.items[cut - 1]
-      if (first) rightEdges.push(first.x)
-      if (lastLeft) leftEnds.push(endOf(lastLeft))
-      shapes.push({ kind: 'column', cut })
-    } else if (line.items.some((item) => item.x < gutter && endOf(item) > gutter)) {
-      shapes.push({ kind: 'spanning' })   // a title or a note that itself runs across the gutter
+      left.push({ ...line, items: line.items.slice(0, cut) })
+      right.push({ ...line, items: line.items.slice(cut) })
     } else if (line.items.every((item) => endOf(item) <= gutter)) {
-      shapes.push({ kind: 'left' })
-    } else if (line.items.every((item) => item.x >= gutter)) {
-      shapes.push({ kind: 'right' })
-    } else {
-      shapes.push({ kind: 'both' })
-    }
-  }
-  // The edges the columns' own lines share: a line of both columns must sit inside the left edge and start right on the right column's edge.
-  rightEdges.sort((a, b) => a - b)
-  const rightEdge = rightEdges.length > 0 ? rightEdges[Math.floor(rightEdges.length / 2)] ?? null : null
-  leftEnds.sort((a, b) => a - b)
-  const leftEdge = leftEnds.length > 0 ? leftEnds[Math.floor(leftEnds.length / 2)] ?? null : null
-  const edgeTol = pageWidth * 0.02
-  for (let n = 0; n < lines.length; n++) {
-    const line = lines[n]
-    const shape = shapes[n]
-    if (!line || !shape) continue
-    if (shape.kind === 'column') {
-      left.push({ ...line, items: line.items.slice(0, shape.cut) })
-      right.push({ ...line, items: line.items.slice(shape.cut) })
-    } else if (shape.kind === 'left') {
       left.push(line)
-    } else if (shape.kind === 'right') {
+    } else if (line.items.every((item) => item.x >= gutter)) {
       right.push(line)
-    } else if (shape.kind === 'both') {
-      // Only a real line of both columns splits: exactly one wide gap, over the gutter, its right part on the right
-      // column's left edge, and a column line above or below it. Tables and court titles stay whole.
-      const wide: number[] = []
-      for (let i = 1; i < line.items.length; i++) {
-        const prev = line.items[i - 1]
-        const cur = line.items[i]
-        if (prev && cur && cur.x - endOf(prev) >= tol) wide.push(i)
-      }
-      const at = wide.length === 1 ? (wide[0] ?? -1) : -1
-      const prev = at > 0 ? line.items[at - 1] : undefined
-      const cur = at > 0 ? line.items[at] : undefined
-      const covers = !!prev && !!cur && endOf(prev) <= gutter && cur.x >= gutter
-      const aligned = !!cur && rightEdge !== null && Math.abs(cur.x - rightEdge) <= edgeTol
-      const inside = !!prev && leftEdge !== null && endOf(prev) <= leftEdge + edgeTol
-      const isColumn = (s: Shape | undefined): boolean =>
-        !!s && (s.kind === 'column' || s.kind === 'left' || s.kind === 'right')
-      const beside = isColumn(shapes[n - 1]) || isColumn(shapes[n + 1])
-      if (covers && aligned && inside && beside && at > 0) {
-        left.push({ ...line, items: line.items.slice(0, at) })
-        right.push({ ...line, items: line.items.slice(at) })
-      } else {
-        spanning.push(line)
-      }
     } else {
-      spanning.push(line)
+      spanning.push(line)   // a title or a note that runs across both columns
     }
   }
   return { left, right, spanning }

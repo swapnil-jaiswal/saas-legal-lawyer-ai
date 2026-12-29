@@ -25,45 +25,6 @@ describe('orderPageText', () => {
     const text = orderPageText(items)
     expect(text.indexOf('left 5')).toBeLessThan(text.indexOf('right 0'))
   })
-  it('keeps a short last line of the left column in the left column at the height of right column text', () => {
-    const items: PdfTextItem[] = []
-    for (let i = 0; i < 6; i++) {
-      items.push(item(`left ${i}`, 50, 700 - i * 14, i === 5 ? 30 : 200),
-        item(`right ${i}`, 330, 700 - i * 14, 200))
-    }
-    expect(orderPageText(items).split('\n')).toEqual([
-      'left 0', 'left 1', 'left 2', 'left 3', 'left 4', 'left 5',
-      'right 0', 'right 1', 'right 2', 'right 3', 'right 4', 'right 5',
-    ])
-  })
-  it('keeps a table row of four cells below two-column text whole and reads it in page order', () => {
-    const items: PdfTextItem[] = []
-    for (let i = 0; i < 6; i++) {
-      items.push(item(`left ${i}`, 40, 700 - i * 14, 200), item(`right ${i}`, 340, 700 - i * 14, 200))
-    }
-    for (let i = 0; i < 3; i++) {
-      const y = 600 - i * 14
-      items.push(item('cell one', 40, y, 20), item('cell two', 80, y, 120),
-        item('cell three', 320, y, 60), item('cell four', 440, y, 50))
-    }
-    expect(orderPageText(items).split('\n')).toEqual([
-      'left 0', 'left 1', 'left 2', 'left 3', 'left 4', 'left 5',
-      'right 0', 'right 1', 'right 2', 'right 3', 'right 4', 'right 5',
-      'cell one cell two cell three cell four',
-      'cell one cell two cell three cell four',
-      'cell one cell two cell three cell four',
-    ])
-  })
-  it('keeps a court title above two-column text whole when its right part does not start at the right column', () => {
-    const items: PdfTextItem[] = []
-    for (let i = 0; i < 3; i++) {
-      items.push(item(`left ${i}`, 40, 680 - i * 14, 200), item(`right ${i}`, 440, 680 - i * 14, 200))
-    }
-    items.push(item('IN THE HIGH COURT OF JUDICATURE', 40, 740, 290), item('AT LUCKNOW', 500, 740, 60))
-    expect(orderPageText(items).split('\n')).toEqual([
-      'IN THE HIGH COURT OF JUDICATURE AT LUCKNOW', 'left 0', 'left 1', 'left 2', 'right 0', 'right 1', 'right 2',
-    ])
-  })
   it('gives an empty string for no items and ignores items of white space only', () => {
     expect(orderPageText([])).toBe('')
     expect(orderPageText([item('   ', 50, 700), item('Word', 50, 680)])).toBe('Word')
