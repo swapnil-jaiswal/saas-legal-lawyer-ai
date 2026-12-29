@@ -216,34 +216,28 @@ describe('hearingSheet repairs', () => {
     const tied = [party('b', 'petitioner', 'Tie B', { order: 2 }), party('a', 'petitioner', 'Tie A', { order: 2 })]
     expect(hearingSheet(input({ parties: tied })).sides.first).toEqual(['Tie A', 'Tie B'])
   })
-  it('does not print as the next date a hearing the diary records as already held and adjourned', () => {
-    // The draft still holds the day typed before that hearing; the diary then recorded it with the new date.
+  it('prints the next date the tracker shows even when a later diary entry was adjourned', () => {
+    const diary = [entry('1', '2031-03-04', 'Adjourned.', { nextDate: '2031-04-10' })]
+    expect(hearingSheet(input({ diary }, { nextDate: '2031-03-03' })).nextDate).toBe('2031-03-03')
+  })
+  it('prints the next date it is given, never a diary date in its place', () => {
     const held = [entry('1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-20' })]
-    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-04-20')
-    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-02-01' })).nextDate).toBe('2030-04-20')
-    // The new date stands even when the adjournment was recorded without an order note.
-    const bare = [entry('0', '2030-02-01', 'Notice issued.'), entry('1', '2030-03-10', '', { nextDate: '2030-04-20' })]
-    expect(hearingSheet(input({ diary: bare }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-04-20')
-    // A date after the last recorded hearing is the advocate's own and stays.
-    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-04-02' })).nextDate).toBe('2030-04-02')
+    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-04-20' })).nextDate).toBe('2030-04-20')
+    expect(hearingSheet(input({ diary: held }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-03-10')
     // A removed entry records nothing.
     const removed = [entry('1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-20', removedAt: '2030-03-11T00:00:00.000Z' })]
     expect(hearingSheet(input({ diary: removed }, { nextDate: '2030-03-10' })).nextDate).toBe('2030-03-10')
   })
-  it('never shows a next date on or before the last recorded hearing, and names it missing when the last hearing has none', () => {
+  it('names a missing next date and keeps whatever date it is given', () => {
     const diary = [
       entry('d1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-01', updatedAt: '2031-01-01T00:00:00.000Z' }),
       entry('d2', '2030-04-01', 'heard and disposed', { nextDate: null, updatedAt: '2031-01-02T00:00:00.000Z' }),
     ]
-    const sheet = hearingSheet(input({ diary }, { nextDate: '2030-04-01' }))
+    const sheet = hearingSheet(input({ diary }, { nextDate: null }))
     expect(sheet.nextDate).toBeNull()
     expect(sheet.missing).toContain('next_date')
     expect(hearingSheetText(sheet, en)).toMatch(/Not in this draft: .*Next date/)
-    // A next date the advocate typed after that last hearing still stands.
     expect(hearingSheet(input({ diary }, { nextDate: '2030-05-01' })).nextDate).toBe('2030-05-01')
-    // A later hearing with its own next date still gives that next date.
-    const moved = [...diary.slice(0, 1), entry('d2', '2030-04-01', 'Adjourned.', { nextDate: '2030-05-01', updatedAt: '2031-01-02T00:00:00.000Z' })]
-    expect(hearingSheet(input({ diary: moved }, { nextDate: '2030-04-01' })).nextDate).toBe('2030-05-01')
   })
   it('keeps the next date when the diary already holds an entry without a note for that coming hearing', () => {
     const diary = [entry('d1', '2030-03-10', 'Adjourned.', { nextDate: '2030-04-01' }), entry('d2', '2030-04-01', '', { nextDate: null })]
@@ -259,7 +253,6 @@ describe('hearingSheet repairs', () => {
     ]
     expect(hearingSheet(input({ diary }, { nextDate: '2030-06-01' }))).toMatchObject({
       lastOrder: { date: '2030-06-01', text: 'Newest order.', court: 'Court 2' },
-      nextDate: null,
     })
     // A row without a date never beats a dated one, even when held after it.
     const undated = [...diary, entry('4', null, 'Undated order.')]
@@ -719,7 +712,7 @@ describe('the hearing sheet for an ordinary matter', () => {
         createdAt: '2030-05-05T10:00:00.000Z', updatedAt: '2030-05-05T10:00:00.000Z' }),
     ],
   }
-  const sheet = hearingSheet(input(matter as never, { title: 'Writ Petition No. 44 of 2030', nextDate: '2030-05-05' }))
+  const sheet = hearingSheet(input(matter as never, { title: 'Writ Petition No. 44 of 2030', nextDate: '2030-06-20' }))
 
   it('keeps every field the sheet returns for the ordinary matter', () => {
     expect(sheet).toEqual({

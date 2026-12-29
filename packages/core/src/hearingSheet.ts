@@ -324,27 +324,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const caseNumber = restoreNames(answerOf(asked?.suitNumber) || textOf(details.caseNumber) || mainCase)
   // The next date the draft holds, already settled by the app (the diary's rule and a date cleared by hand are the
   // app's). The sheet never reads a diary entry's next date in its place: a date cleared by hand stays cleared.
-  const draftNext = isoDate(input.nextDate)
-  const diaryEntries = openEntries(readDiary(matter.diary))
-  // The draft's own date is out of date once the diary records a hearing on or after it that was adjourned to a later
-  // day: the latest such hearing's next date is printed, whether or not an order note was written for it.
-  const adjourned = draftNext === null ? undefined : diaryEntries
-    .flatMap((entry) => {
-      const day = isoDate(entry.hearingDate)
-      const next = isoDate(entry.nextDate)
-      return day !== null && next !== null && day >= draftNext && next > day ? [{ day, next, entry }] : []
-    })
-    .sort((a, b) => (a.day === b.day ? laterFirst(a.entry, b.entry) : a.day < b.day ? 1 : -1))[0]
-  // The last hearing the diary records as held, which is one with an order note: a next date that is not after it would
-  // repeat that hearing. An entry without a note may be the coming hearing itself, written down to prepare it.
-  const lastHearing = diaryEntries
-    .filter((entry) => textOf(entry.orderNote) !== '')
-    .map((entry) => isoDate(entry.hearingDate))
-    .filter((day): day is IsoDate => day !== null)
-    .sort()
-    .at(-1) ?? null
-  const candidateNext = adjourned?.next ?? draftNext
-  const nextDate = candidateNext !== null && lastHearing !== null && candidateNext <= lastHearing ? null : candidateNext
+  const nextDate = isoDate(input.nextDate)
 
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
   const seen = new Set<string>()
