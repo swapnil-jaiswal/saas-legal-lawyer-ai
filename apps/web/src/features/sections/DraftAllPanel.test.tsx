@@ -31,6 +31,15 @@ describe('DraftAllPanel', () => {
     expect(screen.getByRole('button', { name: 'Confirm and send all' })).toBeInTheDocument();
   });
 
+  it('says plainly that later sections also carry text drafted earlier and marked passages', () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0, items: [
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null },
+    ] });
+    render(<DraftAllPanel />);
+    expect(screen.getByText(/later sections also carry text drafted earlier in the run and marked passages/i))
+      .toBeInTheDocument();
+  });
+
   it('shows Stop while running and Go on when stopped', async () => {
     setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'running', total: 2, done: 1, items: [], canStop: true });
     render(<DraftAllPanel />);

@@ -27,6 +27,9 @@ export const DraftAllPanel = () => {
       {view.total > 0 ? (
         <p style={{ margin: 0 }}>{t('sections.draft_all.progress', { done: view.done, total: view.total })}</p>
       ) : null}
+      {showList ? (
+        <p style={noteStyle}>{t('sections.draft_all.preview_note')}</p>
+      ) : null}
       {view.message === null ? null : <p role="status" style={{ margin: 0 }}>{view.message}</p>}
       {showList && view.items.length > 0 ? (
         <ul style={listStyle}>
