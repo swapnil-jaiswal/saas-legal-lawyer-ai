@@ -83,6 +83,42 @@ describe('useLocalDay', () => {
     expect(result.current).toBe('2024-01-01');
   });
 
+  it('reads the day again within an hour when the clock jumped past midnight', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-01T10:00:00+05:30')); // 10:00 IST
+    const { result } = renderHook(() => useLocalDay(clockDay));
+    expect(result.current).toBe('2024-01-01');
+
+    // The computer slept and woke just after midnight in India; the timer set at 10:00 was waiting for the old
+    // midnight fourteen hours away, so no timer may be trusted for longer than an hour.
+    vi.setSystemTime(new Date('2024-01-02T00:00:05+05:30'));
+    act(() => {
+      vi.advanceTimersByTime(60 * 60 * 1_000);
+    });
+    expect(result.current).toBe('2024-01-02');
+  });
+
+  it.each(['focus', 'visibility'] as const)('sets its timer again on %s, so a clock jumped over midnight is read', (kind) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-01T10:00:00+05:30')); // 10:00 IST
+    const { result } = renderHook(() => useLocalDay(clockDay));
+    act(() => {
+      vi.advanceTimersByTime(30 * 60 * 1_000);
+    });
+
+    // The clock is put right at 23:50 IST: the old timer is still waiting for the wrong moment, but this window is
+    // focused (or shown again) and must set its timer by the clock in front of it.
+    vi.setSystemTime(new Date('2024-01-01T23:50:00+05:30'));
+    act(() => {
+      if (kind === 'focus') fireEvent(window, new Event('focus'));
+      else fireEvent(document, new Event('visibilitychange'));
+    });
+    act(() => {
+      vi.advanceTimersByTime(15 * 60 * 1_000);
+    });
+    expect(result.current).toBe('2024-01-02');
+  });
+
   it('takes its timer and its listeners away with the screen', () => {
     vi.useFakeTimers();
     const today = vi.fn(clockDay);
