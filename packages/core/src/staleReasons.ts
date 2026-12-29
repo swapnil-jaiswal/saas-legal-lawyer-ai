@@ -5,6 +5,8 @@ import type { SectionDraft } from './matter'
 
 /** A section that still names a party as the register no longer does. */
 export const PARTY_NAME_REASON = 'a party named here was renamed or removed'
+/** A section whose stated basis changed after it was approved; it waits for approval again. */
+export const BASIS_STALE_REASON = 'a basis changed'
 const BOTH = ` | ${PARTY_NAME_REASON}`
 
 /** The reasons in a stored string, the older one first. Any other text is one reason, whatever it holds. */

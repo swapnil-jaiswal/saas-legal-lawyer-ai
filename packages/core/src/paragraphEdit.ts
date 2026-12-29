@@ -15,7 +15,7 @@
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
-import { namesParty, PARTY_NAME_REASON } from './staleReasons';
+import { BASIS_STALE_REASON, namesParty, PARTY_NAME_REASON, withReason } from './staleReasons';
 import { ONE_BASIS_SECTION, setOneBasis } from './oneBasis';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
@@ -141,21 +141,20 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
-  return {
-    ...m,
-    sections: {
-      ...m.sections,
-      [sectionId]: {
-        ...draft,
-        revisions: draft.revisions.map((revision, index) => index !== target ? revision : {
-          ...revision,
-          paragraphs: revision.paragraphs.map((paragraph) =>
-            (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId)
-              ? { ...paragraph, basis } : paragraph),
-        }),
-      },
-    },
-  };
+  let changed = false;
+  const revisions = draft.revisions.map((revision, index) => index !== target ? revision : {
+    ...revision,
+    paragraphs: revision.paragraphs.map((paragraph) => {
+      const targetParagraph = paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
+      if (!targetParagraph || paragraph.basis === basis) return paragraph;
+      changed = true;
+      return { ...paragraph, basis };
+    }),
+  });
+  if (!changed) return m;
+  const nextDraft = draft.status === 'approved' ? withReason({ ...draft, revisions }, BASIS_STALE_REASON)
+    : { ...draft, revisions };
+  return { ...m, sections: { ...m.sections, [sectionId]: nextDraft } };
 };
 
 /**
