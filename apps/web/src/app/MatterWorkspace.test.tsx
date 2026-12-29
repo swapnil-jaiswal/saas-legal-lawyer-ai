@@ -1335,6 +1335,47 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
       });
     });
 
+  it.each([['8', '80'], ['76', '76.5']])(
+    'typing a margin out of range one character at a time (%s then %s) keeps the previous DraftMeta override and says why',
+    async (first, second) => {
+      const { rows } = await open(exportable(),
+        { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+      await goTab('Check and download');
+      openPagePanel();
+      const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+      fireEvent.change(top, { target: { value: first } });
+      fireEvent.change(top, { target: { value: second } });
+      fireEvent.blur(top);
+      await settle();
+      expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter 0.25 to 3 inches.');
+      expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual({
+        topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1,
+      });
+      await clickDownload();
+      expect(saved).toHaveLength(1);
+      expect(await pageMargins()).toContain(`w:top="${twips(30.48)}"`);
+    });
+
+  it('keeps a body page settings margin of 5 mm or 80 mm without a range alarm when there is no DraftMeta override', async () => {
+    await open(exportable({
+      pageSettings: { kind: 'arzi-draft-page', version: 1, setId: null, setName: null, fromSet: {}, own: { topMm: 5 } },
+    } as unknown as Partial<MatterBodyV1>));
+    await goTab('Check and download');
+    openPagePanel();
+    const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    expect(top.value).toBe('5');
+    expect(top).toHaveAttribute('aria-invalid', 'false');
+    expect(document.getElementById(`${top.id}-problem`)).toBeNull();
+    fireEvent.change(top, { target: { value: '80' } });
+    fireEvent.blur(top);
+    await settle();
+    const after = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    expect(after.value).toBe('80');
+    expect(after).toHaveAttribute('aria-invalid', 'false');
+    expect(document.getElementById(`${after.id}-problem`)).toBeNull();
+  });
+
   it('the page settings panel stays folded when the DraftMeta override equals the standard values', async () => {
     await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.5, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 } } });

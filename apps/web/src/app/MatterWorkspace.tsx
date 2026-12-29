@@ -237,6 +237,7 @@ import {
   defaultStayTitleLines, readStayTitleOverride, stayTitlePlaceholdersFor, withStayTitleOverride,
 } from '@arzi/core/stayTitle';
 import { DraftPagePanel } from '../features/pages/DraftPagePanel';
+import { MarginRangeContext } from '../features/pages/PageValuesForm';
 import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 
@@ -3657,14 +3658,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('pages_draft.summary')}
           </button>
           {pagePanelOpen ? (
-            <DraftPagePanel
-              t={t}
-              settings={panelPages}
-              library={pageLibrary}
-              standard={pageStandard}
-              paperSize={paperSize}
-              onChange={onDraftPageSettings}
-            />
+            <MarginRangeContext.Provider value={marginOverride !== null}>
+              <DraftPagePanel
+                t={t}
+                settings={panelPages}
+                library={pageLibrary}
+                standard={pageStandard}
+                paperSize={paperSize}
+                onChange={onDraftPageSettings}
+              />
+            </MarginRangeContext.Provider>
           ) : null}
         </div>
       )}
