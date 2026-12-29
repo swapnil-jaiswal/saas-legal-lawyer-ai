@@ -7,11 +7,11 @@ import { definitionFor } from './buildDocument';
 
 const isNotice = (paper: DocTypeId): boolean => definitionFor(paper)?.family === 'notice';
 
-// A notice asks nothing of the court's jurisdiction, earlier proceedings, necessary parties or urgency: it is sent
-// to the other side and files nothing. A counter affidavit replies to a petition already before the court, so it
-// asks nothing of urgency either.
+// A notice asks nothing of the court's jurisdiction, earlier proceedings, necessary parties, urgency or delay: it is
+// sent to the other side, files nothing and is no petition. A counter affidavit replies to a petition already before
+// the court, so it asks nothing of urgency either.
 const NOTICE_SKIPS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy',
-  'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority'];
+  'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority', 'delay'];
 
 export const interviewAsksTopic = (paper: DocTypeId, topic: InterviewKey): boolean => {
   if (isNotice(paper)) return !NOTICE_SKIPS.includes(topic);
