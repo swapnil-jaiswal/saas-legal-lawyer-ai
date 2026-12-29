@@ -2,7 +2,8 @@
 // only: nothing here stops a download, nothing here changes a word of the text, and nothing here is sent anywhere.
 //
 // The component computes no note and decides no question: the caller hands in the notes of the paper as it stands, the
-// notes the advocate left, and the three actions. One sentence per kind, in the reader's language, and every place is
+// notes the advocate left, and the actions. The one action that changes the draft moves a row of the list of dates up
+// to its place, on the advocate's press, and changes no word of it. One sentence per kind, in the reader's language, and every place is
 // shown as the check wrote it: a fixed phrase and a number, never a value of the matter.
 import { createContext, useContext, useId, useState } from 'react'
 import type { CSSProperties, FC } from 'react'
@@ -19,7 +20,14 @@ export interface NotesBeforeDownloadPanelProps {
   onOpen: (note: DownloadNote) => void
   onLeave: (note: DownloadNote) => void
   onRestore: (note: DownloadNote) => void
+  /** Given: a note about a row that stands below a later date gets a button that moves that row up. */
+  onMoveUp?: (note: DownloadNote, byKeyboard: boolean) => void
+  /** The row number a row was just moved to, said in a line of its own until the list of dates changes again. */
+  movedTo?: number | null
 }
+
+/** The line that says a row was moved. It takes the keyboard when the pressed button goes with its note. */
+export const MOVED_LINE_ID = 'list-of-dates-row-moved'
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
 
@@ -149,7 +157,8 @@ export const noteAnchor = (note: DownloadNote): string => {
 }
 
 const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => void; onLeave?: (note: DownloadNote) => void;
-  onRestore?: (note: DownloadNote) => void }> = ({ note, t, onOpen, onLeave, onRestore }) => {
+  onRestore?: (note: DownloadNote) => void; onMoveUp?: NotesBeforeDownloadPanelProps['onMoveUp'] }> = (
+  { note, t, onOpen, onLeave, onRestore, onMoveUp }) => {
   const rowId = useId()
   const sentence = noteSentence(t, note)
   const place = notePlace(t, note)
@@ -159,6 +168,14 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
     <li style={itemStyle}>
       <span id={`${rowId}-note`} style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{sentence}</span>
       {placeRepeats ? null : <span id={`${rowId}-place`} className="muted" style={placeStyle}>{place}</span>}
+      {onMoveUp === undefined || note.detail !== 'list_out_of_order' ? null : (
+        <button type="button" className="btn-quiet" style={buttonStyle}
+          // A press from the keyboard carries no click count.
+          onClick={(event) => { onMoveUp(note, event.detail === 0); }}
+          aria-describedby={`${rowId}-note ${rowId}-place`}>
+          {t('notes_before_download.move_up')}
+        </button>
+      )}
       <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
         {t('polish_q2.notes.edit', { target: place })}
       </button>
@@ -182,13 +199,14 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
  * it read before this panel existed. The notes the advocate left are folded behind one quiet button, so a note he has
  * already read never comes back into sight on its own.
  */
-export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ notes, left, onOpen, onLeave, onRestore }) => {
+export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
+  { notes, left, onOpen, onLeave, onRestore, onMoveUp, movedTo = null }) => {
   const t = useT()
   const framing = useContext(NotesFramingContext)
   const [openLeft, setOpenLeft] = useState(false)
   const headingId = useId()
   const leftId = useId()
-  if (notes.length === 0 && left.length === 0) return null
+  if (notes.length === 0 && left.length === 0 && movedTo === null) return null
   // While anything blocks the download the notes are headed as they are on the phone: plain optional items. The
   // blocked state alone chooses the heading; the count only comes from the open notes, so a card holding only the
   // notes left behind takes no heading of its own and is named by that list (review 24, Sol 2).
@@ -201,7 +219,7 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ no
   // has open notes to head, and a card of the left notes alone is named by their list.
   const headingShown = !framing.headingInFold && count > 0
   const sectionName = framing.headingInFold ? heading
-    : headingShown ? undefined : t('notes_before_download.left_label')
+    : headingShown || left.length === 0 ? undefined : t('notes_before_download.left_label')
   return (
     <section className="card notes-before-download" style={{ ...sectionStyle, padding: 16 }}
       aria-label={sectionName}
@@ -212,10 +230,15 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ no
           {heading}
         </h2>
       ) : null}
+      {movedTo === null ? null : (
+        <p id={MOVED_LINE_ID} role="status" tabIndex={-1} style={{ margin: '0 0 6px' }}>
+          {t('notes_before_download.moved', { row: String(movedTo) })}
+        </p>
+      )}
       {notes.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
           {notes.map((note) => (
-            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen} onLeave={onLeave} />
+            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen} onLeave={onLeave} onMoveUp={onMoveUp} />
           ))}
         </ul>
       )}

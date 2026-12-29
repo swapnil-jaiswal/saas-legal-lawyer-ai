@@ -127,9 +127,9 @@ import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
-import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
-import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
+import { moveRowToItsPlace, IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
   setLeftNote } from '@arzi/core/notesBeforeDownload';
 import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
@@ -2380,6 +2380,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const restoreNote = useCallback((note: DownloadNote): void => {
     autosave.editWith((current) => setLeftNote(current, note.key, note.fingerprint, false));
   }, [autosave]);
+  // A row noted as earlier than the row above it moves up on the advocate's press, on the newest body, so a second
+  // press finds it in place and does nothing. The line that says so stays until the list changes again.
+  const [movedRow, setMovedRow] = useState<{ list: MatterBodyV1['chronology']; row: number; focus: boolean } | null>(null);
+  const movedLineFocus = useRef<object | null>(null);
+  const moveNotedRow = useCallback((note: DownloadNote, byKeyboard: boolean): void => {
+    autosave.editWith((current) => {
+      const list = moveRowToItsPlace(current.chronology, note.itemId ?? '');
+      if (list === current.chronology) return current;
+      setMovedRow({ list, focus: byKeyboard, row: printedChronology({ ...current, chronology: list })
+        .findIndex((entry) => entry.id === note.itemId) + 1 });
+      return { ...current, chronology: list };
+    });
+  }, [autosave]);
+  // The pressed button goes with its note, so a keyboard goes to the line that says where the row went, once drawn.
+  useEffect(() => {
+    if (movedRow === null || !movedRow.focus || movedLineFocus.current === movedRow) return;
+    const line = globalThis.document.getElementById(MOVED_LINE_ID);
+    if (line === null) return;
+    movedLineFocus.current = movedRow;
+    line.focus();
+  });
   // The link of a note: the tab the place is edited at, then the place itself once that tab is drawn, so a note about
   // a paragraph brings the paragraph into sight and puts the keyboard at it.
   const [placeToOpen, setPlaceToOpen] = useState<string | null>(null);
@@ -3460,6 +3481,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       onOpen={openNote}
       onLeave={leaveNote}
       onRestore={restoreNote}
+      onMoveUp={moveNotedRow}
+      movedTo={movedRow !== null && movedRow.list === matter.chronology ? movedRow.row : null}
     />
   );
   const exportFileTools = (

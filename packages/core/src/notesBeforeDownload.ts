@@ -22,7 +22,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
-  printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
+  chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { hasVisibleText } from './visibleText'
@@ -510,6 +510,21 @@ const rowDate = (entry: ChronologyEntry): string | null => {
   if (written !== null) return written
   if (typeof entry.date === 'string' && isIsoDate(entry.date)) return entry.date
   return null
+}
+
+/**
+ * The list with one row, noted as earlier than a row above it, moved up to where its date belongs: before the first
+ * printed row of a later date, so after any row of the same day. No other row moves and no word changes. The same list
+ * comes back where there is nothing to do: the row is gone, has no date that can be read, or already stands there.
+ */
+export const moveRowToItsPlace = (rows: MatterBodyV1['chronology'], id: string): MatterBodyV1['chronology'] => {
+  const from = rows.findIndex((entry) => entry.id === id)
+  const row = rows[from]
+  const date = row === undefined ? null : rowDate(row)
+  if (row === undefined || date === null) return rows
+  const to = rows.findIndex((entry, at) => at < from && chronologyPrints(entry) && (rowDate(entry) ?? '') > date)
+  if (to < 0) return rows
+  return [...rows.slice(0, to), row, ...rows.slice(to, from), ...rows.slice(from + 1)]
 }
 
 const chronologyText = (entry: ChronologyEntry): string => `${entry.dateText ?? ''}\u001f${entry.event ?? ''}`
