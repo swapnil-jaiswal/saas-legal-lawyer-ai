@@ -10,8 +10,12 @@ import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
 import { exportGate } from '@arzi/core/exportGate'
 import type { MatterBodyV1 } from '@arzi/core/matter'
+import { translate } from '@arzi/core/i18n'
 import { renderHindi } from '../../i18n/testing'
-import { ExportChecks } from './ExportChecks'
+import { ExportChecks, shownLabel } from './ExportChecks'
+
+const hi = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('hi', key, params)
+const en = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('en', key, params)
 
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
 const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: readonly string[] = []): ExportGateItem =>
@@ -192,6 +196,16 @@ describe('the places where a placeholder is still in the text', () => {
     const list = screen.getByRole('list', { name: words('export_panel.places.placeholder_left', 'en') })
     expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(detail)
   })
+})
+
+describe('the place words of a check line in Hindi and English', () => {
+  it.each(['court_fee', 'valuation', 'other_proceedings', 'maintainability'])(
+    'names the appeal particular %s in Hindi through the field catalogue', (row) => {
+      expect(shownLabel('hi', hi, `Appeal particulars, ${row}`)).toBe(hi('export_panel.place.appeal_particulars',
+        { row: hi(`doctype.field.${row}`) }))
+      expect(shownLabel('hi', hi, `Appeal particulars, ${row}`)).not.toMatch(/[A-Za-z]/)
+      expect(shownLabel('en', en, `Appeal particulars, ${row}`)).toBe(`Appeal particulars, ${row}`)
+    })
 })
 
 describe('the count of broken paragraph references', () => {
