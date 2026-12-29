@@ -131,7 +131,7 @@ const datesInWords = (text: string): IsoDate[] => {
     const month = MONTH_NUMBER[(match[2] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[1]))}`))
   }
-  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?(?:\\s+|-\\s*)(\\d{1,2})(?:st|nd|rd|th)?(?:(?:[\\s,]+|-)\\s*${HINDI_ERA})?(?:[\\s,]+|-)(\\d{4})(?!\\d)`, 'giu')
+  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:(?:[\\s,]+|-)\\s*${HINDI_ERA})?(?:[\\s,]+|-)(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(monthDay)) {
     const month = MONTH_NUMBER[(match[1] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[2]))}`))
