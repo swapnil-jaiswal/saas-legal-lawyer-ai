@@ -26,4 +26,9 @@ describe('the section 138 cheque particulars', () => {
     expect(onChange).toHaveBeenCalledWith('cheque_particulars', 'Invented edited particulars');
     unmount();
   });
+
+  it('hides an old draft whose stored particulars answer is an empty string', () => {
+    render(<DocQuestionsPanel definition={notice} answers={{ cheque_particulars: '' }} onChange={vi.fn()} />);
+    expect(screen.queryByLabelText('The particulars of the cheque')).toBeNull();
+  });
 });
