@@ -477,3 +477,40 @@ describe('the proof write, in both directions', () => {
     expect(live(fake)).toEqual(['theirs']);
   });
 });
+
+describe('a late answer after another tab saved', () => {
+  const add = (m: ReturnType<typeof matterOf>) => ({ ...m, bareFacts: `${m.bareFacts} + answer` });
+  const takeUp = async (change: Record<string, unknown>) => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    const line = h.result.current.currentLine();
+    const cur = fake.rows.get(opening.meta.id) as DraftRecord;
+    fake.rows.set(cur.meta.id, { ...cur, meta: { ...cur.meta, versions: { ...cur.meta.versions, 'device-other': 1 } },
+      body: { ...cur.body, ...change } });
+    await act(async () => { await h.result.current.reload(); });
+    let went = '';
+    await act(async () => { went = await h.result.current.editLine(line, add); });
+    return { went, matter: h.result.current.matter };
+  };
+
+  it.each([
+    ['a case detail', { caseDetails: { ...emptyMatter().caseDetails, advocateName: 'Invented Counsel' } }],
+    ['the hearing diary', { diary: [{ id: 'e1', hearingDate: '2026-04-02', orderNote: 'Invented order.', nextDate: null,
+      courtOrJudge: '', toDo: '', createdAt: NOW, updatedAt: NOW, removedAt: null }] }],
+  ])('is still added when only %s was changed there', async (_name, change) => {
+    const { went, matter } = await takeUp(change);
+    expect(went).toBe('here');
+    expect(matter.bareFacts).toBe('start + answer');
+    expect(matter).toMatchObject(change);
+  });
+
+  it.each(['bareFacts', 'orderText', 'facts', 'chronology', 'parties', 'sections', 'questions', 'authorities', 'annexures',
+    'draftLanguage'])('is not added when %s was changed there, with a case detail beside it', async (key) => {
+    const value = key === 'sections' ? { facts: { status: 'stale', revisions: [], currentRev: 0 } }
+      : key === 'bareFacts' || key === 'orderText' ? 'their words' : key === 'draftLanguage' ? 'hi' : [{ id: 'x1', text: 'their words' }];
+    const { went } = await takeUp({ [key]: value,
+      caseDetails: { ...emptyMatter().caseDetails, advocateName: 'Invented Counsel' } });
+    expect(went).toBe('gone');
+  });
+});
