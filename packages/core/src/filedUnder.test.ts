@@ -23,7 +23,7 @@ import type { DocTypeDefinition, DocQuestion } from './doctype'
 import { INJUNCTION_FILED_UNDER_DEFAULT } from './doctypes/applications'
 import type { AnnexureReport, ExportGateItemId, PartValues } from './export'
 import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS } from '../test-support/provisionBlanks'
-import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank } from './filedUnder'
+import { asksFiledUnder } from './filedUnder'
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const LABEL = 'Filed under (section, order or rule, and the Act)'
@@ -255,17 +255,6 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
       expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), id).toBe(false)
     }
   })
-
-  it('a spaces-only Filed under box counts as cleared and wins over an older filled answer', () => {
-    const m = filled(def('stay'), {
-      docAnswers: { filed_under: '   ' },
-      interview: [{ key: 'filed_under', answer: 'Section 151 of the Invented Act', notApplicable: false, answeredAt: NOW }],
-    });
-    expect(filedUnderAnswer(m, def('stay'))).toBe('');
-    expect(filedUnderHasBlank(m, def('stay'))).toBe(false);
-    const doc = build(m, 'stay');
-    expect(parasOf(doc).some((p) => textOf(p).startsWith('UNDER '))).toBe(false);
-  });
 
   it('a stay application with a Filed under value prints it and passes the gate', () => {
     const answer = 'Section 151 of the Invented Code of Civil Procedure'

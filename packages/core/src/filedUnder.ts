@@ -32,10 +32,9 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   const defaultAnswer = trimmedText(question?.defaultAnswer)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
   if (typeof saved === 'string' && hasVisibleText(saved)) return provisionWithoutBlank(saved.trim())
-  // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing. A box
-  // showing no visible text (empty or spaces) is the advocate's latest answer on every paper and wins over an
-  // older interview entry.
-  if (typeof saved === 'string') return ''
+  // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing. An empty
+  // box is the advocate's latest answer on every paper and wins over an older interview entry.
+  if (typeof saved === 'string' && (defaultAnswer !== '' || saved === '')) return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
   let sawBlank = false
   for (const answer of m.interview) {
@@ -78,7 +77,7 @@ export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinitio
   if (typeof saved === 'string' && hasVisibleText(saved)) {
     return provisionWithoutBlank(saved.trim()) === ''
   }
-  if (typeof saved === 'string') return false
+  if (typeof saved === 'string' && (defaultAnswer !== '' || saved === '')) return false
   let sawBlank = false
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
