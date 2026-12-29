@@ -552,6 +552,8 @@ const ENDS_APART = /(?:[%)”’]|\S")$/
 // "plaintiffs’" before "s" is one word, and so is "18%" or "138(2)" before a bracket, a dash or a stroke.
 const wantsSpaceAfter = (insert: string, after: string): boolean =>
   ENDS_APART.test(insert) && /^(?:[\p{L}\p{N}₹“‘]|"[\p{L}\p{N}₹])/u.test(after) && !/^s(?![\p{L}\p{M}\p{N}])/iu.test(after)
+// A dictated sentence or clause ending in a sign of punctuation is followed by one space before the next word.
+const ENDS_SIGN = /[.,:;?!।॥]$/u
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
@@ -577,7 +579,7 @@ export const insertDictatedText = (
   }
   // "No. |/2024", "Rs |/-" and "@ |%": the figure dictated into the blank stays against its stroke or percent sign.
   const againstNext = (nextChar === '/' && /^\/\S/u.test(after)) || (nextChar === '%' && /\p{N}$/u.test(insert))
-  if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || wantsSpaceAfter(insert, after))) {
+  if (nextChar !== undefined && !isSpace(nextChar) && !againstNext && (!CLOSES.test(nextChar) || nextOpens) && (isWordChar(insert[insert.length - 1]) || ENDS_SIGN.test(insert) || wantsSpaceAfter(insert, after))) {
     insert = `${insert} `
   }
   return { value: before + insert + after, caret: before.length + insert.length }
