@@ -135,6 +135,33 @@ describe('the new version watch', () => {
     expect(await p).toBe('same');
   });
 
+  it('the ten seconds cover reading the index body too, and a stalled body lets a later look go on', async () => {
+    vi.useFakeTimers();
+    let stall = true;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'HEAD') return js();
+      if (stall) {
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'text/html' }),
+          text: () => new Promise<string>(() => undefined),
+        } as unknown as Response;
+      }
+      return html(page(NEW));
+    }) as unknown as typeof fetch;
+    const w = watch(fetchImpl);
+    const p = w.look();
+    await vi.advanceTimersByTimeAsync(9_999);
+    let settled = false;
+    void p.then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await p).toBe('same');
+    stall = false;
+    expect(await w.look()).toBe('seen');
+  });
+
   it('does not ask the site while offline', async () => {
     const fetchImpl = vi.fn() as unknown as typeof fetch;
     const w = watch(fetchImpl, OLD, clock(), false);

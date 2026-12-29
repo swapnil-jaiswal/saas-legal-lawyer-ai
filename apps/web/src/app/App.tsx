@@ -1494,6 +1494,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     clearFactDetailCache();
   }, [drafts.openId]);
 
+  // Sign in again writes the open draft first and leaves for Google only when it answered true. Pressing it keeps
+  // the advocate's present Drive choice: a session with the Drive grant asks for Drive again, one without asks for
+  // the sign-in alone. False or a rejection keeps the page and says the draft could not be saved.
+  const signInAgain = useCallback((): void => {
+    if (oneSignIn === null) return;
+    setSignInAgainFailed(false);
+    const drive = oneSignIn.driveGranted();
+    if (drafts.openId === null) {
+      oneSignIn.begin({ drive });
+      return;
+    }
+    const leave = (): void => {
+      void flushOpenDraft().then((saved) => {
+        if (!saved) {
+          setSignInAgainFailed(true);
+          return;
+        }
+        // Dictation started while the save was pending stops and asks the same question before the page goes. Its
+        // "Close anyway" runs this whole leave again: the draft is saved once more before the page goes.
+        const late = dictationGuard.current;
+        if (late !== null && late.hasPending()) {
+          late.stopRecording();
+          setLeaveAsk({ kind: 'closeAnyway', proceed: leave, onNotSaved: () => setSignInAgainFailed(true) });
+          return;
+        }
+        oneSignIn.begin({ drive });
+      });
+    };
+    checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
+  }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave, setSignInAgainFailed]);
+
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
   const disconnectGoogle = useCallback(async (): Promise<boolean> => {
@@ -1803,9 +1834,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // of its own. `accepted` runs once the press is taken (at once, before the question opens or the action runs), so a
   // caller's own state change (the list a draft was opened from, a closed delete question) never follows a refused
   // press (review 23).
-  // `leaves` says that the move closes the open draft, so the answer of a section being drafted is asked about too.
+  // `leaves` says that the move closes the open draft, so the answer of a section being drafted is asked about too;
+  // 'reload' (the Reload of the new-version line) also asks about a document reading whose answer is due, and only
+  // there, so the other ways of leaving ask exactly what they asked before.
   const askUnsaved = useCallback((proceed: () => void, refuse: () => void, by: 'list' | 'place' = 'list',
-    accepted?: () => void, leaves = false): boolean => {
+    accepted?: () => void, leaves: boolean | 'reload' = false): boolean => {
     const handle = unsavedGuard.current;
     handle?.dropLeaving();
     // The unsaved-words question is already open (review 20, review 23): the first question stays and this press is
@@ -1865,11 +1898,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return true;
   }, [endHold]);
 
-  // Saves the open draft before the page goes, whether to Google (Sign in again) or to the same address (Reload):
-  // dictation still waiting is asked about first, then unsaved words and an answer on its way (leaves: the draft
-  // closes with the page), and only a saved draft goes. A save that answers false stays and refuses. Dictation
-  // started while the save was pending stops and asks the same question before the page goes; its "Close anyway"
-  // runs this whole way again, so the draft is saved once more and the questions asked again.
+  // Saves the open draft before the page goes to the same address (Reload): dictation still waiting is asked about
+  // first, then unsaved words and a due answer (leaves: the draft closes with the page; 'reload' also asks about a
+  // document reading whose answer is on its way), and only a saved draft goes. A save that answers false stays and
+  // refuses. Dictation started while the save was pending stops and asks the same question before the page goes;
+  // its "Close anyway" runs this whole way again, so the draft is saved once more and the questions asked again.
   const saveBeforeLeaveRef = useRef<(then: () => void, onNotSaved: () => void) => void>(() => undefined);
   const saveBeforeLeave = useCallback((then: () => void, onNotSaved: () => void): void => {
     const save = (): void => {
@@ -1888,36 +1921,28 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
     };
     checkDictationLeave('closeAnyway', () => {
-      askUnsaved(save, () => undefined, 'list', undefined, true);
+      askUnsaved(save, () => undefined, 'list', undefined, 'reload');
     }, onNotSaved);
   }, [flushOpenDraft, checkDictationLeave, askUnsaved]);
   saveBeforeLeaveRef.current = saveBeforeLeave;
 
-  // Sign in again writes the open draft first (the shared way above) and leaves for Google only when it answered
-  // true. Pressing it keeps the advocate's present Drive choice: a session with the Drive grant asks for Drive
-  // again, one without asks for the sign-in alone. False or a rejection keeps the page and says so.
-  const signInAgain = useCallback((): void => {
-    if (oneSignIn === null) return;
-    setSignInAgainFailed(false);
-    const drive = oneSignIn.driveGranted();
-    if (drafts.openId === null) {
-      oneSignIn.begin({ drive });
-      return;
-    }
-    saveBeforeLeave(() => oneSignIn.begin({ drive }), () => setSignInAgainFailed(true));
-  }, [oneSignIn, drafts.openId, saveBeforeLeave, setSignInAgainFailed]);
-
   // A new version is ready: shown only when nothing waits to be saved (asked again every 5 s while the version is
-  // found), kept once shown so it never blinks while typing, and Later hides it until the next page load. The
-  // press goes the same guarded way as Sign in again, and a save that fails stays and says nothing was reloaded.
+  // found), kept once shown so it never blinks while typing, and Later hides it until the next page load. Nothing
+  // waits means unsaved words, an answer on its way (a section, the facts, or a document reading: a question, a
+  // summary or a review), dictation, and words typed in the new draft form. The press goes the guarded way above, and
+  // a save that fails stays and says nothing was reloaded.
   const newVersionFound = useNewVersion();
   const [newVersionShown, setNewVersionShown] = useState(false);
   const [newVersionLater, setNewVersionLater] = useState(false);
   const [newVersionUnsaved, setNewVersionUnsaved] = useState(false);
+  const [newVersionTypedAsk, setNewVersionTypedAsk] = useState(false);
+  const formTypedRef = useRef(false);
+  const reportFormTyped = useCallback((typed: boolean): void => { formTypedRef.current = typed; }, []);
   const versionBusy = useCallback((): boolean =>
     unsavedGuard.current?.isAsking() === true ||
-    (unsavedGuard.current?.pending(true).length ?? 0) > 0 ||
-    dictationGuard.current?.hasPending() === true, []);
+    (unsavedGuard.current?.pending('reload').length ?? 0) > 0 ||
+    dictationGuard.current?.hasPending() === true ||
+    formTypedRef.current, []);
   useEffect(() => {
     if (!newVersionFound || newVersionShown) return undefined;
     const check = (): void => {
@@ -1927,10 +1952,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     check();
     return () => clearInterval(id);
   }, [newVersionFound, newVersionShown, versionBusy]);
-  const reloadForNewVersion = useCallback((): void => {
+  const reloadNow = useCallback((): void => {
     setNewVersionUnsaved(false);
     saveBeforeLeave(() => window.location.reload(), () => setNewVersionUnsaved(true));
   }, [saveBeforeLeave]);
+  // Words typed in the new draft form are saved nowhere: Reload asks about them first, in words of their own.
+  const reloadForNewVersion = useCallback((): void => {
+    if (formTypedRef.current) {
+      setNewVersionTypedAsk(true);
+      return;
+    }
+    reloadNow();
+  }, [reloadNow]);
 
   // The one bounded sign-out save: it shows the signing-out state, races the open draft's flush against the limit
   // and calls onDone with the answer (or a timeout), unless the wait was called off first or the account changed.
@@ -3411,20 +3444,38 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   ) : null;
 
   // The line that says a new version is ready, beside the sign-in-again bar: never together with it and not while
-  // signing out. It appears above work in progress and never takes the focus.
+  // signing out. It appears above work in progress and never takes the focus. role="status" holds only its words:
+  // the buttons and the error stand beside it.
   const signingOut = signOutWaiting || leaveAsk?.kind === 'signOut';
   const newVersionBar =
-    newVersionFound && newVersionShown && !newVersionLater && signInAgainBar === null && !signingOut ? (
-      <div className="app-banner app-banner--info" role="status">
-        <p style={{ margin: 0 }}>{t('frame.new_version.ready')}</p>
-        <button type="button" className="btn-primary" onClick={reloadForNewVersion}>
-          {t('frame.new_version.reload')}
-        </button>
-        <button type="button" className="btn-quiet" onClick={() => setNewVersionLater(true)}>
-          {t('frame.new_version.later')}
-        </button>
-        {newVersionUnsaved ? <p role="alert" style={{ margin: 0 }}>{t('frame.new_version.unsaved')}</p> : null}
-      </div>
+    newVersionFound && newVersionShown && !newVersionLater && !signingOut &&
+    !(redirectMode && oneSignIn !== null && oneSignIn.needsSignIn()) ? (
+      <>
+        <div className="app-banner app-banner--info">
+          <p role="status" style={{ margin: 0 }}>{t('frame.new_version.ready')}</p>
+          <button type="button" className="btn-primary" onClick={reloadForNewVersion}>
+            {t('frame.new_version.reload')}
+          </button>
+          <button type="button" className="btn-quiet" onClick={() => setNewVersionLater(true)}>
+            {t('frame.new_version.later')}
+          </button>
+          {newVersionUnsaved ? <p role="alert" style={{ margin: 0 }}>{t('frame.new_version.unsaved')}</p> : null}
+        </div>
+        {newVersionTypedAsk ? (
+          <div className="app-banner app-banner--info" role="group" aria-label={t('frame.new_version.typed_heading')}>
+            <p style={{ margin: 0 }}>{t('frame.new_version.typed')}</p>
+            <button type="button" className="btn-primary" onClick={() => setNewVersionTypedAsk(false)}>
+              {t('stagesix_unsaved.stay')}
+            </button>
+            <button type="button" className="btn-quiet" onClick={() => {
+              setNewVersionTypedAsk(false);
+              reloadNow();
+            }}>
+              {t('frame.new_version.reload_anyway')}
+            </button>
+          </div>
+        ) : null}
+      </>
     ) : null;
 
   const body =
@@ -3553,6 +3604,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             <NewDraftForm
               defaultDraftLanguage={draftLanguage}
               open={newDraftFormOpen}
+              // Words typed here are saved nowhere: the Reload of a new version asks about them first.
+              onTypedChange={reportFormTyped}
               // With drafts the form is a modal panel over the list and closes back to "+ New draft"; with none it is
               // the screen itself and has no Cancel.
               {...(rows.length > 0 ? { onClose: closeNewDraft } : {})}
@@ -3708,7 +3761,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest}
         documentOpen={draftShown} />
       {signInAgainBar}
-      {newVersionBar}
       {stillOpenBar}
       {newPaperNotice === null ? null : (
         <div className="app-banner" role="alert">
@@ -3719,6 +3771,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </div>
       )}
       {listPressRefused && openRecord !== null ? <p className="app-banner" role="alert">{t('workspace.close_unsaved')}</p> : null}
+      {newVersionBar}
       {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
       {pendingOpenId === null ? null : (
         <div role="alert" style={dictationNoticeStyle}>

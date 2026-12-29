@@ -24,4 +24,8 @@ export const design6KWords: UiCatalogue = {
   'stagesix_unsaved.reading': { en: 'The facts are still being read. If you leave this draft, the answer is lost.', hi: 'तथ्य अभी पढ़े जा रहे हैं। यह ड्राफ़्ट छोड़ने पर उसका उत्तर खो जाएगा।' }, // translator: check
   'stagesix_unsaved.stay': { en: 'Stay here', hi: 'यहीं रहें' }, // translator: check
   'stagesix_unsaved.leave': { en: 'Leave and lose the answer', hi: 'छोड़ें, उत्तर खो जाएगा' }, // translator: check
+  // Leaving while a document is still being read (a summary, a review or a question asked of it): the paid answer would be dropped.
+  'stagesix_unsaved.docreading': { en: 'The document is still being read. If you leave this draft, the answer is lost.', hi: 'दस्तावेज़ अभी पढ़ा जा रहा है। यह ड्राफ़्ट छोड़ने पर उत्तर खो जाएगा।' }, // translator: check
+  // Why Save changes is not offered for a question typed in the reading box and not sent: it is kept nowhere until sent.
+  'stagesix_unsaved.question_unsent': { en: 'A question typed in the reading box is not saved until it is sent. Send it, or discard it.', hi: 'पढ़ने वाले बॉक्स में लिखा प्रश्न भेजे जाने तक सहेजा नहीं जाता। उसे भेजें, या छोड़ दें।' }, // translator: check
 }

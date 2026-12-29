@@ -123,6 +123,8 @@ export type NewDraftFormOwnProps = NewDraftFormProps & {
   registerSlot?: ReactNode;
   /** True while the register's own list stands in the form: then "nothing to carry" would contradict it. */
   registerOffers?: boolean;
+  /** Told whether the form holds typed words that would be lost: the app asks before Reload. */
+  onTypedChange?: (typed: boolean) => void;
 };
 
 export const NewDraftForm = ({
@@ -139,6 +141,7 @@ export const NewDraftForm = ({
   carry,
   registerSlot,
   registerOffers = false,
+  onTypedChange,
 }: NewDraftFormOwnProps) => {
   const fieldId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -150,6 +153,15 @@ export const NewDraftForm = ({
   const [title, setTitle] = useState(() => carry?.sourceTitle ?? '');
   const modal = onClose !== undefined;
   const modalOpen = modal && open;
+  // Words typed into a form that is on the screen are reported to the app, so the Reload of a new version asks
+  // before they are lost. Nothing is reported while the form is closed or its title is empty.
+  const typed = open && title.trim() !== '';
+  const onTypedRef = useRef(onTypedChange);
+  onTypedRef.current = onTypedChange;
+  useEffect(() => {
+    onTypedRef.current?.(typed);
+    return () => { onTypedRef.current?.(false); };
+  }, [typed]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   // While Create is writing a stored draft, Cancel and Escape are ignored so the draft it makes is always opened

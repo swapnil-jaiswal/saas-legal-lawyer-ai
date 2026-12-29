@@ -894,7 +894,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Set from drafting.busy further down, where the drafting hook is made.
   const [answerDue, setAnswerDue] = useState(false);
   const [factsDue, setFactsDue] = useState(false);
-  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue, factsDue);
+  // A document reading on its way (a question, a summary or a review) is paid as a section is: only the Reload of a
+  // new version asks about it, so it has its own flag, apart from the answer due above.
+  const [readingDue, setReadingDue] = useState(false);
+  const { edits, guard, leave, isAsking, choice } = useUnsavedGuard(p.unsavedGuardRef, answerDue, factsDue, readingDue);
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
@@ -1873,6 +1876,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     now,
     newUuid: newId,
   });
+  // The reading of a document is a paid call like a section: only Reload (and the new-version line it guards) waits
+  // for it; the other ways of leaving keep asking what they asked before.
+  useEffect(() => { setReadingDue(reading.busy); }, [reading.busy]);
   // Reference papers (docs/REFERENCE_PAPERS.md): on only when the build switch and the admin's switch are both on. Off,
   // the hook returns an empty view, reads nothing and writes nothing, and the list panel is not drawn.
   const papersOn = readReferencePapersSetting().enabled && p.referencePapers === true;
