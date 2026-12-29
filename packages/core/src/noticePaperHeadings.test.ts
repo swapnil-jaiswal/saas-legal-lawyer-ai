@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { buildCaseDocument, definitionFor } from './buildDocument'
 import { interviewAsksTopic } from './interviewTopics'
+import { toPromptMatter } from './sections'
 import { paragraphLabels } from './paragraphLabels'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
@@ -75,10 +76,18 @@ describe('notice paper', () => {
       .not.toContain('Check which tenancy law applies')
   })
 
-  it.each(['territorial_jurisdiction', 'earlier_proceedings', 'necessary_parties', 'urgency'] as const)('a notice asks no %s', (topic) => {
-    expect(interviewAsksTopic('notice_tpa_106', topic)).toBe(false)
-    expect(interviewAsksTopic('notice_ni_138', topic)).toBe(false)
-  })
+  it.each(['territorial_jurisdiction', 'earlier_proceedings', 'necessary_parties', 'urgency', 'delay'] as const)('a notice asks no %s', (topic) => {
+    expect(interviewAsksTopic('notice_tpa_106', topic)).toBe(false);
+    expect(interviewAsksTopic('notice_ni_138', topic)).toBe(false);
+  });
+
+  it('keeps a stored delay answer in use for a notice though the topic is hidden', () => {
+    const m = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['Invented subject.']),
+      notice_body: sec('notice_body', ['Invented body.']),
+    }, { interview: [{ key: 'delay', answer: 'Stored invented delay answer.', notApplicable: false, answeredAt: AT }] });
+    expect(toPromptMatter(m).interview).toContainEqual({ key: 'delay', answer: 'Stored invented delay answer.' });
+  });
 
   it('prints the Hindi title and subject word on a Hindi notice', () => {
     const m = make('notice_tpa_106', {
