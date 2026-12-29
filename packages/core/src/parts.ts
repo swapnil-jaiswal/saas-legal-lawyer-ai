@@ -155,40 +155,40 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
   };
 }
 
-// The office a deponent signs in, read only from the signingAs and signingFor fields of the deponent-role party in
-// the register. The paper prints the office in brackets beside the signature and states the authority in the
+// The capacity a deponent signs in, read only from the signingAs and signingFor fields of the deponent-role party in
+// the register. The paper prints the capacity in brackets beside the signature and states the authority in the
 // affidavit; an ordinary deponent prints as before.
-const OFFICE_KEY = {
-  guardian: 'parties.office.guardian',
-  next_friend: 'parties.office.next_friend',
-  attorney: 'parties.office.attorney',
+const CAPACITY_KEY = {
+  guardian: 'parties.capacity.guardian',
+  next_friend: 'parties.capacity.next_friend',
+  attorney: 'parties.capacity.attorney',
 } as const;
-type SigningOffice = NonNullable<Party['signingAs']>;
-/** The deponent-role parties recorded as signing in an office, in register order. */
+type SigningCapacity = NonNullable<Party['signingAs']>;
+/** The deponent-role parties recorded as signing in a capacity, in register order. */
 function deponentSigners(m: MatterBodyV1): Party[] {
   return realParties(m.parties)
     .filter((p) => p.role === 'deponent' && p.signingAs !== undefined)
     .slice().sort(byRegisterOrder);
 }
-function deponentOffice(m: MatterBodyV1): { phrase(lang: 'en' | 'hi'): string } | null {
+function deponentCapacity(m: MatterBodyV1): { phrase(lang: 'en' | 'hi'): string } | null {
   const signers = deponentSigners(m);
   const entry = signers[0];
   if (signers.length !== 1 || entry === undefined) return null;
-  const office = entry.signingAs as SigningOffice;
-  const word = (lang: 'en' | 'hi'): string => translate(lang, OFFICE_KEY[office]);
-  const forName = office === 'guardian' ? (entry.signingFor ?? '').trim() : '';
+  const capacity = entry.signingAs as SigningCapacity;
+  const word = (lang: 'en' | 'hi'): string => translate(lang, CAPACITY_KEY[capacity]);
+  const forName = capacity === 'guardian' ? (entry.signingFor ?? '').trim() : '';
   return { phrase: (lang) => (forName === '' ? word(lang) : `${word(lang)} ${forName}`) };
 }
 
 /**
- * The offices a paper cannot place beside the deponent's signature: more than one deponent-role party is recorded as
- * signing in an office, so the signature prints DEPONENT and the notes before the download say so once. Empty where
- * no deponent-role party signs in an office or exactly one does.
+ * The capacities a paper cannot place beside the deponent's signature: more than one deponent-role party is recorded as
+ * signing in a capacity, so the signature prints DEPONENT and the notes before the download say so once. Empty where
+ * no deponent-role party signs in a capacity or exactly one does.
  */
-export function unplacedSigningOffices(m: MatterBodyV1): SigningOffice[] {
+export function unplacedSigningCapacities(m: MatterBodyV1): SigningCapacity[] {
   const signers = deponentSigners(m);
   if (signers.length < 2) return [];
-  const out: SigningOffice[] = [];
+  const out: SigningCapacity[] = [];
   for (const p of signers) {
     if (p.signingAs !== undefined && !out.includes(p.signingAs)) out.push(p.signingAs);
   }
@@ -505,10 +505,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.affidavitOpening;
       if (spec === undefined) return done([]);
       const deponentName = values.deponent ?? null;
-      const office = deponentOffice(ctx.matter);
-      const extra = office === null ? [] : [paragraph(
-        translate(hindiDraft ? 'hi' : 'en', 'parties.office.authority',
-          { deponent: deponentName ?? BLANK_DETAIL, office: office.phrase(hindiDraft ? 'hi' : 'en') }),
+      const capacity = deponentCapacity(ctx.matter);
+      const extra = capacity === null ? [] : [paragraph(
+        translate(hindiDraft ? 'hi' : 'en', 'parties.capacity.authority',
+          { deponent: deponentName ?? BLANK_DETAIL, capacity: capacity.phrase(hindiDraft ? 'hi' : 'en') }),
         spec.align)];
       return done(block(spec, extra));
     }
@@ -517,10 +517,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.deponentSignature;
       if (spec === undefined) return done([]);
       const deponentName = values.deponent ?? null;
-      const office = deponentOffice(ctx.matter);
-      if (office !== null) {
+      const capacity = deponentCapacity(ctx.matter);
+      if (capacity !== null) {
         const name = deponentName === null || !hasVisibleText(deponentName) ? BLANK_DETAIL : deponentName.trim();
-        const line = `${name} (${office.phrase(hindiDraft ? 'hi' : 'en')})`;
+        const line = `${name} (${capacity.phrase(hindiDraft ? 'hi' : 'en')})`;
         return done(block({ ...spec, lines: spec.lines.map((raw) =>
           (raw.trim().toLowerCase() === 'deponent' || raw.trim() === (hindiRoleLabel('deponent') ?? '') ? line : raw)) }));
       }

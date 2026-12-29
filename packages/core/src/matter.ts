@@ -10,9 +10,9 @@ export interface Party { id: string; role: PartyRole; order: number; name: strin
   // Typed by the advocate in the register, printed only in the deponent's affidavit line; absent or blank prints the
   // blank rule, never a guessed value. A draft saved before these fields opens unchanged.
   age?: string; parentage?: string; address?: string;
-  // The office in which a deponent signs for another: guardian of a minor, next friend of a person of unsound mind,
+  // The capacity in which a deponent signs for another: guardian of a minor, next friend of a person of unsound mind,
   // or attorney under a power of attorney. Absent means the deponent signs in their own person. signingFor names the
-  // person the deponent signs for, printed after the office in the bracket for a guardian.
+  // person the deponent signs for, printed after the capacity in the bracket for a guardian.
   signingAs?: 'guardian' | 'next_friend' | 'attorney'; signingFor?: string;
   // Set to false on a party added in the register whose role the advocate has not chosen yet. The role above is then
   // only a placeholder: the party is never counted or printed under it, the row shows "Role not chosen" and the
