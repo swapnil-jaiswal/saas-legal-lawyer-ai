@@ -1,6 +1,6 @@
 // The vakalatnama panel: the parties who sign, the advocate, the powers and the download of one page. Every change is
 // written to the draft at once, so nothing typed is lost. What the paper prints is decided by the core, not here.
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { hindiPartyLabel, sameEnglishLabel } from '@arzi/core/hindiPrint';
@@ -69,6 +69,7 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
   // The status belongs to the last save, so it stays empty until the paper is asked for.
   const [status, setStatus] = useState<VakalatnamaSaveResult | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const prefix = useId();
   const lang = useUiLang();
 
@@ -98,14 +99,20 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
     set('clients', parties.map((party) => party.id).filter((held) => (held === id ? !ticked : fields.clients.includes(held))));
   };
 
+  // One download at a time: a press while the first is still being prepared does nothing, and a new attempt
+  // clears the earlier status line before it starts so a failure stands alone.
   const downloadPaper = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
+    setStatus(null);
     let result: VakalatnamaSaveResult;
     try {
       result = await save();
     } catch {
       result = 'failed';
     }
+    savingRef.current = false;
     setSaving(false);
     setStatus(result);
   };
