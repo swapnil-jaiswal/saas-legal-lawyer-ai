@@ -473,39 +473,47 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
     return true
   })
 
-// The days a quote names with one month, as a range or a list writes them: '3rd to 7th March 2031',
+// Sentences end at . ? ! । ॥ (and ; or a line break), so a year written with one date is not lent to a date named in
+// another sentence.
+const SENTENCE_SPLIT = /[.;!?।॥\n]+/u
+const sentencesOf = (text: string): string[] => text.split(SENTENCE_SPLIT)
+
+// The days a sentence names with one month, as a range or a list writes them: '3rd to 7th March 2031',
 // '3rd and 7th March 2031', '3, 5 and 7 March 2031'. Each named day is held, and no day between them.
 const QUOTED_DAY_LIST = new RegExp(
   `\\b(\\d{1,2})(?:st|nd|rd|th)?((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?)*)`
   + `\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_PATTERN})\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z])`, 'gi')
 
-// A quote holds every full date it states, every day it names in a range or list, and a day named without its year
-// where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
-const datesInQuote = (quote: string): ParsedDate[] => {
+// Every day one sentence names with its month, with the year written at it or, when the sentence gives one year, the
+// year that sentence gives.
+const quoteDaysIn = (sentence: string): ParsedDate[] => {
   const found: ParsedDate[] = []
   const add = (date: ParsedDate | null): void => { if (date !== null) found.push(date) }
-  for (const sentence of quote.split(/[.;!?\n]+/)) {
-    const stated = statedDates(sentence)
-    const years = new Set<number>()
-    for (const entry of stated) {
-      if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
-      if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
-      if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) found.push(entry.date)
-    }
-    for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
-      const name = match[3] ?? ''
-      const yearText = match[4]
-      if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
-      const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
-      if (month === 0) continue
-      for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
-        if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
-        else for (const year of years) add(CALENDAR(Number(dayText), month, year))
-      }
+  const stated = statedDates(sentence)
+  const years = new Set<number>()
+  for (const entry of stated) {
+    if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
+    if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
+    if (entry.date !== null && entry.date.day !== null && entry.date.month !== null) found.push(entry.date)
+  }
+  for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
+    const name = match[3] ?? ''
+    const yearText = match[4]
+    if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
+    const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
+    if (month === 0) continue
+    for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
+      if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
+      else for (const year of years) add(CALENDAR(Number(dayText), month, year))
     }
   }
   return found
 }
+
+// A quote holds every full date it states, every day it names in a range or list, and a day named without its year
+// where the same sentence gives a year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
+const datesInQuote = (quote: string): ParsedDate[] =>
+  sentencesOf(quote).flatMap(quoteDaysIn).filter((date) => date.day !== null && date.year !== null)
 
 // An extracted date row whose quote holds a full English date, while its dateText reads as none of those dates.
 // A quote without a date or with only a part date says too little to contradict the row, and a Hindi date keeps the
@@ -588,15 +596,18 @@ export const extractedDate = (dateText: string, quote: string): { dateText: stri
     const full = fullDateOf(found)
     return full === null ? { dateText, date: null } : { dateText, date: full }
   }
-  const quoteDates = datesInQuote(quote).filter((date) => date.day !== null && date.year !== null)
-  const years = new Set<number>(quoteDates.map((date) => date.year as number))
-  const quoteYears = years.size > 0 ? years : new Set<number>(yearsStatedIn(quote, found.day, found.month))
-  if (quoteYears.size !== 1) return { dateText, date: null }
-  const year = [...quoteYears][0] as number
+  const lent = new Set<number>()
+  for (const sentence of sentencesOf(quote)) {
+    const days = quoteDaysIn(sentence)
+    const sameDayMonth = days.filter((date) => date.day === found.day && date.month === found.month)
+    if (sameDayMonth.length === 0) continue
+    for (const date of sameDayMonth) if (date.year !== null) lent.add(date.year)
+    for (const date of days) if (date.year !== null) lent.add(date.year)
+    for (const year of yearsStatedIn(sentence, found.day, found.month)) lent.add(year)
+  }
+  if (lent.size !== 1) return { dateText, date: null }
+  const year = [...lent][0] as number
   if (yearsStatedIn(dateText, found.day, found.month).some((one) => one !== year)) return { dateText, date: null }
-  const namesThatDay = quoteDates.some((date) => date.day === found.day && date.month === found.month)
-    || statedDates(quote).some((entry) => entry.date !== null && entry.date.day === found.day && entry.date.month === found.month)
-  if (!namesThatDay) return { dateText, date: null }
   const full = fullDateOf({ day: found.day, month: found.month, year })
   if (full === null) return { dateText, date: null }
   return { dateText: writtenFullDate(found.day, found.month, year, dateText), date: full }

@@ -1,7 +1,7 @@
 // An extracted date row that gives a day and month without a year takes the one year its quote gives, and the written
 // date reads whole; the Date box gets the calendar date. A quote that may mean two years fills nothing.
 import { describe, expect, it } from 'vitest'
-import { groundExtraction } from './grounding'
+import { extractedDate, groundExtraction } from './grounding'
 
 const NOW = '2030-02-01T10:00:00Z'
 const ids = () => { let n = 0; return () => `id-${++n}` }
@@ -61,5 +61,26 @@ describe('an extracted date row takes its year from the same quote', () => {
   it('leaves a date no calendar holds unread', () => {
     const r = run('sealed the shop on 2026-01-09', '31 February 2031')
     expect(r.chronology[0]).toMatchObject({ dateText: '31 February 2031', date: null })
+  })
+
+  it('takes no year from another sentence of a Hindi quote, as the danda ends a sentence', () => {
+    const r = run('चेक ज़ोरवन कंपनी को १ फरवरी २०३१ को जारी हुआ। नोटिस ३ मार्च को दिया गया।', '३ मार्च',
+      'चेक ज़ोरवन कंपनी को १ फरवरी २०३१ को जारी हुआ। नोटिस ३ मार्च को दिया गया।')
+    expect(r.chronology[0]).toMatchObject({ dateText: '३ मार्च', date: null })
+  })
+
+  it('takes no year that stands with another date in another sentence', () => {
+    expect(extractedDate('3 March', 'The cheque was issued on 1 February 2031. The notice was served on 3 March.'))
+      .toEqual({ dateText: '3 March', date: null })
+  })
+
+  it('takes the year of a full date in another sentence that names the same day and month', () => {
+    expect(extractedDate('7 April', 'The appeal was filed on 7 April. The order of 7 April 2031 was passed.'))
+      .toEqual({ dateText: '7 April 2031', date: '2031-04-07' })
+  })
+
+  it('takes the year of the year marker standing in the same sentence', () => {
+    expect(extractedDate('3 March', 'The cheque was issued on 1 February 2031. The notice on 3 March of the year 2031 was served.'))
+      .toEqual({ dateText: '3 March 2031', date: '2031-03-03' })
   })
 })
