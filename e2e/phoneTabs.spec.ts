@@ -210,6 +210,55 @@ for (const lang of ['en', 'hi'] as const) {
   });
 }
 
+// A title-row control that keeps focus (More after Escape) leaves the header sticky below 1024 px, so the stage
+// strip stays pinned at the top of the phone screen. English and Hindi.
+for (const lang of ['en', 'hi'] as const) {
+  test(`stage strip stays pinned when a title-row control keeps focus (${lang})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const words = LABELS[lang];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fakeWorld(page);
+    await page.goto('/');
+    await signIn(page);
+    await openNewDraft(page, TITLE);
+    await openStepNamed(page, LABELS.en.steps.facts);
+    await page.getByLabel(LABELS.en.factsField).fill(BARE_FACTS);
+    if (lang === 'hi') await toHindi(page, TITLE);
+    await openStepNamed(page, words.steps.facts);
+
+    await page.locator('.draft-header__more > button').click();
+    await page.keyboard.press('Escape');
+    await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+    await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(120);
+
+    const state = await page.evaluate<{ focus: string; headerPosition: string;
+      stepper: { top: number; bottom: number } }>(`(() => {
+      const s = document.querySelector('.stage-stepper').getBoundingClientRect();
+      const h = document.querySelector('.draft-header');
+      const active = document.activeElement;
+      return {
+        focus: active && active.closest('.draft-header__more') !== null ? 'more' : (active ? active.tagName : 'none'),
+        headerPosition: getComputedStyle(h).position,
+        stepper: { top: s.top, bottom: s.bottom },
+      };
+    })()`);
+    expect(state.focus, 'focus stays on the title-row More control').toBe('more');
+    expect(state.headerPosition, 'the header stays sticky').toBe('sticky');
+    expect(state.stepper.top, 'the stage strip sits at the top').toBeGreaterThanOrEqual(-1);
+    expect(state.stepper.top, 'the stage strip sits at the top').toBeLessThan(5);
+    expect(state.stepper.bottom, 'the stage strip is on screen').toBeLessThanOrEqual(844);
+
+    // Keyboard focus on a title-row control still brings that control on screen (at the top of the page).
+    await page.evaluate(`document.querySelector('.draft-header__back').focus()`);
+    const back = await page.evaluate<{ top: number; bottom: number }>(`(() => {
+      const r = document.querySelector('.draft-header__back').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    })()`);
+    expect(back.top, 'the focused Back control is on screen').toBeGreaterThanOrEqual(0);
+    expect(back.bottom, 'the focused Back control is on screen').toBeLessThanOrEqual(844);
+  });
+}
+
 test('print leaves the draft header static and carries none of the pinned strip styling', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
