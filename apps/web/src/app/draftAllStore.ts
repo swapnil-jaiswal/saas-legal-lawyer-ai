@@ -54,6 +54,7 @@ export interface DraftAllControl {
   goOn(): void;
   cancel(): void;
   confirm(): void;
+  previewSection(sectionId: ModelSectionId): boolean;
 }
 
 let control: DraftAllControl | null = null;
@@ -72,6 +73,9 @@ export const draftAllActions = {
   goOn(): void { control?.goOn(); },
   cancel(): void { control?.cancel(); },
   confirm(): void { control?.confirm(); },
+  previewSection(sectionId: ModelSectionId): boolean {
+    return control === null ? false : control.previewSection(sectionId);
+  },
 };
 
 export const isDraftAllRegistered = (): boolean => control !== null;
