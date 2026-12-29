@@ -71,7 +71,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.picture_failed': { en: 'This page could not be shown.', hi: 'यह पृष्ठ दिखाया नहीं जा सका।' },
   // translator: check
-  'scans.make_picture_wait': { en: 'Wait until the pictures are drawn, then make the PDF.', hi: 'चित्र बन जाने तक रुकें, फिर पीडीएफ बनाएँ।' },
+  'scans.make_picture_wait': { en: 'Preparing the pictures: {n} of {total} pages are still to be drawn.', hi: 'चित्र तैयार हो रहे हैं: {total} में से {n} पृष्ठ अभी बनने हैं।' },
   // translator: check
   'scans.make_picture_failed': { en: 'Page {n} could not be shown. Choose Grey for that page or remove it, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। उस पृष्ठ के लिए धूसर चुनें या उसे हटाएँ, फिर पीडीएफ बनाएँ।' },
   // translator: check

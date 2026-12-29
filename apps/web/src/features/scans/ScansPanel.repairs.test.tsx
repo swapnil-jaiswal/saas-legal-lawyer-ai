@@ -36,6 +36,7 @@ const withPages = async (over: Partial<ScansPanelProps> = {}) => {
   const all = show(over);
   choose(file('one.pdf'));
   await waitFor(() => { expect(names()).toHaveLength(2); });
+  await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
   return all;
 };
 
@@ -105,6 +106,7 @@ describe('what is said', () => {
     });
     choose(file('one.pdf'));
     await waitFor(() => { expect(names()).toHaveLength(12); });
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     const status = () => screen.getByRole('status');
     act(() => { report(1); });
@@ -219,6 +221,26 @@ describe('the words that were missing', () => {
 });
 
 describe('making waits for the pictures', () => {
+  it('holds Make until every page’s chosen picture is drawn, even one never drawn before, and counts those still being prepared', async () => {
+    const waiting: (() => void)[] = [];
+    const picture: PagePicture = async (page, edits, colour) => {
+      await new Promise<void>((done) => { waiting.push(done); });
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    show({ picture });
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(names()).toHaveLength(2); });
+    const make = () => screen.getByRole('button', { name: en('scans.make') });
+    expect(make()).toBeDisabled();
+    expect(screen.getByText(en('scans.make_picture_wait', { n: 2, total: 2 }))).toBeInTheDocument();
+    await act(async () => {
+      for (let round = 0; round < 60; round += 1) {
+        while (waiting.length > 0) waiting.shift()!();
+        await Promise.resolve();
+      }
+    });
+    await waitFor(() => { expect(make()).toBeEnabled(); });
+  });
   it('waits for a turned page’s picture and keeps Grey pressable while it is drawn', async () => {
     const waiting: (() => void)[] = [];
     const picture: PagePicture = async (page, edits, colour) => {

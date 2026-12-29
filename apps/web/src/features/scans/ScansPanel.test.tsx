@@ -34,10 +34,11 @@ const file = (name: string, size = 4) => { const f = new File([new Uint8Array(4)
 const press = (name: string) => { fireEvent.click(screen.getByRole('button', { name })); };
 const onPage = (action: string, n: number) => en('scans.on_page', { action: en(`scans.${action}`), n });
 const names = () => screen.queryAllByTestId('scan-page').map((card) => within(card).getByTestId('scan-page-from').textContent);
-const withPages = async (over: Partial<ScansPanelProps> = {}) => {
+const withPages = async (over: Partial<ScansPanelProps> = {}, waitMake = true) => {
   const all = show(over);
   choose(file('one.pdf'));
   await waitFor(() => { expect(names()).toHaveLength(2); });
+  if (waitMake) await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
   return all;
 };
 
@@ -86,7 +87,7 @@ describe('choosing files', () => {
   });
   it('shows a picture of each page, and says so when one can’t be drawn', async () => {
     let first = '';
-    await withPages({ picture: async (page) => { if (first === '') { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } });
+    await withPages({ picture: async (page) => { if (first === '') { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } }, false);
     expect(await screen.findByRole('img', { name: en('scans.picture_grey_alt', { n: 2 }) })).toHaveAttribute('src', 'data:image/png;base64,ok');
     expect(screen.getByText(en('scans.picture_failed'))).toBeInTheDocument();
   });
@@ -121,6 +122,7 @@ describe('the pages', () => {
     expect(names()).toEqual(['one.pdf, page 2 of 2']);
     press(en('scans.put_back'));
     expect(names()).toEqual(['one.pdf, page 1 of 2', 'one.pdf, page 2 of 2']);
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     await screen.findByRole('button', { name: en('scans.download') });
     expect(all.build.mock.calls[0]![0].map((p) => p.edits.turn)).toEqual([90, 0]);

@@ -50,8 +50,6 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   const lastFile = useRef(0);
   const focusNext = useRef<string[] | null>(null);
   const storeRef = useRef<Store>({ files: [], entries: [], removed: null });
-  // The page pictures that have been shown at least once: a redraw of one of them holds Make until the new one is drawn.
-  const shownBefore = useRef(new Set<string>());
   const outcomeRef = useRef<Outcome | null>(null);
 
   const [store, setStore] = useState<Store>(storeRef.current);
@@ -88,12 +86,6 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   useEffect(() => {
     if (asking) noRef.current?.focus();
   }, [asking]);
-
-  useEffect(() => {
-    for (const entry of store.entries) {
-      for (const colour of BOTH) if (views[entry.page.id]?.[colour].status === 'ready') shownBefore.current.add(`${entry.page.id}|${colour}`);
-    }
-  });
 
   // After a move, a removal or a making, the focus goes where the keyboard user was, once the new buttons are drawn.
   useLayoutEffect(() => {
@@ -409,14 +401,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   // A page's colour may be chosen only once both its pictures are drawn; All waits for every page.
   const drawn = (id: string): boolean => views[id]?.grey.status === 'ready' && views[id]?.black_white.status === 'ready';
   const allDrawn = hasPages && entries.every((e) => drawn(e.page.id));
-  // Make waits until every page's chosen picture is the one that will be made: a changed picture (one shown before)
-  // while it is drawn again, or a failed one. A picture never drawn yet does not hold Make: the default is grey.
+  // Make waits until every page's chosen picture, in its present turn, cut and colour, has been drawn, whether or not
+  // one was drawn before. The line beside Make counts the pages whose picture is still being prepared.
   const pictureStatus = (entry: Entry): 'wait' | 'ready' | 'failed' => views[entry.page.id]?.[entry.colour]?.status ?? 'wait';
-  const pictureBlocks = (entry: Entry): boolean => {
-    const status = pictureStatus(entry);
-    return status === 'failed' || (status !== 'ready' && shownBefore.current.has(`${entry.page.id}|${entry.colour}`));
-  };
-  const allPictured = hasPages && entries.every((e) => !pictureBlocks(e));
+  const allPictured = hasPages && entries.every((e) => pictureStatus(e) === 'ready');
+  const pendingPictures = entries.filter((e) => pictureStatus(e) !== 'ready').length;
   const failedPictures = entries.map((e, i) => ({ n: i + 1, status: pictureStatus(e) })).filter((one) => one.status === 'failed');
 
   return (
@@ -511,7 +500,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
                 <div id={makeWaitId} className="scans__help">
                   {failedPictures.length > 0
                     ? failedPictures.map((one) => <p key={one.n} className="scans__help">{t('scans.make_picture_failed', { n: one.n })}</p>)
-                    : <p className="scans__help">{t('scans.make_picture_wait')}</p>}
+                    : <p className="scans__help">{t('scans.make_picture_wait', { n: pendingPictures, total: entries.length })}</p>}
                 </div>
               )}
               <button type="button" className={ready ? 'scans__btn' : 'btn-primary'} data-focus="make" disabled={reading !== null || !allPictured} aria-describedby={!allPictured ? makeWaitId : undefined} onClick={() => { void make(); }}>
