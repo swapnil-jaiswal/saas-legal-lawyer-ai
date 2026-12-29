@@ -588,6 +588,12 @@
     display: none !important;
   }
 
+  /* Of a wrapper kept for the alert inside it, the alert alone prints: no button, note or panel beside it. */
+  :is(main, main *):has(.paper-sheet:not([hidden] *)) > :has([role='alert']):not(:has(.paper-sheet), .paper-sheet)
+    :not([role='alert'], [role='alert'] *, :has([role='alert'])) {
+    display: none !important;
+  }
+
   /* The reading of an uploaded paper: its result prints without the stage tabs, More and the result's buttons. */
   main:has(.reading-result:not([hidden] *)) :is(.draft-header .stage-stepper, .draft-header__more, .reading-result button) {
     display: none !important;
