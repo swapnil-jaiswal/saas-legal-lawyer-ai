@@ -671,7 +671,8 @@ describe('the forum and High Court leftovers', () => {
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
       other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
-      criminal_application: 'b047048cfc868cdba2cf333b36d602b99847a8257d5785ec6cda28b3445cb942',
+      // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
+      criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
       writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
