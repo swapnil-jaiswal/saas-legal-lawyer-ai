@@ -251,11 +251,18 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   let score = 0
   for (const token of tokens) {
     const hasLower = /[a-z]/.test(token)
+    // English writes its abbreviations with capitals inside a word: dotted forms (Cr.P.C.), an acronym with a plural s
+    // (PWs, FIRs) or a mixed-capital name (DoPT, MoU, kWh). Those capitals are not the old font's mark, and a token
+    // that carries ';', '¼', '½' or braces is already marked as the old font by them.
+    const marked = /[;¼½{}]/.test(token)
+    const capitals = countOf(token, /[A-Z]/g)
+    const abbreviation = !marked && (token.includes('.') || /^[A-Z]{2,}(?:s|es)?$/.test(token)
+      || (capitals >= 2 && /^[A-Za-z]+$/.test(token)))
     for (let i = 0; i < token.length; i++) {
       const c = token.charAt(i)
       if (c === '¼' || c === '½' || c === '{' || c === '}') score += 3
       else if (c === ';') score += 3                 // only kept inside a word; edges were stripped
-      else if (c >= 'A' && c <= 'Z' && i > 0 && hasLower) score += 2
+      else if (c >= 'A' && c <= 'Z' && i > 0 && hasLower && !abbreviation) score += 2
       else if (c === 'k' || c === 'f') score += 0.5
     }
   }
