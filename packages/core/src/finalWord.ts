@@ -496,6 +496,21 @@ const SPACED_DATE = /(?<!\d)(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4})(?!\d)
 const HINDI_DAY_ALT = [...HINDI_NUMBER.entries()].filter(([, value]) => value >= 1 && value <= 31)
   .map(([word]) => word).sort((a, b) => b.length - a.length).join('|')
 const HINDI_DAY_DATE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${HINDI_DAY_ALT})\\s+${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
+// A day written in English ordinal words: \"this twelfth day of March 2030\".
+const ORDINAL_DAYS: readonly (readonly [string, number])[] = [
+  ['first', 1], ['second', 2], ['third', 3], ['fourth', 4], ['fifth', 5], ['sixth', 6], ['seventh', 7],
+  ['eighth', 8], ['ninth', 9], ['tenth', 10], ['eleventh', 11], ['twelfth', 12], ['thirteenth', 13],
+  ['fourteenth', 14], ['fifteenth', 15], ['sixteenth', 16], ['seventeenth', 17], ['eighteenth', 18],
+  ['nineteenth', 19], ['twentieth', 20], ['twenty-first', 21], ['twenty second', 22], ['twenty-third', 23],
+  ['twenty fourth', 24], ['twenty-fifth', 25], ['twenty sixth', 26], ['twenty-seventh', 27], ['twenty eighth', 28],
+  ['twenty-ninth', 29], ['thirtieth', 30], ['thirty-first', 31], ['thirty first', 31],
+]
+const DAY_ORDINAL: ReadonlyMap<string, number> = new Map(ORDINAL_DAYS.map(([word, day]) => [plainForReading(word), day]))
+const ORDINAL_ALT = ORDINAL_DAYS.map(([word]) => plainForReading(word).replace(/[\s-]+/g, '[\\s-]+'))
+  .sort((a, b) => b.length - a.length).join('|')
+const ORDINAL_DATE = new RegExp(`(?<![\\p{L}\\p{M}])(${ORDINAL_ALT})\\s+(?:day\\s+)?(?:of\\s+)?${MONTH_WORD}\\s*,?\\s*(\\d{4})(?!\\d)`, 'giu')
+// A day list sharing one month and year in figures: \"12, 13 and 15.03.2030\".
+const LIST_DOTTED_DATE = /(?<!\d)(\d{1,2}(?:st|nd|rd|th)?(?:\s*(?:,|&|\band\b|\bor\b|और|एवं|तथा|व)\s*\d{1,2}(?:st|nd|rd|th)?)+)\s*[.]\s*(\d{1,2})\s*[.]\s*(\d{4})(?!\d)/giu
 const validCalendar = (day: number, month: number, year: number): boolean =>
   day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 1800 && year <= 2200
 // The dates this reader adds: "2 to 5 March 2030", "12 and 15 March 2030", "12. 03. 2030" and a Hindi number word
@@ -540,6 +555,27 @@ const extraDates = (masked: string, fold: { folded: string; map: number[] }): { 
     if (!validCalendar(day, month, year)) continue
     const span = back(hit.index, hit.index + hit[0].length)
     found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
+  }
+  if (hasMonth) for (const hit of folded.matchAll(ORDINAL_DATE)) {
+    const raw = plainForReading(hit[1] ?? '').replace(/\s+/g, ' ').trim()
+    const day = DAY_ORDINAL.get(raw) ?? DAY_ORDINAL.get(raw.replace(/-/g, ' ')) ?? DAY_ORDINAL.get(raw.replace(/ /g, '-')) ?? 0
+    const month = MONTH_NUMBER_WORD[(hit[2] ?? '').toLowerCase()] ?? 0
+    const year = Number(hit[3] ?? 0)
+    if (!validCalendar(day, month, year)) continue
+    const span = back(hit.index, hit.index + hit[0].length)
+    found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
+  }
+  for (const hit of folded.matchAll(LIST_DOTTED_DATE)) {
+    const month = Number(hit[2] ?? 0)
+    const year = Number(hit[3] ?? 0)
+    if (!validCalendar(1, month, year)) continue
+    for (const dayMatch of (hit[1] ?? '').matchAll(/\d{1,2}/g)) {
+      const day = Number(dayMatch[0])
+      const at = hit.index + (dayMatch.index ?? 0)
+      const span = back(at, at + dayMatch[0].length)
+      if (!validCalendar(day, month, year)) continue
+      found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
+    }
   }
   return found
 }
@@ -656,8 +692,6 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
     const figure = hit[2] ?? ''
     const at = cursor + hit[0].indexOf(figure)
     const end = cursor + hit[0].length
-    const connector = (hit[1] ?? '').toLowerCase()
-    if ((connector === 'to' || connector === 'से') && !RANGE_TAIL.test(work.slice(end))) break
     const value = Math.round(Number(asAscii(figure).replace(/,/g, '')) * 100)
     if (!Number.isFinite(value) || value <= 0) break
     // A small figure followed by a plural noun is a count, not another sum of the list: "Rs. 500 and 2 books".
@@ -674,8 +708,10 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
 // Words of a count, not a sum: "Rs. 500 and two books" lists 500 rupees and two books, never 502 rupees.
 const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|'
   + 'sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
+// A count word is read as a count only right before a plain plural noun that names what is counted: "Rs. 500 and
+// two books". A word beside a sum word, or before any other word ("fifty towards rent"), is a sum and is kept.
 const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or)\\s+)(${BARE_COUNT_WORDS})`
-  + '(?=\\s+(?!(?:hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|only|and|or|more|odd|each|per)(?![\\p{L}]))[\\p{L}])', 'giu')
+  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa)\\b)[\\p{L}]+s(?![\\p{L}]))', 'giu')
 const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
   source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
 
@@ -849,209 +885,6 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
   return found
 }
 
-const group = (values: Occurrence[], kind: FinalWordValueKind): Map<string, Occurrence[]> => {
-  const byKey = new Map<string, Occurrence[]>()
-  for (const value of values) {
-    if (value.kind !== kind) continue
-    const list = byKey.get(value.key)
-    if (list) list.push(value)
-    else byKey.set(value.key, [value])
-  }
-  return byKey
-}
-
-// The occurrences that mine has beyond theirs, key by key. Those on lines the other text lacks come first, then the later ones.
-const surplus = (mine: Map<string, Occurrence[]>, theirs: Map<string, Occurrence[]>, theirNorms: Set<string>): Occurrence[] => {
-  const picked: Occurrence[] = []
-  for (const [key, list] of mine) {
-    const extra = list.length - (theirs.get(key)?.length ?? 0)
-    if (extra <= 0) continue
-    const ranked = [...list].sort((a, b) => Number(theirNorms.has(a.norm)) - Number(theirNorms.has(b.norm)) || b.line - a.line || b.pos - a.pos)
-    for (let at = 0; at < extra && at < ranked.length; at += 1) picked.push(ranked[at] as Occurrence)
-  }
-  return picked.sort((a, b) => a.line - b.line || a.pos - b.pos)
-}
-
-// The line with its values cut out, so two lines that hold the same words and the same values in another order pair up.
-// The pieces are gathered and joined once, so a very long line with many values is read in one pass.
-const skeletonOf = (occs: Occurrence[]): string | null => {
-  const norm = occs[0]!.norm
-  const parts: string[] = []
-  let from = 0
-  for (const one of occs) {
-    const needle = one.words.replace(/\s+/g, ' ').trim()
-    if (needle === '') return null
-    const at = norm.indexOf(needle, from)
-    if (at === -1) return null
-    parts.push(norm.slice(from, at), '\u0001')
-    from = at + needle.length
-  }
-  parts.push(norm.slice(from))
-  return parts.join('')
-}
-
-// Values that changed places on a matched line: the same values in the same words, but in another order.
-const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: readonly FinalWordValueKind[] = KINDS): FinalWordFinding[] => {
-  const found: FinalWordFinding[] = []
-  for (const kind of kinds) {
-    const linesOf = (list: Occurrence[]): { occs: Occurrence[]; skeleton: string; sig: string }[] => {
-      const byLine = new Map<number, Occurrence[]>()
-      for (const one of list) {
-        if (one.kind !== kind) continue
-        const arr = byLine.get(one.line)
-        if (arr) arr.push(one)
-        else byLine.set(one.line, [one])
-      }
-      const out: { occs: Occurrence[]; skeleton: string; sig: string }[] = []
-      for (const occs of byLine.values()) {
-        if (occs.length === 0) continue
-        occs.sort((a, b) => a.pos - b.pos)
-        const skeleton = skeletonOf(occs)
-        if (skeleton === null || !/\p{L}/u.test(skeleton)) continue
-        out.push({ occs, skeleton, sig: occs.map((one) => one.key).join('\u0000') })
-      }
-      return out
-    }
-    // Lines that hold the same words pair by their skeleton; a permutation of the same values is a swap.
-    const bySkeleton = (list: Occurrence[]): Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]> => {
-      const map = new Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]>()
-      for (const line of linesOf(list)) {
-        const group_ = map.get(line.skeleton)
-        if (group_) group_.push(line)
-        else map.set(line.skeleton, [line])
-      }
-      return map
-    }
-    const draftLines = bySkeleton(draft)
-    const editedLines = bySkeleton(edited)
-    const pairs: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }[] = []
-    for (const [skeleton, theirLines] of editedLines) {
-      const mineLines = draftLines.get(skeleton)
-      if (!mineLines) continue
-      const mineLeft = [...mineLines]
-      const theirLeft = [...theirLines]
-      if (mineLeft.length !== theirLeft.length) continue
-      for (let at = 0; at < mineLeft.length; at += 1) {
-        const mine = mineLeft[at]!
-        const theirs = theirLeft[at]!
-        if (mine.sig !== theirs.sig) pairs.push({ mine, theirs })
-      }
-    }
-    // Lines that hold the same values in another order and can be recognised by their other words, though a word
-    // was added or changed: the values match as a set and enough of the other words are shared.
-    // First pair lines whose sums, dates and citations are the same, by their other words; then the rest by likeness.
-    const pairedOccs = new Set<Occurrence>()
-    for (const pair of pairs) for (const one of [...pair.mine.occs, ...pair.theirs.occs]) pairedOccs.add(one)
-    // Lines whose skeleton and values are both the same are settled: they hold no change.
-    for (const [skeleton, theirLines] of editedLines) {
-      const mineLines = draftLines.get(skeleton)
-      if (!mineLines || mineLines.length !== theirLines.length) continue
-      for (let at = 0; at < mineLines.length; at += 1) {
-        const mine = mineLines[at]!
-        const theirs = theirLines[at]!
-        if (mine.sig === theirs.sig) for (const one of [...mine.occs, ...theirs.occs]) pairedOccs.add(one)
-      }
-    }
-    const unpaired = (list: Occurrence[]): { occs: Occurrence[]; skeleton: string; sig: string }[] =>
-      linesOf(list).filter((one) => one.occs.every((occ) => !pairedOccs.has(occ)))
-    const wordsOf = (one: { occs: Occurrence[] }): Set<string> => contentWords(one.occs[0]?.norm ?? '')
-    const freeDraft = unpaired(draft)
-    const freeEdited = unpaired(edited)
-    const takenMine = new Set<Occurrence>()
-    const takenTheirs = new Set<Occurrence>()
-    const scoreOf = (mineWords: Set<string>, theirWords: Set<string>): number =>
-      mineWords.size + theirWords.size === 0 ? 0 : (2 * [...mineWords].filter((word) => theirWords.has(word)).length) / (mineWords.size + theirWords.size)
-    const wordsCache = new Map<{ occs: Occurrence[] }, Set<string>>()
-    const wordsOfCached = (one: { occs: Occurrence[] }): Set<string> => {
-      let words = wordsCache.get(one)
-      if (!words) { words = wordsOf(one); wordsCache.set(one, words) }
-      return words
-    }
-    // A long file is left to the value pairing and the exact skeleton pair, so the search stays fast.
-    if (freeDraft.length <= 300 && freeEdited.length <= 300) {
-      // Same values first: a line that keeps its sums, dates and citations pairs with the like line that holds them too.
-      const draftBySig = new Map<string, { occs: Occurrence[]; skeleton: string; sig: string }[]>()
-      for (const mine of freeDraft) {
-        const list = draftBySig.get(mine.sig)
-        if (list) list.push(mine)
-        else draftBySig.set(mine.sig, [mine])
-      }
-      const sameCandidates: {
-        mine: { occs: Occurrence[]; skeleton: string; sig: string }
-        theirs: { occs: Occurrence[]; skeleton: string; sig: string }
-        score: number; far: number
-      }[] = []
-      for (const theirs of freeEdited) {
-        const mineLines = draftBySig.get(theirs.sig)
-        if (!mineLines) continue
-        const theirWords = wordsOfCached(theirs)
-        for (const mine of mineLines) {
-          if (mine.occs.length !== theirs.occs.length) continue
-          const score = scoreOf(wordsOfCached(mine), theirWords)
-          if (score >= 0.7) sameCandidates.push({ mine, theirs, score, far: Math.abs(mine.occs[0]!.line - theirs.occs[0]!.line) })
-        }
-      }
-      sameCandidates.sort((a, b) => b.score - a.score || a.far - b.far)
-      for (const one of sameCandidates) {
-        if (one.mine.occs.some((occ) => takenMine.has(occ) || pairedOccs.has(occ))
-          || one.theirs.occs.some((occ) => takenTheirs.has(occ) || pairedOccs.has(occ))) continue
-        for (const occ of one.mine.occs) takenMine.add(occ)
-        for (const occ of one.theirs.occs) takenTheirs.add(occ)
-      }
-      // Then the rest by likeness of their other words: the values differ, so a permutation or exchange may show.
-      const restDraft = freeDraft.filter((one) => one.occs.every((occ) => !takenMine.has(occ)))
-      const restEdited = freeEdited.filter((one) => one.occs.every((occ) => !takenTheirs.has(occ)))
-      const candidates: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] }; score: number }[] = []
-      for (const theirs of restEdited) {
-        const theirWords = wordsOfCached(theirs)
-        for (const mine of restDraft) {
-          if (mine.occs.length !== theirs.occs.length || mine.sig === theirs.sig) continue
-          const mineWords = wordsOfCached(mine)
-          let common = 0
-          for (const word of mineWords) if (theirWords.has(word)) common += 1
-          const score = scoreOf(mineWords, theirWords)
-          if (common >= 2 && score >= 0.7) candidates.push({ mine, theirs, score })
-        }
-      }
-      candidates.sort((a, b) => b.score - a.score)
-      for (const one of candidates) {
-        if (one.mine.occs.some((occ) => takenMine.has(occ)) || one.theirs.occs.some((occ) => takenTheirs.has(occ))) continue
-        for (const occ of one.mine.occs) takenMine.add(occ)
-        for (const occ of one.theirs.occs) takenTheirs.add(occ)
-        pairs.push({ mine: one.mine, theirs: one.theirs })
-      }
-    }
-    if (pairs.length === 0) continue
-    // A value whose count differs between the two texts is a change, not a swap; its lines stay out of the swap check.
-    const net = new Map<string, number>()
-    for (const pair of pairs) {
-      for (const one of pair.mine.occs) net.set(one.key, (net.get(one.key) ?? 0) + 1)
-      for (const one of pair.theirs.occs) net.set(one.key, (net.get(one.key) ?? 0) - 1)
-    }
-    const swapPairs = pairs.filter(({ mine, theirs }) =>
-      [...mine.occs, ...theirs.occs].every((one) => (net.get(one.key) ?? 0) === 0))
-    if (swapPairs.length === 0) continue
-    const keysOf = (pick: (pair: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] } }) => { occs: Occurrence[] }): string[] =>
-      swapPairs.flatMap((pair) => pick(pair).occs.map((one) => one.key)).sort()
-    const mineKeys = keysOf((pair) => pair.mine)
-    const theirKeys = keysOf((pair) => pair.theirs)
-    if (mineKeys.length !== theirKeys.length || mineKeys.some((key, at) => key !== theirKeys[at])) continue
-    for (const { mine, theirs } of swapPairs) {
-      for (let pos = 0; pos < Math.max(mine.occs.length, theirs.occs.length); pos += 1) {
-        const mineOcc = mine.occs[pos]
-        const theirOcc = theirs.occs[pos]
-        if (mineOcc && (!theirOcc || mineOcc.key !== theirOcc.key)) {
-          found.push({ kind, change: 'gone', words: mineOcc.words, line: mineOcc.text, elsewhere: true })
-        }
-        if (theirOcc && (!mineOcc || mineOcc.key !== theirOcc.key)) {
-          found.push({ kind, change: 'added', words: theirOcc.words, line: theirOcc.text, elsewhere: true })
-        }
-      }
-    }
-  }
-  return found
-}
-
 // Lines that stand unchanged in both files, matched one to one by their words apart from the typed number. Such a
 // line gives no finding of any kind, and never enters the swap pairing: the advocate did not touch it.
 interface StandingLines {
@@ -1061,13 +894,14 @@ interface StandingLines {
 const standingLines = (draft: ReadLine[], edited: ReadLine[]): StandingLines => {
   const pool = new Map<string, number[]>()
   draft.forEach((line, at) => {
-    const list = pool.get(line.norm)
+    const list = pool.get(line.safe)
     if (list) list.push(at)
-    else pool.set(line.norm, [at])
+    else pool.set(line.safe, [at])
   })
   const standing: StandingLines = { draft: new Set<number>(), edited: new Set<number>() }
   edited.forEach((line, at) => {
-    const found = pool.get(line.norm)?.shift()
+    if ((line.safe.match(/[\p{L}\p{M}]+/gu) ?? []).length === 1) return
+    const found = pool.get(line.safe)?.shift()
     if (found === undefined) return
     standing.draft.add(found)
     standing.edited.add(at)
@@ -1075,46 +909,90 @@ const standingLines = (draft: ReadLine[], edited: ReadLine[]): StandingLines => 
   return standing
 }
 
+// A cheap pairing for a very long file: exact lines, then lines with the same words apart from their numbers, then
+// the same place in each text.
+const fastPairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> => {
+  const pairs = new Map<number, number>()
+  const taken = new Set<number>()
+  const pair = (e: number, d: number): void => { if (!pairs.has(e) && !taken.has(d)) { pairs.set(e, d); taken.add(d) } }
+  const standing = new Map<string, number[]>()
+  draft.forEach((line, d) => standing.set(line.safe, [...(standing.get(line.safe) ?? []), d]))
+  edited.forEach((line, e) => {
+    if ((line.safe.match(/[\p{L}\p{M}]+/gu) ?? []).length === 1) return
+    const d = standing.get(line.safe)?.shift()
+    if (d !== undefined) pair(e, d)
+  })
+  const grouped = (lines: ReadLine[], done: (at: number) => boolean): Map<string, number[]> => {
+    const map = new Map<string, number[]>()
+    lines.forEach((line, at) => {
+      if (done(at)) return
+      const key = line.norm.replace(NUMBER, '#')
+      const list = map.get(key)
+      if (list) list.push(at)
+      else map.set(key, [at])
+    })
+    return map
+  }
+  const old = grouped(draft, (d) => taken.has(d))
+  for (const [key, mine] of grouped(edited, (e) => pairs.has(e))) {
+    const theirs = old.get(key) ?? []
+    if (theirs.length === mine.length) mine.forEach((e, at) => pair(e, theirs[at] as number))
+    else {
+      const same = new Map<string, number[]>()
+      for (const d of theirs) same.set((draft[d] as ReadLine).norm, [...(same.get((draft[d] as ReadLine).norm) ?? []), d])
+      for (const e of mine) { const d = same.get((edited[e] as ReadLine).norm)?.shift(); if (d !== undefined) pair(e, d) }
+    }
+  }
+  for (let e = 0; e < edited.length; e += 1) if (!pairs.has(e) && e < draft.length && !taken.has(e)) pair(e, e)
+  return pairs
+}
+
 const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>,
   kinds: readonly FinalWordValueKind[] = KINDS, standing?: StandingLines,
   draftLines: readonly ReadLine[] = [], editedLines: readonly ReadLine[] = []): FinalWordFinding[] => {
-  const liveDraft = standing ? draft.filter((one) => !standing.draft.has(one.line)) : draft
-  const liveEdited = standing ? edited.filter((one) => !standing.edited.has(one.line)) : edited
+  const settled = standing ?? standingLines([...draftLines], [...editedLines])
+  const liveDraft = draft.filter((one) => !settled.draft.has(one.line))
+  const liveEdited = edited.filter((one) => !settled.edited.has(one.line))
   const baseOf = (text: string): string => {
     const typed = TYPED.exec(text)
     return typed ? blankSpan(text, 0, typed[0].length) : text
   }
-  // The line of the draft this edited line was: identical wording first, then the same wording apart from numbers,
-  // then the best shared content words. A wholly new line has none.
-  let linePairs: Map<number, number> | null = null
-  const partnerOf = (line: number): number | undefined => {
-    if (linePairs === null) linePairs = pairLines([...draftLines], [...editedLines])
-    return linePairs.get(line)
-  }
-  let draftToEdited: Map<number, number> | null = null
-  const editedPartnerOf = (draftLine: number): number | undefined => {
-    if (linePairs === null) linePairs = pairLines([...draftLines], [...editedLines])
-    if (draftToEdited === null) {
-      draftToEdited = new Map()
-      for (const [edited, draftAt] of linePairs) draftToEdited.set(draftAt, edited)
+  const linePairs = draftLines.length + editedLines.length > 2000 ? fastPairLines([...draftLines], [...editedLines]) : pairLines([...draftLines], [...editedLines])
+  const draftToEdited = new Map<number, number>()
+  for (const [editedAt, draftAt] of linePairs) if (!draftToEdited.has(draftAt)) draftToEdited.set(draftAt, editedAt)
+  const draftPartnerOf = (editedLine: number): number | undefined => linePairs.get(editedLine)
+  const tagOf = (one: Occurrence): string => `${one.kind}\u0000${one.key}`
+  const inDraftKeys = new Set(draft.map(tagOf))
+  const inEditedKeys = new Set(edited.map(tagOf))
+  const kindSet = new Set(kinds)
+  const byLine = (list: Occurrence[]): Map<number, Occurrence[]> => {
+    const map = new Map<number, Occurrence[]>()
+    for (const one of list) {
+      const arr = map.get(one.line)
+      if (arr) arr.push(one)
+      else map.set(one.line, [one])
     }
-    return draftToEdited.get(draftLine)
+    return map
   }
-  const COURT_FEE = /\bcourt[\s-]*fee\b|न्यायालय\s*(?:शुल्क|फीस)|कोर्ट\s*फीस/iu
-  const CLOSING_START = /^\s*(?:dated|place|दिनांक|दिनांकित|स्थान)(?:\s*[:.\-–]|\b)/iu
-  // A date newly written in a closing line that begins with Dated or Place (or Hindi), where the draft had no date.
-  const closingDate = (one: Occurrence): boolean => {
-    if (one.kind !== 'date' || !CLOSING_START.test(baseOf(one.text))) return false
-    const partner = partnerOf(one.line)
-    if (partner === undefined) return true
-    return !draft.some((other) => other.kind === 'date' && other.line === partner)
-  }
-  // Ordinary finishing: a date in a closing Dated or Place line, and a court fee line.
-  const finishingContext = (one: Occurrence): boolean => {
-    if (one.kind !== 'date' && one.kind !== 'amount') return false
-    const base = baseOf(one.text)
-    if (one.kind === 'amount') return COURT_FEE.test(base) && partnerOf(one.line) === undefined
-    return closingDate(one)
+  const draftAt = byLine(liveDraft)
+  const editedAt = byLine(liveEdited)
+  const inPosOrder = (list: readonly Occurrence[]): Occurrence[] => [...list].sort((a, b) => a.pos - b.pos)
+  // The values of one paragraph beyond its partner's: those it lost and those its partner gained.
+  const deltaOf = (mine: readonly Occurrence[], theirs: readonly Occurrence[]): { gone: Occurrence[]; added: Occurrence[] } => {
+    const left = new Map<string, number>()
+    for (const one of mine) left.set(tagOf(one), (left.get(tagOf(one)) ?? 0) + 1)
+    for (const one of theirs) left.set(tagOf(one), (left.get(tagOf(one)) ?? 0) - 1)
+    const gone: Occurrence[] = []
+    for (const one of inPosOrder(mine)) {
+      const count = left.get(tagOf(one)) ?? 0
+      if (count > 0) { left.set(tagOf(one), count - 1); gone.push(one) }
+    }
+    const added: Occurrence[] = []
+    for (const one of inPosOrder(theirs)) {
+      const count = left.get(tagOf(one)) ?? 0
+      if (count < 0) { left.set(tagOf(one), count + 1); added.push(one) }
+    }
+    return { gone, added }
   }
   const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
   const patternCache = new Map<string, RegExp | null>()
@@ -1142,7 +1020,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   }
   // A blank of the draft that is now filled by this value: only the blank of the line this one came from.
   const fillsBlank = (one: Occurrence): boolean => {
-    const partner = partnerOf(one.line)
+    const partner = draftPartnerOf(one.line)
     if (partner === undefined) return false
     const line = draftLines[partner]
     if (!line) return false
@@ -1160,7 +1038,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   }
   // A value the draft read on a line whose blank was filled, when the edited line still holds its words.
   const goneFromFilledBlank = (one: Occurrence): boolean => {
-    const edited = editedPartnerOf(one.line)
+    const edited = draftToEdited.get(one.line)
     if (edited === undefined) return false
     const draftLine = draftLines[one.line]
     const editedLine = editedLines[edited]
@@ -1170,22 +1048,148 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     const editedBase = collapse(baseOf(editedLine.display))
     return pattern.test(editedBase) && editedBase.includes(collapse(one.words))
   }
-  const findings: FinalWordFinding[] = []
-  for (const kind of kinds) {
-    const inDraft = group(liveDraft, kind)
-    const inEdited = group(liveEdited, kind)
-    const allDraft = group(draft, kind)
-    const allEdited = group(edited, kind)
-    for (const one of surplus(inDraft, inEdited, editedNorms)) {
-      if (goneFromFilledBlank(one)) continue
-      findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: allEdited.has(one.key) })
+  const COURT_FEE = /\bcourt[\s-]*fee\b|न्यायालय\s*(?:शुल्क|फीस)|कोर्ट\s*फीस/iu
+  // A closing line that holds only Place or Dated and its value, with no sentence around it.
+  const closingOnlyLine = (text: string, dateWords: readonly string[]): boolean => {
+    let rest = collapse(baseOf(text))
+    if (rest === '') return false
+    for (const word of dateWords) {
+      const needle = collapse(word)
+      const at = needle === '' ? -1 : rest.indexOf(needle)
+      if (at >= 0) rest = rest.slice(0, at) + ' ' + rest.slice(at + needle.length)
     }
-    for (const one of surplus(inEdited, inDraft, draftNorms)) {
-      if (finishingContext(one) || fillsBlank(one)) continue
-      findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: allDraft.has(one.key) })
+    rest = collapse(rest)
+    rest = rest.replace(/^(?:place|स्थान)\s*[:.\-–]?\s*(?:[^\s\d,:;]+\s*){0,3}/iu, '').trim()
+    rest = rest.replace(/^[:.\-–\s]+/u, '')
+    rest = rest.replace(/^(?:dated|date|दिनांकित|दिनांक)\s*[:.\-–]?\s*/iu, '').trim()
+    rest = rest.replace(/^[:.\-–\s]+/u, '')
+    rest = rest.replace(/^(?:place|स्थान)\s*[:.\-–]?\s*/iu, '').trim()
+    return rest === ''
+  }
+  const dateWordsOn = (line: number): string[] =>
+    (editedAt.get(line) ?? []).filter((one) => one.kind === 'date').map((one) => one.words)
+  const amountCountOn = (line: number): number =>
+    (editedAt.get(line) ?? []).filter((one) => one.kind === 'amount').length
+  // A new paragraph that is only a court fee label and one sum.
+  const COURT_FEE_WORDS = new Set(['court', 'courts', 'fee', 'fees', 'of', 'rs', 'inr', 'rupees', 'rupee', 'paid', 'pay',
+    'affixed', 'fixed', 'amount', 'the', 'is', 'was', 'a', 'an', 'on', 'for', 'towards', 'stamp', 'paper', 'book',
+    'challan', 'deposited', 'only', 'sum', 'total', 'in', 'at', 'by', 'as', 'and', 'रुपये', 'रु', 'न्यायालय', 'शुल्क',
+    'फीस', 'कोर्ट', 'का', 'की', 'के', 'में', 'दिया', 'गया', 'है'])
+  const courtFeeOnly = (line: number): boolean => {
+    const one = (editedAt.get(line) ?? [])[0]
+    if (!one || amountCountOn(line) !== 1) return false
+    const base = collapse(baseOf(one.text))
+    if (!COURT_FEE.test(base)) return false
+    const words = base.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []
+    return words.every((word) => COURT_FEE_WORDS.has(word))
+  }
+  // A date newly written in a closing line that holds only Place or Dated and its value, where the draft had no date.
+  const closingDate = (one: Occurrence): boolean => {
+    if (one.kind !== 'date' || !closingOnlyLine(one.text, dateWordsOn(one.line))) return false
+    const partner = draftPartnerOf(one.line)
+    if (partner === undefined) return true
+    return !draft.some((other) => other.kind === 'date' && other.line === partner)
+  }
+  // Ordinary finishing: a date in a closing line, and a wholly new court fee line.
+  const finishingContext = (one: Occurrence): boolean => {
+    if (one.kind === 'amount') return draftPartnerOf(one.line) === undefined && courtFeeOnly(one.line)
+    if (one.kind === 'date') return closingDate(one)
+    return false
+  }
+  // A paragraph split or joined into a neighbouring one moved its values without changing them.
+  const tagsAt = (list: Occurrence[]): Map<number, Set<string>> => {
+    const map = new Map<number, Set<string>>()
+    for (const one of list) {
+      const set = map.get(one.line)
+      if (set) set.add(tagOf(one))
+      else map.set(one.line, new Set([tagOf(one)]))
+    }
+    return map
+  }
+  const draftTags = tagsAt(liveDraft)
+  const editedTags = tagsAt(liveEdited)
+  const unpairedDraft = new Set<number>()
+  for (let d = 0; d < draftLines.length; d += 1) if (!settled.draft.has(d) && !draftToEdited.has(d)) unpairedDraft.add(d)
+  const unpairedEdited = new Set<number>()
+  for (let e = 0; e < editedLines.length; e += 1) if (!settled.edited.has(e) && !linePairs.has(e)) unpairedEdited.add(e)
+  const movedInSplitOrJoin = (one: Occurrence, change: 'gone' | 'added'): boolean => {
+    const tag = tagOf(one)
+    const near = (at: number, size: number): number[] => [at - 1, at + 1].filter((n) => n >= 0 && n < size)
+    if (change === 'gone') {
+      if (unpairedDraft.has(one.line)) {
+        for (let e = 0; e < editedLines.length; e += 1) {
+          const d = linePairs.get(e)
+          if (d === undefined || Math.abs(d - one.line) > 1) continue
+          if (editedTags.get(e)?.has(tag)) return true
+        }
+        return false
+      }
+      const e0 = draftToEdited.get(one.line)
+      if (e0 === undefined) return false
+      for (const e of near(e0, editedLines.length)) {
+        if (!unpairedEdited.has(e)) continue
+        if (editedTags.get(e)?.has(tag)) return true
+      }
+      return false
+    }
+    if (unpairedEdited.has(one.line)) {
+      for (const e of near(one.line, editedLines.length)) {
+        const d = linePairs.get(e)
+        if (d === undefined) continue
+        if (draftTags.get(d)?.has(tag)) return true
+      }
+      return false
+    }
+    const d0 = draftPartnerOf(one.line)
+    if (d0 === undefined) return false
+    for (const d of near(d0, draftLines.length)) {
+      if (!unpairedDraft.has(d)) continue
+      if (draftTags.get(d)?.has(tag)) return true
+    }
+    return false
+  }
+  const findings: FinalWordFinding[] = []
+  const emit = (one: Occurrence, change: 'gone' | 'added'): void => {
+    if (movedInSplitOrJoin(one, change)) return
+    if (change === 'gone') {
+      if (goneFromFilledBlank(one)) return
+      findings.push({ kind: one.kind, change, words: one.words, line: one.text, elsewhere: inEditedKeys.has(tagOf(one)) })
+      return
+    }
+    if (finishingContext(one) || fillsBlank(one)) return
+    findings.push({ kind: one.kind, change, words: one.words, line: one.text, elsewhere: inDraftKeys.has(tagOf(one)) })
+  }
+  const ofKinds = (list: readonly Occurrence[]): Occurrence[] => list.filter((one) => kindSet.has(one.kind))
+  const emitted = new Set<number>()
+  for (let d = 0; d < draftLines.length; d += 1) {
+    if (settled.draft.has(d)) continue
+    const mine = ofKinds(draftAt.get(d) ?? [])
+    const e = draftToEdited.get(d)
+    if (e === undefined) {
+      for (const one of inPosOrder(mine)) emit(one, 'gone')
+      continue
+    }
+    emitted.add(e)
+    const theirsAll = ofKinds(editedAt.get(e) ?? [])
+    for (const kind of kinds) {
+      const mineK = inPosOrder(mine.filter((one) => one.kind === kind))
+      const theirK = inPosOrder(theirsAll.filter((one) => one.kind === kind))
+      const delta = deltaOf(mineK, theirK)
+      for (const one of delta.gone) emit(one, 'gone')
+      for (const one of delta.added) emit(one, 'added')
+      // The same values in another order on the same pair of lines: every changed place is listed.
+      if (mineK.length !== theirK.length || mineK.length < 2) continue
+      if (delta.gone.length > 0 || delta.added.length > 0) continue
+      if (mineK.every((one, at) => one.key === theirK[at]!.key)) continue
+      for (let at = 0; at < mineK.length; at += 1) {
+        if (mineK[at]!.key !== theirK[at]!.key) { emit(mineK[at]!, 'gone'); emit(theirK[at]!, 'added') }
+      }
     }
   }
-  findings.push(...swappedFindings(liveDraft, liveEdited, kinds))
+  for (let e = 0; e < editedLines.length; e += 1) {
+    if (settled.edited.has(e) || emitted.has(e)) continue
+    for (const one of inPosOrder(ofKinds(editedAt.get(e) ?? []))) emit(one, 'added')
+  }
   return findings
 }
 
@@ -1474,7 +1478,11 @@ const pairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, number> =
   const pair = (e: number, d: number): void => { if (!pairs.has(e) && !taken.has(d)) { pairs.set(e, d); taken.add(d) } }
   const standing = new Map<string, number[]>()
   draft.forEach((line, d) => standing.set(line.safe, [...(standing.get(line.safe) ?? []), d]))
-  edited.forEach((line, e) => { const d = standing.get(line.safe)?.shift(); if (d !== undefined) pair(e, d) })
+  edited.forEach((line, e) => {
+    if ((line.safe.match(/[\p{L}\p{M}]+/gu) ?? []).length === 1) return
+    const d = standing.get(line.safe)?.shift()
+    if (d !== undefined) pair(e, d)
+  })
   const grouped = (lines: ReadLine[], done: (at: number) => boolean): Map<string, number[]> => {
     const map = new Map<string, number[]>()
     lines.forEach((line, at) => {
