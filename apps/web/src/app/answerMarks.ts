@@ -15,9 +15,10 @@ const REASON = 'a fact changed';
 export interface HeldAnswers { before: Record<string, { section: SectionDraft; base: string }>; left: MatterBodyV1 }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
-const ANSWER_KEYS = new Set(['interview', 'stay', 'docAnswers', 'entryMode']);
-const sameBesidesAnswers = (a: MatterBodyV1, b: MatterBodyV1): boolean =>
-  Object.keys({ ...a, ...b }).every((key) => ANSWER_KEYS.has(key)
+// Every change of an answer comes through here, so any other difference means that something else moved. Only the way of
+// asking (entryMode) changes no answer.
+const sameAsLeft = (a: MatterBodyV1, b: MatterBodyV1): boolean =>
+  Object.keys({ ...a, ...b }).every((key) => key === 'entryMode'
     || same(a[key as keyof MatterBodyV1], b[key as keyof MatterBodyV1]));
 
 /**
@@ -27,7 +28,7 @@ const sameBesidesAnswers = (a: MatterBodyV1, b: MatterBodyV1): boolean =>
  */
 export const markForAnswers = (held: HeldAnswers | null, from: MatterBodyV1, to: MatterBodyV1, docType: DocTypeId):
   HeldAnswers => {
-  const before = held !== null && sameBesidesAnswers(held.left, from) ? { ...held.before } : {};
+  const before = held !== null && sameAsLeft(held.left, from) ? { ...held.before } : {};
   const sections: Record<string, SectionDraft> = {};
   let touched = false;
   for (const [id, section] of Object.entries(to.sections) as [SectionId, SectionDraft][]) {
