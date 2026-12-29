@@ -2,7 +2,7 @@
 // dropped without refusing the matter, and a yes answer selects the matching title variant on the built document.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from './buildDocument'
-import { docAnswerLines, docAnswerOf, docAnswerScreenLine, docQuestionScreenLabel, documentTitleFor,
+import { docAnswerFreeTexts, docAnswerLines, docAnswerOf, docAnswerScreenLine, docQuestionScreenLabel, documentTitleFor,
   matchingTitleVariant } from './docAnswers'
 import { formatSuitCourtAnswer } from './civilCourts'
 import { ALL_DEFINITIONS } from './doctypes/index'
@@ -215,5 +215,30 @@ describe('title variants from answers', () => {
     expect(chosen.documentTitle).toBe(variant)
     const plain = build({ ...emptyMatter(), docTypeId: 'substitution_application' }, 'substitution_application')
     expect(plain).not.toHaveProperty('documentTitle')
+  })
+})
+
+describe('answers to a question whose condition is not met', () => {
+  const definition = definitionFor('injunction_application')!
+  const reasonsLabel = 'Reasons for not giving notice before seeking an ex parte order'
+
+  it('leaves the dependent answer out when the controlling answer is No or cleared', () => {
+    const no = docAnswerLines(definition, { ex_parte_ad_interim: false, ex_parte_reasons: 'Invented stale reasons.' })
+    expect(no).toEqual([{ question: 'Is an ex parte ad interim order sought?', answer: 'No' }])
+    const cleared = docAnswerLines(definition, { ex_parte_reasons: 'Invented stale reasons.' })
+    expect(cleared.map((line) => line.question)).not.toContain(reasonsLabel)
+  })
+
+  it('keeps the dependent answer while the controlling answer is Yes', () => {
+    expect(docAnswerLines(definition, { ex_parte_ad_interim: true, ex_parte_reasons: 'Invented reasons.' }))
+      .toEqual([
+        { question: 'Is an ex parte ad interim order sought?', answer: 'Yes' },
+        { question: reasonsLabel, answer: 'Invented reasons.' },
+      ])
+  })
+
+  it('leaves a dependent free text out as well when the condition is not met', () => {
+    expect(docAnswerFreeTexts(definition, { ex_parte_ad_interim: false, ex_parte_reasons: 'Invented stale reasons.' }))
+      .toEqual([])
   })
 })
