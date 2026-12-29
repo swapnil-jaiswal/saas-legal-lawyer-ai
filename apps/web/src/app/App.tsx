@@ -743,6 +743,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const placeNowRef = useRef<NavPlace | null>(null);
   // Bumped when a delete the store refuses leaves the draft open: the focus goes back to "Delete this draft" or the notice.
   const [deleteFailedTick, setDeleteFailedTick] = useState(0);
+  // The versions of the open draft shown when the delete question opened: the confirmation stands for that version.
+  const deleteSeenRef = useRef<Record<string, number> | null>(null);
 
   // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
   const [draftView, setDraftView] = useState<DraftView>('list');
@@ -2549,7 +2551,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const store = account.store;
     const stages = stageStore;
     const sub = sessionSub;
-    void drafts.removeDraft(id).then(async (outcome) => {
+    void drafts.removeDraft(id, deleteSeenRef.current ?? undefined).then(async (outcome) => {
       if (outcome === 'moved') {
         if (isOpen(store)) setDeleteFailedTick((tick) => tick + 1);
         return;
@@ -3323,7 +3325,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         >
           {t('new_paper.open')}
         </button>
-        <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+        <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => {
+          deleteSeenRef.current = openRecord.meta.versions === undefined ? null : { ...openRecord.meta.versions };
+          setDeleteAsking(true);
+        }}>
           {t('drafts.delete_this')}
         </button>
       </>

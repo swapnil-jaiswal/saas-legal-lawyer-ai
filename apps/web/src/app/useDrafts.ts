@@ -48,6 +48,7 @@ const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
 const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was before. Try again.';
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
+const DRAFT_CHANGED_ELSEWHERE = 'This draft was changed on another device. Nothing was deleted; look at the version, then delete again.';
 const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab or on another device. Your change was not saved.';
 const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 const INVALID_DATE = translate('en', 'date.not_a_date');
@@ -157,8 +158,12 @@ export interface DraftsApi {
   createDraft(input: NewDraftInput): Promise<string | null>;
   /** Writes the change; answers true once it is stored, false when it was not (the notice then says why). */
   updateMeta(id: string, patch: MetaPatch): Promise<boolean>;
-  /** Resolves to 'moved' when the words on screen live in a copy: nothing was deleted, and the copy is now open. */
-  removeDraft(id: string): Promise<'moved' | undefined>;
+  /**
+   * Deletes the draft only if it still holds `seen` (the versions shown when the confirmation opened); without it,
+   * the versions the list was read with. Resolves to 'moved' when the words on screen live in a copy: nothing was
+   * deleted, and the copy is now open.
+   */
+  removeDraft(id: string, seen?: Record<string, number>): Promise<'moved' | undefined>;
   connectDrive(): void;
   syncNow(): void;
   /** A confirmed Disconnect at Google: the sync session stops and the line says this device only. */
@@ -666,7 +671,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   );
 
   const removeDraft = useCallback(
-    async (id: string): Promise<'moved' | undefined> => {
+    async (id: string, seenAtOpen?: Record<string, number>): Promise<'moved' | undefined> => {
       const current = accountRef.current;
       if (current === null) return undefined;
 
@@ -701,7 +706,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
       // The versions the advocate saw. The store writes the tombstone only when the
       // record still holds them, so a save made elsewhere is never deleted unseen.
-      const listed = metasRef.current.find((meta) => meta.id === id)?.versions;
+      const listed = seenAtOpen ?? metasRef.current.find((meta) => meta.id === id)?.versions;
       // This tab's own save counts only while it is at least as new as the list. After a refusal the list holds the
       // newer version the advocate was shown, so the next press is checked against that one and goes through.
       const ownIsNewest = own !== undefined
@@ -726,6 +731,25 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         }
       }
 
+      if (seenAtOpen !== undefined) {
+        // A draft deleted elsewhere while the confirmation stood is not this confirmation's to finish: the advocate
+        // is told and asked anew, as for one changed since.
+        let held: DraftRecord | null;
+        try {
+          held = await current.store.get(id);
+        } catch {
+          if (accountRef.current?.generation === current.generation) setNotice(DELETE_FAILED);
+          return undefined;
+        }
+        if (accountRef.current?.generation !== current.generation) return undefined;
+        if (held === null || held.meta.deleted) {
+          await reload();
+          if (accountRef.current?.generation !== current.generation) return undefined;
+          setNotice(DRAFT_CHANGED_ELSEWHERE);
+          return undefined;
+        }
+      }
+
       let written: boolean;
       try {
         written = await current.store.remove(id, expected, current.deviceId, now());
@@ -736,10 +760,10 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       if (accountRef.current?.generation !== current.generation) return undefined;
 
       if (!written) {
-        // The draft changed after the list was read: show the newer one and ask again.
+        // The draft changed after the confirmation opened (or the list was read): show the newer one and ask again.
         await reload();
         if (accountRef.current?.generation !== current.generation) return undefined;
-        setNotice(DRAFT_CHANGED);
+        setNotice(seenAtOpen !== undefined ? DRAFT_CHANGED_ELSEWHERE : DRAFT_CHANGED);
         return undefined;
       }
 
