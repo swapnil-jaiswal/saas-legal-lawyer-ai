@@ -196,6 +196,9 @@ const ORDINARY: [string, Edit][] = [
   ['Rs. added to a sum with /-', lineRep(24, '25,000/-', 'Rs. 25,000/-')],
   ['Rs. added to RS.', lineRep(23, 'RS. 5,00,000', 'Rs. RS. 5,00,000')],
   ['a check mark added to both instalments', bothInstalments('✓')],
+  ['the date after Dated filled', lineRep(27, 'Dated: ________', 'Dated: 20.04.2030')],
+  ['the verification date filled', lineRep(28, 'this ____ day', 'this 20th day')],
+  ['a court fee line added', withLines((lines) => [...lines, 'Court fee of Rs. 250 affixed.'])],
 ]
 
 const codeEdit = (code: string): Edit => withLines((lines) => [...lines, `21. The record mentions ${code}.`])
@@ -231,8 +234,8 @@ const CHANGES: [string, Edit, 'citation' | 'date' | 'amount' | 'namecode'][] = [
 const PROMISED = ['citation', 'date', 'amount', 'namecode']
 
 describe('the proof table through real .docx files', () => {
-  it('has sixty-three ordinary edits and forty-four real changes of the promised kinds', () => {
-    expect(ORDINARY).toHaveLength(63)
+  it('has sixty-six ordinary edits and forty-four real changes of the promised kinds', () => {
+    expect(ORDINARY).toHaveLength(66)
     expect(CHANGES).toHaveLength(44)
     expect(new Set(CHANGES.map((one) => one[2]))).toEqual(new Set(PROMISED))
   })

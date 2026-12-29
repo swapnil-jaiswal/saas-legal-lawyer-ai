@@ -1001,9 +1001,46 @@ const standingLines = (draft: ReadLine[], edited: ReadLine[]): StandingLines => 
 }
 
 const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>,
-  kinds: readonly FinalWordValueKind[] = KINDS, standing?: StandingLines): FinalWordFinding[] => {
+  kinds: readonly FinalWordValueKind[] = KINDS, standing?: StandingLines,
+  draftLines: readonly ReadLine[] = [], editedLines: readonly ReadLine[] = []): FinalWordFinding[] => {
   const liveDraft = standing ? draft.filter((one) => !standing.draft.has(one.line)) : draft
   const liveEdited = standing ? edited.filter((one) => !standing.edited.has(one.line)) : edited
+  const baseOf = (text: string): string => {
+    const typed = TYPED.exec(text)
+    return typed ? blankSpan(text, 0, typed[0].length) : text
+  }
+  const VERIFICATION = /\bverif(?:y|ied|ying|ication)\b|सत्यापन|सत्यापित/iu
+  const COURT_FEE = /\bcourt[\s-]*fee\b|न्यायालय\s*(?:शुल्क|फीस)|कोर्ट\s*फीस/iu
+  const DATED_BEFORE = /\bdated\b[^.;]{0,30}$|\bदिनांकित\b[^।;]{0,20}$/iu
+  const ON_THIS_DAY = /\bon\s+this\b[^.;]{0,60}\bday\b/iu
+  // Ordinary finishing: a date after "Dated", "on this ... day" or in the verification, and a court fee line.
+  const finishingContext = (one: Occurrence): boolean => {
+    if (one.kind !== 'date' && one.kind !== 'amount') return false
+    const base = baseOf(one.text)
+    if (one.kind === 'amount') return COURT_FEE.test(base)
+    if (VERIFICATION.test(base)) return true
+    const before = base.slice(0, Math.min(one.pos, base.length))
+    return DATED_BEFORE.test(before) || ON_THIS_DAY.test(before)
+  }
+  const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
+  const MARK = '\u0001'
+  const blankTemplates = new Set<string>()
+  for (const line of draftLines) {
+    const base = baseOf(line.display)
+    for (const hit of base.matchAll(BLANK)) {
+      const at = hit.index ?? 0
+      blankTemplates.add(collapse(base.slice(0, at) + MARK + base.slice(at + hit[0].length)))
+    }
+  }
+  // A blank of the draft that is now filled by this value.
+  const fillsBlank = (one: Occurrence): boolean => {
+    if (blankTemplates.size === 0) return false
+    const base = baseOf(one.text)
+    const at = Math.min(one.pos, base.length)
+    const end = Math.min(at + one.words.length, base.length)
+    return blankTemplates.has(collapse(base.slice(0, at) + MARK + base.slice(end)))
+  }
+  void editedLines
   const findings: FinalWordFinding[] = []
   for (const kind of kinds) {
     const inDraft = group(liveDraft, kind)
@@ -1011,9 +1048,11 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     const allDraft = group(draft, kind)
     const allEdited = group(edited, kind)
     for (const one of surplus(inDraft, inEdited, editedNorms)) {
+      if (finishingContext(one) || fillsBlank(one)) continue
       findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: allEdited.has(one.key) })
     }
     for (const one of surplus(inEdited, inDraft, draftNorms)) {
+      if (finishingContext(one) || fillsBlank(one)) continue
       findings.push({ kind, change: 'added', words: one.words, line: one.text, elsewhere: allDraft.has(one.key) })
     }
   }
@@ -1781,7 +1820,8 @@ export const checkFinalWordFull: CheckFinalWord = (draft, edited) => {
   }
   const draftNorms = draftLines.map((line) => line.norm)
   const editedNorms = editedLines.map((line) => line.norm)
-  const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
+  const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms),
+    KINDS, undefined, draftLines, editedLines)
   let quoteOpen = false
   let ownNumber = 0
   const numberOf = (line: ReadLine): number | null => {
@@ -1885,7 +1925,8 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const standing = standingLines(draftLines, editedLines)
   const findings: FinalWordFinding[] = [
     ...nameCodeFindings(editedLines, draftLines),
-    ...valueFindings(readValues(draftLines, true), readValues(editedLines, true), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS, standing),
+    ...valueFindings(readValues(draftLines, true), readValues(editedLines, true), new Set(draftNorms), new Set(editedNorms),
+      REPORTED_KINDS, standing, draftLines, editedLines),
   ]
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked: true }
 }
