@@ -1131,30 +1131,21 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     patternCache.set(display, pattern)
     return pattern
   }
-  let blankPatterns: RegExp[] | null = null
-  const allBlankPatterns = (): RegExp[] => {
-    if (blankPatterns !== null) return blankPatterns
-    const list: RegExp[] = []
-    for (const line of draftLines) {
-      const pattern = fillPatternOf(line.display)
-      if (pattern) list.push(pattern)
-    }
-    blankPatterns = list
-    return list
-  }
-  // A blank of the draft that is now filled by this value.
+  // A blank of the draft that is now filled by this value: only the blank of the line this one came from.
   const fillsBlank = (one: Occurrence): boolean => {
-    const patterns = allBlankPatterns()
-    if (patterns.length === 0) return false
+    const partner = partnerOf(one.line)
+    if (partner === undefined) return false
+    const line = draftLines[partner]
+    if (!line) return false
+    const pattern = fillPatternOf(line.display)
+    if (!pattern) return false
     const base = collapse(baseOf(one.text))
     const words = collapse(one.words).trim()
-    for (const pattern of patterns) {
-      const hit = pattern.exec(base)
-      if (!hit) continue
-      for (let at = 1; at < hit.length; at += 1) {
-        const filled = (hit[at] ?? '').trim()
-        if (filled !== '' && (filled === words || words.includes(filled) || filled.includes(words))) return true
-      }
+    const hit = pattern.exec(base)
+    if (!hit) return false
+    for (let at = 1; at < hit.length; at += 1) {
+      const filled = (hit[at] ?? '').trim()
+      if (filled !== '' && (filled === words || words.includes(filled) || filled.includes(words))) return true
     }
     return false
   }

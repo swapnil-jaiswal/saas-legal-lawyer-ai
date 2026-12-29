@@ -92,3 +92,13 @@ describe('7. paise after a sum', () => {
       .toEqual(['amount:gone:fifty paise', 'amount:added:sixty paise'])
   })
 })
+
+describe('8. a blank elsewhere in the draft', () => {
+  it('does not hide a changed date on another line', () => {
+    const draft = 'Paid on ____.\nPaid on 12.03.2030.'
+    const edited = 'Paid on ____.\nPaid on 13.03.2030.'
+    expect(kinds(draft, edited).filter((one) => one.startsWith('date:')))
+      .toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+    expect(lite(draft, edited)).toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+  })
+})
