@@ -18,11 +18,12 @@ const R2 = party('r2', 'respondent', 2, 'Invented Board')
 const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 let n = 0
 const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {},
-  document: Parameters<typeof buildVakalatnama>[0]['document'] = 'petition') =>
+  document: Parameters<typeof buildVakalatnama>[0]['document'] = 'petition', hindiLines?: boolean) =>
   buildVakalatnama({ matter: m, document, template, usedFallback: false, unconfirmed: [], paperSize: 'A4',
     title: 'Invented draft', labels: new Map(), now: '2026-12-23T09:00:00.000Z',
     values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
-    newId: () => `id${(n += 1)}` }, { ...readVakalatnamaFields(m), ...fields }, buildPart)
+    newId: () => `id${(n += 1)}`, ...(hindiLines === undefined ? {} : { hindiLines }) },
+  { ...readVakalatnamaFields(m), ...fields }, buildPart)
 const textOf = (block: DocBlock): string => (block.kind === 'pageBreak' ? '' : block.kind === 'table'
   ? block.rows.map((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')).join(' | ')).join('\n')
   : `${block.label === null ? '' : `${block.label} `}${block.runs.map((r) => r.text).join('')}`)
@@ -106,6 +107,16 @@ describe('the sentence with no client ticked and on a notice', () => {
     expect(opening).toContain('उपर्युक्त नोटिस में')
     expect(opening).toContain('इस नोटिस में')
     expect(opening).not.toContain('उपर्युक्त मामले में')
+  })
+
+  it('names the notice sides Sender and Addressee in Hindi with the switch on, not Petitioner and Respondent', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'notice_ni_138', draftLanguage: 'hi', parties: [P1, P2, R1] }
+    const doc = build(m, { clients: ['p1', 'p2', 'r1'] }, 'notice_ni_138', true)
+    expect(causeOf(doc)).toContain('प्रेषक')
+    expect(causeOf(doc)).toContain('प्रेषिती')
+    expect(causeOf(doc)).not.toMatch(/याचिकाकर्ता|प्रत्यर्थी|प्रतिवादी/)
+    expect(openingOf(doc)).toContain('उपर्युक्त नोटिस में प्रेषकगण और प्रेषिती')
+    expect(openingOf(doc)).not.toMatch(/याचिकाकर्ता|प्रत्यर्थी|प्रतिवादी/)
   })
 })
 

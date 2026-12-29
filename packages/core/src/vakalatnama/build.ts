@@ -89,8 +89,12 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const sidesHindi = hindi && languageRoles.length > 0
     && languageRoles.every((r) => (hindiSides.get(r) ?? null) !== null)
   const ownLabel = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string => {
-    // A notice offers no vakalatnama; its Hindi side words stay the role's own catalogue words as before.
+    // A notice offers no vakalatnama: its side words are the paper's own Sender and Addressee labels, read by the
+    // same rule the cause-title part uses, and fall back to the role's own words as before when the table has none.
     if (hindi && definition?.family === 'notice') {
+      const given = givenSide(r)
+      const own = given === undefined ? null : hindiPartyLabel(given, build.hindiLines === true)
+      if (own !== null) return own
       return hindiPartyLabel(templateSide(sideKey(r)), build.hindiLines === true) ?? templateSide(sideKey(r))
     }
     if (sidesHindi) {
