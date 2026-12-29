@@ -26,17 +26,17 @@ const party = (description: string): Party =>
 const matterWith = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 =>
   ({ ...emptyMatter(), parties: [party('a teacher')], bareFacts: 'Zorvan Quillfeather was evicted.', ...over });
 /** The same body, with page values of the advocate's own: an open panel whose field holds their stored number. */
-const withPages = (over: Partial<MatterBodyV1> = {}): Record<string, unknown> => ({
+const withPages = (over: Partial<MatterBodyV1> = {}, more: { leftMm?: number } = {}): Record<string, unknown> => ({
   ...matterWith(over),
-  pageSettings: { kind: 'arzi-draft-page', version: 1, setId: null, setName: null, fromSet: {}, own: { topMm: 25.4 } },
+  pageSettings: { kind: 'arzi-draft-page', version: 1, setId: null, setName: null, fromSet: {}, own: { topMm: 25.4, ...more } },
 });
 
 const mine = (): DraftRecord =>
   record({ id: 'd1', versions: { [DEVICE]: 1 }, revision: 1 }, withPages());
-/** The same draft, saved again on another device, with the note beside the name changed there. */
+/** The same draft, saved again on another device, with the note beside the name and the left margin changed there. */
 const theirs = (): DraftRecord =>
   record({ id: 'd1', versions: { [DEVICE]: 1, [OTHER]: 1 }, revision: 2, updatedAt: '2026-12-12T11:00:00.000Z' },
-    withPages({ parties: [party('a teacher in the district school')] }));
+    withPages({ parties: [party('a teacher in the district school')] }, { leftMm: 31 }));
 
 // One function each, made once: a fresh `now` on every render would flush on every mount of the write effect, and the
 // take-up would then be met by a write instead of by nothing typed here.
@@ -79,9 +79,9 @@ describe('a change taken up on another device while nothing is typed here', () =
     await act(async () => {
       rerender(view(fake.store, JSON.stringify(theirs().meta.versions)));
     });
-    // Taken up: the note beside the name on the register is the one the other device wrote.
-    await waitFor(() => expect((screen.getAllByLabelText(tEn('parties.register.description'))[0] as HTMLInputElement)
-      .value).toBe('a teacher in the district school'));
+    // Taken up: the left margin on the open stage is the one the other device wrote. (The register is on the Brief,
+    // which is not drawn again until it is shown.)
+    await waitFor(() => expect((screen.getByLabelText(tEn('pages_form.left')) as HTMLInputElement).value).toBe('31'));
 
     // Nothing moved under the advocate: the same field holds the cursor, the panel is still open and the tab is the
     // one they opened.
@@ -89,5 +89,10 @@ describe('a change taken up on another device while nothing is typed here', () =
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText(tEn('pages_form.top'))).toBe(field);
     expect(screen.getByRole('tab', { name: tEn('stagesix_header.stage.check') })).toHaveAttribute('aria-selected', 'true');
+
+    // The Brief shows the other device's note the moment it is opened.
+    fireEvent.click(screen.getByRole('tab', { name: tEn('stagesix_header.stage.brief') }));
+    expect((screen.getAllByLabelText(tEn('parties.register.description'))[0] as HTMLInputElement).value)
+      .toBe('a teacher in the district school');
   }, 30_000);
 });
