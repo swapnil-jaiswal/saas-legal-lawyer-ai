@@ -258,7 +258,8 @@ export const templatePrintsCaseDetail = (
     const override = readStayTitleOverride(m);
     const spec = template?.parts?.stayTitle;
     if (spec === undefined && override === null) return true;
-    if (linesHoldPlaceholder(override?.lines ?? spec?.lines, name)) return true;
+    const lines = override !== null && stayTitleHasBody(override.lines) ? override.lines : spec?.lines;
+    if (lines === undefined || linesHoldPlaceholder(lines, name)) return true;
   }
   return false;
 };
