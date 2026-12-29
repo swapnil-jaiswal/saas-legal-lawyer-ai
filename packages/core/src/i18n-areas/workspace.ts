@@ -130,7 +130,7 @@ export const workspaceWords: UiCatalogue = {
     hi: 'कुछ नया नहीं आया, इसलिए खंड जैसा था वैसा ही है।',
   },
   'workspace.msg.confirm_fact_first': {
-    en: 'Confirm at least one fact in the Brief step Check facts and dates first.',
+    en: 'Confirm at least one fact in the Brief step "Check facts and dates" first.',
     hi: 'पहले सार के “तथ्य और तारीखें जाँचें” चरण में कम से कम एक तथ्य की पुष्टि करें।',
   },
   'workspace.msg.open_entry_tab': { en: 'Open Check facts and dates', hi: '“तथ्य और तारीखें जाँचें” खोलें' },
