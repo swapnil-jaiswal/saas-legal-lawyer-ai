@@ -185,30 +185,39 @@ test('printing a reading result on a tablet keeps the words of another open Brie
   await page.emulateMedia({ media: 'screen' });
 });
 
-test('printing a page with an alert banner keeps the alert words on the paper', async ({ page }) => {
+test('printing a page with alert and status banners leaves their words off the paper', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 860 });
   const alertWords = 'Invented alert line for the print check.';
+  const statusWords = 'Save failed';
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
   await page.evaluate(`(() => {
     const layout = document.querySelector('.app-layout');
-    const banner = document.createElement('div');
-    banner.className = 'app-banner';
-    banner.setAttribute('role', 'alert');
-    banner.textContent = ${JSON.stringify(alertWords)};
-    layout?.appendChild(banner);
+    for (const [role, text] of [['alert', ${JSON.stringify(alertWords)}], ['status', ${JSON.stringify(statusWords)}]]) {
+      const banner = document.createElement('div');
+      banner.className = 'app-banner';
+      banner.setAttribute('role', role);
+      banner.textContent = text;
+      layout?.appendChild(banner);
+    }
   })()`);
   const alertBanner = page.locator('.app-banner[role="alert"]');
+  const statusBanner = page.locator('.app-banner[role="status"]');
   await expect(alertBanner).toBeVisible();
+  await expect(statusBanner).toBeVisible();
   for (const width of [375, 1366]) {
     await page.setViewportSize({ width, height: 860 });
     await page.emulateMedia({ media: 'print' });
-    await expect(alertBanner).toBeVisible();
+    await expect(alertBanner).toBeHidden();
+    await expect(statusBanner).toBeHidden();
     const printed = await page.evaluate<string>('document.body.innerText');
-    expect(printed).toContain(alertWords);
+    expect(printed).not.toContain(alertWords);
+    expect(printed).not.toContain(statusWords);
     await page.emulateMedia({ media: 'screen' });
   }
+  await expect(alertBanner).toBeVisible();
+  await expect(statusBanner).toBeVisible();
 });
 
 test('printing a page with a banner shown leaves the banner words off the paper', async ({ page }) => {
