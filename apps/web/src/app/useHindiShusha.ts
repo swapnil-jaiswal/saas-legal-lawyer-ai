@@ -101,6 +101,7 @@ const pendingAfterEdit = (
   held: Held,
   caret: number,
   insert: boolean,
+  many = false,
 ): { start: number; end: number; editStart: number; editOldEnd: number } | null => {
   const pendingEnd = held.value.length - (held.base.length - held.start)
   if (held.start < 0 || pendingEnd <= held.start || pendingEnd > held.value.length) return null
@@ -111,18 +112,24 @@ const pendingAfterEdit = (
   const at = Math.min(Math.max(Number.isFinite(caret) ? Math.trunc(caret) : text.length, 0), text.length)
   const editOldEnd = at - delta
   if (editOldEnd < 0 || editOldEnd > held.value.length) return null
-  // A typed key leaves one code point at the caret; a deletion leaves none. A selection typed over leaves the key.
-  const tries = insert === true ? [1, 2, 0] : [0, 1, 2]
   let editStart = -1
-  for (const typed of tries) {
-    if (typed > at) continue
-    const from = at - typed
-    if (from > editOldEnd) continue
-    if (Array.from(text.slice(from, at)).length > 1) continue
-    if (held.value.slice(0, from) !== text.slice(0, from)) continue
-    if (held.value.slice(editOldEnd) !== text.slice(at)) continue
-    editStart = from
-    break
+  if (many === true) {
+    // A paste, a drop or a replacement is read whatever its length, as long as the pending word stands unchanged.
+    const from = Math.min(editOldEnd, at)
+    if (held.value.slice(0, from) === text.slice(0, from) && held.value.slice(editOldEnd) === text.slice(at)) editStart = from
+  } else {
+    // A typed key leaves one code point at the caret; a deletion leaves none. A selection typed over leaves the key.
+    const tries = insert === true ? [1, 2, 0] : [0, 1, 2]
+    for (const typed of tries) {
+      if (typed > at) continue
+      const from = at - typed
+      if (from > editOldEnd) continue
+      if (Array.from(text.slice(from, at)).length > 1) continue
+      if (held.value.slice(0, from) !== text.slice(0, from)) continue
+      if (held.value.slice(editOldEnd) !== text.slice(at)) continue
+      editStart = from
+      break
+    }
   }
   if (editStart < 0) return null
   if (editStart < pendingEnd && editOldEnd > held.start) return null
@@ -369,6 +376,33 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       lastField.current = field
       undoOf.current.delete(field)
       if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
+        if (/paste|drop|yank|replacement/.test(inputType)) {
+          // The waiting word is finished first, so the new text becomes the base with the word already in Hindi and
+          // the caret beside the new text; a paste on the word itself leaves the whole field as it is.
+          const base = baseOf.current.get(field)
+          const held = heldOf.current.get(field)
+          if (base !== undefined && held !== undefined && held.base === base) {
+            const sourceText = field.value
+            const caret = caretOf(field)
+            const pending = pendingAfterEdit(sourceText, held, caret, true, true)
+            if (pending !== null) {
+              const pendingWord = sourceText.slice(pending.start, pending.end)
+              const converted = shushaToUnicode(pendingWord)
+              if (converted !== pendingWord) {
+                const shift = converted.length - pendingWord.length
+                const before = pending.editOldEnd <= held.start
+                const text = sourceText.slice(0, pending.start) + converted
+                  + sourceText.slice(pending.end)
+                const at = Math.min(Math.max(before ? caret : caret + shift, 0), text.length)
+                baseOf.current.set(field, text)
+                heldOf.current.delete(field)
+                undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: text, afterCaret: at, baseBefore: base })
+                writeField(field, text, at, false)
+                return
+              }
+            }
+          }
+        }
         baseOf.current.set(field, field.value)
         return
       }
