@@ -625,6 +625,8 @@ a {
     z-index: 3;
     padding-bottom: 0;
     border-bottom: 0;
+    /* The strip's hairline runs the whole width of the header, also where the stepper box ends before the header does. */
+    box-shadow: inset 0 -1px 0 var(--line);
   }
 
   /* A tall title row (or a short window) still flows with the page on a laptop; below 1024 px only the 48 px stage
