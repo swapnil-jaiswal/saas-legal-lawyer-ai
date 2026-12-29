@@ -12,7 +12,7 @@ import { DEFAULT_RESTORE_PAPER_SIZE, badStoredDate, duplicateDraftRefusal, dupli
 import { bumpVersion, clearBadDraftDates } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
-import { editedKey, withoutRestoredAt } from '../sync/sync';
+import { copyAlreadyKept, editedKey, withoutRestoredAt } from '../sync/sync';
 
 export interface RestoreOutcome {
   /** Drafts written to this device. */
@@ -136,7 +136,8 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
     if (copy !== null && key !== null && !kept.has(key)) {
       let stored: boolean;
       try {
-        stored = await d.store.replaceIf(copy.meta.id, null, copy);
+        // An earlier try may have kept this very text before it failed: that copy is counted, not written again.
+        stored = copyAlreadyKept(await d.store.all(), copy) || (await d.store.replaceIf(copy.meta.id, null, copy));
       } catch {
         return giveUp();
       }

@@ -229,6 +229,11 @@ export const editedKey = (record: DraftRecord): string => {
   return canonicalJson({ ...fields, body: record.body });
 };
 
+/** A sync or a restore that stopped after keeping this losing text left it under another id: it is not kept twice. */
+export const copyAlreadyKept = (records: readonly DraftRecord[], copy: DraftRecord): boolean =>
+  copy.meta.conflictOf !== undefined && records.some((one) =>
+    one.meta.deleted === false && one.meta.conflictOf === copy.meta.conflictOf && editedKey(one) === editedKey(copy));
+
 /** The same losing text, and the same deletion state: two records the advocate cannot tell apart. */
 const sameEdit = (a: DraftRecord, b: DraftRecord): boolean =>
   a.meta.deleted === b.meta.deleted && editedKey(a) === editedKey(b);
@@ -400,6 +405,8 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         if (aborted()) return null;
         // The same losing text (title, body and every editable field): this run copied it already.
         if (stored.some((earlier) => editedKey(earlier) === editedKey(copy))) continue;
+        // An earlier run kept it: the last pass uploads it if Drive does not hold it yet.
+        if (copyAlreadyKept(await store.all(), copy)) continue;
         if (!(await store.replaceIf(copy.meta.id, null, copy))) {
           // The id is taken: either a retry of this very copy or a collision. Anything but the same
           // record means nothing may be written for this draft, so that no edit is lost.
