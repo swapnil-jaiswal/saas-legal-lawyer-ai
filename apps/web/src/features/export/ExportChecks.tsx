@@ -173,11 +173,18 @@ const PLACE_RULES: readonly { re: RegExp; catalog: string;
   { re: /^Relief sought, typed text$/, catalog: 'export_panel.place.relief_sought', params: () => ({}) },
   { re: /^Interim relief, typed text$/, catalog: 'export_panel.place.interim_relief', params: () => ({}) },
   { re: /^Table of particulars$/, catalog: 'export_panel.place.table_of_particulars', params: () => ({}) },
-  { re: /^Appeal particulars, (.+)$/, catalog: 'export_panel.place.appeal_particulars', params: (m) => ({ row: m[1] ?? '' }) },
+  { re: /^Appeal particulars, (.+)$/, catalog: 'export_panel.place.appeal_particulars',
+    params: (m, t) => ({ row: fieldWords(t, m[1] ?? '') }) },
   { re: /^(.+), written answer$/, catalog: '', params: (m) => ({ key: ANSWER_SUBJECT_KEY[m[1] ?? ''] ?? '' }) },
   { re: /^(.+), paragraph (\d+)$/, catalog: 'export_panel.place.paragraph',
     params: (m, t) => ({ section: sectionWords(t, m[1] ?? ''), n: m[2] ?? '' }) },
 ];
+
+/** The words of a document-type field, when the catalogue names it; a row key the catalogue does not name stays as it is. */
+const fieldWords = (t: T, key: string): string => {
+  const catalogKey = `doctype.field.${key}`;
+  return Object.hasOwn(UI_CATALOGUE, catalogKey) ? t(catalogKey) : key;
+};
 
 /** The words of a section title in the reader's language, when the catalogue names it. */
 const sectionWords = (t: T, name: string): string => {
