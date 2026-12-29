@@ -41,6 +41,19 @@ describe('the UNDER line', () => {
     expect(underLines('u/s. 5 of the Made-up Act')).toEqual(['u/s. 5 of the Made-up Act'])
   })
 
+  it('prints a Hindi schedule answer with the word once, in each form', () => {
+    expect(underLines('Under अनुसूची II')).toEqual(['UNDER अनुसूची II'])
+    expect(underLines('under अनुसूची 2')).toEqual(['UNDER अनुसूची 2'])
+    expect(underLines('U/अनुसूची II')).toEqual(['U/अनुसूची II'])
+    expect(underLines('अनुसूची II')).toEqual(['UNDER अनुसूची II'])
+    expect(underLines('Under अनुसूचियाँ I और II')).toEqual(['UNDER अनुसूचियाँ I और II'])
+  })
+
+  it('still prints one UNDER for a bare schedule and a lower-case section', () => {
+    expect(underLines('Schedule II')).toEqual(['UNDER Schedule II'])
+    expect(underLines('under section 5')).toEqual(['UNDER section 5'])
+  })
+
   it('keeps an answer that only starts with the same letters', () => {
     expect(underLines('Under-trial Prisoners (Made-up) Act')).toEqual(['UNDER Under-trial Prisoners (Made-up) Act'])
     expect(underLines('Under Trial Prisoners (Made-up) Act, s. 3')).toEqual(['UNDER Under Trial Prisoners (Made-up) Act, s. 3'])
