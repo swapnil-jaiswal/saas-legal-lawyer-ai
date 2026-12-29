@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { ALL_DEFINITIONS } from './doctypes'
 import { causeTitleContextFor } from './causeTitleContext'
+import { formatSuitCourtAnswer } from './civilCourts'
 import { buildPart } from './parts'
 import { emptyMatter } from './matterOps'
 import { COURT_TEMPLATE_DATA } from './templateData'
@@ -54,14 +55,14 @@ describe('a suit cause title names its civil court', () => {
   ]
   for (const [court, en, hi] of courts) {
     it(`English: ${court}, with and without a court number`, () => {
-      expect(courtLinesOf('injunction_application', matter(court))).toContain(en)
-      expect(courtLinesOf('injunction_application', matter(`${court}, Court No. 3`)))
+      expect(courtLinesOf('injunction_application', matter(formatSuitCourtAnswer(court, '')))).toContain(en)
+      expect(courtLinesOf('injunction_application', matter(formatSuitCourtAnswer(court, '3'))))
         .toContain(`${en}, Court No. 3`)
     })
     it(`Hindi: ${court}, with and without a court number`, () => {
       const base = { draftLanguage: 'hi' as const }
-      expect(courtLinesOf('injunction_application', matter(court, base))).toContain(hi)
-      expect(courtLinesOf('injunction_application', matter(`${court}, Court No. 3`, base)))
+      expect(courtLinesOf('injunction_application', matter(formatSuitCourtAnswer(court, ''), base))).toContain(hi)
+      expect(courtLinesOf('injunction_application', matter(formatSuitCourtAnswer(court, '3'), base)))
         .toContain(`${court === 'Civil Judge (Senior Division)' ? 'सिविल जज (सीनियर डिवीजन)'
           : court === 'Civil Judge (Junior Division)' ? 'सिविल जज (जूनियर डिवीजन)'
             : court === 'Additional District Judge' ? 'अपर जिला जज' : 'जिला जज'}, कोर्ट नंबर 3 के न्यायालय के समक्ष`)
@@ -71,6 +72,14 @@ describe('a suit cause title names its civil court', () => {
   it('keeps a court line typed before this change exactly as typed', () => {
     const typed = 'In the Court of the Civil Judge (Senior Division), Lucknow'
     expect(courtLinesOf('injunction_application', matter(typed))).toContain(typed)
+  })
+
+  it('keeps a plain stored court name as a typed line in English and Hindi', () => {
+    for (const typed of ['District Judge', 'District Judge, Court No. 3', 'District Judge, court no 3']) {
+      expect(courtLinesOf('injunction_application', matter(typed)), typed).toContain(typed)
+      expect(courtLinesOf('injunction_application', matter(typed, { draftLanguage: 'hi' })), `hi: ${typed}`)
+        .toContain(typed)
+    }
   })
 
   it('leaves writ petitions and appeals on the template court heading in both languages', () => {
