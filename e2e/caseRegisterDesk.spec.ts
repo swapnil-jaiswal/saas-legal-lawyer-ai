@@ -368,6 +368,48 @@ test.describe('the case register at 1280 x 800', () => {
     await check(page, 'forty long facts to give', 'Case register');
   });
 
+  test('the open paper taken out of its case keeps the taken-out state, and Put back restores it', async ({ page }) => {
+    test.setTimeout(240_000);
+    await setUp(page);
+    await makeCaseAndGive(page);
+    await newDraftFromList(page, SECOND);
+    await openAddToCase(page);
+    await page.getByRole('radio', { name: CASE, exact: true }).click();
+    await page.getByRole('button', { name: /^Join/ }).click();
+    await expect(page.getByRole('button', { name: 'Add to case register', exact: true })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    const row = page.locator('article').filter({ hasText: SECOND });
+    await row.getByRole('button', { name: 'Take out of this case', exact: true }).click();
+
+    const panel = page.locator('section[aria-label="Case register"]');
+    await expect(panel.getByText('No longer in this case', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Put back into this case', exact: true })).toBeVisible();
+    await expect(panel.getByLabel('Name of the case', { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Start a new case', exact: true })).toHaveCount(0);
+    await check(page, 'the open paper taken out of its case', 'Case register');
+
+    await openMore(page);
+    await expect(page.getByRole('button', { name: 'Add to a case', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Case register', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+
+    // The taken-out state stays on this paper after a reload and a fresh sign-in.
+    await page.reload();
+    await signIn(page);
+    await reopenDraft(page, SECOND);
+    await openMore(page);
+    await page.getByRole('button', { name: 'Case register', exact: true }).click();
+    await expect(panel.getByText('No longer in this case', { exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Put back into this case', exact: true })).toBeVisible();
+
+    await panel.getByRole('button', { name: 'Put back into this case', exact: true }).click();
+    await expect(panel.getByText('No longer in this case', { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'New entry', exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(panel.locator('article').filter({ hasText: SECOND })
+      .getByRole('button', { name: 'Take out of this case', exact: true })).toBeVisible();
+  });
+
   test('keyboard only: the same main path, focus in the panel and back to the page', async ({ page }) => {
     test.setTimeout(300_000);
     await setUp(page);

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { flagsOf } from '@arzi/core/caseFlags';
+import { undoTakeOut } from '@arzi/core/caseMembership';
 import { offersFromPaper } from '@arzi/core/caseEntries';
 import { hiddenPeople } from '@arzi/core/casePeople';
 import { CheckNamesNotice } from '../../features/caseNames/CheckNamesNotice';
@@ -17,9 +18,14 @@ import type { NameChoicesPort } from '../../drafting/nameChoicesPort';
 
 const quiet = { minHeight: 44 } as const;
 
-/** True when the paper is in no live case: standing alone, taken out, or in a case that was deleted. */
+/** The case the open paper was taken out of, while its case id is null. */
+const takenOutCase = (host: CaseHost): string | null =>
+  (host as CaseHost & { takenOutCaseId?: string | null }).takenOutCaseId ?? null;
+
+/** True when the paper is in no live case: standing alone, or in a case that was deleted. */
 const free = (host: CaseHost): boolean => {
   const { record } = host.state;
+  if (takenOutCase(host) !== null) return false;
   return host.caseId === null || (record !== null && record !== 'missing' && record.deleted);
 };
 
@@ -34,6 +40,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const [giving, setGiving] = useState(false);
   // An open entry form keeps its view, whatever a sync brings: a case deleted elsewhere must not take typed words along.
   const [writing, setWriting] = useState(false);
+  const [putBackFailed, setPutBackFailed] = useState(false);
   // Papers that could not be freed when the case of this draft was deleted. The notice goes with the panel, a joined
   // case, or another paper; a delete that ends late speaks only for the draft it began in.
   const [left, setLeft] = useState<{ draftId: string; count: number } | null>(null);
@@ -91,7 +98,19 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
       </>
     );
   }
-  const joining = !writing && (free(host) || record === 'missing');
+  const joining = !writing && takenOutCase(host) === null && (free(host) || record === 'missing');
+  const isTakenOut = takenOutCase(host) !== null;
+  const putBack = (): void => {
+    guard(() => {
+      setPutBackFailed(false);
+      const edited = paper.edit(undoTakeOut);
+      if (!edited) { setPutBackFailed(true); return; }
+      void paper.flush().then((stored) => {
+        if (stored) host.reload();
+        else setPutBackFailed(true);
+      }, () => { setPutBackFailed(true); });
+    });
+  };
   // A free paper whose only failure is the Drive sync may still start a case on this device; the design keeps the
   // register on the device, in Drive and in the backup, so Drive follows. Any other error still holds the form.
   const syncError = (host.state as CaseHost['state'] & { syncError?: string | null }).syncError ?? null;
@@ -117,6 +136,12 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
               <JoinView key={paper.draftId} host={host} paper={paper} guard={guard}
                 onJoined={() => { setLeft(null); setGiving(true); }} onClose={onClose} />
             )}
+        </>
+      ) : isTakenOut ? (
+        <>
+          <p>{t('case_register.paper.taken_out')}</p>
+          <button type="button" style={quiet} onClick={putBack}>{t('case_register.take_out_undo')}</button>
+          {putBackFailed ? <p role="alert">{t('case_register.error.not_saved')}</p> : null}
         </>
       ) : giving ? (
         <GiveView key={paper.draftId} host={host} paper={paper} guard={guard} onClose={() => { setGiving(false); }} />

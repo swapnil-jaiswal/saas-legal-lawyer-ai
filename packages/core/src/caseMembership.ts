@@ -149,6 +149,14 @@ export const caseIdOfPaper = (record: PaperRecord, all: readonly PaperRecord[]):
   return rootOfPaper(record, all)
 }
 
+/** The id of the case a paper was taken out of, or null when it is not taken out. The link stays in the taken-out
+ *  state, so the paper still names the case it may be put back into. */
+export const takenOutCaseOf = (record: PaperRecord, all: readonly PaperRecord[]): string | null => {
+  if (record.meta.deleted === true) return null
+  if (isCopy(record, all)) return null
+  return standing(record, all) === 'taken_out' ? rootOfPaper(record, all) : null
+}
+
 /** The papers with the drafts their copies came from and the drafts their links name, in the order of all: without them
  *  nobody can say what a copy is, or which case the papers made from it are in. */
 export const withOriginals = (papers: readonly PaperRecord[], all: readonly PaperRecord[]): PaperRecord[] => {
