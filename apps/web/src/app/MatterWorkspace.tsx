@@ -2524,8 +2524,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [paperLabels, matter.authorities, t]);
   // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
   const sheetRenderText = useCallback((text: string): string =>
-    resolveExportRefs(text, labels, matter.authorities).text,
-    [labels, matter.authorities]);
+    resolveExportRefs(text, paperLabels, matter.authorities).text,
+    [paperLabels, matter.authorities]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
