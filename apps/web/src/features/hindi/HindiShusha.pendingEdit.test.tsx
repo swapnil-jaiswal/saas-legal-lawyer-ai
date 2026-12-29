@@ -85,6 +85,76 @@ describe('a pending Shusha word when the text is edited elsewhere', () => {
     expect(el.value).toBe(' किताब ')
   })
 
+  it('deletes a key typed before the waiting word with Backspace, and the waiting word stays converted', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    select(el, 0)
+    type(el, 'x')
+    expect(el.value).toBe('xAlpha Beta कम्ल्')
+    act(() => {
+      el.setSelectionRange(1, 1)
+      const kept = fireEvent.keyDown(el, { key: 'Backspace' }) === false
+      if (kept) return
+      el.value = el.value.slice(0, 0) + el.value.slice(1)
+      el.setSelectionRange(0, 0)
+      fireEvent.input(el, { inputType: 'deleteContentBackward' })
+    })
+    expect(el.value).toBe('Alpha Beta कम्ल्')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('Alpha Beta कम्ल्')
+  })
+
+  it('converts the waiting word when text is dropped before it with the dropped text left selected', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    act(() => {
+      el.setSelectionRange(0, 0)
+      el.value = 'GAMMA ' + el.value
+      el.setSelectionRange(0, 6)
+      fireEvent.input(el, { inputType: 'insertFromDrop' })
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+  })
+
+  it('converts the waiting word when dictated text is put in before it, and the dictation stays as dictated', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    act(() => {
+      el.setSelectionRange(0, 0)
+      el.value = 'GAMMA ' + el.value
+      el.setSelectionRange(6, 6)
+      fireEvent.input(el, { inputType: 'insertFromDictation' })
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+  })
+
+  it('keeps the rest of the waiting word waiting after a history undo of one letter', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    act(() => {
+      el.value = 'Alpha Beta km'
+      el.setSelectionRange(13, 13)
+      fireEvent.input(el, { inputType: 'historyUndo' })
+    })
+    expect(el.value).toBe('Alpha Beta km')
+    type(el, 'l ')
+    expect(el.value).toBe('Alpha Beta कम्ल् ')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('Alpha Beta कम्ल् ')
+  })
+
   it('converts only the waiting word when a key is typed into the old text after it', () => {
     const el = setup('Alpha Beta')
     select(el, 0)

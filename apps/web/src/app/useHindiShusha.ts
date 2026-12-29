@@ -458,6 +458,12 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         return
       }
       if (backspace === true) {
+        // A waiting word at the caret after the conversion: Backspace deletes the key just typed there, and the
+        // waiting word, already converted, stays converted.
+        if (heldOf.current.has(field)) {
+          undoOf.current.delete(field)
+          return
+        }
         const start = field.selectionStart
         const end = field.selectionEnd
         const atCaret = typeof start === 'number' && typeof end === 'number' &&
