@@ -310,8 +310,10 @@ const isSigningLineText = (line: string, block = false): boolean => {
 
 // A signing line that holds a filled place name in a fixed shape.
 const FILLED_SIGNING_LINES = [
+  /^place\s*:\s*.+?\s+date\s*:\s*$/iu,
   /^dated\s*:\s*\S+$/iu,
   /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[0-9\u0966-\u096F]{4})?$/iu,
+  /^\S+(?:\s+\S+)*?\s+में\s+दिनांक\s+को\s+सत्यापित\s+किया\s+गया$/u,
 ]
 const isFilledSigningLine = (line: string): boolean => {
   const bare = line.replace(BLANK, ' ').replace(/\s+/g, ' ').trim()
