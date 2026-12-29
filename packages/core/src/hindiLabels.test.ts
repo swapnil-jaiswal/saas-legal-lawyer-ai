@@ -393,7 +393,9 @@ describe('Hindi buildDocument', () => {
       // Same words as before; its UNDER line now keeps with the subject line below it.
       notice_tpa_106: '27499f49ab1d8cbc57857e12a27487e18147697d8a4ba447d7db9ec053844fdd',
       notice_ni_138: '4c9548bc47ce177d5a2efad7eda5ab0f07e485523289266f1d29a454dff3d97a',
-      replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
+      // The replication's verification now prints the plaintiff's name above DEPONENT and a blank line before the
+      // advocate's block.
+      replication: '0ea3b724022660b109d26e3284f74bb112060756efc611a4c3dbc9cd8b6a479e',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
       first_appeal: '31d524de43b0acade1a00e9a633bacc3c609f449198b1d406c74380082daa081',

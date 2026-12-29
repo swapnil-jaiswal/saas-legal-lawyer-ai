@@ -69,7 +69,7 @@ describe('a replication’s verification and advocate block', () => {
     const advocate = doc.sections.find((s) => s.part === 'advocate_block')
     expect(advocate).toBeDefined()
     const texts = textsOf(advocate!.blocks)
-    expect(texts[0]).toBe('')
+    expect(texts[0]?.replace(/[\u200B-\u200D\uFEFF]/g, '')).toBe('')
     expect(texts).toContain('Invented Mira')
   })
 

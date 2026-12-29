@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -459,7 +459,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       // A type that asks the court and the suit number itself prints those answers, never these three details.
       case 'court': case 'bench': case 'caseNumber': return printsCourt && causeTitleQuestions === undefined;
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
-      case 'deponent': return printsAffidavitOpening;
+      case 'deponent': return printsAffidavitOpening || (definition !== null && printsDeponentSignature(definition));
       case 'place': case 'date': return printsAdvocate || printsVerification;
       default: return false;
     }
