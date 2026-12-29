@@ -170,6 +170,17 @@ describe('enforceGrounding dates', () => {
     expect(dropped.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
   })
 
+  it('reads a two-digit year from 50 to 69 as the last century', async () => {
+    const g = await load()
+    const facts = new Map([['f6', 'The deed is dated 15.02.1955.']])
+    const kept = g.enforceGrounding(out([{ id: 'p1', text: 'The deed is dated 15.02.55.', factIds: ['f6'] }]),
+      ctx({ facts }))
+    expect(kept.dropped).toEqual([])
+    const dropped = g.enforceGrounding(out([{ id: 'p1', text: 'The deed is dated 15.02.55.', factIds: ['f6'] }]),
+      ctx({ facts: new Map([['f6', 'The deed is dated 15.02.2055.']]) }))
+    expect(dropped.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+  })
+
   it('accepts a year-less date only when day and month agree', async () => {
     const g = await load()
     const facts = new Map([['f7', 'The order is dated 15.02.2023.']])

@@ -12,6 +12,7 @@ import { annexureLabelNumbers, numberOfLabel } from './annexureRuleFormat'
 import { printedChronology } from './printedTexts'
 import { HINDI_ERA } from './hindiEra'
 import { MONTH_NAMES as MONTH_NAMES_LIST, MONTH_NAMES_HI } from './monthNames'
+import { shortYearOf } from './shortYear'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -146,7 +147,7 @@ const shortYearDate = (dateText: string): string | null => {
   const match = SHORT_YEAR.exec(plain(dateText))
   if (match === null) return null
   const year = numberAt(match, 4)
-  return normaliseDate((year < 50 ? 2000 : 1900) + year, numberAt(match, 3), numberAt(match, 1))
+  return normaliseDate(shortYearOf(year), numberAt(match, 3), numberAt(match, 1))
 }
 
 // A section date is supported when the chronology the list prints holds it, in either its machine date or its written

@@ -36,6 +36,7 @@ import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
+import { HINDI_ERA } from './hindiEra'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -135,8 +136,6 @@ const isoOf = (year: number, month: number, day: number): string | null => {
 // ones, because a Devanagari letter has no word edge for \b to find.
 const EDGE_BEFORE = '(?<![\\p{L}\\p{N}])'
 const EDGE_AFTER = '(?![\\p{L}\\p{N}])'
-// The Hindi era word a written date may carry between the month and the year (१ जून सन् २०२६).
-const HINDI_ERA = '(?:सन्|सन|ई\\.|ईस्वी)'
 
 const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecArray) => string | null }[] = [
   // 2021-04-12, the year first.
@@ -147,7 +146,7 @@ const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecA
   { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})${EDGE_AFTER}`, 'gu'), form: 'numbers',
     read: (m) => isoOf(Number(m[3]), Number(m[2]), Number(m[1])) ?? isoOf(Number(m[3]), Number(m[1]), Number(m[2])) },
   // 12 April 2021, 12th April, 2021, 12th day of April 2021, 12 अप्रैल 2021, and the same with a Hindi era word
-  // (सन्, सन, ई., ईस्वी) between the month and the year: १२ अप्रैल सन् २०२१.
+  // (hindiEra.ts: सन्, सन, ई., ईस्वी, ईसवी) between the month and the year: १२ अप्रैल सन् २०२१.
   { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS})\\.?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
     form: 'names',
     read: (m) => isoOf(Number(m[3]), MONTH_OF.get(fold(m[2] ?? '').toLowerCase()) ?? 0, Number(m[1])) },

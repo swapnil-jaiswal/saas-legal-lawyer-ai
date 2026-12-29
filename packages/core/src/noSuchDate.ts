@@ -4,11 +4,12 @@
 import { asciiDigits } from './printedTexts';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { withoutDateLead } from './dateLeadIn';
+import { HINDI_ERA } from './hindiEra';
 
 const MONTHS = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []]);
 const WORD = `(${MONTHS.flat().join('|')})\\.?`;
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
-const YEAR = '(?:(?:सन्|सन|ई\\.|ईस्वी)\\s*)?((?:18|19|20|21)\\d{2})';
+const YEAR = `${HINDI_ERA}((?:18|19|20|21)\\d{2})`;
 const whole = (source: string): RegExp => new RegExp(`^${source}[.,;।]?$`, 'iu');
 
 const NUMBERS = whole(`(\\d{1,2})([./-])(\\d{1,2})\\2${YEAR}`);

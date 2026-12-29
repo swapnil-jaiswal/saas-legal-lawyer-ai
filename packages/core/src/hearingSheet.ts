@@ -9,6 +9,7 @@ import { scrubExportText } from './exportRefs'
 import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
 import { readWrittenDate } from './notesBeforeDownload'
+import { HINDI_ERA } from './hindiEra'
 import type { CaseDetails, Annexure, ChronologyEntry, DocumentId, MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import { asciiDigits, printedChronology, sectionsOf } from './printedTexts'
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
@@ -124,12 +125,12 @@ const datesInWords = (text: string): IsoDate[] => {
   for (const match of source.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) {
     add(isoDate(`${match[1]}-${pad2(Number(match[2]))}-${pad2(Number(match[3]))}`))
   }
-  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:[\\s,]+(?:सन्|सन|ई\\.|ईस्वी))?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(dayMonth)) {
     const month = MONTH_NUMBER[(match[2] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[1]))}`))
   }
-  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+(?:सन्|सन|ई\\.|ईस्वी))?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(monthDay)) {
     const month = MONTH_NUMBER[(match[1] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[2]))}`))
