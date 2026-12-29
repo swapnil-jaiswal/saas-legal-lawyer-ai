@@ -158,15 +158,27 @@ function splitAtGutter(lines: Line[], gutter: number, pageWidth: number):
 // Words legal English writes with a hyphen: a line that ends at that hyphen has not broken a word, and the hyphen
 // stays. A closed list on purpose: each pair is certain, and any other line-end hyphen is joined as before.
 const WRITTEN_HYPHENS: readonly (readonly [string, string])[] = [
-  ['cross', 'examin|objection|appeal'],
-  ['non', '(?:bailable|cognizable|compliance|joinder|appearance|payment|compoundable)(?![\\p{L}])'],
-  ['self', '(?:acquired|help|defence|evident|explanatory|contained|incrimination|attested|employed)(?![\\p{L}])'],
-  ['co', '(?:accused|owners?|sharers?|operative|defendants?|convicts?)(?![\\p{L}])'],
+  ['cross', 'examin|objection|appeal|reference'],
+  ['non', '(?:bailable|cognizable|compliance|joinder|appearance|payment|compoundable|applicants?)(?![\\p{L}])'],
+  ['self', '(?:acquired|help|defence|evident|explanatory|contained|incrimination|attested|employed|made|serving)(?![\\p{L}])'],
+  ['co', '(?:accused|owners?|sharers?|operative|defendants?|convicts?|petitioners?|respondents?)(?![\\p{L}])'],
   ['ex', '(?:parte|gratia|officio)(?![\\p{L}])'],
-  ['sub', '(?:sections?|rules?|clauses?|inspector|registrar)(?![\\p{L}])'],
+  ['sub', '(?:sections?|rules?|clauses?|inspector|registrar|paragraphs?|tenants?)(?![\\p{L}])'],
   ['[\\p{L}]-in', '(?:law|chief)(?![\\p{L}])'],
   ['[\\p{L}]', 'in-(?:law|chief)(?![\\p{L}])'],
   ['vis-[a\u00e0]', 'vis(?![\\p{L}])'],
+  ['vis', '[a\u00e0]-vis(?![\\p{L}])'],
+  ['counter', 'affidavits?(?![\\p{L}])'],
+  ['court', 'fees?(?![\\p{L}])'],
+  ['e', '(?:filings?|sign(?:ed|ing)?|stamp(?:ed|s)?)(?![\\p{L}])'],
+  ['well', 'settled(?![\\p{L}])'],
+  ['above', '(?:named|mentioned)(?![\\p{L}])'],
+  ['para', 'wise(?![\\p{L}])'],
+  ['element', 'wise(?![\\p{L}])'],
+  ['section', 'wise(?![\\p{L}])'],
+  ['issue', 'wise(?![\\p{L}])'],
+  ['party', 'wise(?![\\p{L}])'],
+  ['post', 'dated(?![\\p{L}])'],
 ]
 const WRITTEN_BREAK = new RegExp(WRITTEN_HYPHENS
   .map(([before, after]) => {
