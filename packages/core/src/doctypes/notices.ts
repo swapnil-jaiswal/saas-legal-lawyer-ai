@@ -17,6 +17,8 @@ const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notic
 // document-type answers and travels with the matter in docAnswers.
 export const SENDER_LABEL_KEY = 'sender_label'
 export const SENDER_LABEL_DEFAULT = 'Sender'
+// The address the notice goes to, asked on the section 106 notice and printed under the addressee's name.
+export const NOTICE_ADDRESS_KEY = 'notice_address'
 const senderLabelQuestion = (examples: string): DocQuestion => ({
   key: SENDER_LABEL_KEY,
   label: "The sender's label",
@@ -56,7 +58,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       FILED_UNDER,
       senderLabelQuestion('Landlord or Lessor'),
       TPA_NOTICE_MODE,
-      { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
+      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null },
     ],
     dateFields: [
       { key: 'tenancy_start_date', label: 'Date the tenancy began', required: false },
