@@ -243,7 +243,7 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().canGoOn).toBe(true);
   });
 
-  it('asks once before Grounds when a marked passage has no text to send', async () => {
+  it('pauses before Grounds when a marked passage has no text to send', async () => {
     const t = setup({ matter: baseMatter({ authorities: [markedAuthority] }), passageText: () => null });
     act(() => { draftAllActions.start(); });
     await act(async () => { confirmDraftAllForTest(t); });
