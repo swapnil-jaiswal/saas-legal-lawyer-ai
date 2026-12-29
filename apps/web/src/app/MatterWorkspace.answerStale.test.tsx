@@ -171,6 +171,14 @@ describe('markForAnswers', () => {
     expect(edit(back, back.left, answer(back.left, '')).left.sections).toEqual(DRAFTED);
   });
 
+  it('never takes back a mark that came with answers changed elsewhere', () => {
+    const here = edit(null, base, answer(base, 'x'));
+    // The same draft taken up from another tab: its answers differ, its sections are marked there for a changed fact.
+    const elsewhere = answer(here.left, '');
+    const typed = edit(here, elsewhere, answer(elsewhere, 'z'));
+    expect(statuses(edit(typed, typed.left, answer(typed.left, '')).left)).toEqual(MARKED);
+  });
+
   it('judges a section drafted again by the answers it was drafted with', () => {
     const b = edit(null, base, answer(base, 'B'));
     const redrafted = { ...b.left, sections: { ...b.left.sections, facts: section('facts') } };
