@@ -222,6 +222,8 @@ export interface DraftQuotation {
   followedByMarker?: boolean
   /** The authority#passage of the citation marker directly after this quotation, when one is directly after it. */
   followedBySource?: string
+  /** The quotation rests only on an added mark pair (< >, &quot; or backticks), never on an old quotation mark. */
+  addedMark?: boolean
 }
 
 type QuoteKind = 'double-straight' | 'double-curly' | 'double-low' | 'single-straight' | 'single-curly'
@@ -458,10 +460,28 @@ const closesQuote = (kind: QuoteKind, text: string, j: number): boolean => {
 
 // The added pairs are more than one character (or one character that is often markup or a comparison sign), so they
 // are paired once, up front, and only when they enclose a quotation of two or more words: `<` and `>` as comparison
-// signs, a lone backtick, a backtick typed for an apostrophe and markup such as <b> stay ordinary text.
+// signs, a lone backtick, a backtick typed for an apostrophe and markup such as <b> stay ordinary text. A pair never
+// crosses a sentence end, a line break, a citation marker or an old quotation mark, and never swallows one.
 const ADDED_OPEN = 1
 const ADDED_CLOSE = 2
 const ADDED_COVERED = 3
+const LINE_BREAK = /[\n\r\u2028\u2029]/
+const SENTENCE_STOP_CHAR = /[.!?\u0964\u0965]/
+const OLD_DOUBLE_QUOTE = /["\u201C\u201D\u201E\u00AB\u00BB]/
+// What may stand right before an added closer: a letter, a digit or closing punctuation, never a space.
+const CLOSER_FOLLOWS = /[\p{L}\p{M}\p{N}.,;:!?…)\]}'"»”’।॥]/u
+const ANGLE_TAG_WORD = /^(?:input|br|span|div|p|b|i)(?![\p{L}\p{N}])/iu
+const ANGLE_BLANK_WORD = /^(?:name|date|place|address|amount|number|insert)(?![\p{L}\p{N}])/iu
+
+// "landlords` rights": a backtick after a plural s before a lower-case word is an apostrophe, never a closer.
+const pluralBacktickApostrophe = (text: string, at: number): boolean => {
+  const prev = text.charAt(at - 1)
+  if (prev !== 's' && prev !== 'S') return false
+  let k = at + 1
+  if (k >= text.length || !/\s/u.test(text.charAt(k))) return false
+  while (k < text.length && /\s/u.test(text.charAt(k))) k += 1
+  return k < text.length && /\p{Ll}/u.test(text.charAt(k))
+}
 
 const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, QuoteKind>; pairs: Map<number, { close: number; closeLen: number }> } => {
   const n = text.length
@@ -480,25 +500,59 @@ const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, Q
     cover(open + 1, open + openLen)
     cover(close + 1, close + closeLen)
   }
+  // Barriers: nothing an added pair may cross. A sentence end, a line break, a citation marker and an old quotation
+  // mark all stop a pair between its two marks, so an old quotation is never swallowed or changed by an added mark.
+  const barrier = new Uint8Array(n)
+  for (let i = 0; i < n; i += 1) {
+    const char = text.charAt(i)
+    if (LINE_BREAK.test(char)) barrier[i] = 1
+    else if (SENTENCE_STOP_CHAR.test(char) && sentenceEndsAt(text, i)) barrier[i] = 1
+    else if (OLD_DOUBLE_QUOTE.test(char)) barrier[i] = 1
+    else if (isSingleQuoteMark(char) && !isApostropheAt(text, i)) barrier[i] = 1
+  }
+  const markerPattern = new RegExp(QUOTE_CITE_MARKER.source, 'g')
+  for (let hit = markerPattern.exec(text); hit !== null; hit = markerPattern.exec(text)) {
+    if (hit[0].length === 0) { markerPattern.lastIndex += 1; continue }
+    for (let k = hit.index; k < hit.index + hit[0].length; k += 1) barrier[k] = 1
+  }
+  const nextBarrier = new Int32Array(n + 1)
+  nextBarrier[n] = n
+  let nextFree = n
+  for (let i = n - 1; i >= 0; i -= 1) {
+    if (barrier[i] === 1) nextFree = i
+    nextBarrier[i] = nextFree
+  }
   // Angle brackets: no word beside them, a word right after the opener and right before the closer, at least two
-  // words inside, and nothing that looks like a tag or an attribute.
+  // words inside, and nothing that looks like a tag, an attribute, a comparison sign, an address, an e-mail, a
+  // number with a comparison sign or a blank to fill in (<name of the party>).
+  const nextGt = new Int32Array(n + 1)
+  nextGt[n] = n
+  let gt = n
+  for (let i = n - 1; i >= 0; i -= 1) {
+    if (text.charAt(i) === '>') gt = i
+    nextGt[i] = gt
+  }
   for (let i = 0; i < n; i += 1) {
     if (text.charAt(i) !== '<') continue
     const prev = i > 0 ? text.charAt(i - 1) : ''
     const next = text.charAt(i + 1)
     if (i > 0 && isWordish(prev)) continue
     if (next === '' || /[\s<>=/!?]/.test(next)) continue
-    const close = text.indexOf('>', i + 1)
-    if (close < 0) continue
+    const close = nextGt[i + 1] as number
+    if (close >= n || close > (nextBarrier[i + 1] as number)) continue
     const inner = text.slice(i + 1, close)
     if (/[<>=]/.test(inner)) continue
     if (/^\s|\s$/.test(inner)) continue
     if (close + 1 < n && isWordish(text.charAt(close + 1))) continue
+    if (/^\p{N}/u.test(inner) || /^(?:https?|www)/iu.test(inner)) continue
+    if (ANGLE_TAG_WORD.test(inner) || ANGLE_BLANK_WORD.test(inner)) continue
+    if (inner.includes('@') || inner.includes('/')) continue
     if (!hasLetterOrDigit(inner) || quoteWordCount(inner) < 2) continue
     pair(i, 1, close, 1, 'angle')
     i = close
   }
-  // HTML-escaped double quotes: the same context test as the straight mark, with at least two words between.
+  // HTML-escaped double quotes: the same context test as the straight mark, with at least two words between and no
+  // barrier between them.
   const HTML_QUOTE = '&quot;'
   let pending = -1
   for (let at = text.indexOf(HTML_QUOTE); at >= 0; at = text.indexOf(HTML_QUOTE, at + HTML_QUOTE.length)) {
@@ -507,36 +561,62 @@ const addedMarkRoles = (text: string): { hints: Uint8Array; kinds: Map<number, Q
     if (at === 0 || OPEN_CONTEXT.test(before) || opensAfter) {
       pending = at
     } else if (pending >= 0) {
-      const inner = text.slice(pending + HTML_QUOTE.length, at)
-      if (hasLetterOrDigit(inner) && quoteWordCount(inner) >= 2) pair(pending, HTML_QUOTE.length, at, HTML_QUOTE.length, 'html-quote')
+      if (at <= (nextBarrier[pending + HTML_QUOTE.length] as number)) {
+        const inner = text.slice(pending + HTML_QUOTE.length, at)
+        if (hasLetterOrDigit(inner) && quoteWordCount(inner) >= 2) pair(pending, HTML_QUOTE.length, at, HTML_QUOTE.length, 'html-quote')
+      }
       pending = -1
     }
   }
-  // Backticks: a single backtick closes with a backtick or a closing apostrophe, a doubled one with `` or ''.
+  // Backticks: a single backtick closes with a backtick or a closing apostrophe, a doubled one with `` or ''. The
+  // opener is never before a decade or a number and never after a word; a closer follows a letter, digit or closing
+  // punctuation and never a space; a backtick after a plural s before a lower-case word is an apostrophe. The next
+  // eligible closer of each kind is read once from right to left, so a long run of unclosed marks costs one pass.
+  const nextTickClose = new Int32Array(n + 1)
+  const nextAposClose = new Int32Array(n + 1)
+  const nextDoubleClose = new Int32Array(n + 1)
+  nextTickClose[n] = n
+  nextAposClose[n] = n
+  nextDoubleClose[n] = n
+  let tickClose = n
+  let aposClose = n
+  let doubleClose = n
+  for (let j = n - 1; j >= 0; j -= 1) {
+    const char = text.charAt(j)
+    const follows = j > 0 && CLOSER_FOLLOWS.test(text.charAt(j - 1))
+    if (char === '`') {
+      if (text.charAt(j + 1) === '`' && !isWordish(text.charAt(j + 2)) && follows) doubleClose = j
+      if (text.charAt(j + 1) !== '`' && (j === 0 || text.charAt(j - 1) !== '`') && follows
+        && !pluralBacktickApostrophe(text, j)) tickClose = j
+    } else if (char === "'") {
+      if (text.charAt(j + 1) === "'" && !isWordish(text.charAt(j + 2)) && follows) doubleClose = j
+      if (!isApostropheAt(text, j) && !isWordish(text.charAt(j + 1)) && follows) aposClose = j
+    }
+    nextTickClose[j] = tickClose
+    nextAposClose[j] = aposClose
+    nextDoubleClose[j] = doubleClose
+  }
   for (let i = 0; i < n;) {
     if (text.charAt(i) !== '`') { i += 1; continue }
     let run = 1
     while (i + run < n && text.charAt(i + run) === '`') run += 1
     const prev = i > 0 ? text.charAt(i - 1) : ''
     const next = text.charAt(i + run)
-    if ((run !== 1 && run !== 2) || (i > 0 && isWordish(prev)) || next === '' || /\s/.test(next)) { i += run; continue }
+    if ((run !== 1 && run !== 2) || (i > 0 && isWordish(prev)) || next === '' || /\s/.test(next)
+      || /\p{N}/u.test(next)) { i += run; continue }
+    const limit = nextBarrier[i + run] as number
     let close = -1
-    let closeLen = 0
     if (run === 2) {
-      for (let j = i + 2; j < n; j += 1) {
-        if (text.charAt(j) === '`' && text.charAt(j + 1) === '`' && !isWordish(text.charAt(j + 2))) { close = j; closeLen = 2; break }
-        if (text.charAt(j) === "'" && text.charAt(j + 1) === "'" && !isWordish(text.charAt(j + 2))) { close = j; closeLen = 2; break }
-      }
+      const candidate = nextDoubleClose[i + 2] as number
+      if (candidate < n && candidate <= limit) close = candidate
     } else {
-      for (let j = i + 1; j < n; j += 1) {
-        const c = text.charAt(j)
-        if (c === '`' && text.charAt(j + 1) !== '`') { close = j; closeLen = 1; break }
-        if (c === "'" && !isApostropheAt(text, j) && !isWordish(text.charAt(j + 1))) { close = j; closeLen = 1; break }
-      }
+      const candidate = Math.min(nextTickClose[i + 1] as number, nextAposClose[i + 1] as number)
+      if (candidate < n && candidate <= limit) close = candidate
     }
     if (close < 0) { i += run; continue }
     const inner = text.slice(i + run, close)
     if (!hasLetterOrDigit(inner) || quoteWordCount(inner) < 2) { i += run; continue }
+    const closeLen = run === 2 ? 2 : 1
     pair(i, run, close, closeLen, run === 2 ? 'backtick-double' : 'backtick-single')
     i = close + closeLen
   }
@@ -745,7 +825,7 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
         const words = quoteWordCount(content)
         // A scare-quoted single word is ordinary speech or a term of art (R7).
         if (content.trim() !== '' && hasLetterOrDigit(content) && words >= 2) {
-          spans.push({ text: text.slice(i, close + closeWidth), inner, start: i, end: close + closeWidth, words, single, unclosed: false })
+          spans.push({ text: text.slice(i, close + closeWidth), inner, start: i, end: close + closeWidth, words, single, unclosed: false, addedMark: addedKind !== undefined })
         }
         i = close + closeWidth
         continue
@@ -1236,7 +1316,9 @@ export const evaluateQuotations = (
       continue
     }
     if (!result.compared.exact) {
-      if (result.inOther || missingSource) {
+      // A quotation that rests only on an added mark (< >, &quot;, backticks) gives at most the existing doubt,
+      // never a definite finding: an exact match already passed above and stays exact.
+      if (result.inOther || missingSource || candidate.addedMark === true) {
         unsure.push(candidate)
         continue
       }

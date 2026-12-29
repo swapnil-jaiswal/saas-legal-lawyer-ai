@@ -57,16 +57,16 @@ const outcomeOf = (text: string, passages: Passages): Expect => {
 
 const real: Row[] = [
   { id: 'AN-1', name: 'angle brackets English right', text: `The Court held <Notice is required before dismissal> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
-  { id: 'AN-2', name: 'angle brackets English wrong', text: `The Court held <Notice is never required> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'AN-2', name: 'angle brackets English wrong', text: `The Court held <Notice is never required> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'AN-3', name: 'angle brackets Hindi right', text: `न्यायालय ने <${H1}> ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
   { id: 'HT-1', name: 'HTML-escaped quotes English right', text: `The Court held &quot;Notice is required before dismissal&quot; ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
-  { id: 'HT-2', name: 'HTML-escaped quotes English wrong', text: `The Court held &quot;Notice is never required&quot; ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'HT-2', name: 'HTML-escaped quotes English wrong', text: `The Court held &quot;Notice is never required&quot; ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'HT-3', name: 'HTML-escaped quotes Hindi right', text: `न्यायालय ने &quot;${H1}&quot; ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
   { id: 'BT-1', name: 'single backticks English right', text: `The Court held \`Notice is required before dismissal\` ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
-  { id: 'BT-2', name: 'single backticks English wrong', text: `The Court held \`Notice is never required\` ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'BT-2', name: 'single backticks English wrong', text: `The Court held \`Notice is never required\` ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'BT-3', name: 'single backticks Hindi right', text: `न्यायालय ने \`${H1}\` ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
   { id: 'BT-4', name: 'doubled backticks English right', text: `The Court held \`\`Notice is required before dismissal'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
-  { id: 'BT-5', name: 'doubled backticks English wrong', text: `The Court held \`\`Notice is never required'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'BT-5', name: 'doubled backticks English wrong', text: `The Court held \`\`Notice is never required'' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'BT-6', name: 'doubled backticks Hindi right', text: `न्यायालय ने \`\`${H1}'' ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
 ];
 
@@ -82,6 +82,14 @@ const silent: Row[] = [
   { id: 'SI-9', name: 'possessive typed as a backtick', text: `The landlords\` rights were argued ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'SI-10', name: 'a lone HTML-escaped quote', text: `The text held &quot; alone ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'SI-11', name: 'ordinary apostrophes and initials with a right quotation', text: `Zed Pvt. Ltd.'s appeal in the '90s, per S. K. Rao, was argued when the Court held "Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'SN-1', name: 'backtick before a decade and after a possessive s', text: `In the \`90s the Court upheld the landlords\` rights ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SN-2', name: 'two decade backticks', text: `The \`80s and the \`90s rents ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SN-3', name: 'decade backticks beside a correct quotation', text: `In the \`90s the Court held "Notice is required before dismissal" and upheld the landlords\` rights ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'SN-4', name: 'Hindi decade and possessive backticks', text: `\`90 के दशक में किरायेदारों\` के ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'none' },
+  { id: 'SN-5', name: 'comparison signs without spaces', text: `The figure (age <18 years, income> 2 lakh) was noted ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SN-6', name: 'angle blank to fill in', text: `The notice is addressed to <name of the party> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SN-7', name: 'angle web address with a space', text: `The copy is at <http://example.test/order two.pdf> ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'SN-8', name: 'HTML-escaped inch marks in two sentences', text: `The shelf is &quot;5 inch wide. The wall is 6&quot; thick ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
 ];
 
 describe('added quotation mark pairs', () => {
