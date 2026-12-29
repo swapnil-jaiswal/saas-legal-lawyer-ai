@@ -194,8 +194,10 @@ PageValuesFormProps) => {
           onChange={(event) => {
             const nextText = event.target.value;
             const before = local.editing === field.field ? local.before : values[field.field];
+            // An emptied field stores the standard value: a later refused entry goes back to that, not the old value.
+            const nextBefore = nextText.trim() === '' ? standardValues[field.field] : before;
             setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText }, editing: field.field,
-              before, rangeNote: prev.rangeNote === field.field ? null : prev.rangeNote }));
+              before: nextBefore, rangeNote: prev.rangeNote === field.field ? null : prev.rangeNote }));
             if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
             const next = numberOf(nextText);
             // Nor must a text that turns out to be no number ("13" of "13cm"); "13." may still become one.

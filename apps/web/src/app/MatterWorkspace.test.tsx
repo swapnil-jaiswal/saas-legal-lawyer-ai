@@ -1265,6 +1265,26 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(await pageMargins()).toContain(`w:bottom="${twips(25.4)}"`);
   });
 
+  it('an out-of-range margin typed after a cleared field keeps the standard value the clear stored', async () => {
+    const { rows } = await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    openPagePanel();
+    const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    fireEvent.change(top, { target: { value: '' } });
+    fireEvent.change(top, { target: { value: '80' } });
+    fireEvent.blur(top);
+    await settle();
+    expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('38.1');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0.25 to 3 inches.');
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual({
+      topIn: 1.5, bottomIn: 1, leftIn: 1, rightIn: 1,
+    });
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    expect(await pageMargins()).toContain(`w:top="${twips(38.1)}"`);
+  });
+
   it('a typed margin outside 0.25 to 3 in keeps the previous valid DraftMeta override', async () => {
     const { rows } = await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
