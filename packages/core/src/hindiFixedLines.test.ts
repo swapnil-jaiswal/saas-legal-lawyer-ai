@@ -73,8 +73,10 @@ describe('hindiFixedLine', () => {
     expect(hindiFixedLine('Civil Misc. Stay Application No. {{application_number}}', on))
       .toBe('सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या {{application_number}}')
     const opening = 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:'
-    expect(hindiFixedLine(opening, on)).toContain('शपथपूर्वक कथन है कि निम्नलिखित है')
-    expect(hindiFixedLine(opening, on)).not.toMatch(/करता\s*\/\s*करती/)
+    expect(hindiFixedLine(opening, on))
+      .toBe('मैं, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, शपथपूर्वक निम्नलिखित कथन करता/करती हूँ:')
+    expect(hindiFixedLine(opening, { ...on, deponentGender: 'm' })).toContain('कथन करता हूँ:')
+    expect(hindiFixedLine(opening, { ...on, deponentGender: 'f' })).toContain('कथन करती हूँ:')
     const none = 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.'
     expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toContain('याची द्वारा')
     expect(hindiFixedLine(none, { ...on, petitioners: 2 })).toContain('याचियों द्वारा')
@@ -104,7 +106,8 @@ describe('built paper with the switch on', () => {
     expect(all).toContain('बनाम')
     expect(all.some((line) => line.startsWith('स्थान:'))).toBe(true)
     expect(all.some((line) => line.startsWith('दिनांक:'))).toBe(true)
-    expect(all.some((line) => line.includes('शपथपूर्वक कथन है कि निम्नलिखित है'))).toBe(true)
+    expect(all.some((line) => line.includes('मैं,') && line.includes('शपथपूर्वक निम्नलिखित कथन करता/करती हूँ:'))).toBe(true)
+    expect(all.some((line) => line.includes('मेरा,'))).toBe(false)
     expect(all.some((line) => line.startsWith('अतः माननीय न्यायालय से सविनय प्रार्थना है कि'))).toBe(true)
     expect(all.some((line) => line.includes('याचियों द्वारा'))).toBe(true)
     expect(all).not.toContain('VERSUS')

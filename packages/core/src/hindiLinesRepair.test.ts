@@ -81,10 +81,10 @@ describe('point 4: no slash forms in a sworn line and one or more petitioners', 
     caseDetails: { court: 'काल्पनिक न्यायालय', place: 'काल्पनिक नगर', date: '2030-01-10', deponent: 'ज़ोरवन क्विलफ़ेदर',
       earlierPetition: 'none_filed' },
   } as unknown as MatterBodyV1)
-  it('prints the affidavit opening without a gender slash', () => {
+  it('prints the affidavit opening with मैं and the sworn wording (decision: the slash form stays until the paper knows the gender)', () => {
     const all = lines(build(petition(2), 'petition', true))
-    expect(all.some((line) => /करता\s*\/\s*करती|मानता\s*\/\s*मानती/.test(line))).toBe(false)
-    expect(all.some((line) => line.includes('कथन है कि निम्नलिखित है'))).toBe(true)
+    expect(all.some((line) => line.includes('मैं,') && line.includes('शपथपूर्वक निम्नलिखित कथन करता/करती हूँ:'))).toBe(true)
+    expect(all.some((line) => line.includes('मेरा,'))).toBe(false)
   })
   it('prints one petitioner in the singular and several in the plural', () => {
     const one = lines(build(petition(1), 'petition', true))
@@ -197,9 +197,9 @@ describe('point 10: the affidavit opening does not put an oblique pronoun before
       },
       parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }] } as unknown as MatterBodyV1,
       'petition', true))
-    const opening = all.find((line) => line.includes('शपथपूर्वक कथन है कि निम्नलिखित है'))
+    const opening = all.find((line) => line.includes('शपथपूर्वक निम्नलिखित कथन करता/करती हूँ:'))
     expect(opening).toBeDefined()
-    expect(opening).toContain('मेरा,')
+    expect(opening).toContain('मैं,')
     expect(opening).not.toContain('मुझ,')
   })
 })

@@ -7,8 +7,9 @@
 // Every row is one entry: the English line or key, the Hindi proposed for it, and a short note where a second form
 // is common. A new row is one line. In the proposed Hindi:
 //   {n:एक|अनेक}     the number of petitioners: one -> first, several (or no count) -> second
+//   {g:करता|करती}    the deponent's verb: first when the paper knows the deponent is a man, second when a woman,
+//                    and both with a slash when the paper does not know
 //   {{token}}        a template blank, kept so the same blank is filled or left for the advocate as in English
-// A sworn line names no gender and carries no slash form: an oath commissioner strikes a slash form.
 import type { PrintLanguage } from './hindiPrint';
 
 export interface HindiFixedLine {
@@ -78,8 +79,8 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   {
     en: 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:',
     // translator: check
-    hi: 'मेरा, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है:',
-    note: 'gender-neutral: the deponent\'s sworn statement is that the following, no करता/करती',
+    hi: 'मैं, {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, शपथकर्ता, शपथपूर्वक निम्नलिखित कथन {g:करता|करती} हूँ:',
+    note: 'decision: slash form unless the paper knows the gender; the deponent\'s sworn statement follows',
   },
   // Verification clause pieces, built by sections.ts, affidavitVerificationClauseOf.
   {
@@ -118,6 +119,8 @@ export interface HindiFixedLineOptions {
   hindiLines?: boolean;
   /** The number of petitioners the sentence speaks of; one uses the singular form. */
   petitioners?: number;
+  /** The deponent's gender when the paper knows it; absent keeps the slash form करता/करती. */
+  deponentGender?: 'm' | 'f';
   /** The one paragraph number, or the first and last of a range, the verification speaks of. */
   from?: string;
   to?: string;
@@ -126,6 +129,12 @@ export interface HindiFixedLineOptions {
 const count = (text: string, n: number | undefined): string =>
   text.replace(/\{n:([^|}]+)\|([^}]+)\}/g, (_all, one: string, many: string) =>
     n === 1 ? one : many);
+
+const gender = (text: string, g: 'm' | 'f' | undefined): string =>
+  text.replace(/\{g:([^|}]+)\|([^}]+)\}/g, (_all, male: string, female: string) =>
+    g === undefined ? `${male}/${female}` : g === 'f' ? female : male);
+
+const render = (text: string, o: HindiFixedLineOptions): string => gender(count(text, o.petitioners), o.deponentGender);
 
 const blanks = (text: string, o: HindiFixedLineOptions): string =>
   text.replace(/\{\{\s*from\s*\}\}/g, o.from ?? '{{from}}').replace(/\{\{\s*to\s*\}\}/g, o.to ?? '{{to}}');
@@ -141,13 +150,13 @@ export const hindiFixedLine = (english: string, options: HindiFixedLineOptions =
     ?? (options.matter?.draftLanguage === 'hi' ? 'hi' : 'en');
   if (language !== 'hi' || options.hindiLines !== true) return english;
   const exact = BY_EN.get(english);
-  if (exact !== undefined) return blanks(count(exact, options.petitioners), options);
+  if (exact !== undefined) return blanks(render(exact, options), options);
   // A template line that carries a blank after a fixed label: the label is translated and the blank is kept.
   for (const entry of HINDI_FIXED_LINES) {
     if (!english.startsWith(entry.en)) continue;
     const rest = english.slice(entry.en.length);
     if (!/^\s*\{\{/.test(rest)) continue;
-    return `${count(entry.hi, options.petitioners)}${rest}`;
+    return `${render(entry.hi, options)}${rest}`;
   }
   return english;
 };
