@@ -75,7 +75,7 @@ const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAP
 export interface VerificationRefRewrite { readonly text: string; readonly unusual: readonly string[] }
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
   let out = text.replace(
-    /(?<![\p{L}\p{M}-])(?:(?:the\s+)?said\s+|the\s+)?(?:sub[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+the\s+verification(?![\p{L}\p{M}])/giu,
+    /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
     (whole: string, id: string) => (isVerification(id) ? 'the verification' : whole));
   out = out.replace(
     /(?<![\p{L}\p{M}])(?:(?:इस|उक्त|कथित)\s+)?(सत्यापन)\s+(?:(?:के|का|की)\s+)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\s+\{\{para:([A-Za-z0-9_-]+)\}\}/gu,
@@ -83,6 +83,15 @@ export const rewriteVerificationRefs = (text: string, isVerification: (id: strin
   const unusual: string[] = [];
   const hindi = /[\u0900-\u097F]/u.test(text);
   const target = hindi ? 'सत्यापन' : 'the verification';
+  // A mark with a verification phrase after it, with no paragraph word before it: the whole phrase becomes the
+  // verification (never "the verification of the verification") and the sentence is reported.
+  out = out.replace(
+    /(?:(?:the\s+said\s+|the\s+|said\s+))?\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
+    (whole: string, id: string) => {
+      if (!isVerification(id)) return whole;
+      if (!unusual.includes(id)) unusual.push(id);
+      return target;
+    });
   // "the mark" with its own determiner directly before it: the determiner is taken too, so no word is doubled.
   out = out.replace(/(?<![\p{L}\p{M}])(?:the\s+said\s+|the\s+|said\s+)\{\{para:([A-Za-z0-9_-]+)\}\}/giu,
     (whole: string, id: string) => {

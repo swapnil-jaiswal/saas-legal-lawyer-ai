@@ -93,6 +93,12 @@ describe('a reference to the verification paragraph of an old draft', () => {
       ['As sworn in the paragraph {{para:v1}} of the verification.', 'As sworn in the verification.'],
       ['As sworn in the said paragraph {{para:v1}} of the verification.', 'As sworn in the verification.'],
       ['As sworn in paragraphs {{para:v1}} of the verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraph {{para:v1}} of this verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraph {{para:v1}} of the said verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraph {{para:v1}} of the above verification.', 'As sworn in the verification.'],
+      ['As sworn in paragraph {{para:v1}} of the same verification.', 'As sworn in the verification.'],
+      ['As sworn in subparagraph {{para:v1}} of the above verification.', 'As sworn in the verification.'],
+      ['As sworn in a counter-paragraph {{para:v1}} of the verification.', 'As sworn in the verification.'],
       ['सत्यापन अनुच्छेद {{para:v1}} के अनुसार कहा गया है।', 'सत्यापन के अनुसार कहा गया है।'],
     ]
     for (const [reply, expected] of cases) {
@@ -108,9 +114,8 @@ describe('a reference to the verification paragraph of an old draft', () => {
   it('in every other sentence the mark alone becomes the verification, with a note, and the download is not stopped', () => {
     const cases: readonly (readonly [string, string])[] = [
       ['As sworn in paragraph {{para:v1}} above.', 'As sworn in paragraph the verification above.'],
-      ['As sworn in subparagraph {{para:v1}} of the above verification.', 'As sworn in subparagraph the verification of the above verification.'],
       ['The paragraph {{para:v1}} says so.', 'The paragraph the verification says so.'],
-      ['As sworn in paragraph {{para:v1}} of this verification.', 'As sworn in paragraph the verification of this verification.'],
+      ['See {{para:v1}} of the verification.', 'See the verification.'],
     ]
     for (const [reply, expected] of cases) {
       const m = matter(reply)
