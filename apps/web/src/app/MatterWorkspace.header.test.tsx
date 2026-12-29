@@ -175,6 +175,19 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
   });
 
+  it('moves the focus to the new stage tab when Continue to the next stage is pressed', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
+    mount({ store });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+    const button = screen.getByRole('button', { name: 'Continue to Authorities' });
+    button.focus();
+    fireEvent.click(button);
+    const tab = screen.getByRole('tab', { name: 'Authorities' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab);
+  });
+
   it('says the new tab name in the app announcer when the tab changes', async () => {
     const region = document.createElement('p');
     region.id = 'app-announcer';

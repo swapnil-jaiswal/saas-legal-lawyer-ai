@@ -956,7 +956,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     onStage(next);
   }, [onStage]);
   const goStage = useCallback((next: Stage): void => {
-    guard(() => { setStage(next); });
+    guard(() => {
+      setStage(next);
+      // The new stage's tab takes the focus, so it never falls to the page (e.g. after Next: Draft).
+      globalThis.document.getElementById(`tab-${next}`)?.focus();
+    });
   }, [guard, setStage]);
 
   // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. Entry
