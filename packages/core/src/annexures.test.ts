@@ -956,3 +956,25 @@ describe('a list, a Hindi mark and another paper\'s annexure in the check', () =
     expect(checked(text)).toEqual([])
   })
 })
+
+describe('a replication and a rejoinder refer to their own reply', () => {
+  const realTpl = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+  const labels = (m: MatterBodyV1): string[] =>
+    checkAnnexures(m, realTpl, formatNumber).items.map((one) => one.label)
+  it.each([
+    ['replication', 'Annexure 7 of the reply is filed herewith.'],
+    ['replication', 'Annexure 7 to the reply'],
+    ['rejoinder', 'Annexure 7 to the reply'],
+  ])('reads Annexure No. 7 as this paper\'s own in a %s: %j', (docTypeId, text) => {
+    expect(labels(matter([], {}, { bareFacts: text, docTypeId }))).toEqual(['Annexure No. 7'])
+  })
+  it('keeps a listed Annexure 7 attached when a replication\'s text names the reply', () => {
+    const annexure: Annexure = { id: 'a7', label: 'Annexure No. 7', description: 'Invented document', date: null,
+      attached: true, scanned: false }
+    const result = checkAnnexures(
+      matter([annexure], {}, { bareFacts: 'A copy of Annexure 7 of the reply is filed.', docTypeId: 'replication' }),
+      realTpl, formatNumber,
+    )
+    expect(result.items.map((one) => one.status)).toEqual(['attached'])
+  })
+})
