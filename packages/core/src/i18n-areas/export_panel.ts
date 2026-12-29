@@ -125,6 +125,14 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Para-wise reply to the writ petition: {numbers}',
     hi: 'रिट याचिका का पैरा-वार उत्तर: {numbers}',
   },
+  'export_panel.detail.rejoinder_preliminary_numbers': {
+    en: 'Reply to the preliminary submissions: {numbers}',
+    hi: 'प्रारंभिक प्रस्तुतियों का उत्तर: {numbers}',
+  },
+  'export_panel.detail.rejoinder_parawise_numbers': {
+    en: 'Para-wise reply to the counter affidavit: {numbers}',
+    hi: 'प्रति शपथपत्र का पैरा-वार उत्तर: {numbers}',
+  },
   // The line under a placeholder check: the place the check names, then what to do there. The English sentences are the
   // check's own, word for word (exportGate.ts PLACEHOLDER_TEXT).
   'export_panel.detail.citation_removed': {
