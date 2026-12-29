@@ -97,7 +97,7 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
       advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', counselFor: 'काल्पनिक',
       deponent: 'ज़ोरवन क्विलफ़ेदर', applicationNumber: 'काल्पनिक 1', place: 'काल्पनिक नगर', date: '2030-01-10',
       earlierPetition: 'none_filed' },
-    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', fieldValues, docAnswers,
+    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', applicationSides: 'applicant', fieldValues, docAnswers,
   } as unknown as MatterBodyV1
 }
 const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {

@@ -2,13 +2,18 @@
 // affidavit carries the authority paragraph. The capacity comes only from the deponent-role party's signingAs and
 // signingFor fields. An ordinary signatory prints exactly as before. Invented words only.
 import { describe, expect, it } from 'vitest'
+import { buildCaseDocument, definitionFor, printsDeponentSignature } from './buildDocument'
 import { buildPart } from './parts'
-import { parseMatterBody } from './matterOps'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { emptyMatter, parseMatterBody } from './matterOps'
+import { ALL_DEFINITIONS } from './doctypes'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { MatterBodyV1, Party } from './matter'
+import type { DocTypeDefinition } from './doctype'
+import type { CaseDocument, DocBlock } from './document'
+import type { MatterBodyV1, Party, SectionDraft } from './matter'
 import type { PartContext, PartValues, StandardPartId } from './export'
-import type { DocBlock } from './document'
 
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const party = (id: string, role: Party['role'], order: number, name: string, over: Partial<Party> = {}): Party =>
@@ -39,16 +44,17 @@ const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
 })
 
 const CASES = [
-  ['guardian', { signingAs: 'guardian', signingFor: 'Zorvan Minor' }, 'Ram Prakash (guardian of the minor Zorvan Minor)',
+  ['guardian', { signingAs: 'guardian', signingFor: 'Zorvan Minor' },
+    ['DEPONENT', 'Ram Prakash (guardian of the minor Zorvan Minor)'],
     'as guardian of the minor Zorvan Minor.'],
-  ['next friend', { signingAs: 'next_friend' }, 'Ram Prakash (next friend)', 'as next friend.'],
-  ['attorney', { signingAs: 'attorney' }, 'Ram Prakash (attorney)', 'as attorney.'],
+  ['next friend', { signingAs: 'next_friend' }, ['DEPONENT', 'Ram Prakash (next friend)'], 'as next friend.'],
+  ['attorney', { signingAs: 'attorney' }, ['DEPONENT', 'Ram Prakash (attorney)'], 'as attorney.'],
 ] as const
 
 describe('a signatory who acts in a capacity', () => {
-  it.each(CASES)('prints %s in the signature and the affidavit paragraph', (_name, over, signature, authority) => {
+  it.each(CASES)('keeps DEPONENT with the capacity for %s in the signature and the affidavit paragraph', (_name, over, signature, authority) => {
     const m = matter(over)
-    expect(texts(run('deponent_signature', m).blocks)).toEqual([signature])
+    expect(texts(run('deponent_signature', m).blocks)).toEqual([...signature])
     const opening = texts(run('affidavit_opening', m).blocks)
     expect(opening).toHaveLength(2)
     expect(opening[0]).toContain('I, Ram Prakash, aged about 40 years')
@@ -67,10 +73,35 @@ describe('a signatory who acts in a capacity', () => {
 
   it('keeps the capacity in Hindi in a Hindi draft', () => {
     const m = matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }, { draftLanguage: 'hi' })
-    expect(texts(run('deponent_signature', m).blocks)).toEqual(['Ram Prakash (नाबालिग का संरक्षक Zorvan Minor)'])
+    expect(texts(run('deponent_signature', m).blocks))
+      .toEqual(['शपथकर्ता', 'नाबालिग Zorvan Minor के संरक्षक Ram Prakash'])
     const opening = texts(run('affidavit_opening', m).blocks)
     expect(opening[1]).toContain('विधिवत अधिकृत')
-    expect(opening[1]).toContain('नाबालिग का संरक्षक Zorvan Minor')
+    expect(opening[1]).toContain('नाबालिग Zorvan Minor के संरक्षक')
+  })
+
+  it('prints next friend and attorney in Hindi with the capacity before the name', () => {
+    const nextFriend = matter({ signingAs: 'next_friend' }, { draftLanguage: 'hi' })
+    expect(texts(run('deponent_signature', nextFriend).blocks)).toEqual(['शपथकर्ता', 'निकट मित्र Ram Prakash'])
+    const attorney = matter({ signingAs: 'attorney' }, { draftLanguage: 'hi' })
+    expect(texts(run('deponent_signature', attorney).blocks)).toEqual(['शपथकर्ता', 'मुख्तार Ram Prakash'])
+  })
+
+  it('names the person a next friend signs for in the signature and the affidavit paragraph', () => {
+    const m = matter({ signingAs: 'next_friend', signingFor: 'Zorvan' })
+    expect(texts(run('deponent_signature', m).blocks))
+      .toEqual(['DEPONENT', 'Ram Prakash (next friend of Zorvan)'])
+    const opening = texts(run('affidavit_opening', m).blocks)
+    expect(opening).toHaveLength(2)
+    expect(opening[1]).toContain('as next friend of Zorvan.')
+  })
+
+  it('names the person a next friend signs for in Hindi', () => {
+    const m = matter({ signingAs: 'next_friend', signingFor: 'Zorvan' }, { draftLanguage: 'hi' })
+    expect(texts(run('deponent_signature', m).blocks))
+      .toEqual(['शपथकर्ता', 'Zorvan के निकट मित्र Ram Prakash'])
+    const opening = texts(run('affidavit_opening', m).blocks)
+    expect(opening[1]).toContain('Zorvan के निकट मित्र')
   })
 
   it('keeps the capacity fields when the draft body is read again', () => {
@@ -82,7 +113,7 @@ describe('a signatory who acts in a capacity', () => {
     expect(deponent?.signingFor).toBe('Zorvan Minor')
   })
 
-  it('prints the capacity of the one deponent-role party that has signingAs, whatever name is printed', () => {
+  it('prints no capacity when the printed deponent is not the party that has signingAs', () => {
     const m: MatterBodyV1 = {
       ...matter(),
       docTypeId: 'petition',
@@ -92,11 +123,28 @@ describe('a signatory who acts in a capacity', () => {
       ],
       caseDetails: { deponent: 'Asha Imaginary' },
     }
-    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks))
-      .toEqual(['Asha Imaginary (guardian of the minor Zorvan Minor)'])
+    expect(texts(run('deponent_signature', m, { deponent: 'Asha Imaginary' }).blocks)).toEqual(['DEPONENT'])
     const opening = texts(run('affidavit_opening', m, { deponent: 'Asha Imaginary' }).blocks)
-    expect(opening).toHaveLength(2)
-    expect(opening[1]).toContain('as guardian of the minor Zorvan Minor.')
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain('I, Asha Imaginary')
+    expect(opening[0]).not.toContain('duly authorised')
+  })
+
+  it('takes the capacity of the deponent printed in the paper, not of another party', () => {
+    const m: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        party('p1', 'petitioner', 1, 'Sita Devi'),
+        party('d1', 'deponent', 1, 'Dev Raj'),
+        party('d2', 'deponent', 2, 'Esh Raj', { signingAs: 'guardian', signingFor: 'Zorvan' }),
+      ],
+    }
+    expect(texts(run('deponent_signature', m, { deponent: '' }).blocks)).toEqual(['DEPONENT'])
+    const opening = texts(run('affidavit_opening', m, { deponent: '' }).blocks)
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toContain('I, Dev Raj')
+    expect(opening[0]).not.toContain('as guardian')
   })
 
   it('prints DEPONENT when only a non-deponent petitioner signs in a capacity', () => {
@@ -153,4 +201,61 @@ describe('a signatory who acts in a capacity', () => {
     expect(opening[0]).toContain('I, Ram Prakash')
     expect(opening[0]).not.toContain('duly authorised')
   })
+})
+
+describe('the papers whose layout prints a deponent signature', () => {
+  const prints = (id: string): boolean => {
+    const definition = definitionFor(id)
+    return definition !== null && printsDeponentSignature(definition)
+  }
+
+  it.each(['misc_application', 'petition', 'counter_affidavit'])('%s prints one', (id) => {
+    expect(prints(id)).toBe(true)
+  })
+
+  it.each(['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'notice_tpa_106', 'notice_ni_138'])(
+    '%s prints none', (id) => {
+      expect(prints(id)).toBe(false)
+    })
+
+  const GUARDIAN_SIGNATURE = 'Ram Prakash (guardian of the minor Zorvan Minor)'
+
+  const guardianPaper = (definition: DocTypeDefinition): CaseDocument => {
+    const labels = new Map<string, string>()
+    const sections: Record<string, SectionDraft> = {}
+    definition.sections.filter((s) => s.source === 'model').forEach((s, at) => {
+      const id = `${s.key}-p1`
+      labels.set(id, String(at + 1))
+      sections[s.key] = {
+        sectionId: s.key, status: 'approved', currentRev: 1, staleBecause: null,
+        revisions: [{ rev: 1, createdAt: '2030-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id, text: `Invented paragraph ${at + 1}.`, factIds: [], basis: 'records' }] }],
+      }
+    })
+    const matter: MatterBodyV1 = {
+      ...emptyMatter(),
+      docTypeId: definition.id,
+      parties: [
+        party('p1', 'petitioner', 1, 'Zorvan Minor'),
+        party('r1', 'respondent', 1, 'Mirel Tandakar'),
+        party('p2', 'deponent', 2, 'Ram Prakash', { age: '40', parentage: 'son of Invented Father',
+          address: 'Invented Lane', signingAs: 'guardian', signingFor: 'Zorvan Minor' }),
+      ],
+      caseDetails: { deponent: 'Ram Prakash' },
+      sections: sections as MatterBodyV1['sections'],
+    }
+    let n = 0
+    return buildCaseDocument({
+      matter, document: definition.id, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
+      title: 'Invented filing', labels, values: VALUES, now: '2030-01-10T09:00:00.000Z', newId: () => `id-${++n}`,
+    }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  }
+
+  it.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as const))(
+    '%s: printsDeponentSignature is true exactly when the built paper prints the capacity on the signature',
+    (_id, definition) => {
+      const doc = guardianPaper(definition)
+      const printed = doc.sections.some((section) => texts(section.blocks).includes(GUARDIAN_SIGNATURE))
+      expect(printsDeponentSignature(definition)).toBe(printed)
+    })
 })
