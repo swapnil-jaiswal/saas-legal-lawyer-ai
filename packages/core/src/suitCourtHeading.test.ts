@@ -84,6 +84,15 @@ describe('a suit cause title names its civil court', () => {
       .toContain('जिला जज, Sampurnagar, कोर्ट नंबर 3 के न्यायालय के समक्ष')
   })
 
+  it('prints a place and court number trimmed when the stored answer keeps typed spaces', () => {
+    const answer = formatSuitCourtAnswer('District Judge', ' 3 A ', ' Sant Kabir Nagar ')
+    expect(answer).toBe('suit-court:district_judge| 3 A | Sant Kabir Nagar ')
+    expect(courtLinesOf('injunction_application', matter(answer)))
+      .toContain('BEFORE THE COURT OF District Judge, Sant Kabir Nagar, Court No. 3 A')
+    expect(courtLinesOf('injunction_application', matter(answer, { draftLanguage: 'hi' })))
+      .toContain('जिला जज, Sant Kabir Nagar, कोर्ट नंबर 3 A के न्यायालय के समक्ष')
+  })
+
   it('keeps a plain stored court name as a typed line in English and Hindi', () => {
     for (const typed of ['District Judge', 'District Judge, Court No. 3', 'District Judge, court no 3']) {
       expect(courtLinesOf('injunction_application', matter(typed)), typed).toContain(typed)

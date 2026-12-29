@@ -65,7 +65,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
   format_unconfirmed: 'The format has not been confirmed. Confirm it in the template, then export again.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
-  cheque_demand_amount: 'The amount demanded in the notice is not the cheque amount. Demand exactly the cheque amount, with interest or costs apart, then export again.',
+  cheque_demand_amount: 'Check that the amount demanded in the notice is the same as the cheque amount, with interest or costs apart, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',

@@ -119,6 +119,16 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Numbers the paragraphs now have',
     hi: 'अनुच्छेदों के अभी के नंबर',
   },
+  'export_panel.places.cheque_demand_amount': {
+    en: 'The amounts typed in the notice',
+    hi: 'नोटिस में लिखी दोनों राशियाँ',
+  },
+  'export_panel.detail.cheque_amount': { en: 'Cheque amount: {amount}', hi: 'चेक की राशि: {amount}' },
+  'export_panel.detail.demand_amount': { en: 'Amount demanded: {amount}', hi: 'माँगी गई राशि: {amount}' },
+  'export_panel.detail.amount_check_same': {
+    en: 'Check that both amounts are the same',
+    hi: 'जाँचें कि दोनों राशियाँ एक ही हैं',
+  },
   'export_panel.detail.preliminary_numbers': {
     en: 'Preliminary submissions: {numbers}',
     hi: 'प्रारंभिक बातें: {numbers}',

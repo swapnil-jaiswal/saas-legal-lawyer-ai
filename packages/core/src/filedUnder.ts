@@ -3,7 +3,7 @@
 // they can never disagree about whether the advocate has answered.
 import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1 } from './matter'
-import { docAnswerOf } from './docAnswers'
+import { docAnswerOf, provisionWithoutBlank } from './docAnswers'
 import { hasVisibleText } from './visibleText'
 
 export const FILED_UNDER_KEY = 'filed_under'
@@ -31,21 +31,21 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
   const defaultAnswer = trimmedText(question?.defaultAnswer)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
-  if (typeof saved === 'string' && hasVisibleText(saved)) return saved.trim()
+  if (typeof saved === 'string' && hasVisibleText(saved)) return provisionWithoutBlank(saved.trim())
   // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
   if (typeof saved === 'string' && defaultAnswer !== '') return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
     const said = trimmedText(answer.answer)
-    if (said !== '') return said
+    if (said !== '' && provisionWithoutBlank(said) !== '') return said
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
   if (details !== undefined && details !== null && typeof details === 'object') {
     for (const key of ['filedUnder', 'filed_under']) {
       if (!Object.prototype.hasOwnProperty.call(details, key)) continue
       const value = trimmedText(details[key])
-      if (value !== '') return value
+      if (value !== '' && provisionWithoutBlank(value) !== '') return value
     }
   }
   const label = definition.questions.find((question) => question.key === FILED_UNDER_KEY)?.label ?? ''
@@ -55,7 +55,7 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
     const byLabel = label !== '' && trimmedText(question.text) === label
     if (!byKey && !byLabel) continue
     const answered = trimmedText(question.answer)
-    if (answered !== '') return answered
+    if (answered !== '' && provisionWithoutBlank(answered) !== '') return answered
   }
-  return defaultAnswer
+  return provisionWithoutBlank(defaultAnswer)
 }

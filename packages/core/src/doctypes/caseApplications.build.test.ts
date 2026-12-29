@@ -6,7 +6,7 @@ import { buildCaseDocument } from '../buildDocument'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
 import { resolveExportRefs } from '../exportRefs'
-import { buildPart } from '../parts'
+import { buildPart, BLANK_DETAIL } from '../parts'
 import { buildIndexPlan } from '../indexPlan'
 import { hindiDocumentTitle } from '../hindiPrint'
 import { COURT_TEMPLATE_DATA } from '../templateData'
@@ -110,28 +110,43 @@ describe('the two applications build from their own definitions', () => {
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'
+const IMPLEADMENT_TYPED = 'Order I Rule 10 of the Code of Civil Procedure, 1908'
 const allTexts = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks)
   .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.runs.map((r) => r.text).join('')]))
 const underLines = (doc: CaseDocument): string[] => allTexts(doc).filter((t) => t.startsWith('UNDER '))
 
 // The provision each of the two applications is filed under: the impleadment suggests its provision in an editable
-// box, and the stay vacation starts empty and prints a provision line only when one is typed.
+// box with the rule number left blank, and the stay vacation starts empty and prints a provision line only when one
+// is typed.
 describe('the provision line of the two applications', () => {
-  it('the impleadment suggests Order I with the rule number left blank, editable', () => {
+  it.each(['en', 'hi'] as const)('the impleadment suggests Order I with the rule number left blank, which blocks the download (%s)', (lang) => {
     const definition = def('other_party_application')
     const question = definition.questions.find((q) => q.key === 'filed_under')
     expect(question?.defaultAnswer).toBe(IMPLEADMENT_PROVISION)
     // Required answers stay in the fixture so the gate really checks only the provision question.
     const required = filled(definition, { interview: [] }).docAnswers
-    // No answer saved: the suggested provision prints as a centred UNDER line and the gate passes.
-    const m = filled(definition, { interview: [], docAnswers: required })
+    // No answer saved: the suggestion still holds its untyped blank, so the paper prints the blank UNDER line and the
+    // gate asks for the provision in the same words as for an empty provision.
+    const m = filled(definition, { interview: [], docAnswers: required, draftLanguage: lang })
     const doc = build({ m, document: 'other_party_application' })
-    expect(underLines(doc)).toEqual([`UNDER ${IMPLEADMENT_PROVISION}`])
-    const line = doc.sections.flatMap((s) => s.blocks).find((b) =>
-      b.kind === 'paragraph' && b.runs.map((r) => r.text).join('') === `UNDER ${IMPLEADMENT_PROVISION}`)
+    expect(underLines(doc)).toEqual([`UNDER ${BLANK_DETAIL}`])
+    expect(allTexts(doc).some((t) => t.includes('Rule __'))).toBe(false)
+    const g = gate('other_party_application', m)
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toContain('filed_under_missing')
+    expect(g.items.find((item) => item.id === 'filed_under_missing')).toEqual({
+      id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
+    })
+    // Rule number typed: the provision passes the gate and prints as a centred UNDER line.
+    const typed = filled(definition, { interview: [], docAnswers: { ...required, filed_under: IMPLEADMENT_TYPED },
+      draftLanguage: lang })
+    const typedDoc = build({ m: typed, document: 'other_party_application' })
+    expect(underLines(typedDoc)).toEqual([`UNDER ${IMPLEADMENT_TYPED}`])
+    const line = typedDoc.sections.flatMap((s) => s.blocks).find((b) =>
+      b.kind === 'paragraph' && b.runs.map((r) => r.text).join('') === `UNDER ${IMPLEADMENT_TYPED}`)
     expect(line?.kind === 'paragraph' ? line.align : null).toBe('center')
-    expect(gate('other_party_application', m).canExport).toBe(true)
-    expect(gate('other_party_application', m).blockedBy).not.toContain('filed_under_missing')
+    expect(gate('other_party_application', typed).canExport).toBe(true)
+    expect(gate('other_party_application', typed).blockedBy).not.toContain('filed_under_missing')
     // Edited by the advocate: the typed provision prints instead of the suggestion.
     const edited = 'Section 9 of the Invented Act'
     const editedM = filled(definition, { interview: [], docAnswers: { ...required, filed_under: edited } })
@@ -142,6 +157,35 @@ describe('the provision line of the two applications', () => {
     const cleared = filled(definition, { interview: [], docAnswers: { ...required, filed_under: '' } })
     expect(underLines(build({ m: cleared, document: 'other_party_application' }))).toEqual(['UNDER __________'])
     expect(gate('other_party_application', cleared).blockedBy).toContain('filed_under_missing')
+  })
+
+  it.each(['en', 'hi'] as const)('a stored provision still holding the blank rule token blocks the download (%s)', (lang) => {
+    const definition = def('other_party_application')
+    const required = filled(definition, { interview: [] }).docAnswers
+    const answered = {
+      id: 'q1', origin: 'model' as const, sectionId: null,
+      text: 'Filed under (section, order or rule, and the Act)', factKey: 'filed_under',
+      status: 'answered' as const, answer: IMPLEADMENT_PROVISION, createdAt: NOW, answeredAt: NOW,
+    }
+    const stored: Partial<MatterBodyV1>[] = [
+      { docAnswers: { ...required, filed_under: IMPLEADMENT_PROVISION } },
+      { interview: [{ key: 'filed_under', answer: IMPLEADMENT_PROVISION, notApplicable: false, answeredAt: NOW }] },
+      { caseDetails: { filedUnder: IMPLEADMENT_PROVISION } as never },
+      { questions: [answered] },
+    ]
+    for (const over of stored) {
+      const m = filled(definition, { interview: [], docAnswers: required, draftLanguage: lang, ...over })
+      const doc = build({ m, document: 'other_party_application' })
+      const where = JSON.stringify(over)
+      expect(underLines(doc), where).toEqual([`UNDER ${BLANK_DETAIL}`])
+      expect(allTexts(doc).some((t) => t.includes('Rule __')), where).toBe(false)
+      const g = gate('other_party_application', m)
+      expect(g.canExport, where).toBe(false)
+      expect(g.blockedBy, where).toContain('filed_under_missing')
+      expect(g.items.find((item) => item.id === 'filed_under_missing'), where).toEqual({
+        id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
+      })
+    }
   })
 
   it('the stay vacation starts with no provision, prints no line and passes the gate; a typed one prints', () => {

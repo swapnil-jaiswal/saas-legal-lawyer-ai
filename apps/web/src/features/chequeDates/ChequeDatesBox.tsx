@@ -162,7 +162,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // A receipt by the notice's last day shows it was sent, though its own date box is blank (see ChequeHold). Not
   // over a notice date that can't be used: that one has to be corrected first.
   const noticeLast = view.steps.find((step) => step.id === 'notice' && step.doneOn === null)?.day ?? null;
-  const receiptKey = good('notice_return_date') ? 'notice_return_date' : 'notice_received_date';
+  const receiptKey = good('notice_return_date') ? 'notice_return_date'
+    : good('notice_received_date') ? 'notice_received_date' : 'notice_refusal_date';
   // Shown in time: the received date decides, else the refusal date; the return date only when neither is known.
   const receiptDay = ['notice_received_date', 'notice_refusal_date', 'notice_return_date']
     .map((key) => (good(key) ? (values[key] ?? '').trim() : ''))

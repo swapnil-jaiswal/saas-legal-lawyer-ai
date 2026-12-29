@@ -97,7 +97,7 @@ export const mergeCalendarMeta = (base: DraftMeta, local: DraftMeta, stored: Dra
 
 const partyNamesOf = (matter: MatterBodyV1): string[] =>
   matter.parties
-    .flatMap((party) => [party.name, ...party.aliases])
+    .flatMap((party) => [party.name, ...party.aliases, party.signingFor ?? '']) // the person a deponent signs for is named like a party
     .map((name) => name.trim())
     .filter((name) => name !== '');
 

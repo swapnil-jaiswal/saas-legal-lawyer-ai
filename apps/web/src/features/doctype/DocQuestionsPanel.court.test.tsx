@@ -1,7 +1,9 @@
 // The court choice on screen for a suit's paper: the four civil courts in a list, a court number box beside it, and
 // the Hindi court names on a Hindi screen. Invented data only.
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { definitionFor } from '@arzi/core/buildDocument'
 import { formatSuitCourtAnswer } from '@arzi/core/civilCourts'
 import { UiLangProvider } from '../../i18n/language'
@@ -9,6 +11,24 @@ import { DocQuestionsPanel } from './DocQuestionsPanel'
 
 const definition = definitionFor('injunction_application')!
 const noop = (): void => undefined
+
+const Harness = ({ initial, onAnswer }: {
+  initial?: Record<string, string>
+  onAnswer?: (answers: Record<string, string>) => void
+}) => {
+  const [answers, setAnswers] = useState<Record<string, string>>(initial ?? {})
+  return (
+    <DocQuestionsPanel
+      definition={definition}
+      answers={answers}
+      onChange={(key, value) => {
+        const next = { ...answers, [key]: typeof value === 'string' ? value : '' }
+        setAnswers(next)
+        onAnswer?.(next)
+      }}
+    />
+  )
+}
 
 describe('the court choice of an injunction application', () => {
   it('offers the civil courts, the other court line and the court number, in English', () => {
@@ -86,6 +106,47 @@ describe('the court choice of an injunction application', () => {
     expect(words).toContain('परिवार न्यायालय')
     expect(words).toContain('अन्य न्यायालय, जैसा लिखा हो')
     expect(screen.getByLabelText('स्थान या ज़िला')).toBeTruthy()
+  })
+
+  it('keeps the spaces typed key by key in the place or district and the court number', async () => {
+    const user = userEvent.setup()
+    let latest: Record<string, string> = {}
+    render(<Harness initial={{ court: formatSuitCourtAnswer('District Judge', '') }}
+      onAnswer={(answers) => { latest = answers }} />)
+    const number = screen.getByLabelText('Court number') as HTMLInputElement
+    const place = screen.getByLabelText('Place or district') as HTMLInputElement
+    await user.type(number, '3 A')
+    await user.type(place, 'Sant Kabir Nagar')
+    expect(place.value).toBe('Sant Kabir Nagar')
+    expect(number.value).toBe('3 A')
+    expect(latest.court).toBe(formatSuitCourtAnswer('District Judge', '3 A', 'Sant Kabir Nagar'))
+    expect(latest.court).toBe('suit-court:district_judge|3 A|Sant Kabir Nagar')
+  })
+
+  it('keeps the spaces typed key by key in the place or district on a Hindi screen', async () => {
+    const user = userEvent.setup()
+    let latest: Record<string, string> = {}
+    render(
+      <UiLangProvider value="hi">
+        <Harness initial={{ court: formatSuitCourtAnswer('District Judge', '') }}
+          onAnswer={(answers) => { latest = answers }} />
+      </UiLangProvider>,
+    )
+    const place = screen.getByLabelText('स्थान या ज़िला') as HTMLInputElement
+    await user.type(place, 'संत कबीर नगर')
+    expect(place.value).toBe('संत कबीर नगर')
+    expect(latest.court).toBe(formatSuitCourtAnswer('District Judge', '', 'संत कबीर नगर'))
+    expect(latest.court).toBe('suit-court:district_judge||संत कबीर नगर')
+  })
+
+  it('keeps the typed court box open when a saved typed court line is cleared', async () => {
+    const user = userEvent.setup()
+    const typed = 'In the Court of the Civil Judge (Senior Division), Lucknow'
+    render(<Harness initial={{ court: typed }} />)
+    const other = screen.getByLabelText('Other court, as typed') as HTMLInputElement
+    expect(other.value).toBe(typed)
+    await user.clear(other)
+    expect(screen.getByLabelText('Other court, as typed')).toBeTruthy()
   })
 
   it('disables the Court number box with a reason while a typed legacy line is selected', () => {

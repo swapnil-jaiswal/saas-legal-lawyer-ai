@@ -109,7 +109,7 @@ describe('the section 138 notice amount', () => {
     }
   })
 
-  it('warns and names both typed amounts when lakh and crore differ', () => {
+  it('names both typed amounts in the core item detail when lakh and crore differ', () => {
     const result = gate(notice({ cheque_amount: '5 lakh', demand_amount: '5 crore' }))
     const item = result.items.find((one) => one.id === 'cheque_demand_amount')
     expect(item?.status).toBe('warn')
@@ -118,13 +118,13 @@ describe('the section 138 notice amount', () => {
     expect(item?.detail.join(' ')).toContain('5 crore')
   })
 
-  it('says nothing when either amount cannot be read', () => {
+  it('shows the same-amount note when either amount cannot be read', () => {
     const cases: readonly (readonly [string, string])[] = [['many', '1,00,000'], ['1,00,000', 'many'], ['many', 'more']]
     for (const [cheque, demand] of cases) {
       const result = gate(notice({ cheque_amount: cheque, demand_amount: demand }))
       const item = result.items.find((one) => one.id === 'cheque_demand_amount')
-      expect(item?.status, cheque).toBe('pass')
-      expect(item?.detail, cheque).toEqual([])
+      expect(item?.status, cheque).toBe('warn')
+      expect(item?.detail, cheque).toEqual(['Check that both amounts are the same'])
     }
   })
 

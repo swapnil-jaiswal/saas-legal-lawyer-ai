@@ -1,6 +1,6 @@
 // A saved draft of a general application keeps the side words it printed before this version. Only a draft begun
-// with this version, or one whose advocate has chosen a side role in the party sheet, prints Applicant and Opposite
-// party. Invented names only.
+// with this version, or one carrying the stored side-words answer, prints Applicant and Opposite party; adding,
+// editing or removing a party never changes them. Invented names only.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument, definitionFor } from './buildDocument'
 import { buildPart } from './parts'
@@ -77,7 +77,7 @@ describe('the side words of a saved general application', () => {
     expect(hi.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी/)
   })
 
-  it('an old draft whose side role was chosen prints the new words', () => {
+  it('an old draft with the stored side-words answer prints the new words', () => {
     const en = causeTexts(build(matter('en', { applicationSides: 'applicant' })))
     expect(en).toContain('…Applicant(s)')
     expect(en).toContain('…Opposite party(ies)')
