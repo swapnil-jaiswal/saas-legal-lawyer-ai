@@ -66,7 +66,7 @@ describe('an apostrophe', () => {
 })
 
 describe('labels and dates that are no blank to fill', () => {
-  it.each(['...Plaintiff', '…Defendant', '...वादी', '...Complainant', '...Accused', '...परिवादी', 'Verified at Mirpur on this ___ day of March 2030.', 'Dated: ____ March 2030'])('%s', (line) => {
+  it.each(['...Plaintiff', '…Defendant', '...वादी', '...Complainant', '...Plaintiffs', '...वादीगण', '…… Defendant No. 1', '...Plaintiff.', '...Accused', '...परिवादी', 'Verified at Mirpur on this ___ day of March 2030.', 'Dated: ____ March 2030'])('%s', (line) => {
     expect(blanks(line)).toEqual([])
   })
 })

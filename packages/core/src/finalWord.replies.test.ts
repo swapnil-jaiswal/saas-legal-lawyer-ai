@@ -23,4 +23,21 @@ describe('paragraph references in a para-wise reply', () => {
     expect(references('COUNTER AFFIDAVIT', '1. The deponent is the clerk.', '2. The shop is open.', '3. As stated in para 9 above, the shop is open.')).toEqual(['para 9'])
     expect(references('WRIT PETITION', '1. The shop is open.', '2. The fee was paid.', '3. The facts stated in para 9 are repeated.')).toEqual(['para 9'])
   })
+  it('are still checked when a sentence only repeats them, or points to this paper', () => {
+    const head = ['WRIT PETITION NO. 5 OF 2030', 'COUNTER AFFIDAVIT', '1. The deponent is the clerk.', '2. The shop is open.']
+    for (const line of ['3. That the averments in para 19 hereinabove are denied to be new.', '3. That the facts stated in para 19 are reiterated.',
+      '3. That the contents of para 19 hereof are reiterated.', '3. That in reply to para 20, the deponent repeats the facts stated in para 19.',
+      '3. यह कि उपरोक्त पैरा 19 के कथन दोहराए जाते हैं।']) {
+      expect(references(...head, line), line).toEqual([line.includes('पैरा') ? 'पैरा 19' : 'para 19'])
+    }
+  })
+  it('do not turn a petition into a reply through a line of its index or dates', () => {
+    expect(references('WRIT PETITION UNDER ARTICLE 226', 'INDEX', 'Counter affidavit filed in the earlier writ petition',
+      '1. The shop is open.', '2. The fee was paid.', '3. That as stated in para 19 of the writ petition, the fee was paid.')).toEqual(['para 19'])
+  })
+  it('report the changed number of an answered paragraph', () => {
+    const paper = (n: number): string => ['COUNTER AFFIDAVIT', '1. The deponent is the clerk.', '2. The shop is open.', `3. That the contents of para ${n} are denied.`].join('\n')
+    expect(checkFinalWord(paper(25), paper(24)).findings.filter((one) => one.kind === 'reference').map((one) => one.words)).toEqual(['para 24'])
+    expect(checkFinalWord(paper(25), paper(25)).findings).toEqual([])
+  })
 })
