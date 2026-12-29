@@ -95,3 +95,16 @@ describe('sums in words are read only with a rupee word', () => {
       text('1. The fee was Rs. 5,000 to two witnesses.')).findings).toEqual([])
   })
 })
+
+describe('paragraphs moved whole give nothing', () => {
+  it('gives nothing when two list-of-dates paragraphs are moved whole', () => {
+    const first = '1. The instalment was paid on 12.03.2030 and the fee on 15.03.2030.'
+    const second = '2. The instalment was paid on 16.03.2030 and the fee on 18.03.2030.'
+    expect(checkFinalWord(text(first, second), text(second, first)).findings).toEqual([])
+  })
+  it('gives nothing when a moved paragraph is renumbered too', () => {
+    const first = '1. The hearing was on 12.03.2030.'
+    const second = '2. The order was passed on 15.03.2030.'
+    expect(checkFinalWord(text(first, second), text('1. The order was passed on 15.03.2030.', '2. The hearing was on 12.03.2030.')).findings).toEqual([])
+  })
+})
