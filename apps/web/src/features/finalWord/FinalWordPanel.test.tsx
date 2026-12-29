@@ -312,6 +312,23 @@ describe('FinalWordPanel', () => {
     await waitFor(() => { expect(screen.queryByRole('heading', { name: 'Look at these places (2)' })).toBeNull(); });
     expect(screen.getByText('The draft changed. Check the file again.')).toBeInTheDocument();
   });
+  it('says beside an empty result what was compared and that lost paragraphs, names and sections were not', async () => {
+    const draft = '1. The respondent is a resident of Meerpur.\n2. The fee was Rs. 500/-.';
+    show({ draft, file: '2. The fee was Rs. 500/-.' });
+    choose(docx());
+    expect(await screen.findByText('No difference found in citations, dates and amounts')).toBeInTheDocument();
+    const limits = screen.getByTestId('final-word-limits');
+    expect(limits).toHaveTextContent('Lost paragraphs, changed names, changed sections and other changed words are not listed.');
+    expect(limits).toHaveTextContent('Accept or reject tracked changes in Word first');
+    expect(limits).toHaveTextContent('Headers and footers are not read.');
+  });
+  it('shows the same limits when a blank is left for a name', async () => {
+    const draft = '1. The fee was Rs. 500/-.';
+    show({ draft, file: `${draft}\n2. Petitioner ____` });
+    choose(docx());
+    expect(await screen.findByText('No difference found in citations, dates and amounts')).toBeInTheDocument();
+    expect(screen.getByTestId('final-word-limits')).toHaveTextContent('Lost paragraphs, changed names, changed sections');
+  });
   it('closes by its button', () => {
     const { onClose } = show();
     fireEvent.click(screen.getByRole('button', { name: 'Close the check' }));

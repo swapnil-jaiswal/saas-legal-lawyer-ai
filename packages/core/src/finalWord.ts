@@ -360,6 +360,20 @@ const foldForReading = (text: string): { folded: string; map: number[] } => {
 
 // Spaces out a span, keeping every other position of the line.
 const blankSpan = (text: string, start: number, end: number): string => text.slice(0, start) + ' '.repeat(end - start) + text.slice(end)
+// Spaces out many spans in one pass, so a long line with many values costs one copy and not one per value.
+const blankSpans = (text: string, spans: readonly Span[]): string => {
+  if (spans.length === 0) return text
+  const ordered = spans.filter((one) => one.at !== Number.MAX_SAFE_INTEGER && one.end > one.at)
+    .sort((a, b) => a.at - b.at)
+  let out = ''
+  let cursor = 0
+  for (const one of ordered) {
+    if (one.at < cursor) continue
+    out += text.slice(cursor, one.at) + ' '.repeat(one.end - one.at)
+    cursor = one.end
+  }
+  return out + text.slice(cursor)
+}
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -670,10 +684,11 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
     const items: { kind: FinalWordValueKind; key: string; words: string; pos: number }[] = []
     let masked = source
     // Citations first, so the figures inside them are never read as a date or an amount.
-    for (const cite of findCitations(masked)) {
+    const cites = findCitations(masked)
+    for (const cite of cites) {
       items.push({ kind: 'citation', key: citationKey(cite.text), words: cite.text, pos: cite.start })
-      masked = blankSpan(masked, cite.start, cite.end)
     }
+    masked = blankSpans(masked, cites.map((cite) => ({ at: cite.start, end: cite.end })))
     const folded = foldForReading(masked)
     // A span of the folded line, in its own places: the span as it stood in the line.
     const inLine = (span: Span): Span => span.at === Number.MAX_SAFE_INTEGER ? span
@@ -733,9 +748,12 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
       items.push({ kind: 'amount', key: String(sum.value), words: sum.written, pos: sum.start })
     }
     // The figures of dates and amounts already read are blanked before an amount list is followed.
-    const work = stated.reduce((text, one) => blankSpan(text, one.at, one.end), masked)
+    const work = blankSpans(masked, stated)
     for (const placed of amountPlaced) {
       if (placed.span.at === Number.MAX_SAFE_INTEGER || !MONEY_MARKED.test(placed.written)) continue
+      // A list must begin right after the sum: skip the tens of thousands of sums that end a clause.
+      const next = work.slice(placed.span.end, placed.span.end + 24)
+      if (!/^\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)/u.test(next)) continue
       for (const extra of listedAmounts(work, placed.span.end)) {
         if (overlaps(extra.start, extra.end)) continue
         const span = { at: extra.start, end: extra.end }
@@ -744,9 +762,7 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
       }
     }
     // The figures of a date or amount are not numbers, and neither are those of a paragraph reference.
-    for (const span of stated) {
-      if (span.at !== Number.MAX_SAFE_INTEGER) masked = blankSpan(masked, span.at, span.end)
-    }
+    masked = blankSpans(masked, stated)
     masked = masked.replace(REFERENCE, (match) => ' '.repeat(match.length))
     const sub = SUB_TYPED.exec(masked)
     if (sub) masked = blankSpan(masked, 0, sub[0].length)
@@ -813,18 +829,21 @@ const surplus = (mine: Map<string, Occurrence[]>, theirs: Map<string, Occurrence
 }
 
 // The line with its values cut out, so two lines that hold the same words and the same values in another order pair up.
+// The pieces are gathered and joined once, so a very long line with many values is read in one pass.
 const skeletonOf = (occs: Occurrence[]): string | null => {
-  let skeleton = occs[0]!.norm
+  const norm = occs[0]!.norm
+  const parts: string[] = []
   let from = 0
   for (const one of occs) {
     const needle = one.words.replace(/\s+/g, ' ').trim()
     if (needle === '') return null
-    const at = skeleton.indexOf(needle, from)
+    const at = norm.indexOf(needle, from)
     if (at === -1) return null
-    skeleton = skeleton.slice(0, at) + '\u0001' + skeleton.slice(at + needle.length)
-    from = at + 1
+    parts.push(norm.slice(from, at), '\u0001')
+    from = at + needle.length
   }
-  return skeleton
+  parts.push(norm.slice(from))
+  return parts.join('')
 }
 
 // Values that changed places on a matched line: the same values in the same words, but in another order.

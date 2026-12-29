@@ -1,6 +1,6 @@
 // The final Word check reads one long line in one pass: 80,000 characters with many paragraph references.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWordFull } from './finalWord'
+import { checkFinalWord, checkFinalWordFull } from './finalWord'
 
 const cite = (number: number): string => ['2031', 'SCC', 'OnLine', 'All', number].join(' ')
 const DRAFT = ['1. The shop was sealed on 12.03.2030.', '2. The fee was Rs. 5,00,000/-.',
@@ -18,6 +18,20 @@ describe('a long line is read quickly', () => {
     expect(result.findings.filter((one) => one.kind === 'reference')).toHaveLength(10000)
     expect(elapsed).toBeLessThan(2800)
   }, 30000)
+})
+
+describe('one 200,000-character paragraph finishes in 5 s', () => {
+  it('reads and compares a paragraph of over 200,000 characters quickly', () => {
+    const long = `1. ${'The fee of Rs. 500 was paid on 12.03.2030 and the rule is 2031 SCC OnLine All 9055. '.repeat(2400)}`
+    expect(long.length).toBeGreaterThanOrEqual(200000)
+    const edited = long.replace('paid on 12.03.2030', 'paid on 13.03.2030')
+    const started = performance.now()
+    const result = checkFinalWord(long, edited)
+    const elapsed = Math.round(performance.now() - started)
+    console.log(`checkFinalWord on one 200,000-character paragraph: ${elapsed} ms`)
+    expect(result.findings.length).toBeGreaterThan(0)
+    expect(elapsed).toBeLessThan(5000)
+  })
 })
 
 describe('a long file is compared quickly', () => {

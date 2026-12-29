@@ -33,6 +33,11 @@ describe('final_word Hindi wording', () => {
     expect(translate('hi', 'final_word.checks')).toContain('जाँचता नहीं')
   })
 
+  it('says in both languages that lost paragraphs, names and sections were not listed', () => {
+    expect(translate('en', 'final_word.limits')).toContain('Lost paragraphs, changed names, changed sections and other changed words are not listed.')
+    expect(translate('hi', 'final_word.limits')).toContain('खोए हुए पैरा, बदले हुए नाम, बदली हुई धाराएँ')
+  })
+
   it('words a leftover name code plainly in both languages', () => {
     expect(translate('en', 'final_word.namecode_added', { words: '[[PARTY_3]]' })).toBe('A name code is left in the text: [[PARTY_3]]')
     expect(translate('hi', 'final_word.namecode_added', { words: '[[PARTY_3]]' })).toContain('नाम कोड')

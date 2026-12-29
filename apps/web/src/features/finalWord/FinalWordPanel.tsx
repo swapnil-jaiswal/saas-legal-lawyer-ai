@@ -271,7 +271,10 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
           <h3 className="section-title">{t('final_word.found', { count: report.findings.length })}</h3>
         )}
         {!reading && report !== null && report.findings.length === 0 && !report.unlike && (
-          <p className="muted">{t('final_word.none')}</p>
+          <>
+            <p className="muted">{t('final_word.none')}</p>
+            <p className="muted" data-testid="final-word-limits">{t('final_word.limits')}</p>
+          </>
         )}
       </div>
       {notesLeft && !reading && report !== null && (
