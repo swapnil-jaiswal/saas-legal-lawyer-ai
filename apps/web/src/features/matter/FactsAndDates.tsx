@@ -192,6 +192,24 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     onChange({ chronology: chronology.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
   };
 
+  // A fact and the date that came from the same sentence (the date names the fact) are confirmed by one press;
+  // each keeps its own Confirm button, so either can still be corrected on its own afterwards.
+  const confirmFactRow = (id: string): void => {
+    onChange({
+      facts: facts.map((f) => (f.id === id ? { ...f, status: 'confirmed' } : f)),
+      chronology: chronology.map((e) => (e.factIds.includes(id) && e.status === 'proposed'
+        ? { ...e, status: 'confirmed' } : e)),
+    });
+  };
+  const confirmDateRow = (id: string): void => {
+    const entry = chronology.find((e) => e.id === id);
+    const linked = entry === undefined ? [] : entry.factIds;
+    onChange({
+      facts: facts.map((f) => (linked.includes(f.id) && f.status === 'proposed' ? { ...f, status: 'confirmed' } : f)),
+      chronology: chronology.map((e) => (e.id === id ? { ...e, status: 'confirmed' } : e)),
+    });
+  };
+
   // The row deleted last, and where it stood, so one press brings it back as it was. It is held until the next delete or
   // until this step is left; the draft itself holds nothing of it.
   const [deleted, setDeleted] = useState<DeletedRow | null>(null);
@@ -448,7 +466,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                         <span className="muted">{t('new_paper.from_earlier')}</span>
                       ) : null}
                       {fact.status === 'proposed' ? (
-                        <button type="button" style={actionButton} onClick={(event) => { editFact(fact.id, { status: 'confirmed' }); focusRowAfter(event.currentTarget); }}>
+                        <button type="button" style={actionButton} onClick={(event) => { confirmFactRow(fact.id); focusRowAfter(event.currentTarget); }}>
                           <Icon name="check" size={16} />
                           {focused ? t('stagesix_brief.confirm_this_fact') : t('facts.confirm')}
                         </button>
@@ -563,7 +581,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                         <span className="muted">{t('new_paper.from_earlier')}</span>
                       ) : null}
                       {entry.status === 'proposed' ? (
-                        <button type="button" style={actionButton} onClick={(event) => { editEntry(entry.id, { status: 'confirmed' }); focusRowAfter(event.currentTarget); }}>
+                        <button type="button" style={actionButton} onClick={(event) => { confirmDateRow(entry.id); focusRowAfter(event.currentTarget); }}>
                           <Icon name="check" size={16} />
                           {t('facts.confirm')}
                         </button>

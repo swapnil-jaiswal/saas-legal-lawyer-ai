@@ -63,7 +63,7 @@ describe('FactsAndDates', () => {
     expect(within(datesList[1]!).queryByText('From the earlier paper')).not.toBeInTheDocument();
     // Confirming the carried fact removes the mark.
     fireEvent.click(within(factsList[0]!).getByRole('button', { name: 'Confirm' }));
-    expect(props.onChange).toHaveBeenCalledWith({ facts: expect.arrayContaining([expect.objectContaining({ id: 'f1', status: 'confirmed' })]) });
+    expect(props.onChange).toHaveBeenCalledWith({ facts: expect.arrayContaining([expect.objectContaining({ id: 'f1', status: 'confirmed' })]), chronology: expect.any(Array) });
   });
 
   it('shows each fact with its quote', () => {
@@ -76,7 +76,7 @@ describe('FactsAndDates', () => {
     const p = setup();
     expect(within(factRows()[1]!).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     await userEvent.click(within(factRows()[0]!).getByRole('button', { name: 'Confirm' }));
-    expect(p.onChange).toHaveBeenCalledWith({ facts: [{ ...f1, status: 'confirmed' }, f2] });
+    expect(p.onChange).toHaveBeenCalledWith({ facts: [{ ...f1, status: 'confirmed' }, f2], chronology: expect.any(Array) });
   });
 
   it('editing a fact keeps its quote', () => {
@@ -102,7 +102,7 @@ describe('FactsAndDates', () => {
   it('confirms a proposed date entry', async () => {
     const p = setup();
     await userEvent.click(within(dateRows()[0]!).getByRole('button', { name: 'Confirm' }));
-    expect(p.onChange).toHaveBeenCalledWith({ chronology: [{ ...c1, status: 'confirmed' }, c2] });
+    expect(p.onChange).toHaveBeenCalledWith({ facts: [expect.objectContaining({ id: 'f1', status: 'confirmed' }), expect.objectContaining({ id: 'f2' })], chronology: [{ ...c1, status: 'confirmed' }, c2] });
   });
 
   it('marks the rows a contradiction names by section and paragraph id', () => {
