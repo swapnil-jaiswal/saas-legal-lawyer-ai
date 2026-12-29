@@ -84,7 +84,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
-import { versionSetAside } from './useMatterAutosave';
+import { shownVersions } from './useMatterAutosave';
 import { useNewVersion } from './useNewVersion';
 import { SYNC_FAILED } from './syncSession';
 import type { Account, NewDraftInput } from './useDrafts';
@@ -3367,11 +3367,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           {t('new_paper.open')}
         </button>
         <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => {
-          // The list's row is what the last read or sync showed; the opened record can be older after a refused delete.
-          // While an answer holds the paper, the list can be ahead of the words on screen: then only the opened version
-          // counts, so a delete is refused until the newer words have been shown.
-          const shown = (versionSetAside(openRecord.meta.id) ? undefined
-            : rows.find((meta) => meta.id === openRecord.meta.id)?.versions) ?? openRecord.meta.versions;
+          // The versions of the words the open editor shows. The list can be ahead of them, so a newer save is not
+          // deleted before its words have been on screen, however often the question is asked.
+          const shown = shownVersions(openRecord.meta.id)
+            ?? rows.find((meta) => meta.id === openRecord.meta.id)?.versions ?? openRecord.meta.versions;
           deleteSeenRef.current = shown === undefined ? null : { ...shown };
           setDeleteAsking(true);
         }}>

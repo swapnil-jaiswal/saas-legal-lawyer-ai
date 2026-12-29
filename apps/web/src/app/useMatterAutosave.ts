@@ -114,12 +114,13 @@ export const subscribeAnswersOnWay = (listener: () => void): (() => void) => {
   return () => { answerOnWayListeners.delete(listener); };
 };
 
-// The papers whose newer stored version is set aside, for an answer on its way or for words still being typed: the
-// screen shows the older words.
-const versionsSetAside = new Set<string>();
+// The versions of the record whose words each open editor shows. The drafts list and the store can be ahead of them:
+// while an answer is on its way, while words are being typed, or while the store is still being read.
+const versionsShown = new Map<string, DraftRecord['meta']['versions']>();
+const noteShown = (record: DraftRecord): void => { versionsShown.set(record.meta.id, record.meta.versions); };
 
-/** True while the store holds a version of the paper that its open editor has not taken up yet. */
-export const versionSetAside = (draftId: string): boolean => versionsSetAside.has(draftId);
+/** The versions of the words an open editor shows for the paper; undefined when no editor has it open. */
+export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] | undefined => versionsShown.get(draftId);
 
 let answerLineSeq = 0;
 
@@ -411,6 +412,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   const adopt = useCallback((record: DraftRecord, ownSave: boolean): void => {
     baseRef.current = record;
+    noteShown(record);
     const next = matterOf(record.body);
     matterRef.current = next;
     setMatter(next);
@@ -430,7 +432,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
    * other device's setting stays on the body the answer is added to.
    */
   const takeOther = useCallback((record: DraftRecord): void => {
-    versionsSetAside.delete(record.meta.id);
     const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions,
       [DRAFT_PAGE_SETTINGS_KEY]: _pageSettings, [PAPER_CHOICES_KEY]: _paperChoices, filingChecks: _filingChecks,
       [STAY_TITLE_OVERRIDE_KEY]: _stayTitle, ...rest }: Record<string, unknown>) => rest;
@@ -611,6 +612,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (written) {
           // The written record is the new base, so this editor's own later saves never refuse each other.
           baseRef.current = next;
+          noteShown(next);
           writingRef.current = null;
           setNotice(null);
           lostReportedRef.current = false;
@@ -698,6 +700,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           // Only the meta or the versions moved: the body on screen is still current, so it is written again on
           // fresh's versions. One more round, no copy.
           baseRef.current = fresh;
+          noteShown(fresh);
           pendingRef.current = true;
           continue;
         }
@@ -872,7 +875,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       return;
     }
     if (nothingNew) {
-      versionsSetAside.delete(record.meta.id);
+      noteShown(record);
       return;
     }
     // An answer for this paper is on its way: taking another version up now would move the line the answer is
@@ -880,7 +883,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // landed or failed.
     if (answerOnWay(baseRef.current.meta.id)) {
       answerReloadRef.current = true;
-      versionsSetAside.add(record.meta.id);
       if (answerReloadTimer.current !== null) clearTimeout(answerReloadTimer.current);
       const until = answerOnWayUntil(record.meta.id) ?? Date.now();
       answerReloadTimer.current = setTimeout(() => {
@@ -896,7 +898,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // advocate is still typing. Nothing is written and nothing is taken up here; the next save meets the change the
     // usual way and keeps these words in a copy of their own. This is the line that says the draft moved on.
     if (pendingRef.current) {
-      versionsSetAside.add(record.meta.id);
       setNotice(AUTOSAVE_ELSEWHERE);
       return;
     }
@@ -926,12 +927,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   useEffect(() => {
     mountedRef.current = true;
+    const opened = baseRef.current.meta.id;
+    noteShown(baseRef.current);
     return () => {
       mountedRef.current = false;
       if (answerReloadTimer.current !== null) clearTimeout(answerReloadTimer.current);
       answerReloadTimer.current = null;
-      // The paper is read afresh when it is opened again.
-      versionsSetAside.delete(baseRef.current.meta.id);
+      versionsShown.delete(opened);
+      versionsShown.delete(baseRef.current.meta.id);
     };
   }, []);
 
