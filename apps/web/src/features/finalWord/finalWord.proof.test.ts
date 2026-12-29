@@ -222,21 +222,23 @@ const CHANGES: [string, Edit, 'citation' | 'date' | 'amount' | 'namecode'][] = [
     ['Rs. 10,000 to', 'lost 3', 'Rs. 10,000 to 15,000'], ['रु.', 'lost 4', 'रु. १,२५,०००'],
     ['रु.', 'lost 5', 'रु. २५,०००'], ['रुपये', 'lost 6', 'ढाई हजार रुपये'],
     ['लाख रुपये', 'lost 7', 'सवा लाख रुपये'], ['रूपये', 'lost 8', '500 रूपये']] as const)
-    .map(([to, name, from]): [string, Edit, 'amount'] => [`a lost number in a paragraph: ${name}`, lostEdit(from, to), 'amount']),
+    .map(([to, name, from]): [string, Edit, 'amount'] => [`a lost number in a paragraph: ${name}`,
+      name === 'lost 3' ? lineRep(12, from, to) : lostEdit(from, to), 'amount']),
   ...Array.from({ length: 8 }, (_, at): [string, Edit, 'citation'] =>
     [`a citation: ${at + 1}`, rep('9055', String(9056 + at)), 'citation']),
   ['a sum: words only', lineRep(22, 'Five Lakh', 'Six Lakh'), 'amount'],
   ['a sum: capitals RS.', lineRep(23, 'RS. 5,00,000', 'RS. 6,00,000'), 'amount'],
   ['a sum: closed by /-', lineRep(24, '25,000/-', '26,000/-'), 'amount'],
   ['a sum: words beside digits', lineRep(21, 'Five Lakh', 'Six Lakh'), 'amount'],
+  ['a sum: end of a to range before was', lineRep(29, '15,000', '16,000'), 'amount'],
 ]
 
 const PROMISED = ['citation', 'date', 'amount', 'namecode']
 
 describe('the proof table through real .docx files', () => {
-  it('has sixty-six ordinary edits and forty-four real changes of the promised kinds', () => {
+  it('has sixty-six ordinary edits and forty-five real changes of the promised kinds', () => {
     expect(ORDINARY).toHaveLength(66)
-    expect(CHANGES).toHaveLength(44)
+    expect(CHANGES).toHaveLength(45)
     expect(new Set(CHANGES.map((one) => one[2]))).toEqual(new Set(PROMISED))
   })
   it('gives no finding for any of the sixty ordinary edits', async () => {

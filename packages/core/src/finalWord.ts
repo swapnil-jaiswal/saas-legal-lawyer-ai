@@ -630,7 +630,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }, mark
 // of them is an amount by value.
 const LIST_FIGURE = /^\s*(,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
 // A "to" range closes at its last figure ("Rs. 10,000 to 15,000 in cash"); "to 2 witnesses" is no range.
-const RANGE_TAIL = /^\s*(?:$|[.,;:!?।)\]}]|\s*(?:only|in|per|each|for|as|towards|by|at|of|and|or|rupees?|rs\.?|रुपये|रूपये|रुपए|रूपए|रुपया|रूपया|रु|₹)(?![\p{L}]))/iu
+const RANGE_TAIL = /^\s*(?:$|[.,;:!?।)\]}]|\s*(?:only|in|per|each|for|as|towards|by|at|of|and|or|rupees?|rs\.?|रुपये|रूपये|रुपए|रूपए|रुपया|रूपया|रु|₹|was|were|is|are|be|been|being|had|has|have|will|would|shall|should|can|could|may|might|must|do|does|did|remains?|stand(?:s|ing)?|stood|lies?|lay|says?|said|goes|go|went|become|becomes|became)(?![\p{L}]))/iu
 const MONEY_MARKED = /₹|\/-(?=\s|$|[)\].,;:])|(?<![\p{L}])(?:rs\.?|inr)(?![\p{L}])|रु|रूपय|रुपय|(?<![\p{L}])rupees?(?![\p{L}])/iu
 const listedAmounts = (work: string, from: number): { start: number; end: number; value: number; written: string }[] => {
   const out: { start: number; end: number; value: number; written: string }[] = []
