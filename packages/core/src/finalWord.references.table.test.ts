@@ -1,7 +1,7 @@
 // One table of paragraph-reference sentences: every sentence from the other finalWord test files, and the new ones,
 // with whether it warns and the kind of draft it stands in. Every name, case and figure is invented.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 // Built from parts, so no line of this file looks like a real citation.
 const cite = (number: number, year = 2031): string => [year, 'SCC', 'OnLine', 'All', number].join(' ')
@@ -291,7 +291,7 @@ const draftOf = (row: Row, edited: boolean): string => {
   return base.join('\n')
 }
 
-const findingsOf = (row: Row): string[] => checkFinalWord(draftOf(row, false), draftOf(row, true))
+const findingsOf = (row: Row): string[] => checkFinalWordFull(draftOf(row, false), draftOf(row, true))
   .findings.filter((one) => one.kind === 'reference').map((one) => one.words)
 
 describe('paragraph references read by one rule', () => {

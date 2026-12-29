@@ -1,11 +1,11 @@
 // A reply must not lose an answer, nor excuse its own wrong paragraph by an answered number. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paper = (lines: string[], title = 'COUNTER AFFIDAVIT'): string =>
   [title, '1. The deponent is the clerk of the office.', ...lines, '30. The deponent says nothing more.'].join('\n')
 const found = (draft: string[], edited: string[], title?: string): string[] =>
-  checkFinalWord(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.line] : []))
+  checkFinalWordFull(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.line] : []))
 const denial = (refs: string, at = 2): string => `${at}. That the contents of ${refs} are denied as the land was never acquired.`
 
 describe('a paragraph that is answered nowhere any more', () => {

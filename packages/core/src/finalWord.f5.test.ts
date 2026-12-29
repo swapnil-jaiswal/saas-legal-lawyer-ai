@@ -1,13 +1,13 @@
 // Five repairs to the final Word check, and ordinary edits that must stay silent. Invented names and figures only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paper = (lines: string[], title = 'COUNTER AFFIDAVIT'): string =>
   [title, '1. The deponent is the clerk of the office.', ...lines].join('\n')
 const body = (line: string): string[] =>
   [line, ...Array.from({ length: 28 }, (_, at) => `${at + 3}. The fact number ${at + 3} is stated.`)]
 const refs = (draft: string[], edited: string[], title = 'COUNTER AFFIDAVIT'): string[] =>
-  checkFinalWord(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
+  checkFinalWordFull(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
 
 describe('a bare year near an answered paragraph', () => {
   const draft = '2. That in the year 2030, the contents of para 12 are denied as the wall is old.'
@@ -64,7 +64,7 @@ describe('a reply whose title ends "of the respondent"', () => {
     [...cause, title, '1. The deponent is the clerk of the office.', `2. That the contents of para ${number} are denied as the wall is old.`,
       ...Array.from({ length: 26 }, (_, at) => `${at + 3}. The fact number ${at + 3} is stated.`)].join('\n')
   const answers = (draft: string, edited: string): string[] =>
-    checkFinalWord(draft, edited).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
+    checkFinalWordFull(draft, edited).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
   it.each(['REPLY ON BEHALF OF THE RESPONDENT', 'COUNTER AFFIDAVIT OF THE RESPONDENT'])('is read as a reply: %s', (title) => {
     expect(answers(made(title, 15), made(title, 16))).toEqual(['para 16'])
     // Paragraph 55 stands in no text: a reply's answered paragraph, it is silent; a petition's own it would not be.
@@ -108,6 +108,6 @@ describe('ordinary edited lines stay silent', () => {
     ['4. The fee was Rs. 5,000.', '4. The fee of Rs. 5,000 was paid to the clerk.'],
     ['1. The shop was sealed on 12.03.2030.', '1. The board sealed the shop on 12.03.2030.'],
   ])('reworded with the same facts and figures: %s', (before, after) => {
-    expect(checkFinalWord(base, base.replace(before, after)).findings).toEqual([])
+    expect(checkFinalWordFull(base, base.replace(before, after)).findings).toEqual([])
   })
 })

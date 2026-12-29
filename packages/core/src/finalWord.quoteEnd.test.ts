@@ -1,6 +1,6 @@
 // An open quotation does not run to the end of the file: inch marks, continuing paragraphs and new headings. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
 
@@ -8,25 +8,25 @@ describe('quotation marks that end an open quotation', () => {
   it('reports an ellipsis after an inch mark on an earlier line', () => {
     const wall = 'The wall is 6" thick here.'
     const rent = 'The rent was paid on ... by the tenant.'
-    const report = checkFinalWord(base, [base, wall, 'The deed was noted.', rent].join('\n'))
+    const report = checkFinalWordFull(base, [base, wall, 'The deed was noted.', rent].join('\n'))
     expect(report.findings).toContainEqual({ kind: 'blank', words: '...', line: rent })
   })
   it('reports the same ellipsis when the inch mark line is absent', () => {
     const rent = 'The rent was paid on ... by the tenant.'
-    expect(checkFinalWord(base, [base, 'The deed was noted.', rent].join('\n')).findings)
+    expect(checkFinalWordFull(base, [base, 'The deed was noted.', rent].join('\n')).findings)
       .toContainEqual({ kind: 'blank', words: '...', line: rent })
   })
   it.each(['The wall is 6" thick here.', 'The wall is 12 " thick here.'])('reads %s as no quotation mark', (wall) => {
     const rent = 'The rent was paid on ... by the tenant.'
-    expect(checkFinalWord(base, [base, wall, rent].join('\n')).findings)
+    expect(checkFinalWordFull(base, [base, wall, rent].join('\n')).findings)
       .toContainEqual({ kind: 'blank', words: '...', line: rent })
   })
   it('ends an open quotation at the next numbered paragraph', () => {
-    const report = checkFinalWord(base, [base, 'The witness said, "the court waited', '4. The rent was paid on ... by the tenant.'].join('\n'))
+    const report = checkFinalWordFull(base, [base, 'The witness said, "the court waited', '4. The rent was paid on ... by the tenant.'].join('\n'))
     expect(report.findings).toContainEqual({ kind: 'blank', words: '...', line: '4. The rent was paid on ... by the tenant.' })
   })
   it('ends an open quotation at the next heading', () => {
-    const report = checkFinalWord(base, [base, 'The witness said, "the court waited', 'PRAYER', 'The rent was paid on ... by the tenant.'].join('\n'))
+    const report = checkFinalWordFull(base, [base, 'The witness said, "the court waited', 'PRAYER', 'The rent was paid on ... by the tenant.'].join('\n'))
     expect(report.findings).toContainEqual({ kind: 'blank', words: '...', line: 'The rent was paid on ... by the tenant.' })
   })
   it('does not open a second quotation at each paragraph opening with a curly quote', () => {
@@ -36,7 +36,7 @@ describe('quotation marks that end an open quotation', () => {
       '“and in the third paragraph came again ... and left.”',
     ]
     const rent = 'The rent was paid on ... by the tenant.'
-    const report = checkFinalWord(base, [base, ...quoted, rent].join('\n'))
+    const report = checkFinalWordFull(base, [base, ...quoted, rent].join('\n'))
     expect(report.findings).toContainEqual({ kind: 'blank', words: '...', line: rent })
     expect(report.findings.filter((one) => one.kind === 'blank' && quoted.includes(one.line))).toEqual([])
   })
@@ -46,12 +46,12 @@ describe('quotation marks that end an open quotation', () => {
       '“the clerk ... came again',
       '“and left ... with the reply.”',
     ]
-    const report = checkFinalWord(base, [base, ...quoted, 'The deed was noted.'].join('\n'))
+    const report = checkFinalWordFull(base, [base, ...quoted, 'The deed was noted.'].join('\n'))
     expect(report.findings.filter((one) => one.kind === 'blank')).toEqual([])
   })
   it('leaves an ellipsis alone over a real quotation of two or three lines', () => {
     const lines = ['The witness said, "the court waited', 'for a reply ... and then the clerk', 'came again ... and left."']
-    const report = checkFinalWord(base, [base, ...lines, 'The deed was noted.'].join('\n'))
+    const report = checkFinalWordFull(base, [base, ...lines, 'The deed was noted.'].join('\n'))
     expect(report.findings.filter((one) => one.kind === 'blank')).toEqual([])
   })
 })

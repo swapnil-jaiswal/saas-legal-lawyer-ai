@@ -1,6 +1,6 @@
 // The rules of finalWordTypes.ts. Every name, case and figure is invented.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 // Built from parts, so no line of this file looks like a real citation.
 const cite = (number: number, year = 2031): string => [year, 'SCC', 'OnLine', 'All', number].join(' ')
@@ -8,9 +8,9 @@ const text = (...lines: string[]): string => lines.join('\n')
 const DRAFT = ['1. The shop was sealed on 12.03.2030.', '2. The petitioner paid Rs. 5,00,000/- as the fee.',
   `3. The rule stands in ${cite(9055)}.`, '4. The facts stated in paragraph 2 are repeated.']
 const with_ = (index: number, line: string): string => text(...DRAFT.map((one, at) => (at === index ? line : one)))
-const check = (edited: string, draft = text(...DRAFT)) => checkFinalWord(draft, edited)
+const check = (edited: string, draft = text(...DRAFT)) => checkFinalWordFull(draft, edited)
 
-describe('checkFinalWord: values', () => {
+describe('checkFinalWordFull: values', () => {
   it('finds nothing in the same text, nor when a paragraph only moved', () => {
     expect(check(text(...DRAFT))).toEqual({ findings: [], unlike: false, referencesChecked: true })
     expect(check(text(DRAFT[1]!, DRAFT[0]!, DRAFT[2]!, DRAFT[3]!)).findings).toEqual([])
@@ -36,7 +36,7 @@ describe('checkFinalWord: values', () => {
   it('says when the other text states the value too, only fewer times', () => {
     const line = '5. The seal of 12.03.2030 still stands.'
     expect(check(text(...DRAFT, line)).findings).toEqual([{ kind: 'date', change: 'added', words: '12.03.2030', line, elsewhere: true }])
-    expect(checkFinalWord(text(...DRAFT, line), text(...DRAFT)).findings)
+    expect(checkFinalWordFull(text(...DRAFT, line), text(...DRAFT)).findings)
       .toEqual([{ kind: 'date', change: 'gone', words: '12.03.2030', line, elsewhere: true }])
   })
   it('gives one finding for each time a value was added', () => {
@@ -48,14 +48,14 @@ describe('checkFinalWord: values', () => {
   })
 })
 
-describe('checkFinalWord: blanks', () => {
+describe('checkFinalWordFull: blanks', () => {
   it.each(['____', '........', '[ ]', '[●]', 'XXXX', '{{', '……'])('finds %s in the edited file', (blank) => {
     const line = `5. The order numbered ${blank} was passed.`
     expect(check(text(...DRAFT, line)).findings).toEqual([{ kind: 'blank', words: blank, line }])
   })
   it('finds a blank the draft had too, because the file is final', () => {
     const line = '5. The order numbered ____ was passed.'
-    expect(checkFinalWord(text(...DRAFT, line), text(...DRAFT, line)).findings).toEqual([{ kind: 'blank', words: '____', line }])
+    expect(checkFinalWordFull(text(...DRAFT, line), text(...DRAFT, line)).findings).toEqual([{ kind: 'blank', words: '____', line }])
   })
   it('leaves alone an ellipsis of three dots, a signature line, a rule of signs and a list with dot leaders', () => {
     const lines = ['5. He said "wait ... no" to them.', '____________________', 'Place: ____________ Date: ____________',
@@ -68,7 +68,7 @@ describe('checkFinalWord: blanks', () => {
   })
 })
 
-describe('checkFinalWord: paragraph numbers', () => {
+describe('checkFinalWordFull: paragraph numbers', () => {
   it('names a reference to a paragraph that no longer stands', () => {
     const line = '4. The facts stated in paragraph 9 are repeated.'
     expect(check(with_(3, line)).findings).toEqual([{ kind: 'reference', words: 'paragraph 9', line }])
@@ -108,7 +108,7 @@ describe('checkFinalWord: paragraph numbers', () => {
   })
   it('does not check references when fewer than three paragraphs carry typed numbers', () => {
     const short = text('1. The shop was sealed.', '2. The facts in paragraph 9 are repeated.')
-    const report = checkFinalWord(short, short)
+    const report = checkFinalWordFull(short, short)
     expect(report.findings).toEqual([])
     expect(report.referencesChecked).toBe(false)
   })
@@ -119,7 +119,7 @@ describe('checkFinalWord: paragraph numbers', () => {
   })
 })
 
-describe('checkFinalWord: the file as a whole', () => {
+describe('checkFinalWordFull: the file as a whole', () => {
   it('says when the file does not look like this draft', () => {
     expect(check(text('An invented lease.', 'The rent is due each month.', 'The roof is sound.')).unlike).toBe(true)
     expect(check('').unlike).toBe(true)
@@ -133,7 +133,7 @@ describe('checkFinalWord: the file as a whole', () => {
       '2. The petitioner paid the whole fee in cash.',
       '3. The rule stands in the code for this matter.',
       '4. The owner was not heard before the decree.')
-    expect(checkFinalWord(draft, edited).unlike).toBe(false)
+    expect(checkFinalWordFull(draft, edited).unlike).toBe(false)
   })
   it('does not call an edited draft another file, whatever the numbers and spaces of its paragraphs', () => {
     const renumbered = text('1. A new first paragraph.', ...DRAFT.map((one, at) => one.replace(/^\d+\./, `${at + 2}. `)))
@@ -144,7 +144,7 @@ describe('checkFinalWord: the file as a whole', () => {
     expect(check(edited).findings.map((one) => one.kind)).toEqual(['date', 'blank', 'reference'])
   })
   it('never throws on an empty draft or odd text', () => {
-    expect(checkFinalWord('', '')).toEqual({ findings: [], unlike: false, referencesChecked: false })
-    expect(() => checkFinalWord('\u0000', '\n\n\r\n')).not.toThrow()
+    expect(checkFinalWordFull('', '')).toEqual({ findings: [], unlike: false, referencesChecked: false })
+    expect(() => checkFinalWordFull('\u0000', '\n\n\r\n')).not.toThrow()
   })
 })

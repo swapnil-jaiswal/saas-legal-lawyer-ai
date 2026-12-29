@@ -1,12 +1,12 @@
 // A reply's changed lines are compared one by one with the lines they were. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paper = (lines: string[], title = 'COUNTER AFFIDAVIT'): string =>
   [title, '1. The deponent is the clerk of the office.', ...lines, '30. The deponent says nothing more.'].join('\n')
 // Every reference finding as [words, line].
 const found = (draft: string[], edited: string[], title?: string): [string, string][] =>
-  checkFinalWord(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [[one.words, one.line] as [string, string]] : []))
+  checkFinalWordFull(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [[one.words, one.line] as [string, string]] : []))
 const at = (words: string, line: string): [string, string] => [words, line]
 
 const A = '2. That the contents of para 15 are denied as the land was never acquired.'
@@ -84,7 +84,7 @@ describe('a changed number whatever stands elsewhere', () => {
     const draftText = paper(lines)
     const editedText = paper(edited)
     const started = performance.now()
-    const report = checkFinalWord(draftText, editedText)
+    const report = checkFinalWordFull(draftText, editedText)
     console.log(`200 paragraphs: ${Math.round(performance.now() - started)} ms`)
     expect(report.findings.filter((one) => one.kind === 'reference').map((one) => one.line)).toEqual([edited[99]])
   })

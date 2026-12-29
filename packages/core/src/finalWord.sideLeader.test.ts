@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
-const blanks = (text: string): string[] => checkFinalWord(text, text).findings.filter((one) => one.kind === 'blank').map((one) => one.line)
+const blanks = (text: string): string[] => checkFinalWordFull(text, text).findings.filter((one) => one.kind === 'blank').map((one) => one.line)
 
 // The court format prints a side's label behind an ellipsis in the memo of parties and the cause title.
 describe('the ellipsis before the label of a side is no blank', () => {

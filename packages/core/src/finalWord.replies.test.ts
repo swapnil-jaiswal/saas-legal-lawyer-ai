@@ -1,10 +1,10 @@
 // A reply answers the other side's paragraphs, whose numbers are not its own. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const references = (...lines: string[]): string[] => {
   const text = lines.join('\n')
-  return checkFinalWord(text, text).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
+  return checkFinalWordFull(text, text).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
 }
 
 describe('paragraph references in a para-wise reply', () => {
@@ -37,8 +37,8 @@ describe('paragraph references in a para-wise reply', () => {
   })
   it('report the changed number of an answered paragraph', () => {
     const paper = (n: number): string => ['COUNTER AFFIDAVIT', '1. The deponent is the clerk.', '2. The shop is open.', `3. That the contents of para ${n} are denied.`].join('\n')
-    expect(checkFinalWord(paper(25), paper(24)).findings.filter((one) => one.kind === 'reference').map((one) => one.words)).toEqual(['para 24'])
-    expect(checkFinalWord(paper(25), paper(25)).findings).toEqual([])
+    expect(checkFinalWordFull(paper(25), paper(24)).findings.filter((one) => one.kind === 'reference').map((one) => one.words)).toEqual(['para 24'])
+    expect(checkFinalWordFull(paper(25), paper(25)).findings).toEqual([])
   })
   it.each(['Counter affidavit', 'Counter affidavit of the respondent in the earlier petition', 'Written statement of the defendant in O.S. No. 4 of 2028'])(
     'keep a petition a petition beside the line "%s"', (line) => {

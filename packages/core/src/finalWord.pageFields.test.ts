@@ -1,6 +1,6 @@
 // Page fields and the index page column in the final Word check. Every name and figure is invented.
 import { describe, expect, it, vi } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 import { extractFinalWordText, extractImportText } from './importText'
 import type { ImportInput, UnzipEntryFn } from './export'
 
@@ -35,7 +35,7 @@ const complexField = (instr: string, shown: string): string =>
   + `<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t xml:space="preserve">${shown}</w:t></w:r>`
   + '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:tc>'
 
-const checkBodies = async (draftBody: string, editedBody: string) => checkFinalWord(
+const checkBodies = async (draftBody: string, editedBody: string) => checkFinalWordFull(
   (await readMarked(draftBody)).text,
   (await readMarked(editedBody)).text,
 )

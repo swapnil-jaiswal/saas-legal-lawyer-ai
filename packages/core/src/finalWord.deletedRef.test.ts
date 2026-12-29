@@ -1,6 +1,6 @@
 // A reference to a paragraph that was deleted is still reported. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paragraphs = [
   'The shop was sealed.',
@@ -19,7 +19,7 @@ describe('a reference to a deleted paragraph', () => {
   it('reports para 9 when the last paragraph is deleted', () => {
     const draft = numbered(paragraphs)
     const edited = numbered(paragraphs.slice(0, 8))
-    expect(checkFinalWord(draft, edited).findings).toEqual([
+    expect(checkFinalWordFull(draft, edited).findings).toEqual([
       { kind: 'reference', words: 'para 9', line: '6. As stated in para 9, the fee was paid.' },
     ])
   })

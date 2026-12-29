@@ -1,6 +1,6 @@
 // Signing lines are not blanks. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
 
@@ -11,16 +11,16 @@ describe('signing lines that leave a blank', () => {
     'प्रतिवादी ____', 'आवेदक ____', 'प्रार्थी ____', 'शपथकर्ता ____', 'प्रतिवादी संख्या १ ____',
     'Petitioner/Applicant: ______', 'Applicant/Petitioner: ____'])(
     'leaves %s alone', (line) => {
-      expect(checkFinalWord(base, `${base}\n${line}`).findings).toEqual([])
+      expect(checkFinalWordFull(base, `${base}\n${line}`).findings).toEqual([])
     })
   it('still reports a blank behind an ordinary label', () => {
     const line = 'Sum claimed: ______'
-    expect(checkFinalWord(base, `${base}\n${line}`).findings).toContainEqual({ kind: 'blank', words: '______', line })
+    expect(checkFinalWordFull(base, `${base}\n${line}`).findings).toContainEqual({ kind: 'blank', words: '______', line })
   })
   it.each(['4. The respondent signed on ____ at ____.', '4. The petitioner verified this on ____.',
     '4. प्रतिवादी ____ के हस्ताक्षर', 'No. ____ of 2030', 'Petitioner No. ____', 'Applicant: ____ S/o ____',
     'the petitioner ____ the respondent', 'प्रतिवादी संख्या ____ के हस्ताक्षर'])('reports the blank of %s', (line) => {
-    expect(checkFinalWord(base, `${base}\n${line}`).findings.some((row) => row.kind === 'blank')).toBe(true)
+    expect(checkFinalWordFull(base, `${base}\n${line}`).findings.some((row) => row.kind === 'blank')).toBe(true)
   })
   it.each([
     ['dated ____ Place ____', 'Through: ____'],
@@ -34,13 +34,13 @@ describe('signing lines that leave a blank', () => {
       second,
       'Advocate for the Respondent: ______',
     ].join('\n')
-    expect(checkFinalWord(base, `${base}\n${end}`).findings).toEqual([])
+    expect(checkFinalWordFull(base, `${base}\n${end}`).findings).toEqual([])
   })
   it.each([
     'The reply dated ____ Place ____ was sent on 12.03.2030.',
     'The notice was sent through: ____ by the board.',
   ])('reports the blank of an ordinary paragraph: %s', (line) => {
     const edited = [base, line, 'Deponent ______', 'Advocate for the Respondent: ______'].join('\n')
-    expect(checkFinalWord(base, edited).findings.some((row) => row.kind === 'blank' && row.line === line)).toBe(true)
+    expect(checkFinalWordFull(base, edited).findings.some((row) => row.kind === 'blank' && row.line === line)).toBe(true)
   })
 })

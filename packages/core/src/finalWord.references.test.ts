@@ -1,7 +1,7 @@
 // Paragraph number findings: a wrong reference to this paper is named, a paragraph of a cited judgment or another
 // named paper is not, and a sentence that leaves it open is named as a question. Every name and figure is invented.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord, referenceIsQuestion } from './finalWord'
+import { checkFinalWordFull, referenceIsQuestion } from './finalWord'
 
 // Built from parts, so no line of this file looks like a real citation.
 const cite = (number: number, year = 2031): string => [year, 'SCC', 'OnLine', 'All', number].join(' ')
@@ -10,7 +10,7 @@ const EN = ['1. The shop was sealed on 12.03.2030.', '2. The fee was Rs. 5,00,00
   `3. The rule stands in ${cite(9055)}.`, '4. The owner was not heard.'].join('\n')
 const HI = ['१. दुकान १२.०३.२०३० को सील की गई।', '२. शुल्क रु. ५,००,०००/- दिया गया।',
   `३. नियम ${cite(9055)} में है।`, '४. मालिक की बात नहीं सुनी गई।'].join('\n')
-const refs = (draft: string, line: string) => checkFinalWord(draft, draft.replace(/\n4\..*$|\n४\..*$/u, `\n${line}`))
+const refs = (draft: string, line: string) => checkFinalWordFull(draft, draft.replace(/\n4\..*$|\n४\..*$/u, `\n${line}`))
   .findings.filter((one) => one.kind === 'reference').map((one) => one.words)
 
 const EN_OTHER = [

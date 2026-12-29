@@ -1,7 +1,7 @@
 // Six readings of an edited draft that the final Word check still misses or misreports, and ordinary edits that
 // must stay silent. Invented names and figures only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paper = (lines: string[], title = 'COUNTER AFFIDAVIT'): string =>
   [title, '1. The deponent is the clerk of the office.', ...lines].join('\n')
@@ -9,7 +9,7 @@ const paper = (lines: string[], title = 'COUNTER AFFIDAVIT'): string =>
 const body = (line: string): string[] =>
   [line, ...Array.from({ length: 28 }, (_, at) => `${at + 3}. The fact number ${at + 3} is stated.`)]
 const refs = (draft: string[], edited: string[], title = 'COUNTER AFFIDAVIT'): string[] =>
-  checkFinalWord(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
+  checkFinalWordFull(paper(draft, title), paper(edited, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
 const answer = (prefix: string, number: string, suffix: string, tail: string): string =>
   `2. That ${prefix}${number}${suffix} ${tail}.`
 
@@ -86,7 +86,7 @@ describe('a range rewritten with the word before each number', () => {
 
 describe('a signing line with a day and month before the blank', () => {
   const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
-  const blanks = (line: string): string[] => checkFinalWord(base, `${base}\n${line}`).findings
+  const blanks = (line: string): string[] => checkFinalWordFull(base, `${base}\n${line}`).findings
     .flatMap((one) => (one.kind === 'blank' ? [one.words] : []))
   it('reports no blank, like a signing line with the blank before the month', () => {
     expect(blanks('Dated: 5 January ____')).toEqual([])
@@ -103,6 +103,6 @@ describe('ordinary edited lines stay silent', () => {
     ['4. The fee was Rs. 5,000.', '4. The fee of Rs. 5,000 was paid to the clerk.'],
     ['1. The shop was sealed on 12.03.2030.', '1. The board sealed the shop on 12.03.2030.'],
   ])('reworded with the same facts and figures: %s', (before, after) => {
-    expect(checkFinalWord(base, base.replace(before, after)).findings).toEqual([])
+    expect(checkFinalWordFull(base, base.replace(before, after)).findings).toEqual([])
   })
 })

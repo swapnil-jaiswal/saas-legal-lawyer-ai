@@ -1,12 +1,12 @@
 // A denial of the facts stated in the other side's paragraph is an answer, not a reference to this paper's own
 // paragraph; and a judgment's paragraph is no answer at all. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paper = (line: string, title: string): string =>
   [title, '1. The deponent is the clerk of the office.', line, '30. The deponent says nothing more.'].join('\n')
 const found = (from: string, to: string, title = 'COUNTER AFFIDAVIT'): string[] =>
-  checkFinalWord(paper(from, title), paper(to, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
+  checkFinalWordFull(paper(from, title), paper(to, title)).findings.flatMap((one) => (one.kind === 'reference' ? [one.words] : []))
 
 describe('an answer reworded', () => {
   const draft = '2. That the contents of para 12 of the writ petition are denied as the wall is old.'

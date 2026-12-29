@@ -1,6 +1,6 @@
 // A filled-in town is allowed only in fixed signing shapes; ordinary labelled blanks stay reported. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
 
@@ -11,7 +11,7 @@ describe('filled-in town in fixed signing shapes', () => {
     'VERIFICATION\nVerified at Meerpur on this ____ day of ____',
     'सत्यापन\nमीरपुर में ____ दिनांक ____ को सत्यापित किया गया',
   ])('leaves %s alone', (line) => {
-    expect(checkFinalWord(base, `${base}\n${line}`).findings).toEqual([])
+    expect(checkFinalWordFull(base, `${base}\n${line}`).findings).toEqual([])
   })
 })
 
@@ -24,7 +24,7 @@ describe('ordinary lines stay reported', () => {
     'Rs. ____ only',
     'WRIT PETITION NO. ____ OF 2026',
   ])('reports %s', (line) => {
-    expect(checkFinalWord(base, `${base}\n${line}`).findings)
+    expect(checkFinalWordFull(base, `${base}\n${line}`).findings)
       .toContainEqual({ kind: 'blank', words: /_{2,}/.exec(line)![0], line })
   })
 })

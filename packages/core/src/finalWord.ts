@@ -48,7 +48,7 @@ const withNumberedLabels = (lines: string[], bare = bareNumbering(lines)): strin
   let next = 1
   return lines.map((line) => {
     const hit = BARE_LABEL.exec(line)
-    if (!hit) { next = 1; return line }
+    if (!hit) return line
     const digits = hit[2] ?? ''
     const n = Number(asAscii(digits))
     if (hit[3] !== undefined) { next = n + 1; return line }

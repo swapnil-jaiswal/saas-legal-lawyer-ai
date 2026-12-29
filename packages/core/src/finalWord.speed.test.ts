@@ -1,6 +1,6 @@
 // The final Word check reads one long line in one pass: 80,000 characters with many paragraph references.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const cite = (number: number): string => ['2031', 'SCC', 'OnLine', 'All', number].join(' ')
 const DRAFT = ['1. The shop was sealed on 12.03.2030.', '2. The fee was Rs. 5,00,000/-.',
@@ -12,9 +12,9 @@ describe('a long line is read quickly', () => {
     expect(line).toHaveLength(80000)
     const edited = DRAFT.replace(/\n4\..*$/, `\n${line}`)
     const started = performance.now()
-    const result = checkFinalWord(DRAFT, edited)
+    const result = checkFinalWordFull(DRAFT, edited)
     const elapsed = Math.round(performance.now() - started)
-    console.log(`checkFinalWord on one 80,000-character line: ${elapsed} ms`)
+    console.log(`checkFinalWordFull on one 80,000-character line: ${elapsed} ms`)
     expect(result.findings.filter((one) => one.kind === 'reference')).toHaveLength(10000)
     expect(elapsed).toBeLessThan(2800)
   }, 30000)
@@ -30,9 +30,9 @@ describe('a long file is compared quickly', () => {
     const draft = make(false)
     const edited = make(true)
     const started = performance.now()
-    const result = checkFinalWord(draft, edited)
+    const result = checkFinalWordFull(draft, edited)
     const elapsed = Math.round(performance.now() - started)
-    console.log(`checkFinalWord on 4,000 numbered paragraphs: ${elapsed} ms`)
+    console.log(`checkFinalWordFull on 4,000 numbered paragraphs: ${elapsed} ms`)
     expect(result.findings.length).toBeGreaterThan(0)
     expect(elapsed).toBeLessThan(2000)
   }, 30000)
@@ -41,9 +41,9 @@ describe('a long file is compared quickly', () => {
     const draft = Array.from({ length: 19000 }, (_, at) => `${at + 1}. ${line}`).join('\n')
     const edited = Array.from({ length: 19000 }, (_, at) => `${at + 1}. ${line.replace('fee', 'charge')}`).join('\n')
     const started = performance.now()
-    const result = checkFinalWord(draft, edited)
+    const result = checkFinalWordFull(draft, edited)
     const elapsed = Math.round(performance.now() - started)
-    console.log(`checkFinalWord on 19,000 and 19,000 lines with three figures: ${elapsed} ms`)
+    console.log(`checkFinalWordFull on 19,000 and 19,000 lines with three figures: ${elapsed} ms`)
     expect(result.tooLong).not.toBe(true)
     expect(elapsed).toBeLessThan(2000)
   }, 30000)
@@ -57,9 +57,9 @@ describe('a long file is compared quickly', () => {
     const references = (draft.match(/para [0-9]+/g) ?? []).length
     expect(references).toBe(1000)
     const started = performance.now()
-    const result = checkFinalWord(draft, edited)
+    const result = checkFinalWordFull(draft, edited)
     const elapsed = Math.round(performance.now() - started)
-    console.log(`checkFinalWord on paragraphs with 1,000 references: ${elapsed} ms`)
+    console.log(`checkFinalWordFull on paragraphs with 1,000 references: ${elapsed} ms`)
     expect(result.referencesChecked).toBe(true)
     expect(elapsed).toBeLessThan(1500)
   }, 30000)

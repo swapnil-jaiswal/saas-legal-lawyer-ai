@@ -1,13 +1,13 @@
 // Paragraph references and changed numbers in the final Word check. Every name, case and figure is invented.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const cite = (number: number, year = 2031): string => [year, 'SCC', 'OnLine', 'All', number].join(' ')
 const EN = ['1. The shop was sealed on 12.03.2030.', '2. The fee was Rs. 5,00,000/-.',
   `3. The rule stands in ${cite(9055)}.`, '4. The owner was not heard.'].join('\n')
 const HI = ['१. दुकान १२.०३.२०३० को सील की गई।', '२. शुल्क रु. ५,००,०००/- दिया गया।',
   `३. नियम ${cite(9055)} में है।`, '४. मालिक की बात नहीं सुनी गई।'].join('\n')
-const refs = (draft: string, line: string) => checkFinalWord(draft, draft.replace(/\n4\..*$|\n४\..*$/u, `\n${line}`))
+const refs = (draft: string, line: string) => checkFinalWordFull(draft, draft.replace(/\n4\..*$|\n४\..*$/u, `\n${line}`))
   .findings.filter((one) => one.kind === 'reference').map((one) => one.words)
 
 describe('references to this paper with a paper word nearby', () => {
@@ -37,9 +37,9 @@ describe('a changed paragraph number of another paper', () => {
   it('reports the number that changed in the charge sheet', () => {
     const draft = EN.replace('4. The owner was not heard.', '4. Para 9 of the charge sheet is denied.')
     const edited = draft.replace('Para 9 of the charge sheet', 'para 19 of the charge sheet')
-    expect(checkFinalWord(draft, edited).findings).toEqual([{ kind: 'reference', words: 'para 19',
+    expect(checkFinalWordFull(draft, edited).findings).toEqual([{ kind: 'reference', words: 'para 19',
       line: '4. para 19 of the charge sheet is denied.' }])
-    expect(checkFinalWord(draft, draft).findings).toEqual([])
+    expect(checkFinalWordFull(draft, draft).findings).toEqual([])
   })
 })
 
@@ -84,7 +84,7 @@ describe('the same paragraph of another paper cited again', () => {
   it('reports nothing when the number did not change', () => {
     const draft = EN.replace('4. The owner was not heard.', '4. Para 9 of the charge sheet is denied.')
     const edited = `${draft}\n5. As stated in para 9 of the charge sheet, he was there.`
-    expect(checkFinalWord(draft, edited).findings).toEqual([])
+    expect(checkFinalWordFull(draft, edited).findings).toEqual([])
   })
 })
 
@@ -94,7 +94,7 @@ describe('a paragraph named as a petition inside another kind of draft', () => {
   const lineIn = (title: string, line: string) => {
     const draft = head(title).join('\n')
     const edited = head(title).map((one) => (one === '4. The owner was not heard.' ? line : one)).join('\n')
-    return checkFinalWord(draft, edited).findings.filter((one) => one.kind === 'reference').map((one) => one.words)
+    return checkFinalWordFull(draft, edited).findings.filter((one) => one.kind === 'reference').map((one) => one.words)
   }
   it('leaves the writ petition paragraph alone inside a counter affidavit', () => {
     expect(lineIn('COUNTER AFFIDAVIT', '4. In the writ petition, para 44 is denied.')).toEqual([])

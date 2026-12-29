@@ -1,9 +1,9 @@
 // A paragraph named inside a case name ("X v. Y, para 17") is the named judgment's, not this paper's. Invented names only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const draft = ['1. The shop was sealed.', '2. The deed was signed.', '3. The fee was paid.', '4. The owner was heard.'].join('\n')
-const refs = (line: string): string[] => checkFinalWord(draft, draft.replace('4. The owner was heard.', line))
+const refs = (line: string): string[] => checkFinalWordFull(draft, draft.replace('4. The owner was heard.', line))
   .findings.filter((one) => one.kind === 'reference').map((one) => one.words)
 
 describe('a paragraph of a named judgment', () => {

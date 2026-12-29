@@ -1,12 +1,12 @@
 // A reply's answered paragraph whose number changed outside the app is reported, however the line was reworded.
 // Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paper = (title: string, ...lines: string[]): string =>
   [title, '1. The deponent is the clerk of the office.', ...lines, '9. The deponent says nothing more.'].join('\n')
 const found = (draft: string, edited: string, kind = 'reference'): string[] =>
-  checkFinalWord(draft, edited).findings.flatMap((one) => (one.kind === kind ? [one.words] : []))
+  checkFinalWordFull(draft, edited).findings.flatMap((one) => (one.kind === kind ? [one.words] : []))
 const english = (before: string, after: string): string[] => found(paper('COUNTER AFFIDAVIT', before), paper('COUNTER AFFIDAVIT', after))
 const hindi = (before: string, after: string): string[] => found(paper('प्रति शपथपत्र', before), paper('प्रति शपथपत्र', after))
 
@@ -75,6 +75,6 @@ describe('other numbers in a reworded answer', () => {
     ['date', '4 March 2030', '14 March 2030'],
   ])('reports a changed %s', (_kind, from, to) => {
     const after = `2. That para 15 is wrong, see ${before.slice(before.indexOf('section')).replace(from, to)}`
-    expect(checkFinalWord(paper('COUNTER AFFIDAVIT', before), paper('COUNTER AFFIDAVIT', after)).findings.length).toBeGreaterThan(0)
+    expect(checkFinalWordFull(paper('COUNTER AFFIDAVIT', before), paper('COUNTER AFFIDAVIT', after)).findings.length).toBeGreaterThan(0)
   })
 })

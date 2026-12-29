@@ -1,6 +1,6 @@
 // An ordinary corrected petition gives no finding beyond what changed. Every name, place and figure is invented.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const paragraphs = [
   'The petitioner is a resident of Meerpur and carries on a small trade.',
@@ -92,7 +92,7 @@ const EDITED = [
 
 describe('an ordinary corrected petition', () => {
   it('gives no finding when typos are fixed and one paragraph inserted with references updated', () => {
-    const report = checkFinalWord(DRAFT, EDITED)
+    const report = checkFinalWordFull(DRAFT, EDITED)
     expect(report.referencesChecked).toBe(true)
     expect(report.unlike).toBe(false)
     expect(report.findings).toEqual([])
@@ -111,13 +111,13 @@ describe('an ordinary corrected petition', () => {
       '1. The shop was sealed.\n2. A new paragraph.\n3. The record was kept.\n4. The deed was signed.\n5. See para 3.\n6. See paras 3 and 4.',
     ],
   ])('gives no finding for a correct renumbering (%#)', (draft, edited) => {
-    expect(checkFinalWord(draft, edited).findings).toEqual([])
+    expect(checkFinalWordFull(draft, edited).findings).toEqual([])
   })
   it.each([
     'प्रतिवादी ____', 'आवेदक ____', 'प्रार्थी ____', 'शपथकर्ता ____', 'प्रतिवादी संख्या १ ____',
     'Petitioner/Applicant: ______', 'Applicant/Petitioner: ____',
   ])('gives no finding for the signing line %s', (line) => {
     const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
-    expect(checkFinalWord(base, `${base}\n${line}`).findings).toEqual([])
+    expect(checkFinalWordFull(base, `${base}\n${line}`).findings).toEqual([])
   })
 })

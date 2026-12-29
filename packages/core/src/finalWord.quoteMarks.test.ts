@@ -1,10 +1,10 @@
 // Which marks open a quotation, and which signing lines stay silent. Invented text only.
 import { describe, expect, it } from 'vitest'
-import { checkFinalWord } from './finalWord'
+import { checkFinalWordFull } from './finalWord'
 
 const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
 const LATER = 'The rent was paid on ... by the tenant.'
-const blanks = (...lines: string[]): string[] => checkFinalWord(base, [base, ...lines].join('\n')).findings
+const blanks = (...lines: string[]): string[] => checkFinalWordFull(base, [base, ...lines].join('\n')).findings
   .flatMap((one) => (one.kind === 'blank' ? [one.line] : []))
 
 describe('a quotation mark beside a figure', () => {
