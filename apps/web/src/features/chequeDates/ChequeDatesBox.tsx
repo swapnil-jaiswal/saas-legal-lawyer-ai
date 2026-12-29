@@ -52,14 +52,15 @@ const isDone = (step: ChequeStep): boolean => step.status === 'done_in_time' || 
 const restsOnTime = (step: ChequeStep): boolean => step.id === 'pay' || step.id === 'complaint_from' || step.id === 'complaint_by';
 
 // The held sentence and the line above the rows, by what holds the later rows back (see ChequeHold).
-type RowHold = ChequeHold | 'missing_earlier';
+type RowHold = ChequeHold | 'missing_earlier' | 'dates_order';
 const HELD_SENTENCE: Record<RowHold, string> = {
   late: 'cheque.status.held', date_problem: 'cheque.status.held_date_problem', maybe_late: 'cheque.status.held_maybe_late',
   not_shown: 'cheque.status.held_not_shown', missing_earlier: 'cheque.status.held_missing',
+  dates_order: 'cheque.status.held_dates_order',
 };
 const HOLD_LINE: Record<RowHold, string> = {
   late: 'cheque.late', date_problem: 'cheque.date_problem', maybe_late: 'cheque.maybe_late', not_shown: 'cheque.not_shown',
-  missing_earlier: 'cheque.missing_earlier',
+  missing_earlier: 'cheque.missing_earlier', dates_order: 'cheque.warning.receipt_dates_order',
 };
 
 // The status sentence in words. Null when there is none to say: a missing date, or no typed date to tell it by.
@@ -200,13 +201,14 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   if (view.warnings.includes('receipt_dates_order')) {
     for (const step of view.steps) {
       if ((step.id === 'complaint_from' || step.id === 'complaint_by') && !rowHolds.has(step.id)) {
-        rowHolds.set(step.id, 'date_problem');
+        rowHolds.set(step.id, 'dates_order');
       }
     }
   }
   const alertHold: RowHold | null = view.hold !== null ? view.hold
     : Array.from(rowHolds.values()).includes('date_problem') ? 'date_problem'
-      : chainMissing && view.steps.some((step) => restsOnTime(step)) ? 'missing_earlier' : null;
+      : Array.from(rowHolds.values()).includes('dates_order') ? 'dates_order'
+        : chainMissing && view.steps.some((step) => restsOnTime(step)) ? 'missing_earlier' : null;
 
   const lastComplaint = view.steps.find((step) => step.id === 'complaint_by');
 
