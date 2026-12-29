@@ -827,6 +827,9 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
       {noticeWarning}
+      {/* A blocked paper still names what stands open and the blanks to fill by hand: a block never hides them. */}
+      {openWarning}
+      {blanksFold}
       {unapprovedWarning}
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
