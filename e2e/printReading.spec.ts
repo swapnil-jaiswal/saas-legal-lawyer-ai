@@ -89,9 +89,8 @@ test('printing the reading view prints the paper, not the tabs and buttons besid
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
-test('printing the reading result of an uploaded paper leaves out the tabs and its buttons', async ({ page }) => {
-  test.setTimeout(120_000);
-  await fakeWorld(page);
+/** The fake reading service: one invented order and one point for every upload. */
+const serveReading = async (page: Page): Promise<void> => {
   await page.route('**/v1/reading', async (route) => {
     const req = route.request();
     const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
@@ -107,9 +106,10 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
       output: { points: [{ heading: 'facts', text: 'A suit for rent was filed.', page: 1,
         quote: 'filed the suit for recovery of rent' }] } }) });
   });
-  await page.goto('/');
-  await signIn(page);
-  await openNewDraft(page, 'Invented reading print');
+};
+
+/** Uploads an invented order in the Brief step and waits for its reading result to show. */
+const readOrder = async (page: Page): Promise<void> => {
   await openStep(page, 'The order and the facts');
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -120,6 +120,17 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(page.getByRole('region', { name: 'Points' })).toBeVisible();
+};
+
+test('printing the reading result of an uploaded paper leaves out the tabs and its buttons', async ({ page }) => {
+  test.setTimeout(120_000);
+  await fakeWorld(page);
+  await serveReading(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented reading print');
+  await readOrder(page);
   const points = page.getByRole('region', { name: 'Points' });
   await expect(points).toBeVisible();
   for (const width of [375, 1366]) {
@@ -148,6 +159,54 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
     }
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
     await expect(page.getByRole('button', { name: /^Continue to / })).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+  }
+});
+
+test('printing a reading result on a tablet keeps the words of another open Brief fold', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 768, height: 860 });
+  await fakeWorld(page);
+  await serveReading(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented tablet reading print');
+  await readOrder(page);
+  // Another fold of the same Brief step is open on the screen at this width.
+  const screen = await page.evaluate<string>('document.body.innerText');
+  expect(screen).toContain('The interview');
+  await page.emulateMedia({ media: 'print' });
+  const printed = await page.evaluate<string>('document.body.innerText');
+  expect(printed).toContain('A suit for rent was filed.');
+  expect(printed).toContain('Questions about the case');
+  expect(printed).toContain('The interview');
+  expect(printed).not.toContain('Bare facts');
+  expect(printed).not.toContain('Check what will be sent');
+  await page.emulateMedia({ media: 'screen' });
+});
+
+test('printing a page with an alert banner keeps the alert words on the paper', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 860 });
+  const alertWords = 'Invented alert line for the print check.';
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.evaluate(`(() => {
+    const layout = document.querySelector('.app-layout');
+    const banner = document.createElement('div');
+    banner.className = 'app-banner';
+    banner.setAttribute('role', 'alert');
+    banner.textContent = ${JSON.stringify(alertWords)};
+    layout?.appendChild(banner);
+  })()`);
+  const alertBanner = page.locator('.app-banner[role="alert"]');
+  await expect(alertBanner).toBeVisible();
+  for (const width of [375, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(alertBanner).toBeVisible();
+    const printed = await page.evaluate<string>('document.body.innerText');
+    expect(printed).toContain(alertWords);
     await page.emulateMedia({ media: 'screen' });
   }
 });
