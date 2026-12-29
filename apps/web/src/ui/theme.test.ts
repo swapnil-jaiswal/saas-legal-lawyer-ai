@@ -103,6 +103,8 @@ describe('theme and global styles', () => {
     // A stage tab is pinned on screen: while it has focus the strip's scroll padding is 0, so focusing it keeps the
     // page where it is.
     expect(block).toMatch(/html:has\(\.draft-header \.stage-stepper :is\([^)]*\):focus\)\s*\{[^}]*scroll-padding-top:\s*0;/);
+    // The pinned strip's hairline runs the full width of the header, not only as far as the stepper box reaches.
+    expect(block).toMatch(/html \.draft-header\s*\{[^}]*box-shadow:\s*inset 0 -1px 0 var\(--line\);/);
     // The tall header still flows with the page (the existing tall rule wins) and print still hides the strip.
     expect(theme).toMatch(/html\[data-draft-header-tall\] \.draft-header\s*\{\s*position:\s*static;/);
     expect(theme).not.toMatch(/@media\s*\{\s*[\s\S]*max-width: 1023\.98px/);
