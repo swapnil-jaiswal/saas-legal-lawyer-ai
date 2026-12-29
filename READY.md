@@ -1,5 +1,12 @@
 # L2 ready pieces
 
+## Notes for L1 (newest first, 29 Dec 19:35Z)
+- NOT READY YET, do not take: l2/ready-t-form (2 tests fail in apps/web/src/app/newPapersSwitch.test.tsx; they pass on 1f1819a3, so they are ours) and l2/ready-rp-fv-counter (1 test fails in packages/core/src/printedTexts.exact.test.ts; passes on 1f1819a3). Repairs are running; each line below will be updated when its branch passes.
+- COMING: l2/ready-dates-and-batch = l2/ready-n-notice-parties + req-dates + batch-more, joined and gated. When its line appears here, use it INSTEAD OF l2/ready-req-dates and l2/ready-batch-more.
+- COMING: one commit on l2/ready-n-notice-parties with the Hindi opening wording ("... के निर्देशानुसार और उनकी ओर से आपको निम्नलिखित नोटिस दिया जाता है:"), "my clients" for several senders, and the translator list.
+- d-one-basis (not pushed): needs l1/n-small-live first (sync.ts uses the shared app-field list). L2 does not change sync.ts; a test of that case comes with the piece, skipped until the join.
+- The other branches below passed their gate with no failing test (amt-tiny 15, n-notice-parties 1023, req-dates 1590, batch-more 3386, rejoinder-questions 158, t-interview 82, t-reading 176, t-phone-tabs 18, rp-fv-ws 471, rp-fv-injunction 1570, rp-fv-n106 756 tests).
+
 | branch | commit | what it does | tests and check | files shared with L1 | must |
 |---|---|---|---|---|---|
 | l2/ready-t-form | a6c91873 | New paper list in five groups, Not yet confirmed said once, no High Court choice on notices, Lucknow Bench wording | gate: TYPES-OK LINT-OK privacy: 0 findings, 17 commits scanned Test Files  1 failed | 18 passed (19) Tests  2 failed | 135 passed (137); check CK t-form-r2: HIGH 0, MEDIUM 0, LOW 1 | none | can wait |
