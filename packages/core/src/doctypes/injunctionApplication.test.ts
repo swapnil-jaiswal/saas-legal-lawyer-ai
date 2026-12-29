@@ -661,11 +661,13 @@ describe('the forum and High Court leftovers', () => {
       substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
       interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
-      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit.
-      notice_tpa_106: 'c75142fefd46797869ec1a55cc1be10fc92cec13e565a6b07c3e279f5ce1b4d5',
+      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. The notice
+      // questions filed_under, notice_mode and notice_address are marked notAName, so their typed words are not read
+      // as party names.
+      notice_tpa_106: '3e436389505cb680425020ca7fb794123b958048c084ac3ca7c8409e9f2b15f7',
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
-      notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
+      notice_ni_138: 'bb537882af086986a2bfbd3f31eae32852628a45d655eeddc3d0cd2d5c2bab68',
       replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
       rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
       evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
