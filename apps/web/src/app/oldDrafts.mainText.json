@@ -151,9 +151,8 @@
   },
   "old-notice": {
     "lines": [
-      "notice_subject|heading|Subject of the notice",
-      "notice_subject|paragraph|1 Invented notice about the made-up tenancy.",
-      "notice_body|heading|Body of the notice",
+      "|heading|LEGAL NOTICE",
+      "notice_subject|paragraph|Subject: Invented notice about the made-up tenancy.",
       "notice_body|paragraph|1 Please hand over the invented premises within the made-up period.",
       "advocate_block|paragraph|Adv. Quillfeather",
       "advocate_block|paragraph|ENR-41",
