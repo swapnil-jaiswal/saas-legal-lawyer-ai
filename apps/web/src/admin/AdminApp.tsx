@@ -356,6 +356,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
       return false;
     }
     setMoreGone(false);
+    setMoreError(null);
     const unreadableNow = unreadableEmailsOf(reqAnswer.value);
     moreUnreadableRef.current = unreadableNow;
     setMoreUnreadable(unreadableNow);

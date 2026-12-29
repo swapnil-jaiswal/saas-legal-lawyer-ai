@@ -201,7 +201,7 @@ function allowanceViewOf(values: ReadonlyMap<string, unknown>, account: AccountI
   pct = Math.min(100, Math.max(0, pct))
 
   const rooms: number[] = []
-  if (checkPlan.microUsd > 0) rooms.push(checkPlan.microUsd - spent)
+  if (!checkPlan.autoRenew && checkPlan.microUsd > 0) rooms.push(checkPlan.microUsd - spent)
   if (checkPlan.perHourMicroUsd > 0) rooms.push(checkPlan.perHourMicroUsd - hourUsed)
   if (checkPlan.perDayMicroUsd > 0) rooms.push(checkPlan.perDayMicroUsd - dayUsed)
   const leftMicroUsd = rooms.length === 0 ? null : Math.max(0, Math.min(...rooms))
