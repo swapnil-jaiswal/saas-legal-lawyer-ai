@@ -90,6 +90,28 @@ describe('a pending Shusha word when text arrives at another place', () => {
     expect(el.value).toBe('Alpha Betazz ')
   })
 
+  it.each(['insertFromPaste', 'insertFromDrop', 'insertReplacementText'])(
+    'keeps the pending word waiting when %s replaces a selection before it',
+    (inputType) => {
+      const el = setup('Alpha Beta ')
+      type(el, 'kml')
+      act(() => {
+        el.setSelectionRange(6, 10)
+        el.value = 'Alpha GAMMA kml'
+        // A drop leaves the dropped text selected; the caret alone is at its end.
+        if (inputType === 'insertFromDrop') el.setSelectionRange(6, 11)
+        else el.setSelectionRange(11, 11)
+        fireEvent.input(el, { inputType })
+      })
+      expect(el.value).toBe('Alpha GAMMA कम्ल्')
+      act(() => {
+        el.setSelectionRange(el.value.length, el.value.length)
+      })
+      type(el, ' ')
+      expect(el.value).toBe('Alpha GAMMA कम्ल् ')
+    },
+  )
+
   it('takes the conversion back with one undo, and the paste stays', () => {
     const el = setup('Alpha Beta')
     type(el, 'iktaba')

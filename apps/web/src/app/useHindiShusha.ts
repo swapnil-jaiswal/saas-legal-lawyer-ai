@@ -127,8 +127,14 @@ const pendingAfterEdit = (
   let editStart = -1
   if (many === true) {
     // A paste, a drop or a replacement is read whatever its length, as long as the pending word stands unchanged.
-    const from = Math.min(editOldEnd, at)
-    if (held.value.slice(0, from) === text.slice(0, from) && held.value.slice(editOldEnd) === text.slice(at)) editStart = from
+    // It may also replace a selection: the old range ends at editOldEnd and the new text ends at the caret, so the
+    // edit starts where the two texts first differ, not only at the shorter end of the range.
+    if (held.value.slice(editOldEnd) === text.slice(at)) {
+      const most = Math.min(editOldEnd, at)
+      let same = 0
+      while (same < most && held.value.charAt(same) === text.charAt(same)) same += 1
+      editStart = same
+    }
   } else {
     // A typed key leaves one code point at the caret; a deletion leaves none. A selection typed over leaves the key.
     const tries = insert === true ? [1, 2, 0] : [0, 1, 2]
