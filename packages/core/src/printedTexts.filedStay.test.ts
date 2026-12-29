@@ -6,7 +6,7 @@ import { withStayTitleOverride } from './stayTitle'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { ExportGateInput } from './export'
-import type { MatterBodyV1 } from './matter'
+import type { MatterBodyV1, SectionDraft } from './matter'
 
 const AT = '2099-01-01T00:00:00Z'
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
@@ -15,8 +15,14 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
   sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [], ...over,
 })
-const gate = (m: MatterBodyV1, documentId: string) => exportGate({
-  matter: m, template: tpl(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+const delhi = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
+const draft = (sectionId: string, text: string, basis: 'records' | 'personal_knowledge' | null): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `${sectionId}-p`, text, factIds: [], basis }] }],
+})
+const gate = (m: MatterBodyV1, documentId: string, template: CourtTemplateV1 = tpl()) => exportGate({
+  matter: m, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
   annexures: { items: [], complete: true }, importPending: false, defects: [], documentId,
 } as ExportGateInput)
 const item = (g: ReturnType<typeof gate>, id: string) => g.items.find((one) => one.id === id)
@@ -61,5 +67,31 @@ describe('the editable stay title is a printed text', () => {
 
     const known = withStayTitleOverride(matter({ docTypeId: 'stay' }), ['{{court}}', '{{parties}}'])
     expect(item(gate(known, 'stay'), 'placeholder_left')?.status).toBe('pass')
+  })
+})
+
+describe('the Delhi stay title never prints the court or bench detail', () => {
+  const stayMatter = (caseDetails: MatterBodyV1['caseDetails']): MatterBodyV1 => matter({
+    docTypeId: 'stay', caseDetails,
+    sections: {
+      stay_application: draft('stay_application', 'Invented stay application paragraph.', null),
+      stay_affidavit: draft('stay_affidavit', 'Invented stay affidavit paragraph.', 'personal_knowledge'),
+    },
+  })
+
+  it('does not read a citation typed into the court or bench detail it never places', () => {
+    const m = stayMatter({ court: 'See (2031) 4 ZQX 912 on this.', bench: 'See (2031) 4 QZX 913 on this.' })
+    expect(printedTexts(m, 'stay', delhi()).some((one) => one.text.includes('ZQX') || one.text.includes('QZX'))).toBe(false)
+    const g = gate(m, 'stay', delhi())
+    expect(item(g, 'citations')?.detail).not.toContain('Case details, court')
+    expect(item(g, 'citations')?.detail).not.toContain('Case details, bench')
+    expect(item(g, 'citations')?.status).not.toBe('block')
+  })
+
+  it('names no court or bench blank when the Delhi stay template has no line for either', () => {
+    const detail = item(gate(stayMatter({}), 'stay', delhi()), 'details_missing')?.detail ?? []
+    expect(detail).not.toContain('court')
+    expect(detail).not.toContain('bench')
+    expect(detail).toContain('case number')
   })
 })

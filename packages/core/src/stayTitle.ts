@@ -51,7 +51,7 @@ export const STAY_TITLE_PLACEHOLDERS: readonly StayTitlePlaceholder[] = [
   { token: '{{respondents}}', name: 'respondents', descriptionKey: 'stay_title.ph_respondents' },
 ]
 
-const PLACEHOLDER_TOKEN = /\{\{\s*[a-z_]+\s*\}\}/g
+const PLACEHOLDER_TOKEN = /\{\{[^{}]*\}\}/g
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 

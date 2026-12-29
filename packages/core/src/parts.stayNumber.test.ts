@@ -35,6 +35,22 @@ describe('the stay title prints the application label once', () => {
     expect(lines('Stay Application Not Filed')).toContain('Civil Misc. Stay Application No. Not Filed')
   })
 
+  it('strips the short C.M. and Civil Misc. Application labels typed in the number box', () => {
+    for (const input of ['C.M. Application No. 12', 'Civil Misc. Application No. 12',
+      'C.M. Stay Application No. 12', 'C.M.A. No. 12', 'CMA 12']) {
+      expect(lines(input), input).toContain('Civil Misc. Stay Application No. 12')
+    }
+    const delhi = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
+    for (const input of ['C.M. Application No. 12', 'Civil Misc. Application No. 12',
+      'C.M. Stay Application No. 12', 'C.M.A. No. 12', 'CMA 12']) {
+      let n = 0
+      const ctx: PartContext = { matter: matter(input), template: delhi, labels: new Map(), values: VALUES }
+      const out = buildPart('stay_title', ctx, () => `id-${++n}`).blocks.flatMap((b) => (b.kind === 'paragraph' || b.kind === 'heading'
+        ? [b.runs.map((r) => r.text).join('')] : []))
+      expect(out, input).toContain('C.M. Application No. 12')
+    }
+  })
+
   it('keeps the number alone and the forms already handled', () => {
     for (const input of ['12', 'Stay Application No. 12', 'Civil Misc. Stay Application No. 12',
       'stay application number 12']) {
