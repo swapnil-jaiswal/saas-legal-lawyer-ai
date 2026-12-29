@@ -94,6 +94,56 @@ describe('dates beside a full stop that is no sentence end', () => {
   })
 })
 
+describe('a day without a year takes the one year of its quote across sentences', () => {
+  it('keeps 5 March when the quote states one year in another sentence', () => {
+    const quote = 'On 5 March he applied. On 7 April 2031 it was refused.'
+    for (const dateText of ['5 March 2031', '5 March']) {
+      const r = run(quote, dateText)
+      expect({ dateText, chronology: r.chronology.length, questions: r.questions.length })
+        .toEqual({ dateText, chronology: 1, questions: 0 })
+    }
+  })
+
+  it('keeps the Hindi counterpart', () => {
+    const quote = '५ मार्च को उसने आवेदन किया। ७ अप्रैल २०३१ को अस्वीकार किया गया।'
+    for (const dateText of ['५ मार्च २०३१', '५ मार्च']) {
+      const r = run(quote, dateText)
+      expect({ dateText, chronology: r.chronology.length, questions: r.questions.length })
+        .toEqual({ dateText, chronology: 1, questions: 0 })
+    }
+  })
+
+  it('guesses no year for 7 April when the quote states two different years', () => {
+    const quote = 'On 5 March 2030 he applied. On 7 April it was refused. On 9 May 2031 he appealed.'
+    expect(run(quote, '5 March 2030').chronology).toHaveLength(1)
+    expect(run(quote, '9 May 2031').chronology).toHaveLength(1)
+    for (const dateText of ['7 April', '7 April 2030', '7 April 2031']) {
+      const r = run(quote, dateText)
+      expect({ dateText, chronology: r.chronology.length, questions: r.questions.length })
+        .toEqual({ dateText, chronology: 0, questions: 1 })
+    }
+  })
+
+  it('reads both full dates of "15 Sept. 2031 ... 20 October 2031" and lends their year', () => {
+    const quote = 'On 5 March he applied. The order was passed on 15 Sept. 2031 and served on 20 October 2031.'
+    for (const dateText of ['5 March 2031', '15 September 2031', '20 October 2031']) {
+      const r = run(quote, dateText)
+      expect({ dateText, chronology: r.chronology.length, questions: r.questions.length })
+        .toEqual({ dateText, chronology: 1, questions: 0 })
+    }
+  })
+
+  it('reads no day in "No. 5 March past" or "Sec. 5 March past"', () => {
+    for (const head of ['No. 5 March past', 'Sec. 5 March past']) {
+      const quote = `${head} was noted. The order was passed on 16 April 2031.`
+      expect(run(quote, '16 April 2031').chronology).toHaveLength(1)
+      const r = run(quote, '5 March 2031')
+      expect({ head, chronology: r.chronology.length, questions: r.questions.length })
+        .toEqual({ head, chronology: 0, questions: 1 })
+    }
+  })
+})
+
 it('reads no date in list numbers that end in a short figure', () => {
   const quote = 'Items 1. 2. 30 bags were seized on 16 April 2031'
   expect(run(quote, '16 April 2031').chronology).toHaveLength(1)
