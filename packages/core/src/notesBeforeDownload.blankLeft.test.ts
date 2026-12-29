@@ -25,6 +25,10 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'It was signed by [insert name of officer].',
     'He paid Rs____ and was aged____years.',
     'आदेश दिनांक____को पारित हुआ।',
+    'आदेश दिनांक__को पारित हुआ।',
+    'श्री__पुत्र रामदीन ज़ोरवन',
+    'वर्ष 20__में आवेदन दिया गया।',
+    'संलग्नक copy.pdf के साथ आदेश दिनांक __ का है।',
     'It was heard on __/__/2031.',
     'The order of [ date of order ] was passed.',
     'आदेश दिनांक ______ को पारित किया गया।',
@@ -55,6 +59,10 @@ describe('notesBeforeDownload: a blank left in a drafted paragraph', () => {
     'प्रार्थनापत्र संख्या- ____ वर्ष 2031',
     'The order is in order_copy___final.pdf, not in order___two.pdf.',
     'The account ____1234 was closed.',
+    'राशि खाता ____१२३४ में जमा की गई।',
+    'राशि खाता __१२३४ में जमा की गई।',
+    'फाइल नोट__अंतिम.pdf संलग्न है।',
+    'फाइल नोट____अंतिम.pdf संलग्न है।',
     'The account XXXXXXXX1234 was frozen.',
   ])('says nothing of %s', (text) => {
     expect(blanks('facts', text)).toEqual([])
