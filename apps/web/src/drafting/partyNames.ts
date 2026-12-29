@@ -15,11 +15,12 @@ const plain = (text: string): string => text.normalize('NFC')
 // Titles that are also names ("Kumari Devi") are read past only when two words or more are left.
 const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|sh|mr|mrs|ms|km|dr|prof|adv|advocate|capt|col|maj|lt|er|the|messrs|m\/s|late|श्रीमान|श्रीमती|श्रीमति|श्री|सुश्री|अधिवक्ता|डॉ|डा|स्व|मेसर्स)(?:\. ?| )|(?:miss|kumari|justice|ca|कुमारी)(?:\. ?| )(?=\S+ \S))+/iu;
 // What follows the name itself: parentage, another name, who stands for it, age or place.
-const RELATION = /(?:,|@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक|(?:&(?:amp;)?|and) ?(?:ors|anr|others|another)|(?:व|और|एवं) अन्य|आयु|aged (?:about )?\p{N}+|c ?\/ ?o|\(minor\)|minor\)?$)(?![\p{L}\p{M}])).*$/iu;
-// A party's name and other spellings as they are searched for: no honorific, nothing after the name, no closing stop.
-const namesOf = (party: Party): string[] => [party.name, ...party.aliases]
+const RELATION = /(?:@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक|(?:&(?:amp;)?|and) ?(?:ors|anr|others|another)|(?:व|और|एवं|तथा) अन्य|आयु|aged (?:about )?\p{N}+|c ?\/ ?o|\(minor\)|minor\)?$)(?![\p{L}\p{M}])).*$/iu;
+/** A name without honorific, parentage and closing stop, and its part before a comma: an office, or the name alone. */
+interface Spelling { full: string; head: string }
+const namesOf = (party: Party): Spelling[] => [party.name, ...party.aliases]
   .map((name) => plain(name).replace(HONORIFIC, '').replace(RELATION, '').replace(/[.,;: ]+$/, ''))
-  .filter((name) => name !== '');
+  .filter((name) => name !== '').map((full) => ({ full, head: full.split(',')[0]!.trim() || full }));
 export const nameKey = (name: string): string => name.toLowerCase();
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,15 +61,22 @@ export const wrongNames = (before: readonly Party[], now: readonly Party[], side
   const all = carried.flatMap((party) => party.names);
   return realParties(before).flatMap((party) => {
     const side = sides ? sideOf(party) : null;
-    return namesOf(party).flatMap((name) => {
+    return namesOf(party).flatMap(({ full, head }) => {
+      // "Secretary, Ministry of ..." is the same office only with the same ministry; a place or a detail added after a
+      // comma, or taken off, is no change.
+      const sameName = (other: Spelling): boolean => nameKey(other.full) === nameKey(full)
+        || (nameKey(other.head) === nameKey(head) && (other.full === other.head || full === head));
+      const whole = wholeName(full);
+      const right = carried.some((one) => (side === null || one.side === null || one.side === side)
+        && one.names.some((other) => sameName(other) || (one.id === party.id && whole !== null
+          && other.full.length > full.length && other.full.search(whole) >= 0 && INSTITUTION.test(other.full))));
+      if (right) return [];
+      // The part before the comma is searched for by itself only when it is more than one word and no party has it now.
+      const name = head.includes(' ') && !all.some((other) => nameKey(other.head) === nameKey(head)) ? head : full;
       const pattern = wholeName(name);
       if (pattern === null) return [];
-      const holding = (other: string): boolean => other.length > name.length && other.search(pattern) >= 0;
-      const right = carried.some((one) => (side === null || one.side === null || one.side === side)
-        && one.names.some((other) => nameKey(other) === nameKey(name)
-          || (one.id === party.id && holding(other) && INSTITUTION.test(other))));
-      if (right) return [];
-      const longer = all.filter(holding).sort((a, b) => b.length - a.length);
+      const longer = all.flatMap((other) => [other.full, other.head])
+        .filter((other) => other.length > name.length && other.search(pattern) >= 0).sort((a, b) => b.length - a.length);
       return [{ key: nameKey(name), pattern, longer: longer.flatMap((other) => wholeName(other) ?? []) }];
     });
   });

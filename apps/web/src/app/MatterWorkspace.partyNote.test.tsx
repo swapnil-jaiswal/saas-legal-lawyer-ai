@@ -102,6 +102,29 @@ describe('a longer way of writing a name is no change', () => {
     expect(after('Sh. Ramesh Kumar', 'Sh. Ramesh Verma', 'Ramesh Kumar came.')).toBe('marked');
   });
 
+  it.each([
+    ['The Secretary, Ministry of Roads', 'The Secretary, Ministry of Ports', 'The Secretary, Ministry of Roads came.', 'marked'],
+    ['The Secretary, Ministry of Roads', 'The Secretary, Ministry of Ports', 'The Secretary, Ministry of Ports came.', 'left'],
+    ['District Magistrate, Zorland', 'District Magistrate, Quillpur', 'The District Magistrate, Zorland came.', 'marked'],
+    ['District Magistrate, Zorland', 'District Magistrate', 'The District Magistrate, Zorland came.', 'left'],
+    ['District Magistrate, Zorland', 'Mirel Tand', 'The District Magistrate came.', 'marked'],
+    ['Tand, Quill & Co.', 'Tand, Brenmoor & Co.', 'Tand, Quill & Co. came.', 'marked'],
+    ['Tand, Quill & Co.', 'Mirel Brenmoor', 'Tand came.', 'left'],
+    ['Ilvar Quill, aged 45 years', 'Ilvar Quill, aged 46 years', 'Ilvar Quill came.', 'left'],
+    ['Ilvar Quill, Zorland, s/o Mirel', 'Ilvar Quill, Zorland', 'Ilvar Quill, Zorland came.', 'left'],
+    ['राम कुमार तथा अन्य', 'श्याम कुमार', 'राम कुमार आए।', 'marked'],
+  ])('reads what stands after a comma: %s to %s', (from, to, text, state) => {
+    expect(after(from, to, text)).toBe(state);
+  });
+
+  it('marks for one of two offices taken out', () => {
+    const two = draft('The Secretary, Ministry of Roads', 'The Secretary, Ministry of Roads came.');
+    const first = two.parties[0]!;
+    const from = { ...two, parties: [first, { ...first, id: 'other', order: 2, name: 'The Secretary, Ministry of Ports' }] };
+    const held = markForParties(null, from, { ...from, parties: [from.parties[1]!] });
+    expect(held.left.sections.facts!.status).toBe('stale');
+  });
+
   it.each([['Kumari Devi', 'Devi came.'], ['Justice Quill', 'Quill came.'], ['कुमारी देवी', 'देवी आई।']])(
     'keeps the title in %s, where one word alone would be left', (name, text) => {
       expect(after(name, 'Mirel Tand', text)).toBe('left');
