@@ -12,6 +12,7 @@ import { textOfBody } from '../../drafting/bodyText';
 import { IkCreditMark } from '../authorities/IkNotice';
 import { Icon } from '../../ui/Icon';
 import { SentContent } from './SentContent';
+import { FactsLeftOutNote } from './FactsLeftOutNote';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
 // Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
@@ -103,6 +104,10 @@ export interface SendPreviewProps extends HideNamePartProps {
   /** Names in the document-type answers that the register does not hold; the advocate may add each one. */
   suggestedNotInRegister?: readonly string[];
   onAddName?(name: string): void;
+  /** Facts the advocate has not confirmed: the request leaves them out. */
+  factsLeftOut?: number;
+  /** The way to the facts, for the link beside the count of those left out. */
+  onOpenFacts?(): void;
   /** Single words in document answers and confirmed facts that may be names; each can be hidden for this request. */
   possibleNames?: readonly string[];
   /** Every possible name found, so the preview can say how many are not shown. Defaults to the names given. */
@@ -118,7 +123,8 @@ export interface SendPreviewProps extends HideNamePartProps {
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
   onCancel, onRefresh, visibleParts, parties, docType, onHidePart, suggestedNotInRegister = [], onAddName,
-  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord }: SendPreviewProps) => {
+  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord,
+  factsLeftOut = 0, onOpenFacts }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -185,6 +191,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       </p>
       {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
       {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.language_hi')}</p> : null}
+      <FactsLeftOutNote count={factsLeftOut} onOpenFacts={onOpenFacts} />
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {shownPossible.length > 0 ? (

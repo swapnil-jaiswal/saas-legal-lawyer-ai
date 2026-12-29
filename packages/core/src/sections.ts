@@ -52,6 +52,13 @@ const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
 const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSection =>
   ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
 
+// The facts a request carries: only those the advocate confirmed. A fact still proposed is left out, and the one
+// count of what a request leaves out is read from this same selection (factsLeftOut), never counted a second way.
+const confirmedFactsOf = (m: MatterBodyV1): MatterBodyV1['facts'] => m.facts.filter((f) => f.status === 'confirmed')
+
+/** How many facts in the matter a request leaves out, read from the same selection that builds the request. */
+export const factsLeftOut = (m: MatterBodyV1): number => m.facts.length - confirmedFactsOf(m).length
+
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
@@ -63,7 +70,7 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     parties: parties.map((p) => (isHiddenWord(p)
       ? { name: p.name, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }
       : { name: p.name, role: p.role, description: p.description })),
-    facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
+    facts: confirmedFactsOf(m).map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
     chronology: m.chronology.filter((c) => c.status === 'confirmed')
       // A date chosen only in the calendar travels as it is stored, like the order's date below: the list of dates
