@@ -5,7 +5,7 @@
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
 import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
-import type { DocTypeId } from '@arzi/core/doctype';
+import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1DefinitionOf } from '@arzi/core/sections';
@@ -191,9 +191,16 @@ export const answersSentTo = (m: MatterBodyV1, sectionId: SectionId,
     view.interview.map((entry) => ({ ...entry, answer: entry.answer.trim() })).filter((entry) => entry.answer !== '')
       .sort((a, b) => a.key.localeCompare(b.key)),
     { ...view.stay, interimRelief: view.stay.interimRelief.trim() },
-    definition === null || definition.answerFacts === true ? [] : docAnswerLines(definition, m.docAnswers),
+    definition === null ? []
+      : definition.answerFacts === true ? answerFactsSentTo(m, definition)
+        : docAnswerLines(definition, m.docAnswers),
   ]);
 };
+
+// A paper that sends its answers as facts carries them in its matter through withDateFacts, not as answer lines.
+// Compare those facts, as promptView does, so a changed, removed or added answer marks the sections drafted with it.
+const answerFactsSentTo = (m: MatterBodyV1, definition: DocTypeDefinition): { id: string; text: string }[] =>
+  toPromptMatter(withDateFacts(m, definition)).facts.filter((fact) => fact.id.startsWith('answer:'));
 
 const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: ModelSectionId,
   passageText?: PassageText): string => {
