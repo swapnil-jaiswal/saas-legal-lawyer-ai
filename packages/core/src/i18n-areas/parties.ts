@@ -50,7 +50,7 @@ export const partiesWords: UiCatalogue = {
   // translator: check
   'parties.shown.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
   // translator: check
-  'parties.shown.revisionist': { en: 'Revisionist', hi: 'पुनर्विलोकनार्थी' },
+  'parties.shown.revisionist': { en: 'Revisionist', hi: 'पुनरीक्षणकर्ता' },
 
   // The case details form: one label and one line of help for each detail.
   'parties.case.heading': { en: 'Case details', hi: 'मुकदमे का विवरण' },

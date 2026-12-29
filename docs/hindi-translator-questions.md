@@ -38,6 +38,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | |
 | Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | |
 | Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | |
+| Revisionist | Moving-side party label in the cause title and memo of parties of a revision | पुनरीक्षणकर्ता — translator: check | |
 | Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | |
 | Sender | Notice: party label of the side that sends the notice | none | |
 | Addressee | Notice: party label of the side that receives the notice | none | |
