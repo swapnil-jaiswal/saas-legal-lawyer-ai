@@ -13,7 +13,7 @@ import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
-import { filingChecklistFor } from './filingChecklist'
+import { isFilingCheckId } from './filingChecklist'
 import { isOwnDefectTickId } from './defectSettings'
 import { ALL_DEFINITIONS } from './doctypes'
 import { realParties } from './hiddenWords'
@@ -507,21 +507,20 @@ const parseDocAnswers = (value: unknown): Record<string, string | boolean> | nul
   return Object.keys(out).length > 0 ? out : null
 }
 
-// The ticks of the "Before filing" checklist. A tick is kept only when the checklist of this matter's document type
-// names it, so a stored tick that names nothing is dropped here; a duplicate, a value that is not text and everything
-// past the cap are dropped too. The field is never refused: a body that opens is worth more than a tick of a list
-// that only reminds the advocate, and a matter saved without ticks saves back without them.
+// The ticks of the "Before filing" checklist. A tick is kept when some document type's checklist names it, even when
+// this matter's own type does not show it, so a tick stored under an earlier list or another type stays in the matter.
+// An id no list names is dropped here; a duplicate, a value that is not text and everything past the cap are dropped
+// too. The field is never refused: a body that opens is worth more than a tick of a list that only reminds the
+// advocate, and a matter saved without ticks saves back without them.
 const MAX_FILING_CHECKS = 200 as const
-const DEFAULT_DOC_TYPE = 'petition'
-const parseFilingChecks = (value: unknown, docTypeId: string): string[] | null => {
+const parseFilingChecks = (value: unknown): string[] | null => {
   if (!Array.isArray(value)) return null
-  const known = new Set(filingChecklistFor(docTypeId).map((item) => item.id))
   const kept: string[] = []
   // The cap counts the entries the stored list holds, so an entry past it is dropped whatever it names.
   // An own defect check tick (the advocate's own reminders, kept in settings) is also a valid tick id, so those
   // ticks survive a save; an id the device no longer knows is harmless and simply shows no tick on any screen.
   for (const raw of value.slice(0, MAX_FILING_CHECKS)) {
-    if (typeof raw !== 'string' || (!known.has(raw) && !isOwnDefectTickId(raw)) || kept.includes(raw)) continue
+    if (typeof raw !== 'string' || (!isFilingCheckId(raw) && !isOwnDefectTickId(raw)) || kept.includes(raw)) continue
     kept.push(raw)
   }
   return kept
@@ -604,12 +603,12 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (docAnswers !== null) matter.docAnswers = docAnswers
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
-  // The ticks are read against the type this matter is filed as, which the docTypeId check above has settled: a matter
-  // with no type is the version 1 petition, exactly as the rest of this file reads it. The stay application of a
-  // petition draft keeps its own ticks, read by the same rule, so a tick of one file never shows on the other.
-  const filingChecks = parseFilingChecks(body.filingChecks, matter.docTypeId ?? DEFAULT_DOC_TYPE)
+  // The ticks are read by the ids every shipped checklist names, whatever paper type they belong to: a tick either
+  // paper type does not show stays in the matter, never shown or counted. The stay application of a petition draft
+  // keeps its own ticks in its own field, so a tick of one file never shows on the other.
+  const filingChecks = parseFilingChecks(body.filingChecks)
   if (filingChecks !== null) matter.filingChecks = filingChecks
-  const stayFilingChecks = parseFilingChecks(body.stayFilingChecks, matter.docTypeId ?? DEFAULT_DOC_TYPE)
+  const stayFilingChecks = parseFilingChecks(body.stayFilingChecks)
   if (stayFilingChecks !== null) matter.stayFilingChecks = stayFilingChecks
   // The case diary, read by the module that owns its shape. A field that is not a list, and a list whose entries all
   // fail to read, is dropped here and never refuses the matter, by the same rule as docTypeId and filingChecks above,

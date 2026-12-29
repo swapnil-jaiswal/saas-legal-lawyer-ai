@@ -82,3 +82,12 @@ const NO_ITEMS: readonly FilingItem[] = Object.freeze([])
 
 /** The checklist of one document type, in display order. A type this build does not know has no points. */
 export const filingChecklistFor = (docTypeId: string): readonly FilingItem[] => LISTS.get(docTypeId) ?? NO_ITEMS
+
+// Every id any shipped list names, whichever paper type it belongs to. A stored tick under one of these ids stays in
+// the matter even when its paper type does not show it, so an older tick, or one of another paper type, is never lost.
+const KNOWN_IDS: ReadonlySet<string> = new Set(
+  [...LISTS.values()].flatMap((items) => items.map((item) => item.id)),
+)
+
+/** True for an id that some document type's checklist names. */
+export const isFilingCheckId = (id: string): boolean => KNOWN_IDS.has(id)
