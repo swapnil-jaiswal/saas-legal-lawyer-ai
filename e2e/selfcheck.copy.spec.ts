@@ -115,7 +115,7 @@ test('self-check: one id twice in one section, the copy nobody checked still sto
   // fix this screen said the download was open and let a text no record had hashed go out.
   await openTab(page, 'Export');
   await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
-  await expect(page.getByText('Grounds, paragraph 2').first()).toBeVisible();
+  await expect(page.getByText('Grounds, paragraph ii').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
   await expectNoHorizontalScroll(page, 375, 'Export held at the second copy');
 

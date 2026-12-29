@@ -26,7 +26,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await signIn(page);
 
   await openDraftOfType(page, 'Invented possible names draft');
-  await addParty(page, NAME_A);
+  await addParty(page, NAME_A, 'Applicant');
 
   await openStep(page, 'Questions about the case');
   const panel = page.getByRole('region', { name: 'Questions this document type asks' });

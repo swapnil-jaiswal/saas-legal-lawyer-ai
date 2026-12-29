@@ -47,7 +47,7 @@ const draftOfType = async (page: Page, world: Awaited<ReturnType<typeof fakeWorl
   await page.getByLabel('Document type', { exact: true }).selectOption(DOC);
   await page.getByRole('button', { name: 'Create and open draft' }).click();
   await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
-  await addParty(page, NAME_A);
+  await addParty(page, NAME_A, 'Applicant');
   await openStep(page, 'Questions about the case');
   await page.getByRole('region', { name: 'Questions this document type asks' })
     .getByLabel('Who should take the place of that party?').fill(ANSWER);
