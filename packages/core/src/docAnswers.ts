@@ -63,7 +63,8 @@ export const docAnswerScreenLine = (definition: DocTypeDefinition | null,
   const question = definition.questions.find((one) => one.label === line.question);
   if (question === undefined) return line;
   const label = docQuestionScreenLabel(definition, question, language);
-  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: suitCourtAnswerText(line.answer) };
+  if ((question.kind ?? 'text') === 'court') return { question: label, answer: suitCourtAnswerText(line.answer) };
+  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: line.answer };
   const answerKey = line.answer === 'Yes' ? 'doctype.answer.yes'
     : line.answer === 'No' ? 'doctype.answer.no' : null;
   if (answerKey === null) return { question: label, answer: line.answer };
@@ -98,7 +99,8 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   for (const question of definition.questions ?? []) {
     const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
-    const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : suitCourtAnswerText(value).trim();
+    const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
+      : (question.kind === 'court' ? suitCourtAnswerText(value) : value).trim();
     const answer = question.key === 'filed_under' ? provisionWithoutBlank(text) : text;
     if (answer !== '') lines.push({ question: question.label, answer });
   }

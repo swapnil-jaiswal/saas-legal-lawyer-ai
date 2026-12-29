@@ -40,6 +40,14 @@ export const parseSuitCourtAnswer = (answer: string): { court: CivilCourt; numbe
   return { court: found, number, place }
 }
 
+/** A plain stored court name that is exactly one of the four civil courts, matched to that court and no number;
+ * null for any other plain line, so an older typed line that names no listed court stays as typed. */
+export const plainSuitCourtName = (answer: string): { court: CivilCourt; number: string; place: string } | null => {
+  const text = answer.trim()
+  const found = CIVIL_COURTS.find((court) => text === court.en || text === court.hi)
+  return found === undefined ? null : { court: found, number: '', place: '' }
+}
+
 /** The stored answer for a chosen civil court, its court number and its place or district when there is one. The
  * number and place are stored exactly as typed; they are trimmed only when printed. */
 export const formatSuitCourtAnswer = (courtId: string, number: string, place = ''): string => {
