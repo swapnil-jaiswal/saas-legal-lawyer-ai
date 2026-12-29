@@ -203,6 +203,8 @@ const failureText = (t: T, reason: ReadFailure, pageCount: number | null, maxPag
       return t('reading.error.empty')
     case 'nothing_readable':
       return t('reading.error.nothing_readable')
+    case 'reader_missing':
+      return t('reading.error.reader_missing')
     default:
       return t('reading.error.damaged')
   }

@@ -78,6 +78,7 @@ export interface ReadDocument { name: string; source: DocumentSource; pages: Rea
 
 /** Why a file could not be read at all. Each maps to one plain sentence in the catalogue (reading.error.<code>). */
 export type ReadFailure = 'password' | 'damaged' | 'too_large' | 'too_many_pages' | 'unsupported' | 'empty' | 'nothing_readable'
+  | 'reader_missing'   // the PDF reader itself could not be loaded: it says nothing about the file
 export type ReadOutcome = { ok: true; doc: ReadDocument } | { ok: false; reason: ReadFailure; pageCount?: number }
 
 /** One text run of a PDF page as pdfjs gives it: x and y in PDF units (y grows upwards), width and the font height. */
