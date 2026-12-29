@@ -9,10 +9,15 @@ export interface ModalLayer {
   /** The heading that takes the focus when the layer opens or comes back to the top. */
   heading(): HTMLElement | null;
   /**
-   * Open behind the layer that already stands in front (a sheet that appears under the name questions card), without
-   * taking the focus from it; it comes to the top when that layer closes.
+   * Open behind the layer that already stands in front (a sheet that appears under a dialog outside this stack),
+   * without taking the focus from it; it comes to the top when that layer closes.
    */
   behindTop?: boolean;
+  /**
+   * The layer stays in front of any layer opened while it is open (the name questions card): a sheet that opens then
+   * goes below it, takes no focus and comes to the top when this layer closes.
+   */
+  staysInFront?: boolean;
   /** Where the focus goes when the last layer closes; by default the element that had it before opening. */
   restoreFocus?(opener: HTMLElement | null): void;
 }
@@ -53,10 +58,23 @@ const applyInert = (): void => {
 
 export function pushModalLayer(layer: ModalLayer): ModalHandle {
   const active = document.activeElement;
-  const opener = active instanceof HTMLElement && active !== document.body ? active : null;
+  let opener = active instanceof HTMLElement && active !== document.body ? active : null;
+  // A layer opened while one that stays in front is open goes just below it, whatever holds the focus.
+  let cardAt = -1;
+  for (let at = stack.length - 1; at >= 0; at -= 1) {
+    if (stack[at]!.staysInFront === true) {
+      cardAt = at;
+      break;
+    }
+  }
+  const behindCard = layer.staysInFront !== true && cardAt >= 0;
+  const behindTop = layer.behindTop === true && stack.length > 0;
+  const behind = behindCard || behindTop;
+  const frontAt = behindCard ? cardAt : behindTop ? stack.length - 1 : -1;
+  // Its opener is the one before the front layer opened: what had the focus inside that layer goes away with it.
+  if (frontAt >= 0) opener = stack[frontAt]!.opener;
   const entry: Entry = { ...layer, opener };
-  const behind = layer.behindTop === true && stack.length > 0;
-  if (behind) stack.splice(stack.length - 1, 0, entry);
+  if (behind) stack.splice(frontAt, 0, entry);
   else stack.push(entry);
   applyInert();
   if (!behind) entry.heading()?.focus();

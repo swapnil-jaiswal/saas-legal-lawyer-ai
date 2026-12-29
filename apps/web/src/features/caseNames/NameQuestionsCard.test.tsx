@@ -1,5 +1,6 @@
 // The name questions card: one row for each word with its sentences, the people it may be and the two answers.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OpenNameWord } from '@arzi/core/caseNameDecisions';
 import { UiLangProvider } from '../../i18n/language';
@@ -401,6 +402,74 @@ describe('NameQuestionsCard', () => {
     expect(document.activeElement).toBe(front2);
     expect(screen.getByRole('button', { name: 'Hide in this case: KANWAL' })).not.toHaveFocus();
     front.remove();
+  });
+
+  it('keeps a sheet opened while the card is open open when the card closes', async () => {
+    const handlers = { onHide: vi.fn(), onLeave: vi.fn(), onHideAll: vi.fn(), onCancel: vi.fn() };
+    const Host = () => {
+      const [card, setCard] = useState(true);
+      const [sheet, setSheet] = useState(true);
+      return (
+        <UiLangProvider value="en">
+          <div>
+            <button type="button">Bg</button>
+            {card ? <NameQuestionsCard open={[KANWAL]} {...handlers} /> : null}
+            <SideSheet open={sheet} title="Preview" closeLabel="Close" onClose={() => setSheet(false)}>
+              <button type="button">Confirm</button>
+            </SideSheet>
+            <button type="button" onClick={() => setCard(false)}>drop-card</button>
+          </div>
+        </UiLangProvider>
+      );
+    };
+    render(<Host />);
+    fireEvent.click(screen.getByRole('button', { name: 'drop-card' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Preview' })).not.toBeNull());
+    const sheet = screen.getByRole('dialog', { name: 'Preview' });
+    expect(sheet.closest('[inert]')).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Preview' })).toHaveFocus();
+  });
+
+  it('keeps the open card in front when a sheet opens while focus is on the page body', () => {
+    const handlers = { onHide: vi.fn(), onLeave: vi.fn(), onHideAll: vi.fn(), onCancel: vi.fn() };
+    const withoutSheet = (
+      <UiLangProvider value="en">
+        <div>
+          <button type="button">Bg</button>
+          <NameQuestionsCard open={[KANWAL]} {...handlers} />
+        </div>
+      </UiLangProvider>
+    );
+    const view = render(withoutSheet);
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    view.rerender(
+      <UiLangProvider value="en">
+        <div>
+          <button type="button">Bg</button>
+          <NameQuestionsCard open={[KANWAL]} {...handlers} />
+          <SideSheet open title="Preview" closeLabel="Close" onClose={vi.fn()}>
+            <button type="button">Confirm</button>
+          </SideSheet>
+        </div>
+      </UiLangProvider>,
+    );
+    const card = screen.getByRole('dialog', { name: 'Is this a person in your case?' });
+    const sheet = screen.getByRole('dialog', { name: 'Preview' });
+    expect(card.closest('[inert]')).toBeNull();
+    expect(sheet.closest('[inert]')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Preview' })).not.toHaveFocus();
+    view.rerender(
+      <UiLangProvider value="en">
+        <div>
+          <button type="button">Bg</button>
+          <SideSheet open title="Preview" closeLabel="Close" onClose={vi.fn()}>
+            <button type="button">Confirm</button>
+          </SideSheet>
+        </div>
+      </UiLangProvider>,
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'Preview' })).toHaveFocus();
   });
 
   it('says on the row that a left word is asked about again', () => {
