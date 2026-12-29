@@ -28,6 +28,14 @@ describe('My details', () => {
     expect(loadMyDetails('sub-b')).toEqual({ name: '', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
   });
 
+  it('says the details travel with a draft made from them, not that they are never sent', () => {
+    render(<MyDetailsSettings t={t} accountKey="sub-a" />);
+    const note = screen.getByText(/Kept in this browser/).textContent ?? '';
+    expect(note).not.toContain('never sent');
+    expect(note).toMatch(/draft/i);
+    expect(translate('hi', 'settings.my_details.note')).not.toContain('कभी नहीं भेजा');
+  });
+
   it('stores nothing when every field is blank, and forgets one account on clear', () => {
     saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
     expect(window.localStorage.getItem(myDetailsKey('sub-a'))).not.toBeNull();
