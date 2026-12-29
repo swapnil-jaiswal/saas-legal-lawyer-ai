@@ -192,3 +192,52 @@ describe('the index and the printed titles, switch off', () => {
     expect(all).toContain('अनुलग्नक')
   })
 })
+
+describe('the index and the printed titles, switch on', () => {
+  it('prints the eleven new words in Hindi and leaves a typed annexure label as typed', () => {
+    const m = matter('hi', {
+      chronology: [{ id: 'c1', dateText: '2030-01-10', event: 'काल्पनिक घटना', annexureId: 'a1' }],
+      annexures: [{ id: 'a1', label: 'Annexure No. 1', description: 'काल्पनिक दस्तावेज़', date: null,
+        attached: true, scanned: false }],
+    } as Partial<MatterBodyV1>)
+    const all = docText(build(m, 'petition', true))
+    expect(all).toContain('अनुक्रमणिका')
+    for (const word of ['क्रम संख्या', 'विवरण', 'अनुलग्नक', 'पृष्ठ संख्या', 'दिनांक', 'घटना',
+      'अनुलग्नक संख्या 1', 'पक्षकारों का ज्ञापन']) {
+      expect(all, word).toContain(word)
+    }
+    for (const english of ['INDEX', 'Sl. No.', 'Particulars', 'Page No.', 'MEMO OF PARTIES', 'Annexure No. 1']) {
+      expect(all, english).not.toContain(english)
+    }
+    const typed = matter('hi', {
+      chronology: [{ id: 'c1', dateText: '2030-01-10', event: 'काल्पनिक घटना', annexureId: 'a1' }],
+      annexures: [{ id: 'a1', label: 'Exhibit Z', description: 'काल्पनिक दस्तावेज़', date: null,
+        attached: true, scanned: false }],
+    } as Partial<MatterBodyV1>)
+    const typedAll = docText(build(typed, 'petition', true))
+    expect(typedAll).toContain('Exhibit Z')
+    expect(typedAll).not.toContain('अनुलग्नक संख्या Z')
+  })
+
+  it('prints every printed title heading in Hindi when the switch is on', () => {
+    const headingOf = (document: string, over: Partial<MatterBodyV1> = {}): string[] =>
+      docText(build(matter('hi', over), document, true))
+    expect(headingOf('injunction_application')).toContain('अस्थायी निषेधाज्ञा आवेदन')
+    expect(headingOf('substitution_application', { docAnswers: { setting_aside_abatement: true } }))
+      .toContain('प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन')
+    expect(headingOf('other_party_application')).toContain('पक्षकार बनाए जाने हेतु आवेदन')
+    expect(headingOf('interim_order_application')).toContain('अंतरिम आदेश निरस्त करने हेतु आवेदन')
+    expect(headingOf('criminal_application')).toContain('ज़मानत आवेदन')
+    expect(headingOf('criminal_application', { docAnswers: { before_arrest: true } }))
+      .toContain('अग्रिम ज़मानत हेतु आवेदन')
+    expect(headingOf('writ_rejoinder_affidavit')).toContain('प्रत्युत्तर शपथपत्र')
+  })
+
+  it('keeps every English draft exact with the switch on or off for every document type', () => {
+    for (const def of ALL_DEFINITIONS) {
+      const base = JSON.stringify(build(matter('en'), def.id))
+      expect(JSON.stringify(build(matter('en'), def.id, true)), def.id).toBe(base)
+      expect(JSON.stringify(build(matter('en'), def.id, false)), def.id).toBe(base)
+    }
+  })
+})
