@@ -489,7 +489,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const earlierBody = earlierStatement === 'filed'
     ? specHasBody(parts?.earlierProceedings) || earlierPetitionRefsPrinted(m).length > 0 || earlierAnswerVisible
     : earlierStatement === 'none_filed'
-      ? specHasBody(parts?.earlierProceedings) || specHasBody(parts?.noEarlierPetition)
+      ? specHasBody(parts?.earlierProceedings) || specHasBody(parts?.noEarlierPetition) || earlierAnswerVisible
       : false;
   const earlierHeadingPrints = earlierSlot && (earlierStatement === 'filed' || earlierStatement === 'none_filed')
     && earlierBody;

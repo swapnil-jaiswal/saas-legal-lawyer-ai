@@ -438,9 +438,9 @@ describe('exportGate: the texts the file prints', () => {
     for (const refs of [[], ['A made-up earlier matter']]) {
       expect(item(answered('filed', refs), 'citations')?.detail, String(refs.length)).toEqual(['Earlier proceedings, written answer'])
     }
-    // No choice: the advocate's answer still prints. none_filed: the template statement alone prints.
+    // No choice: the advocate's answer still prints. none_filed: the template statement and the answer print.
     expect(item(answered(undefined, []), 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
-    expect(item(answered('none_filed', []), 'citations')?.detail).toEqual([])
+    expect(item(answered('none_filed', []), 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
   })
 
   it('lets an earlier proceeding reference stand wherever it prints', () => {
