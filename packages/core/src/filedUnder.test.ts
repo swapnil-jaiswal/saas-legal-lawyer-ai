@@ -72,11 +72,14 @@ describe('the filed_under question and its UNDER line', () => {
     for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
       const question = d.questions.find((q) => q.key === 'filed_under')
       // Only the injunction application pre-fills its provision and carries the confirmed Section 151 hint;
-      // every other type asks a blank box.
+      // every other type asks a blank box. A notice marks the provision as not a party name, since it is printed as
+      // the provision the notice is issued under.
       expect(question, d.id).toEqual(d.id === 'injunction_application'
         ? { key: 'filed_under', label: LABEL, interviewKey: null, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
           guidance: 'Section 151 is optional; it asks the court to use its inherent power.' }
-        : { key: 'filed_under', label: LABEL, interviewKey: null })
+        : NOTICE_DEFINITIONS.some((notice) => notice.id === d.id)
+          ? { key: 'filed_under', label: LABEL, interviewKey: null, notAName: true }
+          : { key: 'filed_under', label: LABEL, interviewKey: null })
     }
   })
 
