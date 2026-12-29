@@ -25,7 +25,6 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByRole('button', { name: 'Not applicable' }).first().click();
-  await page.getByRole('button', { name: 'Next topic' }).click();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(sheet).toBeVisible();
