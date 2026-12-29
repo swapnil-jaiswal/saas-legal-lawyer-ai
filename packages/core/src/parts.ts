@@ -181,7 +181,16 @@ function deponentCapacity(m: MatterBodyV1, printedName: string | null | undefine
   const capacity = entry.signingAs as SigningCapacity;
   const word = (lang: 'en' | 'hi'): string => translate(lang, CAPACITY_KEY[capacity]);
   const forName = capacity === 'guardian' ? (entry.signingFor ?? '').trim() : '';
-  return { phrase: (lang) => (forName === '' ? word(lang) : `${word(lang)} ${forName}`) };
+  if (forName === '') return { phrase: (lang) => word(lang) };
+  return {
+    phrase: (lang) => {
+      if (lang === 'hi') {
+        if (capacity === 'guardian') return word('hi').replace(' का ', ` ${forName} के `);
+        return `${forName} के ${word('hi')}`;
+      }
+      return capacity === 'next_friend' ? `${word('en')} of ${forName}` : `${word('en')} ${forName}`;
+    },
+  };
 }
 
 /**
@@ -524,7 +533,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const capacity = deponentCapacity(ctx.matter, deponentName);
       if (capacity !== null) {
         const name = deponentName === null || !hasVisibleText(deponentName) ? BLANK_DETAIL : deponentName.trim();
-        const line = `${name} (${capacity.phrase(hindiDraft ? 'hi' : 'en')})`;
+        const line = hindiDraft ? `${capacity.phrase('hi')} ${name}` : `${name} (${capacity.phrase('en')})`;
         return done(block({ ...spec, lines: spec.lines.map((raw) =>
           (raw.trim().toLowerCase() === 'deponent' || raw.trim() === (hindiRoleLabel('deponent') ?? '') ? line : raw)) }));
       }
