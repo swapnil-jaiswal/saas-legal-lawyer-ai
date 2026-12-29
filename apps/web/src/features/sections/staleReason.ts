@@ -1,7 +1,7 @@
 // The reasons the app itself writes on an out-of-date section are stored in English and read here in the interface
 // language. Any other stored reason is shown as it is.
 import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
-import { PARTY_NAME_REASON, reasonsOf } from '@arzi/core/staleReasons';
+import { BASIS_STALE_REASON, PARTY_NAME_REASON, reasonsOf } from '@arzi/core/staleReasons';
 import type { T } from '../../contractNext';
 
 /** SectionDraft.staleBecause of a section whose sources changed while its answer was on the way. */
@@ -9,7 +9,8 @@ export const DRAFTED_MEANWHILE_REASON = 'what this section was drafted from chan
 
 const oneReason = (reason: string, t: T): string =>
   reason === 'a fact changed' ? t('sections.stale_fact')
-    : reason === CASE_STALE_REASON ? t('sections.stale_words_changed')
+    : reason === BASIS_STALE_REASON ? t('sections.stale_basis')
+      : reason === CASE_STALE_REASON ? t('sections.stale_words_changed')
       : reason === DRAFTED_MEANWHILE_REASON ? t('sections.stale_while_drafted')
         : reason === PARTY_NAME_REASON ? t('sections.stale_party')
           : reason;
