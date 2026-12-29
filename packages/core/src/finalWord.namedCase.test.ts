@@ -11,4 +11,16 @@ describe('a paragraph of a named judgment', () => {
     expect(refs('4. In Ram Prasad v. Mohan, para 17, this Court held that the notice was bad.')).toEqual([])
     expect(refs('4. As held in Ram Prasad v. Mohan (supra), para 17, notice by post is good.')).toEqual([])
   })
+
+  it('is this paper paragraph when a pointing word follows it', () => {
+    for (const word of ['above', 'below', 'herein', 'hereinabove', 'of this petition']) {
+      expect(refs(`4. In Ram Prasad v. Mohan, para 9 ${word} is correct.`)).toEqual(['para 9'])
+    }
+  })
+
+  it('is this paper paragraph when a Hindi pointing word follows it', () => {
+    expect(refs('4. In Ram Prasad v. Mohan, para 9 ऊपर सही है।')).toEqual(['para 9'])
+    expect(refs('4. In Ram Prasad v. Mohan, para 9 उपर्युक्त सही है।')).toEqual(['para 9'])
+    expect(refs('4. In Ram Prasad v. Mohan, para 9 इस याचिका के अनुसार सही है।')).toEqual(['para 9'])
+  })
 })

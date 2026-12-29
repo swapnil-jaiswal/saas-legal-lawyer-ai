@@ -21,9 +21,11 @@ const bareNumbering = (lines: readonly string[]): boolean => {
   }
   return flush()
 }
-const withNumberedLabels = (lines: string[]): string[] => bareNumbering(lines)
-  ? lines.map((line) => line.replace(BARE_LABEL, (whole, lead: string, digits: string, stop: string | undefined) =>
-    stop === undefined ? `${lead}${digits}. ` : whole))
+// A day before a month name ("2 May 2099") is no paragraph label.
+const DAY_MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\p{L}\p{M}])/iu
+const withNumberedLabels = (lines: string[], bare = bareNumbering(lines)): string[] => bare
+  ? lines.map((line) => line.replace(BARE_LABEL, (whole, lead: string, digits: string, stop: string | undefined, _gap: string, offset: number, source: string) =>
+    stop === undefined && !DAY_MONTH.test(source.slice(offset + whole.length)) ? `${lead}${digits}. ` : whole))
   : lines
 // Typed number of a sub-paragraph at a line start: "(2)", or "3.2" before a capital or a Hindi letter, which "2.5 acres" is not.
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
@@ -54,7 +56,9 @@ const isSigningChunk = (text: string): boolean => {
 // The label of a side as the court format prints it, behind an ellipsis on a line of its own ("…Petitioner(s)"): the
 // ellipsis leads to the label and is no place to fill.
 const SIDE_LEADER = /^(?:…+|\.{3,})\s*(?:petitioner|respondent|proforma respondent|appellant|plaintiff|defendant|complainant|accused|informant|applicant|opposite part(?:y|ies)|persons? to be added|revisionist|non-applicant|decree holder|judgment debtor|याचिकाकर्ता|प्रार्थी|वादी|परिवादी|अभियुक्त|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|विपक्षी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)(?:s|गण)?\s*(?:\((?:s|es|ies|गण)\))?(?:\s+(?:nos?\.?|संख्या)\s*[0-9\u0966-\u096F]+)?\s*\.?$/iu
-const DOT_LEADER_TAIL = /^\s*(?:[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?|[ivxlcdm]+(?:\s*(?:-|–|to|से)\s*[ivxlcdm]+)?)\s*\.?\s*$/iu
+// Only a well formed roman number up to cc is a page; a word of roman letters ("civil") is none.
+const ROMAN_PAGE = '(?=[ivxlc])(?:cc|c?(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))'
+const DOT_LEADER_TAIL = new RegExp(`^\\s*(?:[0-9\\u0966-\\u096F]+[A-Z]?(?:\\s*(?:-|–|to|से)\\s*[0-9\\u0966-\\u096F]+[A-Z]?)?|${ROMAN_PAGE}(?:\\s*(?:-|–|to|से)\\s*${ROMAN_PAGE})?)\\s*\\.?\\s*$`, 'iu')
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE_STEM = '(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)'
 const REFERENCE_SPLIT = '(?<=\\s)(?:and|और|एवं|तथा|व)(?=\\s)'
@@ -772,6 +776,8 @@ const hiBeforeOther = (before: string, draftKind: string | null): string | null 
 // A named case before the reference ("In Ram Prasad v. Mohan, para 17", "Ram Prasad v. Mohan (supra), para 17"):
 // the paragraph named there is that judgment's, not this paper's.
 const NAMED_CASE_BEFORE = /[\p{L}][\p{L}\p{M}.']*(?:\s+[\p{L}][\p{L}\p{M}.']*){0,4}\s+(?:v\.?|vs\.?|versus)\s+[\p{L}][\p{L}\p{M}.']*(?:\s+[\p{L}][\p{L}\p{M}.']*){0,5}\s*(?:\(\s*supra\s*\))?,?\s*$/iu
+// A pointing word right after the reference ("In Ram v. Mohan, para 1 above is correct") makes it this paper's own.
+const OWN_POINTING_AFTER = /^[,\s]*(?:(?:above|below|herein|hereinabove|hereinbefore|hereof|aforesaid|aforementioned)\b|of\s+(?:this|the\s+(?:present|instant))\s+(?:petition|plaint|application|affidavit|appeal|reply|rejoinder|memorandum|counter)\b|(?:ऊपर|उपर्युक्त|पूर्वोक्त|उपरोक्त)(?![\p{L}\p{M}])|(?:इस|इसी|वर्तमान|प्रस्तुत)\s+(?:\S+\s+){0,2}(?:याचिका|अर्जी|दस्तावेज़|दस्तावेज|शपथपत्र|कथन|पत्र)\s*(?:के|की|का|में))/iu
 
 // Whether a paragraph reference belongs to this paper ('own'), to a cited judgment or another paper ('other'),
 // or the sentence leaves it open ('open').
@@ -785,7 +791,7 @@ const standingOf = (scan: LineScan, at: number, end: number, draftKind: string |
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
   if (!ownBefore && (hiBeforeOther(before, draftKind) !== null || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
   if (!ownBefore && isAnswered(safe, at, end, draftKind)) return 'other'
-  if (!ownBefore && NAMED_CASE_BEFORE.test(before)) return 'other'
+  if (!ownBefore && NAMED_CASE_BEFORE.test(before) && !OWN_POINTING_AFTER.test(after)) return 'other'
   if (flags.ownSentence) return 'own'
   const citations = scan.citations
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
@@ -1307,8 +1313,10 @@ const pairNumbers = (draft: ReadLine[], edited: ReadLine[]): [number, number][] 
 }
 
 export const checkFinalWord: CheckFinalWord = (draft, edited) => {
-  const draftLines = withNumberedLabels(cleanLines(draft)).map(readLine)
-  const editedLines = withNumberedLabels(cleanLines(edited)).map(readLine)
+  const draftClean = cleanLines(draft)
+  const bare = bareNumbering(draftClean)
+  const draftLines = withNumberedLabels(draftClean, bare).map(readLine)
+  const editedLines = withNumberedLabels(cleanLines(edited), bare).map(readLine)
   // A file far too long to compare in the panel's time is refused at once, rather than a freeze; nothing is checked.
   if (draftLines.length + editedLines.length > 40000) {
     return { findings: [], unlike: false, referencesChecked: false, tooLong: true }

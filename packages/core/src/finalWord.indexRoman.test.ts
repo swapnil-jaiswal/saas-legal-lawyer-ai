@@ -7,4 +7,11 @@ describe('an index with roman page numbers', () => {
     const text = ['Annexure P-1 ........ iv', 'Annexure P-2 ........ vii', 'Annexure P-3 ........ 12'].join('\n')
     expect(checkFinalWord(text, text).findings.filter((one) => one.kind === 'blank')).toEqual([])
   })
+
+  it('reports a dot leader before a word of roman letters as a blank', () => {
+    for (const word of ['civil', 'mild', 'dim']) {
+      const line = `Annexure P-1 ........ ${word}`
+      expect(checkFinalWord(line, line).findings.filter((one) => one.kind === 'blank').map((one) => one.words)).toEqual(['........'])
+    }
+  })
 })

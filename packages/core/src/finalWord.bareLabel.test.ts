@@ -9,4 +9,16 @@ describe('the bare paragraph label of the exporter', () => {
     expect(checkFinalWord(text, text).findings.filter((one) => one.kind === 'reference')).toEqual([])
     expect(checkFinalWord(text, `${text}\n7 The order was passed.`).findings.filter((one) => one.kind === 'reference')).toEqual([])
   })
+
+  it('reads the bare labels once from the draft, so an added unnumbered line does not break the run', () => {
+    const draft = ['1 The authority was heard.', '2 The order was passed.', '3 The fee was paid.'].join('\n')
+    const edited = ['1 The authority was heard.', 'The stamp paper is on record.', '2 The order was passed.', '3 The fee was paid.'].join('\n')
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+
+  it('does not read a day before a month name as a paragraph label', () => {
+    const draft = ['1. The shop was sealed.', '2 The deed was signed.', '3. The fee was paid.', '2 May 2099 was the date.'].join('\n')
+    const edited = draft.replace('2 May 2099', '3 May 2099')
+    expect(checkFinalWord(draft, edited).findings.map((one) => one.kind)).toContain('date')
+  })
 })
