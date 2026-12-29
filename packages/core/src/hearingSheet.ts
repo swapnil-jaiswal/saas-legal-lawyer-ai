@@ -18,7 +18,7 @@ import type { IsoDate } from './types'
 import { hasVisibleText } from './visibleText'
 
 /** The plain note beside a judgment in the sheet: '' when found or confirmed, else what the check says. */
-export type HearingSheetCitationNote = '' | 'not_checked' | 'not_found'
+export type HearingSheetCitationNote = '' | 'not_checked' | 'not_found' | 'details_differ'
 /** The sheet, with the citation note on each judgment. */
 export type HearingSheetWithNotes = Omit<HearingSheet, 'authorities'> & {
   authorities: (HearingSheet['authorities'][number] & { citationNote: HearingSheetCitationNote })[]
@@ -295,7 +295,8 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
     }
     const identity = typeof entry.identity === 'string' ? entry.identity : ''
     if (identity === 'found') return ''
-    if (identity === 'not_found' || identity === 'details_differ' || identity === 'lookup_failed') return 'not_found'
+    if (identity === 'details_differ') return 'details_differ'
+    if (identity === 'not_found') return 'not_found'
     return 'not_checked'
   }
   const authorities = listOf<AuthorityEntry>(matter.authorities)
