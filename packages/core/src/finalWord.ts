@@ -15,7 +15,8 @@ const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
 const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
-  'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
+  'applicant', 'advocate', 'counsel', 'for', 'the', 'no', 'number', 'through', 'dated', 'verified', 'at', 'on', 'this',
+  'day', 'of', 'and', 's/o',
   'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित',
   'प्रतिवादी', 'आवेदक', 'प्रार्थी', 'शपथकर्ता', 'संख्या'])
 // A number or a parent's name that is still missing ("Petitioner No. ____", "S/o ____"), and a sentence that begins with
@@ -287,6 +288,7 @@ const isSigningLineText = (line: string, block = false): boolean => {
   if (isNumberedParagraph(line)) return false
   const hits = [...line.matchAll(BLANK)]
   if (hits.length === 0) return false
+  if (isFilledSigningLine(line)) return true
   let prev = 0
   let labels = 0
   for (const hit of hits) {
@@ -304,6 +306,16 @@ const isSigningLineText = (line: string, block = false): boolean => {
   const tail = line.slice(prev).trim().replace(/[:.-]+$/u, '').trim()
   if (tail !== '' && !isSigningChunk(tail, block)) return false
   return labels > 0
+}
+
+// A signing line that holds a filled place name in a fixed shape.
+const FILLED_SIGNING_LINES = [
+  /^dated\s*:\s*\S+$/iu,
+  /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[0-9\u0966-\u096F]{4})?$/iu,
+]
+const isFilledSigningLine = (line: string): boolean => {
+  const bare = line.replace(BLANK, ' ').replace(/\s+/g, ' ').trim()
+  return FILLED_SIGNING_LINES.some((shape) => shape.test(bare))
 }
 
 // The last lines of the paper, where the parties and the advocate sign, and how near a signing line a line must stand.
@@ -565,6 +577,7 @@ const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = f
 
 const blanksIn = (line: string, quoteOpen = false, block = false): FinalWordFinding[] => {
   if ((SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) || SIDE_LEADER.test(line)) return []
+  if (isFilledSigningLine(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
   // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported, and so is a leading blank
