@@ -85,21 +85,24 @@ const wideControlStyle: CSSProperties = { ...controlStyle, marginBottom: 8 };
 
 const now = (): string => new Date().toISOString();
 
-const TopicField = ({ title, ask, boxId, checkId, boxKey, stored, onAnswer }: {
+const TopicField = ({ title, ask, headingId, boxId, checkId, boxKey, stored, onAnswer, onNotApplicable }: {
   title: string;
   /** What stands above the box: the paper's own question, else the topic again. */
   ask: string;
+  headingId: string;
   boxId: string;
   checkId: string;
   boxKey: string;
   stored: InterviewAnswer | undefined;
   onAnswer(patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>): void;
+  /** When given, the checkbox is reported through it so a new mark can move on; the full form keeps its own. */
+  onNotApplicable?(checked: boolean): void;
 }) => {
   const t = useT();
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
   return (
     <fieldset style={cardStyle}>
-      <legend style={legendStyle}>{title}</legend>
+      <legend id={headingId} tabIndex={-1} style={legendStyle}>{title}</legend>
       <label style={labelStyle} htmlFor={boxId}>
         {ask}
       </label>
@@ -119,7 +122,9 @@ const TopicField = ({ title, ask, boxId, checkId, boxKey, stored, onAnswer }: {
           type="checkbox"
           style={checkBoxStyle}
           checked={stored?.notApplicable ?? false}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onAnswer({ notApplicable: event.target.checked })}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => (onNotApplicable
+            ? onNotApplicable(event.target.checked)
+            : onAnswer({ notApplicable: event.target.checked }))}
         />
         <label style={checkLabelStyle} htmlFor={checkId}>
           {t('interview.not_applicable')}
@@ -130,9 +135,10 @@ const TopicField = ({ title, ask, boxId, checkId, boxKey, stored, onAnswer }: {
 };
 
 // Item 12: one topic on a wide screen, asked as a real question with its two ways out under the answer box.
-const WideTopicAsk = ({ title, question, boxId, boxKey, stored, last, onAnswer, onLater, onNotApplicable }: {
+const WideTopicAsk = ({ title, question, headingId, boxId, boxKey, stored, last, onAnswer, onLater, onNotApplicable }: {
   title: string;
   question: string;
+  headingId: string;
   boxId: string;
   boxKey: string;
   stored: InterviewAnswer | undefined;
@@ -146,7 +152,7 @@ const WideTopicAsk = ({ title, question, boxId, boxKey, stored, last, onAnswer, 
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
   return (
     <div style={wideTopicStyle}>
-      <h3 style={topicHeadingStyle}>{title}</h3>
+      <h3 id={headingId} tabIndex={-1} style={topicHeadingStyle}>{title}</h3>
       <label style={questionStyle} htmlFor={boxId}>{question}</label>
       <textarea
         id={boxId}
@@ -242,6 +248,29 @@ InterviewProps & {
 
   const answerFor = (key: InterviewKey): InterviewAnswer | undefined => answers.find((a) => a.key === key);
 
+  // A topic that already holds an answer stays on screen when "Not applicable" is ticked or cleared; only a new
+  // mark on a fresh topic moves on, and the move lands the focus on the new topic's heading.
+  const alreadyAnswered = (key: InterviewKey): boolean => {
+    const held = answerFor(key);
+    return held !== undefined && (held.answer.trim() !== '' || held.notApplicable === true);
+  };
+  const headingToFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = headingToFocus.current;
+    if (id === null) return;
+    headingToFocus.current = null;
+    const heading = document.getElementById(id);
+    if (heading instanceof HTMLElement) heading.focus();
+  }, [index, fieldId]);
+  const moveOnAfterNotApplicable = (key: InterviewKey, checked: boolean): void => {
+    if (!checked || alreadyAnswered(key)) return;
+    const at = topics.findIndex((entry) => entry.topic === key);
+    const next = topics[at + 1];
+    if (next === undefined) return;
+    headingToFocus.current = `${fieldId}-${next.topic}-heading`;
+    setTopicAt(next.topic);
+  };
+
   const reportAnswer = (key: InterviewKey, patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>) => {
     const existing = answerFor(key);
     onAnswer({
@@ -253,7 +282,11 @@ InterviewProps & {
     });
   };
 
-  const renderTopic = (topic: Topic) => {
+  const questionFor = (topic: Topic): string => asks?.[topic.topic] ?? t(topic.questionKey);
+
+  // One topic at a time asks the same real question on the phone as on the wide screen; the full form keeps the
+  // topic names it has always shown above each box.
+  const renderTopic = (topic: Topic, askQuestion: boolean) => {
     const title = t(topic.titleKey);
     const stored = answerFor(topic.topic);
     const boxId = `${fieldId}-${topic.topic}`;
@@ -262,12 +295,19 @@ InterviewProps & {
       <TopicField
         key={topic.topic}
         title={title}
-        ask={asks?.[topic.topic] ?? title}
+        ask={askQuestion ? questionFor(topic) : asks?.[topic.topic] ?? title}
+        headingId={`${fieldId}-${topic.topic}-heading`}
         boxId={boxId}
         checkId={checkId}
         boxKey={`interview:${topic.topic}:answer`}
         stored={stored}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
+        {...(askQuestion ? {
+          onNotApplicable: (checked: boolean) => {
+            reportAnswer(topic.topic, { notApplicable: checked });
+            moveOnAfterNotApplicable(topic.topic, checked);
+          },
+        } : {})}
       />
     );
   };
@@ -279,7 +319,7 @@ InterviewProps & {
   // Item 12, on a wide screen: one topic per screen as a real question.
   const renderWideTopic = (topic: Topic) => {
     const title = t(topic.titleKey);
-    const question = asks?.[topic.topic] ?? t(topic.questionKey);
+    const question = questionFor(topic);
     const stored = answerFor(topic.topic);
     const boxId = `${fieldId}-${topic.topic}`;
     return (
@@ -287,6 +327,7 @@ InterviewProps & {
         key={topic.topic}
         title={title}
         question={question}
+        headingId={`${fieldId}-${topic.topic}-heading`}
         boxId={boxId}
         boxKey={`interview:${topic.topic}:answer`}
         stored={stored}
@@ -298,7 +339,11 @@ InterviewProps & {
           setIndex(index + 1);
         }}
         last={index === topics.length - 1}
-        onNotApplicable={() => reportAnswer(topic.topic, { notApplicable: stored?.notApplicable !== true })}
+        onNotApplicable={() => {
+          const checked = stored?.notApplicable !== true;
+          reportAnswer(topic.topic, { notApplicable: checked });
+          moveOnAfterNotApplicable(topic.topic, checked);
+        }}
       />
     );
   };
@@ -358,7 +403,7 @@ InterviewProps & {
             <p className="muted" style={progressStyle}>
               {t('interview.topic_of', { current: index + 1, total: topics.length })}
             </p>
-            {renderTopic(current)}
+            {renderTopic(current, true)}
             <div style={buttonRowStyle}>
               <button type="button" ref={previousRef} onClick={stepPrevious} disabled={index === 0}>
                 {t('interview.previous')}
@@ -378,7 +423,7 @@ InterviewProps & {
         <div style={{ marginTop: 12 }}>
           {topics.length === 0
             ? <p className="muted" style={{ margin: 0 }}>{t('interview.no_topics')}</p>
-            : topics.map(renderTopic)}
+            : topics.map((entry) => renderTopic(entry, false))}
         </div>
       )}
 
