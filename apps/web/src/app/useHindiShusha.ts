@@ -149,6 +149,26 @@ const pendingAfterEdit = (
   return { start, end: start + word.length, editStart, editOldEnd }
 }
 
+/**
+ * After the browser's own undo or redo: when the change takes letters out of (or puts them back into) the waiting
+ * word alone, the remaining letters are still the same waiting word and it is set to stand as the field now is.
+ */
+const waitingAfterHistory = (held: Held, text: string): boolean => {
+  const pendingEnd = held.value.length - (held.base.length - held.start)
+  if (held.start < 0 || pendingEnd <= held.start || pendingEnd > held.value.length) return false
+  const old = held.value
+  const most = Math.min(old.length, text.length)
+  let i = 0
+  while (i < most && old.charAt(i) === text.charAt(i)) i += 1
+  let j = 0
+  while (j < most - i && old.charAt(old.length - 1 - j) === text.charAt(text.length - 1 - j)) j += 1
+  const removed = old.slice(i, old.length - j)
+  const added = text.slice(i, text.length - j)
+  if (i < held.start || old.length - j > pendingEnd) return false
+  if (removed === '' && added === '') return true
+  return pendingEnd - removed.length + added.length > held.start
+}
+
 const writeValue = (field: HTMLTextAreaElement, text: string): void => {
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
   if (typeof setter === 'function') setter.call(field, text)
@@ -405,7 +425,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       lastField.current = field
       undoOf.current.delete(field)
       if (/paste|drop|yank|dictation|replacement|history|undo|redo/.test(inputType)) {
-        if (/paste|drop|yank|replacement/.test(inputType)) {
+        if (/paste|drop|yank|dictation|replacement/.test(inputType)) {
           // The waiting word is finished first, so the new text becomes the base with the word already in Hindi and
           // the caret beside the new text; a paste on the word itself leaves the whole field as it is.
           const base = baseOf.current.get(field)
@@ -430,6 +450,14 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
                 return
               }
             }
+          }
+        } else if (/history|undo|redo/.test(inputType)) {
+          const base = baseOf.current.get(field)
+          const held = heldOf.current.get(field)
+          const next = field.value
+          if (base !== undefined && held !== undefined && held.base === base && waitingAfterHistory(held, next)) {
+            heldOf.current.set(field, { start: held.start, base: held.base, value: next })
+            return
           }
         }
         baseOf.current.set(field, field.value)
