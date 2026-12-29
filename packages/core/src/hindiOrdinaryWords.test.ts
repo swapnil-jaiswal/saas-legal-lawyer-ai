@@ -56,6 +56,13 @@ const LEGACY_COMMON_NAMES: readonly string[] = [
   'अधिकारी', 'आदेश', 'नगर', 'प्रार्थना', 'वकील', 'विधि', 'सरकार', 'साक्षी',
 ]
 
+const REMOVED_FROM_ORDINARY: readonly string[] = [
+  'काटे', 'काटकर', 'काटा', 'काटी', 'भाग', 'निष्कर्ष', 'व्याख्या', 'परिभाषा', 'प्रस्तावना', 'समापन',
+  'इशारा', 'मतलब', 'संस्कृत', 'परिवर्तन', 'जटिल', 'दृष्टांत', 'वर्णन', 'शुद्ध', 'अध्याय', 'बुलेट',
+  'सीधी', 'लाइन', 'कोर्ट', 'अक्षर', 'सारांश', 'निर्देश', 'निर्देशन', 'विकल्प', 'संदर्भ', 'उल्लेख',
+  'समाप्ति', 'भाषा', 'ज़िक्र', 'जिक्र', 'तुलना', 'आसान', 'लहजा', 'गठन', 'सपाट', 'दिनांक',
+]
+
 describe('ordinary Hindi words', () => {
   it('holds at least 2,500 ordinary Hindi words with their inflected forms', () => {
     expect(HINDI_ORDINARY_WORDS.size).toBeGreaterThanOrEqual(2500)
@@ -136,6 +143,14 @@ describe('ordinary Hindi words', () => {
     for (const word of ['श्री', 'श्रीमती', 'कुमारी', 'डॉ', 'प्रोफेसर', 'साहब', 'महोदय', 'जी', 'माननीय', 'विद्वान',
       'यादव', 'जाट', 'राजपूत', 'ब्राह्मण']) {
       expect(isOrdinaryHindiWord(word), word).toBe(false)
+    }
+  })
+
+  it('treats each word held out of the ordinary list as before the branch', () => {
+    for (const word of REMOVED_FROM_ORDINARY) {
+      expect(isOrdinaryHindiWord(word), word).toBe(false)
+      expect(isOrdinaryWordAndName(word), word).toBe(false)
+      expect(isMostlyName(word), word).toBe(false)
     }
   })
 })
