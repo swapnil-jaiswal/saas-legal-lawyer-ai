@@ -23,7 +23,7 @@ import { joinPdfs } from '../../export/pdfJoin';
 import { Icon } from '../../ui/Icon';
 import { FileButton } from '../../ui/FileButton';
 import {
-  applicationIdsFor, defaultApplicationFor, effectiveApplication, storedApplicationFor, withAnnexureApplication,
+  applicationIdsFor, defaultApplicationFor, effectiveApplication, mainPartIsPetition, storedApplicationFor, withAnnexureApplication,
 } from '@arzi/core/filingApplications';
 
 /** The kinds a part may be. Anything else is named as not accepted, never guessed at. */
@@ -240,9 +240,9 @@ const applicationTitleOf = (t: PdfJoinPanelProps['t'], id: string): string => {
   return text === own ? t(`doctype.title.${id}`) : text;
 };
 
-/** The main part's name on the screen: Main petition for a petition, else the draft's own paper, by its type's name. */
+/** The main part's name on the screen: Main petition, or the draft's own paper where that is no petition (a notice, an appeal). */
 const mainPartTitleOf = (t: PdfJoinPanelProps['t'], docType: string | undefined): string =>
-  docType === undefined || docType === 'petition' ? t('pdf_join.main_petition') : applicationTitleOf(t, docType);
+  docType === undefined || mainPartIsPetition(docType) ? t('pdf_join.main_petition') : applicationTitleOf(t, docType);
 
 interface Refusal {
   refused: string;

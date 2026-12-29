@@ -1,5 +1,5 @@
 // The name of the main part on the Filed with list of the PDF join: "Main petition" for a petition, the name of the
-// draft's own paper for any other paper. English and Hindi, every word from the catalogues.
+// draft's own paper for a notice or an appeal. An application's draft offers the petition it is filed with and itself. English and Hindi, every word from the catalogues.
 import { describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -50,7 +50,6 @@ const mainOptions = async (lang: Lang, docType: string, annexures: Annexure[] = 
 const CASES: ReadonlyArray<readonly [string, string, string]> = [
   ['a petition', 'petition', 'pdf_join.main_petition'],
   ['a petition with a stay application', 'petition', 'pdf_join.main_petition'],
-  ['a stay application alone', 'stay', 'pdf_join.application.stay'],
   ['a notice', 'notice_ni_138', 'doctype.title.notice_ni_138'],
 ]
 
@@ -79,4 +78,12 @@ describe('the main part of the PDF join is named for its paper', () => {
       cleanup()
     },
   )
+
+  it.each(['en', 'hi'] as const)('%s: a stay application alone offers the petition and itself, each once', async (lang) => {
+    const options = await mainOptions(lang, 'stay')
+    expect(options[0]).toBe(translate(lang, 'pdf_join.main_petition'))
+    expect(options.filter((name) => name === translate(lang, 'pdf_join.application.stay'))).toHaveLength(1)
+    expect(new Set(options).size).toBe(options.length)
+    cleanup()
+  })
 })

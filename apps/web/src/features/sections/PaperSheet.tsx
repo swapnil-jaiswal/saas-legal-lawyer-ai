@@ -23,6 +23,7 @@ import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { staleWords } from './staleReason';
 import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/matter';
+import { hindiHeading } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1, IndexColumnKey } from '@arzi/core/courtFormat';
 import { printsListOfDates, sectionAsksBasis } from '@arzi/core/buildDocument';
@@ -97,7 +98,10 @@ export const paperListOfDates = (
       }
     }),
   }));
-  return { prints: true, title: template.sectionTitles.list_of_dates ?? template.listOfDates.title, columns, rows, waiting };
+  const heading = template.sectionTitles.list_of_dates ?? template.listOfDates.title;
+  // A Hindi paper prints this heading in Hindi, as buildDocument does.
+  const title = lang === 'hi' ? (hindiHeading(heading, 'list_of_dates') ?? heading) : heading;
+  return { prints: true, title, columns, rows, waiting };
 };
 
 export interface PaperSheetProps extends PaperCitationLinkProps {
