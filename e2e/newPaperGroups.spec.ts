@@ -14,9 +14,10 @@ for (const { width, height } of VIEWPORTS) {
       const groups = await select.locator('optgroup').evaluateAll((els) =>
         els.map((el) => el.getAttribute('label')));
       expect(groups).toEqual([
-        tr(lang, 'doctype.group.writ_and_applications'),
-        tr(lang, 'doctype.group.affidavits_and_replies'),
+        tr(lang, 'doctype.group.petitions_and_suits'),
+        tr(lang, 'doctype.group.applications'),
         tr(lang, 'doctype.group.appeals'),
+        tr(lang, 'doctype.group.affidavits_and_replies'),
         tr(lang, 'doctype.group.notices'),
       ]);
       const optionTexts = await select.locator('option').evaluateAll((els) =>
@@ -25,7 +26,7 @@ for (const { width, height } of VIEWPORTS) {
       await expect(dialog.getByText(tr(lang, 'doctype.unconfirmed'))).toHaveCount(1);
       // The groups are named for a screen reader and the list keeps its own controls in keyboard order.
       const firstGroup = select.locator('optgroup').first();
-      await expect(firstGroup).toHaveAttribute('label', tr(lang, 'doctype.group.writ_and_applications'));
+      await expect(firstGroup).toHaveAttribute('label', tr(lang, 'doctype.group.petitions_and_suits'));
       await select.focus();
       await page.keyboard.press('Tab');
       await expect(select).not.toBeFocused();
