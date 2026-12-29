@@ -80,6 +80,12 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
     const key = word === undefined ? undefined : sideKeyFor(word);
     if (key !== undefined) return key;
   }
+  if (definition !== undefined && role === 'proforma_respondent') {
+    const sides = causeSideLabelsFor(definition);
+    if (sides !== undefined && sameEnglishLabel(sides.respondent, 'Defendant')) {
+      return 'parties.role.proforma_defendant';
+    }
+  }
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };
 

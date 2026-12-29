@@ -59,6 +59,14 @@ describe('side words on the screens', () => {
     expect(en(roleLabelKeyFor('respondent', 'petition'))).toBe('Respondent')
   })
 
+  it('names a suit\'s proforma side Proforma defendant in English and Hindi', () => {
+    for (const id of ['replication', 'evidence_affidavit', 'injunction_application']) {
+      expect(en(roleLabelKeyFor('proforma_respondent', id)), id).toBe('Proforma defendant')
+      expect(hi(roleLabelKeyFor('proforma_respondent', id)), id).toBe('प्रपत्र प्रतिवादी')
+    }
+    expect(en(roleLabelKeyFor('proforma_respondent', 'petition'))).toBe('Proforma respondent')
+  })
+
   it('names a revision’s sides in English and Hindi', () => {
     const revision = {
       kind: 'arzi-doctype', version: 1, id: 'revision_petition', title: 'Revision', family: 'application',
