@@ -42,6 +42,8 @@ const FILED_UNDER_ANSWER = 'Invented provision of the Invented Act';
 const BAIL_FIR = 'the FIR given to the advocate, with its date';
 const APPLICATION_SECTIONS = [['Application', 'application'], ['Prayer', 'application_prayer'],
   ['Affidavit in support', 'application_affidavit']] as const;
+// The prayer is argument, not fact: its card asks for no basis of verification.
+const BASIS_EXEMPT_SECTIONS: ReadonlySet<string> = new Set(['application_prayer']);
 
 const PAPERS: readonly Paper[] = [
   {
@@ -87,7 +89,7 @@ const PAPERS: readonly Paper[] = [
   },
   {
     name: 'bail application', docType: 'criminal_application', title: /Bail application/,
-    roles: ['Petitioner', 'Respondent'], sideWords: ['Applicant', 'Opposite party'],
+    roles: ['Applicant', 'Opposite party'], sideWords: ['Applicant', 'Opposite party'],
     absentWords: ['Petitioner'], typed: BAIL_FIR,
     answers: {
       [FILED_UNDER]: FILED_UNDER_ANSWER,
@@ -189,11 +191,15 @@ const runPaper = async (page: Page, paper: Paper): Promise<void> => {
     await page.getByRole('button', { name: 'Confirm and send' }).click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${key}"`))).toBe(true);
-    // A later sworn section is blocked until the paragraphs before it have a basis, so each one gets its basis here,
-    // once the draft has printed.
+    // A later sworn section is blocked until the paragraphs before it have a basis, so each one that asks gets its
+    // basis here, once the draft has printed. The prayer is exempt and shows no basis select.
     const bases = card.getByLabel(en('polish_paper.basis_of_verification'), { exact: true });
-    await expect(bases.first()).toBeVisible();
-    for (const select of await bases.all()) await select.selectOption({ label: en('sections.basis.records') });
+    if (BASIS_EXEMPT_SECTIONS.has(key)) {
+      await expect(bases).toHaveCount(0);
+    } else {
+      await expect(bases.first()).toBeVisible();
+      for (const select of await bases.all()) await select.selectOption({ label: en('sections.basis.records') });
+    }
   }
 
   await openTab(page, 'Export');
