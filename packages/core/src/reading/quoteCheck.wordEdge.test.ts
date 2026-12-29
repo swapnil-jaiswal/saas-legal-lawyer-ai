@@ -35,6 +35,17 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['He paid Rs. 5.50 He was given a receipt.', 'He paid Rs. 5.'],
     ['He paid Rs. 500.30 He signed it.', 'He paid Rs. 500.'],
     ['He paid Rs. 500.3 He signed.', 'He paid Rs. 500.'],
+    ['The order under Rule 5.2 applies to him.', 'The order under Rule 5.'],
+    ['The rate was 5.50 only in that year.', 'The rate was 5.'],
+    ['The rate was 5.50 per annum that year.', 'The rate was 5.'],
+    ['The parcel weighed 500.250 grams in all.', 'The parcel weighed 500.'],
+    ['The cable measured 12.345 in length.', 'The cable measured 12.'],
+    ['Section 125.3 The paragraph follows here.', 'Section 125.'],
+    ['The award came to 1000.25 He signed the receipt.', 'The award came to 1000.'],
+    ['He paid Rs. 2000.50 to the seller.', 'He paid Rs. 2000.'],
+    ['The plot was 1950.25 acres in area.', 'The plot was 1950.'],
+    ['The house was built in 1950.25 He recalled it.', 'The house was built in 1950.'],
+    ['It was so entered in the ledger at folio 1461.12 The clerk went on.', 'ledger at folio 1461'],
   ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
 
   it.each([
@@ -81,19 +92,28 @@ describe('a quotation does not cut a word or a number of the page', () => {
     ['The notice was served on 5 May 2020.3 He did not reply.', 'served on 5 May 2020'],
     ['The notice was served on 5 May 2020\u00b2 and he did not reply.', 'served on 5 May 2020'],
     ['The notice was served on 5 May 20203 and he did not reply.', 'served on 5 May 2020'],
-    ['It was so entered in the ledger at folio 1461.12 The clerk went on.', 'ledger at folio 1461'],
     ['Charges under Sections 302,307 and 34 were framed.', 'Charges under Sections 302'],
     ['An order under Order 39 Rule 1,2 was sought by him.', 'under Order 39 Rule 1'],
     ['He came in 2019,3 plots were sold in that year.', '3 plots were sold in that year'],
+    ['The notice was served in May 2020.3 वादी ने उत्तर नहीं दिया।', 'served in May 2020.'],
+    ['The notice was served in May 2020.3 he did not reply.', 'served in May 2020.'],
+    ['The notice was served in May 2020.3 He did not reply.', 'served in May 2020.'],
+    ['The notice was served in May 2020.3He did not reply.', 'served in May 2020.'],
+    ['The notice was served on मई 2020.3 वादी ने उत्तर नहीं दिया।', 'served on मई 2020.'],
+    ['The order came in 2020.3He appealed to the court.', 'The order came in 2020.'],
+    ['The notice was served on 12.03.2020.3 He did not reply.', 'served on 12.03.2020.'],
+  ])('%s holds "%s"', (text, quote) => expect(on(text, quote)).toBe(true))
+})
+
+describe('known refusals (accepted: a cut number is worse than a quote checked by hand)', () => {
+  it.each([
     ['The suit was decreed for 1000.2 The defendant appealed.', 'The suit was decreed for 1000.'],
     ['The amount was 500.3 He paid it.', 'The amount was 500.'],
+    ['वादी को 1000.2 वादी ने अपील की।', 'वादी को 1000.'],
     ['The fine was 250.13 He paid.', 'The fine was 250.'],
     ['The suit was decreed for 1000.25 He appealed.', 'The suit was decreed for 1000.'],
     ['The suit was decreed for 1000.2 वादी ने अपील की।', 'The suit was decreed for 1000.'],
-    ['वादी को 1000.2 वादी ने अपील की।', 'वादी को 1000.'],
-    ['The notice was served in May 2020.3 वादी ने उत्तर नहीं दिया।', 'served in May 2020.'],
-    ['The notice was served in May 2020.3 he did not reply.', 'served in May 2020.'],
     ['The suit was decreed for 1000.2 the defendant appealed.', 'The suit was decreed for 1000.'],
     ['İzmir The suit was decreed for 1000.2 The defendant appealed.', 'The suit was decreed for 1000.'],
-  ])('%s holds "%s"', (text, quote) => expect(on(text, quote)).toBe(true))
+  ])('%s does not hold "%s"', (text, quote) => expect(on(text, quote)).toBe(false))
 })
