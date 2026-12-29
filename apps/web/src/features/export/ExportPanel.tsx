@@ -248,7 +248,7 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* The one filled button of the screen, with the receipt of the download just made. */}
       <div className="check-foot" style={pageStyle}>
         {severalPapers === true ? (
-          <p style={{ ...lineStyle, fontWeight: 600 }}>
+          <p className="check-foot__paper" style={{ ...lineStyle, fontWeight: 600 }}>
             {t('polish_q2.button_paper', { paper: t(`export_panel.document.${documentId}`) })}
           </p>
         ) : null}

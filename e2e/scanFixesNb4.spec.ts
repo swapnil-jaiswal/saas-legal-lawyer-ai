@@ -127,7 +127,7 @@ test('a list-of-dates row with only a calendar date is printed, and a row whose 
   const bytes = new Uint8Array(await readFile(await file.path()));
   const text = wordText((await readDocxPart(bytes, 'word/document.xml')) ?? '');
   expect(text).toContain('Invented filing on the calendar date');
-  expect(text).toMatch(/2026-03-03|3 March 2026|03\/03\/2026/);
+  expect(text).toMatch(/03\.03\.2026|3 March 2026|03\/03\/2026/);
 
   expect(world.escaped, 'no real network').toEqual([]);
 });

@@ -156,3 +156,10 @@
     max-width: 70ch !important;
   }
 }
+
+/* The line that names the paper speaks of the button under it: nothing for a printed page. */
+@media print {
+  .check-foot__paper {
+    display: none;
+  }
+}

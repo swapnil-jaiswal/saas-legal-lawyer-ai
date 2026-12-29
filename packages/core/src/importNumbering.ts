@@ -296,13 +296,38 @@ export const numberer = (numberingXml: string, stylesXml: string | null): Number
   };
 };
 
-/** The paragraph with its number before it. A number the advocate also typed by hand is not written twice. */
-export const withNumber = (label: string, text: string): string => {
-  if (text.trim() === '') return text;
-  const core = label.trim().replace(/^[([{]+|[)\]}.:\-–—।]+$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const typed = core !== '' && new RegExp(`^\\s*[([{]?\\s*${core}(?:\\s*[)\\]}:।]|\\s*[.\\-–—](?![\\p{L}\\p{N}])|\\t)`, 'iu').test(text);
-  return typed || text.startsWith(label.trim() + ' ') ? text : label + text;
+const OPENING = '([{';
+const CLOSING = ')]}:।';
+const STOPS = '.\u002d\u2013\u2014';
+const SPACE = /\s/;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/** True when the text itself begins with the number: "3.", "3)", "(a)" or "3" and a tab, letters in the same case. */
+const typedByHand = (label: string, text: string): boolean => {
+  let from = 0;
+  let to = label.length;
+  while (from < to && (OPENING.includes(label[from]!) || SPACE.test(label[from]!))) from += 1;
+  while (to > from && (CLOSING.includes(label[to - 1]!) || STOPS.includes(label[to - 1]!) || SPACE.test(label[to - 1]!))) to -= 1;
+  const core = label.slice(from, to);
+  if (core === '') return false;
+  let at = 0;
+  while (at < text.length && SPACE.test(text[at]!)) at += 1;
+  const bracket = OPENING.includes(text[at] ?? ' ');
+  if (bracket) at += 1;
+  if (!text.startsWith(core, at)) return false;
+  at += core.length;
+  const next = text[at] ?? '';
+  if (next === '\t' || (next !== '' && CLOSING.includes(next))) return true;
+  // "3 - 4 months later" and "A. Sharma" are words of the paragraph. A stop counts only right behind the number and
+  // before a space, and a letter with a bare stop only when the list itself writes its letters without brackets.
+  if (next !== '.' || bracket) return false;
+  if (LETTER_OR_DIGIT.test(text[at + 1] ?? '')) return false;
+  return /\p{N}$/u.test(core) || label.trim().endsWith('.');
 };
+
+/** The paragraph with its number before it. A number the advocate also typed by hand is not written twice. */
+export const withNumber = (label: string, text: string): string =>
+  text.trim() === '' || typedByHand(label, text) || text.startsWith(`${label.trim()} `) ? text : label + text;
 
 /** True when a footnote or endnote part holds a note of the writer's own with words in it. */
 export const hasNoteWords = (xml: string): boolean => {

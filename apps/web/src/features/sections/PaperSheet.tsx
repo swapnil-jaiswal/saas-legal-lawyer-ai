@@ -673,7 +673,7 @@ export function PaperSheet({
                         <Icon name="triangle-alert" size={18} />
                         {t('sections.stale')}
                       </span>{' '}
-                      <span>{staleWords(draft.staleBecause, t)}</span>
+                      {draft.staleBecause?.startsWith('answered question ') ? null : <span>{staleWords(draft.staleBecause, t)}</span>}
                     </p>
                   ) : null}
                   {draft?.status === 'approved' ? (
