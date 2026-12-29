@@ -72,6 +72,14 @@ describe('NewDraftForm and the court template', () => {
     expect(within(group).getByRole('radio', { name: 'Delhi High Court' })).not.toBeChecked();
   });
 
+  it('names the first question as the court format and says where the court name is typed', () => {
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
+    const group = screen.getByRole('group', { name: 'Court' });
+    expect(within(group).getByText(/Court format/)).toBeInTheDocument();
+    expect(within(group).getByText(/typed in Brief/)).toBeInTheDocument();
+    expect(within(group).getByText(/provisional/)).toBeInTheDocument();
+  });
+
   it('hands the Delhi template id when chosen and leaves the default out', async () => {
     const onCreate = vi.fn();
     render(<NewDraftForm onCreate={onCreate} docTypeChoices={CHOICES} />);
