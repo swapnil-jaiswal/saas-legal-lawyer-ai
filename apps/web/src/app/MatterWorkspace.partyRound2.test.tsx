@@ -12,6 +12,8 @@ import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 import { markForParties, type HeldNames } from './partyMarks';
 import { withSectionAnswer } from '../drafting/answerDelta';
+import { withOldNamesHeld } from '../drafting/partyNames';
+import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 
 vi.setConfig({ testTimeout: 20000 });
 afterEach(cleanup);
@@ -78,6 +80,40 @@ describe('a draft that lands', () => {
   it('does not read a side changed before the request as a wrong name', () => {
     const moved = [party('a', 'Ilvar', { role: 'respondent' })];
     expect(land(moved, moved, 'The respondent Ilvar came.', OLD)?.status).toBe('drafted');
+  });
+});
+
+describe('a name the advocate has let stand', () => {
+  const NOW_IN = [party('a', 'Mirel')];
+  const OPENED = [party('a', 'Ilvar')];
+  const land = (existing: SectionDraft): SectionDraft | undefined => {
+    const request = { ...emptyMatter(), parties: NOW_IN, sections: { facts: existing } };
+    const answer = { ...request, sections: { facts: { ...existing, currentRev: 2, status: 'drafted' as const,
+      revisions: [...existing.revisions, rev(2, 'Ilvar came again.')] } } };
+    return withSectionAnswer(request, request, answer, 'facts', 'moved', undefined, undefined, OPENED)!.sections.facts;
+  };
+
+  it('does not hold the next draft again after Approve, and does before it', () => {
+    expect(land(section('Ilvar came.'))).toMatchObject({ status: 'drafted', staleBecause: null });
+    expect(land(section('Ilvar came.', HELD))).toMatchObject(HELD);
+    expect(land(section('Mirel came.'))).toMatchObject(HELD);
+  });
+
+  it('holds text that brings the old name back after the corrected text was approved', () => {
+    const back = draft(NOW_IN, 'Ilvar came.');
+    expect(withOldNamesHeld(back, 'facts', OPENED, section('Mirel came.')).sections.facts).toMatchObject(HELD);
+    expect(withOldNamesHeld(back, 'facts', OPENED, section('Ilvar went.')).sections.facts?.status).toBe('approved');
+  });
+
+  it('holds an approved section that still carries the reason of the case register', () => {
+    const back = draft(NOW_IN, 'Ilvar came.', { staleBecause: CASE_STALE_REASON });
+    expect(withOldNamesHeld(back, 'facts', OPENED, section('Mirel came.')).sections.facts).toMatchObject(HELD);
+  });
+
+  it('still holds an earlier version after a side moved', () => {
+    const moved = draft([party('a', 'Ilvar', { role: 'respondent' })], 'The petitioner Ilvar came.');
+    expect(withOldNamesHeld(moved, 'facts', OPENED, section('The respondent Ilvar came.')).sections.facts)
+      .toMatchObject(HELD);
   });
 });
 
@@ -149,6 +185,16 @@ describe('ordinary words', () => {
     'leaves %s made longer into the institution %s', (from, to) => {
       expect(run(`${from} came.`, ...one(from, to))).toBe('approved');
     });
+
+  it.each([
+    ['Ilvar Quill', 'Ilvar Quill (D) through LRs'], ['Ilvar Quill', 'Ilvar Quill (deceased) through his heirs'],
+    ['Ilvar Quill', 'Ilvar Quill @ Illu'], ['Ilvar Quill', 'Ilvar Quill alias Illu'], ['Ilvar Quill', 'Ilvar Quill, aged 45 years'],
+    ['Ilvar Quill', 'Ilvar Quill son of Mirel'], ['District Collector', 'District Collector, Zorland'],
+    ['Quill Traders', 'Quill Traders through its proprietor Mirel'], ['Quill Society', 'Quill Society Zorland'],
+    ['इल्वर क्विल', 'इल्वर क्विल उर्फ इल्लू'], ['क्विल ट्रेडर्स', 'क्विल ट्रेडर्स द्वारा प्रोपराइटर'],
+  ])('leaves %s alone when it becomes %s', (old, now) => {
+    expect(run(`${old} came.`, ...one(old, now))).toBe('approved');
+  });
 
   it("still marks a person's name made longer", () => {
     expect(run('Ramesh Kumar came.', ...one('Ramesh Kumar', 'Ramesh Kumar Singh'))).toBe('stale');

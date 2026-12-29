@@ -2472,7 +2472,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         const status: SectionDraft['status'] = draft.status === 'stale' ? 'stale' : 'drafted';
         const chosen = { ...current, sections: { ...current.sections, [sectionId]: { ...draft, currentRev: rev, status } } };
         // An earlier version may bring back a name changed since the draft was opened.
-        return withOldNamesHeld(chosen, sectionId, openedParties);
+        return withOldNamesHeld(chosen, sectionId, openedParties, draft);
       });
     }, undefined, sectionEdits(sectionId));
   }, [guard, autosave, openedParties]);
@@ -2532,13 +2532,15 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
-    autosave.editWith((current) => undoEdit(current, sectionId, paragraphId, before));
+    // Undo may bring back a name that was corrected and approved meanwhile.
+    autosave.editWith((current) => withOldNamesHeld(undoEdit(current, sectionId, paragraphId, before), sectionId,
+      openedParties, current.sections[sectionId], false));
     setUndos((map) => {
       const next = new Map(map);
       next.delete(paragraphKey(sectionId, paragraphId));
       return next;
     });
-  }, [autosave]);
+  }, [autosave, openedParties]);
 
   const undoOf = useCallback((sectionId: string, paragraphId: string): ParagraphSnapshot | null => {
     const held = undos.get(paragraphKey(sectionId, paragraphId));

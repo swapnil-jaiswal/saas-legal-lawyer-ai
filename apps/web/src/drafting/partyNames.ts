@@ -1,6 +1,6 @@
 // Which names a text may no longer say, and whether a text says one. Both a register name and a text are read in one
 // normal form, so that one name written two ways is one name.
-import type { MatterBodyV1, Paragraph, Party, PartyRole, SectionId } from '@arzi/core/matter';
+import type { MatterBodyV1, Paragraph, Party, PartyRole, SectionDraft, SectionId } from '@arzi/core/matter';
 import { CASE_STALE_REASON } from '@arzi/core/caseTypes';
 import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
 import { realParties } from '@arzi/core/hiddenWords';
@@ -13,8 +13,9 @@ const plain = (text: string): string => text.normalize('NFC')
   .replace(/(?<![\p{L}\p{M}\p{N}])(\p{L})\.(?!\p{N})/gu, '$1 ').replace(/[\s\u2010-\u2015\u2212-]+/g, ' ').trim();
 
 const HONORIFIC = /^(?:(?:shri|sri|shrimati|smt|mr|mrs|ms|dr|km|prof|messrs|m\/s|late|श्रीमती|श्रीमति|श्री|सुश्री|कुमारी|डॉ|डा|स्व|मेसर्स)(?:\. ?| ))+/iu;
-const RELATION = /[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|पुत्र|पुत्री|पत्नी|निवासी)(?![\p{L}\p{M}]).*$/iu;
-// A party's name and other spellings as they are searched for: no honorific, no parentage, no closing stop.
+// What follows the name itself: parentage, another name, who stands for it, age or place.
+const RELATION = /(?:,|@|[ ,(]+(?:(?:s|w|d|r) ?\/ ?o|(?:son|wife|daughter|widow|resident) of|alias|through|(?:since )?deceased|dead|d\)|पुत्र|पुत्री|पत्नी|निवासी|उर्फ|द्वारा|मृतक)(?![\p{L}\p{M}])).*$/iu;
+// A party's name and other spellings as they are searched for: no honorific, nothing after the name, no closing stop.
 const namesOf = (party: Party): string[] => [party.name, ...party.aliases]
   .map((name) => plain(name).replace(HONORIFIC, '').replace(RELATION, '').replace(/[.,;: ]+$/, ''))
   .filter((name) => name !== '');
@@ -37,7 +38,7 @@ const wholeName = (name: string): RegExp | null => {
     asWritten ? 'gu' : 'giu');
 };
 
-const INSTITUTION = /(?<![\p{L}\p{M}])(?:state|union|government|govt|ministry|department|board|corporation|council|commission|authority|university|bank|company|limited|ltd|municipal\p{L}*|राज्य|संघ|सरकार|विभाग|मंडल|मण्डल|निगम|परिषद्?|आयोग|विश्वविद्यालय|बैंक)(?![\p{L}\p{M}])/iu;
+const INSTITUTION = /(?<![\p{L}\p{M}])(?:state|union|government|govt|ministry|department|board|corporation|council|commission|authority|university|bank|company|limited|ltd|collector|commissioner|magistrate|panchayat|society|trust|committee|tribunal|court|college|school|hospital|municipal\p{L}*|राज्य|संघ|सरकार|विभाग|मंडल|मण्डल|निगम|परिषद्?|आयोग|विश्वविद्यालय|बैंक|कलेक्टर|आयुक्त|पंचायत|समिति|न्यास|न्यायालय)(?![\p{L}\p{M}])/iu;
 
 // An unchosen role, a deponent or another person stands on no side, and matches either.
 const sideOf = (party: Party): string | null => {
@@ -84,10 +85,28 @@ export const saysAny = (paragraphs: readonly Paragraph[], wrong: readonly WrongN
   wrong.length > 0 && paragraphs.some((paragraph) => wrong.some(({ pattern, longer }) =>
     longer.reduce((text, other) => text.replace(other, '\u0000'), plainOf(paragraph)).search(pattern) >= 0));
 
-/** The draft with the section held when its text in force says a name that `before` had and the register now has not. */
-export const withOldNamesHeld = (m: MatterBodyV1, sectionId: SectionId, before: readonly Party[]): MatterBodyV1 => {
+/**
+ * The names of the register as the draft was opened that a new text of a section may not say. A name that the section's
+ * text said while nothing held it was let stand by the advocate, and is not asked about again. With `sides`, a name
+ * that has moved to the other side counts too, let stand or not: the new text may be the older one.
+ */
+export const oldNamesFor = (opened: readonly Party[], now: readonly Party[], was: SectionDraft | undefined,
+  sides: boolean): WrongName[] => {
+  const gone = wrongNames(opened, now, false);
+  const free = was !== undefined && !(was.status === 'stale'
+    && (was.staleBecause === PARTY_NAME_REASON || was.staleBecause === CASE_STALE_REASON));
+  const text = free ? revisionInForce(was)?.paragraphs ?? [] : [];
+  const asked = gone.filter((name) => !saysAny(text, [name]));
+  if (!sides) return asked;
+  const keys = new Set(gone.map((name) => name.key));
+  return [...asked, ...wrongNames(opened, now).filter((name) => !keys.has(name.key))];
+};
+
+/** The draft with the section held when its new text in force brings back an old name; `was` is the section before. */
+export const withOldNamesHeld = (m: MatterBodyV1, sectionId: SectionId, opened: readonly Party[],
+  was: SectionDraft | undefined, sides = true): MatterBodyV1 => {
   const section = m.sections[sectionId];
-  if (section === undefined || section.staleBecause === CASE_STALE_REASON
-    || !saysAny(revisionInForce(section)?.paragraphs ?? [], wrongNames(before, m.parties))) return m;
+  if (section === undefined || (section.status === 'stale' && section.staleBecause === CASE_STALE_REASON)
+    || !saysAny(revisionInForce(section)?.paragraphs ?? [], oldNamesFor(opened, m.parties, was, sides))) return m;
   return { ...m, sections: { ...m.sections, [sectionId]: { ...section, status: 'stale', staleBecause: PARTY_NAME_REASON } } };
 };
