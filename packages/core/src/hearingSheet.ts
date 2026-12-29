@@ -100,9 +100,55 @@ export { restoreNamesIn as restoreNames }
 // The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-// The day of a row: the day its written words name in full ("12.03.2030") when they can be read as a date, because
-// those are the words the sheet prints; the picker date only when no words are written or they cannot be read.
-export const rowDay = (row: ChronologyEntry): IsoDate | null => isoDate(readWrittenDate(asciiDigits(textOf(row.dateText)))) ?? isoDate(row.date)
+// The month names a row's words may hold: the full and short English forms and the Hindi months.
+const MONTH_NUMBER: Record<string, number> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
+  july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
+  november: 11, nov: 11, december: 12, dec: 12,
+  'जनवरी': 1, 'फ़रवरी': 2, 'फरवरी': 2, 'मार्च': 3, 'अप्रैल': 4, 'अप्रेल': 4, 'मई': 5, 'जून': 6, 'जुलाई': 7,
+  'अगस्त': 8, 'सितंबर': 9, 'सितम्बर': 9, 'अक्टूबर': 10, 'अक्तूबर': 10, 'नवंबर': 11, 'नवम्बर': 11,
+  'दिसंबर': 12, 'दिसम्बर': 12,
+}
+const MONTH_WORDS_IN_TEXT = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.length).join('|')
+const pad2 = (value: number): string => String(value).padStart(2, '0')
+// Every full date the words hold, in text order: day first numbers, year-first, day month year and month day year.
+const datesInWords = (text: string): IsoDate[] => {
+  const source = asciiDigits(text)
+  const out: IsoDate[] = []
+  const add = (iso: IsoDate | null): void => { if (iso !== null) out.push(iso) }
+  for (const match of source.matchAll(/(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)/g)) {
+    const [, day, month, year] = match
+    add(isoDate(`${year}-${pad2(Number(month))}-${pad2(Number(day))}`) ?? isoDate(`${year}-${pad2(Number(day))}-${pad2(Number(month))}`))
+  }
+  for (const match of source.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) {
+    add(isoDate(`${match[1]}-${pad2(Number(match[2]))}-${pad2(Number(match[3]))}`))
+  }
+  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:[\\s,]+(?:सन्|सन|ई\\.|ईस्वी))?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  for (const match of source.matchAll(dayMonth)) {
+    const month = MONTH_NUMBER[(match[2] ?? '').toLowerCase()]
+    if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[1]))}`))
+  }
+  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+(?:सन्|सन|ई\\.|ईस्वी))?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  for (const match of source.matchAll(monthDay)) {
+    const month = MONTH_NUMBER[(match[1] ?? '').toLowerCase()]
+    if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[2]))}`))
+  }
+  return out
+}
+// The one full date the words name when every date they hold is the same day; two different dates or a range read as none.
+const oneDateInWords = (text: string): IsoDate | null => {
+  const found = datesInWords(text)
+  const first = found[0]
+  if (first === undefined) return null
+  return found.every((date) => date === first) ? first : null
+}
+
+// The day of a row: the one full date its written words hold anywhere in them, because those are the words the sheet
+// prints; with two different dates or a range, or no full date, the whole field only, then the picker date.
+export const rowDay = (row: ChronologyEntry): IsoDate | null => {
+  const words = asciiDigits(textOf(row.dateText))
+  return oneDateInWords(words) ?? isoDate(readWrittenDate(words)) ?? isoDate(row.date)
+}
 
 // Dated rows first, oldest to newest; a row without a date last. Equal dates keep the order they are held in.
 const byDate = (a: ChronologyEntry, b: ChronologyEntry): number => {
