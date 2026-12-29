@@ -88,6 +88,40 @@ export const clearMyDetails = (accountKey: string | null): void => {
   }
 };
 
+// The account whose details this browser may read and write. Null while nobody is signed in.
+let activeAccount: string | null = null;
+
+/** Deletes every account's saved details except the one signing in now. */
+const clearOtherAccountsDetails = (keepAccountKey: string): void => {
+  const store = storageOrNull();
+  if (store === null) return;
+  const keep = myDetailsKey(keepAccountKey);
+  try {
+    const storage = window.localStorage as unknown as { length?: number; key?(index: number): string | null };
+    const count = typeof storage.length === 'number' ? storage.length : 0;
+    const stale: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const key = typeof storage.key === 'function' ? storage.key(index) : null;
+      if (typeof key === 'string' && key.startsWith(MY_DETAILS_PREFIX) && key !== keep) stale.push(key);
+    }
+    for (const key of stale) store.removeItem(key);
+  } catch {
+    // Details this call could not see or remove are never read for another account.
+  }
+};
+
+/**
+ * Tells this module which account is signed in. A real switch clears every other account's saved details before
+ * anything of the next account is read, as the personal words do. Signing out (null) reads nothing; the sign-out
+ * paths clear the leaving account's details with clearMyDetails.
+ */
+export const trackMyDetailsAccount = (accountKey: string | null): void => {
+  const next = accountKey === null || accountKey === '' ? null : accountKey;
+  if (next === activeAccount) return;
+  if (next !== null) clearOtherAccountsDetails(next);
+  activeAccount = next;
+};
+
 /** True when the details hold something a paper can be filled from. */
 export const hasMyDetails = (details: MyDetails): boolean =>
   details.name !== '' || details.enrolment !== '' || details.address !== '' || details.place !== ''

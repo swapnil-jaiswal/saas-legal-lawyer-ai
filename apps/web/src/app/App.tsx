@@ -71,7 +71,7 @@ import { DefectChecksSettings } from '../features/settings/DefectChecksSettings'
 import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
 import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
 import { MyDetailsSettings } from '../features/settings/MyDetailsSettings';
-import { clearMyDetails } from '../features/settings/myDetails';
+import { clearMyDetails, trackMyDetailsAccount } from '../features/settings/myDetails';
 import { hasMyDetails, loadMyDetails } from '../features/settings/myDetails';
 import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
@@ -1301,6 +1301,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // sign-out clears them below, and a session that merely expires keeps them for the same account's return.
   useEffect(() => {
     trackPersonalWordsAccount(sessionSub);
+    trackMyDetailsAccount(sessionSub);
   }, [sessionSub]);
 
   // One relay answer decides both the approval and the usage meter: the drafts of a new
@@ -1369,6 +1370,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             notChecked();
             return;
           }
+          // A token the relay no longer accepts is a way out of the account: My details leave with it, as the
+          // personal words do on a sign-out.
+          clearMyDetails(sub);
           auth.signOut();
           return;
         }
