@@ -103,6 +103,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { key: 'cheque_amount', label: 'The amount of the cheque', interviewKey: null,
         guidance: 'The figure written on the cheque.' },
       { key: 'demand_amount', label: 'The amount demanded in the notice', interviewKey: null,
+        defaultFromAnswer: 'cheque_amount',
         guidance: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.' },
     ],
     dateFields: [
