@@ -126,6 +126,7 @@ describe('FactsAndDates', () => {
   it('shows an empty state', () => {
     setup({ facts: [], chronology: [] });
     expect(screen.getByText('No facts yet')).toBeInTheDocument();
+    expect(screen.getByText(/Check what will be sent/)).toBeInTheDocument();
     expect(screen.getByText('No dates yet')).toBeInTheDocument();
   });
 
