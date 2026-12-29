@@ -1,0 +1,36 @@
+// "My details": the advocate's own particulars kept in this browser for one account, never sent, cleared on sign-out.
+import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { translate } from '@arzi/core/i18n';
+import { MyDetailsSettings } from './MyDetailsSettings';
+import { clearMyDetails, loadMyDetails, myDetailsKey, saveMyDetails } from './myDetails';
+
+const t = (key: string, params?: Readonly<Record<string, string | number>>): string =>
+  translate('en', key, params) as string;
+
+afterEach(() => {
+  window.localStorage.clear();
+});
+
+describe('My details', () => {
+  it('shows one place under Settings and keeps what is typed for this account only', () => {
+    render(<MyDetailsSettings t={t} accountKey="sub-a" />);
+    expect(screen.getByRole('heading', { name: 'My details' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Advocate's name"), { target: { value: 'Zorvan Quillfeather' } });
+    fireEvent.change(screen.getByLabelText('Enrolment number'), { target: { value: 'UP/0001/2026' } });
+    fireEvent.change(screen.getByLabelText('Address for service'), { target: { value: '1 Invented Lane' } });
+    fireEvent.change(screen.getByLabelText('Place'), { target: { value: 'Zentapur' } });
+    expect(loadMyDetails('sub-a')).toEqual({ name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', address: '1 Invented Lane', place: 'Zentapur' });
+    expect(loadMyDetails('sub-b')).toEqual({ name: '', enrolment: '', address: '', place: '' });
+  });
+
+  it('stores nothing when every field is blank, and forgets one account on clear', () => {
+    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '' });
+    expect(window.localStorage.getItem(myDetailsKey('sub-a'))).not.toBeNull();
+    saveMyDetails('sub-a', { name: '  ', enrolment: '', address: '', place: '' });
+    expect(window.localStorage.getItem(myDetailsKey('sub-a'))).toBeNull();
+    saveMyDetails('sub-a', { name: 'Zorvan Quillfeather', enrolment: '', address: '', place: '' });
+    clearMyDetails('sub-a');
+    expect(loadMyDetails('sub-a').name).toBe('');
+  });
+});

@@ -70,6 +70,8 @@ import { LanguageSettings } from '../features/settings/LanguageSettings';
 import { DefectChecksSettings } from '../features/settings/DefectChecksSettings';
 import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
 import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
+import { MyDetailsSettings } from '../features/settings/MyDetailsSettings';
+import { clearMyDetails } from '../features/settings/myDetails';
 import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
@@ -1493,6 +1495,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
     // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
     clearStoredWords();
+    // My details are this account's own and are cleared with the other per-account settings on the way out.
+    clearMyDetails(subNowRef.current);
     auth.signOut();
   }, [auth]);
 
@@ -3637,6 +3641,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onHindiShusha={setHindiShushaOn}
         />
         <ReportOrderSettings t={t} />
+        {/* The advocate's own particulars for the papers' Court and counsel fields: this browser, this account only. */}
+        <MyDetailsSettings t={t} accountKey={session?.sub ?? null} />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
         {standardTemplate === null ? null : (
           <PageSetsSettings

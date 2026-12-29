@@ -97,6 +97,23 @@ const BASE_WORDS: UiCatalogue = {
   'settings.report_order.move_down': { en: 'Move {report} down', hi: '{report} को नीचे ले जाएँ' },
   'settings.report_order.neutral': { en: 'Neutral citation', hi: 'न्यूट्रल हवाला' },
 
+  // My details: the advocate's own particulars, kept in this browser per account (settings/myDetails.ts).
+  // translator: check
+  'settings.my_details': { en: 'My details', hi: 'मेरे विवरण' },
+  // translator: check
+  'settings.my_details.note': {
+    en: 'Your own name, enrolment number, address for service and place. Kept in this browser only and never sent.',
+    hi: 'आपका अपना नाम, नामांकन संख्या, तामील का पता और स्थान। केवल इसी ब्राउज़र में रखा जाता है और कभी नहीं भेजा जाता।',
+  },
+  // translator: check
+  'settings.my_details.name': { en: "Advocate's name", hi: 'अधिवक्ता का नाम' },
+  // translator: check
+  'settings.my_details.enrolment': { en: 'Enrolment number', hi: 'नामांकन संख्या' },
+  // translator: check
+  'settings.my_details.address': { en: 'Address for service', hi: 'तामील का पता' },
+  // translator: check
+  'settings.my_details.place': { en: 'Place', hi: 'स्थान' },
+
   // The tab bar.
   'nav.drafts': { en: 'Drafts', hi: 'मसौदे' },
   'nav.due': { en: 'Due', hi: 'देय' },
