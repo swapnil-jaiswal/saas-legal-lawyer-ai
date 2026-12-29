@@ -10,25 +10,30 @@ const TYPED = /^\s*([0-9\u0966-\u096F]+)[.)](?![0-9\u0966-\u096F])(?=[^\n]*\S)/u
 const SUB_TYPED = /^\s*(?:\([0-9\u0966-\u096F]+\)|[0-9\u0966-\u096F]+(?:\.[0-9\u0966-\u096F]+)+\.?(?=\s+["'“‘(]?[\p{Lu}\u0900-\u0963]))/u
 // Blanks, as one pattern so that no place is found twice. A short rule of dashes (six to nine) is a place left to
 // fill; a longer rule is a separator of signs.
-const BLANK = /_{2,}|\.{3,}|(?:\.\s+){3,}\.|…+|\[[ \u00A0]*(?:(?:insert[ \u00A0]+)?(?:date|name|amount|place)|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{3,}(?![\p{L}\p{N}])|\*{3,}|\{\{/giu
+const BLANK = /_{2,}|\.{3,}|(?:\.\s+){3,}\.|…+|\[[ \u00A0]*(?:(?:insert[ \u00A0]+)?(?:date|name|amount|place)|\*|[●•])?[ \u00A0]*\]|\([ \u00A0]{2,}\)|<[ \u00A0]*date[ \u00A0]*>|(?<![\p{L}\p{N}-])-{4,}(?![\p{L}\p{N}-])|(?<![\p{L}\p{N}])x{3,}(?![\p{L}\p{N}])|\*{3,}|\{\{[^{}\n]*\}\}|\{\{/giu
 const SIGNS_ONLY = /^[\s_.\-*=~…•●]+$/u
 const SHORT_DASH = /^-{4,9}$/u
 // Words of a signing line: only their blanks are not reported. Any other labelled blank ("Sum claimed: ____") is.
 const SIGNING_WORDS = new Set(['place', 'date', 'signature', 'signed', 'by', 'deponent', 'petitioner', 'respondent',
-  'applicant', 'advocate', 'for', 'the', 'no', 'number', 'verified', 'at', 'on', 'this', 'day', 'of', 'and', 's/o',
+  'applicant', 'advocate', 'counsel', 'for', 'the', 'no', 'number', 'through', 'dated', 'verified', 'at', 'on', 'this',
+  'day', 'of', 'and', 's/o',
   'हस्ताक्षर', 'स्थान', 'दिनांक', 'याचिकाकर्ता', 'के', 'अधिवक्ता', 'अभिसाक्षी', 'सत्यापित',
   'प्रतिवादी', 'आवेदक', 'प्रार्थी', 'शपथकर्ता', 'संख्या'])
 // A number or a parent's name that is still missing ("Petitioner No. ____", "S/o ____"), and a sentence that begins with
 // "the", are no signing label: their blank is reported.
 const MISSING_DETAIL = /(?:^|\s)(?:no|number|s\/o|संख्या)[.:]*$/iu
-const isSigningChunk = (text: string): boolean => {
+// Words of a signing block in the last lines of the paper ("dated ____ Place ____", "Through: ____"); inside a paragraph
+// they are ordinary words and their blank is reported.
+const BLOCK_SIGNING_WORDS = new Set(['dated', 'through'])
+const isSigningChunk = (text: string, block = false): boolean => {
   const tokens = text.toLowerCase().split(/\s+/).filter((token) => token !== '')
   if (tokens.length === 0 || tokens[0] === 'the' || MISSING_DETAIL.test(text)) return false
+  const known = (word: string): boolean => SIGNING_WORDS.has(word) || (block && BLOCK_SIGNING_WORDS.has(word))
   return tokens.every((token) => {
     const bare = token.replace(/[.:,]+$/u, '')
-    if (/^[0-9\u0966-\u096F]+$/u.test(bare) || SIGNING_WORDS.has(bare)) return true
+    if (/^[0-9\u0966-\u096F]+$/u.test(bare) || known(bare)) return true
     const parts = bare.split('/').filter((part) => part !== '')
-    return parts.length > 1 && parts.every((part) => SIGNING_WORDS.has(part))
+    return parts.length > 1 && parts.every((part) => known(part))
   })
 }
 // The label of a side as the court format prints it, behind an ellipsis on a line of its own ("…Petitioner(s)"): the
@@ -279,10 +284,11 @@ const place = (folded: string, written: string, cursors: Map<string, number>): S
 const isNumberedParagraph = (line: string): boolean => TYPED.test(line) || SUB_TYPED.test(line)
 
 // A line that is only signing labels and blanks: a number in its label ("Respondent No. 1") is not a value.
-const isSigningLineText = (line: string): boolean => {
+const isSigningLineText = (line: string, block = false): boolean => {
   if (isNumberedParagraph(line)) return false
   const hits = [...line.matchAll(BLANK)]
   if (hits.length === 0) return false
+  if (isFilledSigningLine(line)) return true
   let prev = 0
   let labels = 0
   for (const hit of hits) {
@@ -290,7 +296,7 @@ const isSigningLineText = (line: string): boolean => {
     const chunk = line.slice(prev, at).trim().replace(/[:.-]+$/u, '').trim()
     if (chunk === '') {
       if (prev === 0) return false
-    } else if (isSigningChunk(chunk)) {
+    } else if (isSigningChunk(chunk, block)) {
       labels += 1
     } else {
       return false
@@ -298,8 +304,36 @@ const isSigningLineText = (line: string): boolean => {
     prev = at + hit[0].length
   }
   const tail = line.slice(prev).trim().replace(/[:.-]+$/u, '').trim()
-  if (tail !== '' && !isSigningChunk(tail)) return false
+  if (tail !== '' && !isSigningChunk(tail, block)) return false
   return labels > 0
+}
+
+// A signing line that holds a filled place name in a fixed shape.
+const FILLED_SIGNING_LINES = [
+  /^place\s*:\s*.+?\s+date\s*:\s*$/iu,
+  /^dated\s*:\s*\S+$/iu,
+  /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[0-9\u0966-\u096F]{4})?$/iu,
+  /^\S+(?:\s+\S+)*?\s+में\s+दिनांक\s+को\s+सत्यापित\s+किया\s+गया$/u,
+]
+const isFilledSigningLine = (line: string): boolean => {
+  const bare = line.replace(BLANK, ' ').replace(/\s+/g, ' ').trim()
+  return FILLED_SIGNING_LINES.some((shape) => shape.test(bare))
+}
+
+// The last lines of the paper, where the parties and the advocate sign, and how near a signing line a line must stand.
+const SIGNING_BLOCK_LINES = 8
+const SIGNING_ANCHOR_GAP = 4
+
+// True for a line in the signing block at the end of the paper: one of its last lines, near a line that is only signing
+// labels and blanks.
+const inSigningBlock = (lines: ReadLine[], at: number): boolean => {
+  const from = Math.max(0, lines.length - SIGNING_BLOCK_LINES)
+  if (at < from) return false
+  const to = Math.min(lines.length - 1, at + SIGNING_ANCHOR_GAP)
+  for (let other = Math.max(from, at - SIGNING_ANCHOR_GAP); other <= to; other += 1) {
+    if (isSigningLineText((lines[other] as ReadLine).display)) return true
+  }
+  return false
 }
 
 const readValues = (lines: ReadLine[]): Occurrence[] => {
@@ -514,24 +548,38 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 }
 
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
-const quoteCount = (text: string): number =>
-  (text.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+const quoteCount = (text: string, open = false): number => {
+  // An inch mark behind a figure ("6\"", "12 \"") is no quotation mark.
+  let clean = text.replace(/(?<=[0-9\u0966-\u096F])\s*"/gu, '')
+  // A paragraph that opens with a curly quote inside an open quotation does not open a second one.
+  if (open) clean = clean.replace(/^\s*“/u, '')
+  return (clean.replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '').match(/["“”'‘’]/gu) ?? []).length
+}
 
 const leavesQuoteOpen = (line: string, open: boolean): boolean =>
-  ((open ? 1 : 0) + quoteCount(line)) % 2 === 1
+  ((open ? 1 : 0) + quoteCount(line, open)) % 2 === 1
+
+// A heading of the paper, where an open quotation ends at the latest.
+const isHeadingLine = (line: string): boolean => {
+  const text = line.trim()
+  if (text === '' || isNumberedParagraph(text)) return false
+  if (/^(?:verification|prayer|synopsis|grounds|facts|contents?|affidavit|सत्यापन|प्रार्थना|आधार|संक्षिप्त\s+विवरण)\b/iu.test(text)) return true
+  return /\p{L}/u.test(text) && /[A-Z]/.test(text) && !/[a-z]/.test(text)
+}
 
 const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = false): boolean => {
   const hit = line.slice(at, end)
   if (!/^(?:\.(?:\s*\.){2,}|…)$/u.test(hit)) return false
   const before = line.slice(0, at)
-  const quotes = (openAtStart ? 1 : 0) + quoteCount(before)
+  const quotes = (openAtStart ? 1 : 0) + quoteCount(before, openAtStart)
   if (quotes % 2 === 1) return true
   const window = line.slice(Math.max(0, at - 40), at)
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
 
-const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
+const blanksIn = (line: string, quoteOpen = false, block = false): FinalWordFinding[] => {
   if ((SIGNS_ONLY.test(line) && !SHORT_DASH.test(line)) || SIDE_LEADER.test(line)) return []
+  if (isFilledSigningLine(line)) return []
   const hits = [...line.matchAll(BLANK)]
   // A signing line only: "Place: ____ Date: ____", "Signature ____", "Advocate for the Petitioner ________" and the
   // same in Hindi. A blank behind any other label ("Sum claimed: ______") is reported, and so is a leading blank
@@ -544,7 +592,7 @@ const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
     if (text === '') return !leading
     // Digits alone are a paragraph or item number, not a signing label.
     if (/^[0-9\u0966-\u096F]+$/u.test(text)) return false
-    if (isSigningChunk(text)) { labelledLabels += 1; return true }
+    if (isSigningChunk(text, block)) { labelledLabels += 1; return true }
     return false
   }
   const labelledHit: boolean[] = []
@@ -562,7 +610,8 @@ const blanksIn = (line: string, quoteOpen = false): FinalWordFinding[] => {
     // Dot leaders of an index: dots followed only by a page number at the end of the line.
     .filter(({ hit }) => !(/^[.…]/u.test(hit[0]) && DOT_LEADER_TAIL.test(line.slice((hit.index ?? 0) + hit[0].length))))
     .filter(({ hit }) => !isQuotedEllipsis(line, hit.index ?? 0, (hit.index ?? 0) + hit[0].length, quoteOpen))
-    .map(({ hit }) => ({ kind: 'blank', words: hit[0], line }))
+    .map(({ hit }): FinalWordFinding => ({ kind: 'blank', words: hit[0], line }))
+    .slice(0, 1)
 }
 
 // Sentence bounds of one line, found once per line so a long line with many references is read in one pass.
@@ -784,9 +833,39 @@ const isUnlike = (draftNorms: string[], editedNorms: string[]): boolean => {
   })
   // A word that stands on too many lines cannot pair two lines; it is dropped only when pairing large files.
   const skipCommon = editedNorms.length > 1000
+  if (!skipCommon) {
+    // For a file of this size the words of every edited line stay in the index, so the shared words are counted in a
+    // typed array and read out as soon as one edited line shares enough of them.
+    const counts = new Uint32Array(editedNorms.length)
+    const touched: number[] = []
+    for (const entry of rest) {
+      const own = words(entry.line)
+      if (own.length === 0) continue
+      const need = Math.floor((own.length * 7 + 9) / 10)
+      let touchedCount = 0
+      let enough = false
+      for (const word of own) {
+        const list = allWords.get(word)
+        if (!list) continue
+        for (const at of list) {
+          const count = (counts[at] as number) + 1
+          counts[at] = count
+          if (count === 1) touched[touchedCount++] = at
+          if (count >= need) { enough = true; break }
+        }
+        if (enough) break
+      }
+      for (let at = 0; at < touchedCount; at += 1) counts[touched[at] as number] = 0
+      if (enough) {
+        stands += 1
+        if (stands * 10 >= draftNorms.length * 3) return false
+      }
+    }
+    return stands * 10 < draftNorms.length * 3
+  }
   const index = new Map<string, number[]>()
   for (const [word, list] of allWords) {
-    if (skipCommon && list.length > COMMON_LINES) continue
+    if (list.length > COMMON_LINES) continue
     index.set(word, list)
   }
   for (const entry of rest) {
@@ -889,10 +968,11 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const editedNorms = editedLines.map((line) => line.norm)
   const findings = valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms))
   let quoteOpen = false
-  for (const line of editedLines) {
-    findings.push(...blanksIn(line.display, quoteOpen))
+  editedLines.forEach((line, at) => {
+    if (quoteOpen && (isNumberedParagraph(line.display) || isHeadingLine(line.display))) quoteOpen = false
+    findings.push(...blanksIn(line.display, quoteOpen, inSigningBlock(editedLines, at)))
     quoteOpen = leavesQuoteOpen(line.display, quoteOpen)
-  }
+  })
   // References are checked only when the edited paragraphs carry typed numbers.
   const carried = new Set<number>()
   let numbered = 0

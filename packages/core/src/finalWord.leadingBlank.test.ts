@@ -5,9 +5,9 @@ import { checkFinalWord } from './finalWord'
 const base = ['1. The shop was sealed on 12.03.2030.', '2. The deed was sealed.', '3. The fee was paid.'].join('\n')
 
 describe('a leading unlabelled blank', () => {
-  it('reports the blank before Date', () => {
+  it('reports the one blank before Date', () => {
     const line = '____ Date: ____'
     const found = checkFinalWord(base, `${base}\n${line}`).findings
-    expect(found).toEqual([{ kind: 'blank', words: '____', line }, { kind: 'blank', words: '____', line }])
+    expect(found).toEqual([{ kind: 'blank', words: '____', line }])
   })
 })
