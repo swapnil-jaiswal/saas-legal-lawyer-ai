@@ -62,7 +62,7 @@ describe('Not applicable moves on', () => {
     expect(screen.getByText('Maintainability and alternative remedy')).toHaveFocus();
   });
 
-  it('stays on a topic that already holds an answer, on the wide screen and on the phone', async () => {
+  it('stays on a topic that already holds an answer on the wide screen', async () => {
     const held: InterviewAnswer[] = [{ key: 'territorial_jurisdiction', answer: 'In Lucknow.',
       notApplicable: false, answeredAt: '2026-01-02T10:00:00.000Z' }];
     setViewport(true);
@@ -70,6 +70,38 @@ describe('Not applicable moves on', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Not applicable' }));
     expect(screen.getByRole('textbox', { name: WIDE })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: WIDE_NEXT })).not.toBeInTheDocument();
+  });
+
+  it('stays on a topic that already holds an answer on the phone', async () => {
+    const held: InterviewAnswer[] = [{ key: 'territorial_jurisdiction', answer: 'In Lucknow.',
+      notApplicable: false, answeredAt: '2026-01-02T10:00:00.000Z' }];
+    render(<Harness held={held} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: PHONE })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: PHONE_NEXT })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Not applicable' })).toBeChecked();
+  });
+
+  it('stays on the last topic when it is marked not applicable on the wide screen', async () => {
+    setViewport(true);
+    render(<Harness />);
+    const lastTopic = translate('en', 'interview.topic.deponent_authority');
+    await userEvent.click(screen.getByRole('button', { name: lastTopic }));
+    const lastQuestion = translate('en', 'stagesix_questions.question.deponent_authority');
+    await userEvent.click(screen.getByRole('button', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: lastQuestion })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not applicable' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('stays on the last topic when it is marked not applicable on the phone', async () => {
+    render(<Harness />);
+    const next = screen.getByRole('button', { name: translate('en', 'interview.next') });
+    for (let step = 0; step < 6; step += 1) await userEvent.click(next);
+    const lastQuestion = translate('en', 'stagesix_questions.question.deponent_authority');
+    expect(screen.getByRole('textbox', { name: lastQuestion })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: lastQuestion })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Not applicable' })).toBeChecked();
   });
 
   it('keeps Previous usable after the move on the wide screen', async () => {

@@ -251,6 +251,22 @@ describe('Interview in Hindi on a wide screen: one topic per screen', () => {
     expect(screen.getByRole('textbox', { name: QUESTIONS_HI[1] })).toBeInTheDocument();
   });
 
+  it('keeps a marked topic on screen in Hindi when the mark is cleared and set again', async () => {
+    const Harness = () => {
+      const [answers, setAnswers] = useState<InterviewAnswer[]>([{ key: 'territorial_jurisdiction',
+        answer: '', notApplicable: true, answeredAt: '2026-01-02T10:00:00.000Z' }]);
+      return <Interview answers={answers} mode="interview" onModeChange={() => {}}
+        onAnswer={(next) => setAnswers((all) => [...all.filter((a) => a.key !== next.key), next])}
+        stay={{ sought: false, interimRelief: '' }} onStayChange={() => {}} />;
+    };
+    renderHindi(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'लागू नहीं' }));
+    await userEvent.click(screen.getByRole('button', { name: 'लागू नहीं' }));
+    expect(screen.getByRole('button', { name: 'लागू नहीं' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('textbox', { name: QUESTIONS_HI[0] })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: QUESTIONS_HI[1] })).not.toBeInTheDocument();
+  });
+
   it('marks a topic not applicable in Hindi with the same value as in English', async () => {
     const { props, onAnswer } = setup({ mode: 'interview' });
     renderHindi(<Interview {...props} />);
