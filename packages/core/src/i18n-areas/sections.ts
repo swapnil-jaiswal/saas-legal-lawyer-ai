@@ -229,6 +229,10 @@ export const sectionsWords: UiCatalogue = {
     en: 'Words from {sections} will be added before this section is sent.',
     hi: 'यह खंड भेजने से पहले {sections} के शब्द जोड़े जाएँगे।',
   },
+  'sections.draft_all.preview_note': {
+    en: 'Later sections also carry text drafted earlier in the run and marked passages, so this sheet cannot show everything in advance.',
+    hi: 'बाद के खंडों में इस चाल में पहले तैयार किया गया पाठ और चिह्नित अंश भी जुड़ते हैं, इसलिए यह पत्रक सब कुछ पहले से नहीं दिखा सकता।',
+  },
   'sections.draft_all.confirm': { en: 'Confirm and send all', hi: 'पुष्टि करके सभी भेजें' },
   'sections.draft_all.stop': { en: 'Stop', hi: 'रोकें' },
   'sections.draft_all.go_on': { en: 'Go on', hi: 'आगे बढ़ें' },
