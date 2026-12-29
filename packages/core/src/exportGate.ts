@@ -47,9 +47,13 @@ const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && hasVis
 // The section 138 notice must demand exactly the cheque amount: compare the figures when both are typed.
 const amountNumber = (raw: unknown): number | null => {
   if (typeof raw !== 'string') return null
-  const cleaned = raw.trim().replace(/\/-$/, '').trim().replace(/^(?:rs\.?|inr)\s*/i, '').replace(/[,\s₹]/g, '')
-  if (cleaned === '' || !/^[0-9]+(\.[0-9]+)?$/.test(cleaned)) return null
-  return Number(cleaned)
+  const cleaned = raw.trim().replace(/^(?:rs\.?|inr)\s*/i, '').replace(/^₹\s*/, '')
+  const match = /^([0-9][0-9,]*(?:\.[0-9]+)?)\s*\/?(?![0-9])/.exec(cleaned)
+  if (match === null) return null
+  const digits = match[1]
+  if (digits === undefined) return null
+  const number = Number(digits.replace(/,/g, ''))
+  return Number.isFinite(number) ? number : null
 };
 const chequeDemandMismatch = (m: MatterBodyV1, document: DocumentId): boolean => {
   if (document !== 'notice_ni_138') return false
@@ -742,9 +746,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // held back until it is read.
     register_unread: { status: register?.unread === true ? 'block' : 'pass', detail: [] },
   };
-  const reported = register === undefined
-    ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id) && !(document !== 'notice_ni_138' && id === 'cheque_demand_amount'))
-    : ITEM_ORDER;
+  const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138' && id === 'cheque_demand_amount')
+    && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)

@@ -142,20 +142,20 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
     : useMemo && typedOf(values, 'return_memo_date') !== '' ? 'return_memo_date' : 'bank_information_date'
   const counts = settings.countInformationDay
   const noticeDay = from === undefined ? null : addDays(from.date, counts ? noticeDays - 1 : noticeDays)
-  steps.push(row('notice', noticeDay, noticeNeeds,
-    from === undefined ? null
-      : counted(from.key, from.date, counts ? null : from.date, counts ? from.date : addDays(from.date, 1), false, from.memo),
-    settings.noticeMustBe === 'received' ? (dates.notice_received_date ?? null)
-      // A notice dated later than today can't have been sent yet, so its date shows nothing done.
-      : dates.notice_date !== undefined && dates.notice_date <= today ? dates.notice_date : null))
-
-  // Pay: 15 days from the day of receipt, which is left out (s.138 proviso (c)). An unclaimed notice counts from
-  // the day it came back; a refused notice also waits out the 15 days from the day it came back.
   const received = dates.notice_received_date
   const returned = dates.notice_return_date
   const refusedDay = dates.notice_refusal_date
   const receiptDay = returned ?? received
   const receiptKey: ChequeDateKey = returned !== undefined ? 'notice_return_date' : 'notice_received_date'
+  steps.push(row('notice', noticeDay, noticeNeeds,
+    from === undefined ? null
+      : counted(from.key, from.date, counts ? null : from.date, counts ? from.date : addDays(from.date, 1), false, from.memo),
+    settings.noticeMustBe === 'received' ? (receiptDay ?? null)
+      // A notice dated later than today can't have been sent yet, so its date shows nothing done.
+      : dates.notice_date !== undefined && dates.notice_date <= today ? dates.notice_date : null))
+
+  // Pay: 15 days from the day of receipt, which is left out (s.138 proviso (c)). An unclaimed notice counts from
+  // the day it came back; a refused notice also waits out the 15 days from the day it came back.
   const receiptNeeds: ChequeDateKey | null = receiptDay === undefined ? 'notice_received_date' : null
   const payEnd = receiptDay === undefined ? null : addDays(receiptDay, payDays)
   const cause = payEnd === null ? null : addDays(payEnd, 1)
@@ -168,8 +168,11 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const thirty = complaintBase === null ? null : addDays(complaintBase, complaintDays)
   const complaint = month === null || thirty === null ? null
     : thirty < month.date ? { date: thirty, monthEnd: false } : month
-  const complaintUntil = complaint === null || complaintBase === null || complaint.date !== month?.date
+  const rawUntil = complaint === null || complaintBase === null || complaint.date !== month?.date
     ? null : laterReading(complaintBase, month)
+  // The disputed reading can never run past the 30-day limit either.
+  const cappedUntil = rawUntil === null ? null : thirty !== null && thirty < rawUntil ? thirty : rawUntil
+  const complaintUntil = cappedUntil === null || complaint === null || cappedUntil <= complaint.date ? null : cappedUntil
   const complaintKey: ChequeDateKey = refusedBase !== null ? 'notice_refusal_date' : receiptKey
   const complaintLeftOut = refusedBase !== null ? refusedBase : cause
   steps.push(row('pay', payEnd, receiptNeeds,
@@ -196,9 +199,10 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   // Shown only by a disputed day: as doubtful as a presentation typed on that day.
   const presentDisputed = presentRow?.doneOn === null && presentRow.status !== 'ahead' && presentedByThen && !shownBy(presentRow.day)
   // A receipt date that was typed but cannot be used is unknown, not absent: it never makes the notice look unsent.
-  const receiptUnusable = problems.some((problem) => problem.key === 'notice_received_date')
+  const receiptUnusable = problems.some((problem) => problem.key === 'notice_received_date'
+    || problem.key === 'notice_return_date')
   const noticeShownInTime = noticeLast !== null
-    && (receiptUnusable || (receiptDay !== undefined && receiptDay <= noticeLast))
+    && (receiptUnusable || [received, returned].some((date) => date !== undefined && date <= noticeLast))
   const certainlyLate = presentRow?.status === 'done_late'
     || (noticeRow?.status === 'done_late' && noticeRow.counted?.returnMemoUsed !== true)
   const doubtful = noticeRow?.status === 'done_late' || presentRow?.status === 'done_disputed' || presentDisputed

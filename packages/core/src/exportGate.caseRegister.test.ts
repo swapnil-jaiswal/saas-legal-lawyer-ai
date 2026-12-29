@@ -23,6 +23,9 @@ describe('the register in the export gate', () => {
     expect(statuses({ undecided: 0, redraft: [], unread: true })).toMatchObject({ register_unread: 'block', register_undecided: 'pass' })
     expect(statuses({ undecided: 0, redraft: [] })).toMatchObject({ register_unread: 'pass', register_undecided: 'pass' })
   })
+  it('leaves the section 138 amount check off every other paper when the register is on', () => {
+    expect(statuses({ undecided: 0, redraft: [] })).not.toHaveProperty('cheque_demand_amount')
+  })
   it('changes no other item', () => {
     const { register_undecided: a, register_redraft: b, register_unread: c, ...rest } = statuses({ undecided: 2, redraft: ['facts'] })
     expect([a, b, c]).toEqual(['block', 'block', 'pass'])
