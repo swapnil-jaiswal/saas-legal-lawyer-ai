@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { translate } from '@arzi/core/i18n';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { DocTypePicker } from './DocTypePicker';
 
 const choices = [
@@ -28,26 +29,66 @@ describe('DocTypePicker in both languages', () => {
     expect(screen.getAllByText('Not yet confirmed')).toHaveLength(1);
   });
 
-  it('groups the papers under their headings in order, in both languages', () => {
+  it('groups the papers under the five headings in order, in both languages', () => {
     const many = [
       ...choices,
       { id: 'replication', title: 'Replication to a written statement', confirmed: false, family: 'pleading' },
       { id: 'first_appeal', title: 'MEMO OF APPEAL', confirmed: false, family: 'appeal' },
       { id: 'notice_tpa_106', title: 'LEGAL NOTICE', confirmed: false, family: 'notice' },
     ];
+    const keys = ['petitions_and_suits', 'applications', 'appeals', 'affidavits_and_replies', 'notices'];
     for (const lang of ['en', 'hi'] as const) {
       const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate(lang, key, params);
       render(<DocTypePicker t={t} choices={many} value="petition" onChange={() => undefined} />);
       expect(screen.getAllByRole('group').map((group) => group.getAttribute('label'))).toEqual([
-        translate(lang, 'doctype.group.writ_and_applications'),
-        translate(lang, 'doctype.group.affidavits_and_replies'),
+        translate(lang, 'doctype.group.petitions_and_suits'),
+        translate(lang, 'doctype.group.applications'),
         translate(lang, 'doctype.group.appeals'),
+        translate(lang, 'doctype.group.affidavits_and_replies'),
         translate(lang, 'doctype.group.notices'),
       ]);
-      for (const key of ['writ_and_applications', 'affidavits_and_replies', 'appeals', 'notices']) {
+      for (const key of keys) {
         expect(screen.getByRole('group', { name: translate(lang, `doctype.group.${key}`) })).toBeInTheDocument();
       }
       cleanup();
     }
+    expect(translate('en', 'doctype.group.petitions_and_suits')).toBe('Petitions and suits');
+    expect(translate('en', 'doctype.group.applications')).toBe('Applications');
+    expect(translate('en', 'doctype.group.appeals')).toBe('Appeals');
+    expect(translate('en', 'doctype.group.affidavits_and_replies')).toBe('Affidavits and replies');
+    expect(translate('en', 'doctype.group.notices')).toBe('Notices');
+  });
+
+  it('puts every offered paper under one heading and never twice, with bail unreachable as today', () => {
+    const offered = ALL_DEFINITIONS.filter((definition) => definition.trial !== true).map((definition) => ({
+      id: definition.id, title: definition.title, confirmed: definition.confirmed, family: definition.family,
+    }));
+    for (const lang of ['en', 'hi'] as const) {
+      const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate(lang, key, params);
+      render(<DocTypePicker t={t} choices={offered} value="petition" onChange={() => undefined} />);
+      expect(screen.getAllByRole('group').map((group) => group.getAttribute('label'))).toEqual([
+        translate(lang, 'doctype.group.petitions_and_suits'),
+        translate(lang, 'doctype.group.applications'),
+        translate(lang, 'doctype.group.appeals'),
+        translate(lang, 'doctype.group.affidavits_and_replies'),
+        translate(lang, 'doctype.group.notices'),
+      ]);
+      const values = screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+      expect(values).toHaveLength(offered.length);
+      expect(new Set(values).size).toBe(offered.length);
+      expect([...values].sort()).toEqual(offered.map((choice) => choice.id).sort());
+      expect(values).toContain('petition');
+      expect(values).not.toContain('criminal_application');
+      cleanup();
+    }
+  });
+
+  it('puts a suit paper named Plaint under Petitions and suits with the writ petition', () => {
+    const withSuit = [...choices, { id: 'plaint', title: 'Plaint', confirmed: false, family: 'suit' }];
+    const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('en', key, params);
+    render(<DocTypePicker t={t} choices={withSuit} value="petition" onChange={() => undefined} />);
+    const petitions = screen.getByRole('group', { name: 'Petitions and suits' });
+    const values = Array.from(petitions.querySelectorAll('option')).map((option) => option.value);
+    expect(values).toEqual(['petition', 'plaint']);
   });
 });

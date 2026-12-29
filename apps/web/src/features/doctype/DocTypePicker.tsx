@@ -10,10 +10,10 @@ import { docTypeName } from './docTypeName';
 // The headings of the paper list, in the order they are read, and the definition families under each. A heading
 // with no paper of its family in the given choices is left out.
 const GROUPS: readonly { labelKey: string; families: readonly string[] }[] = [
-  { labelKey: 'doctype.group.writ_and_applications', families: ['petition', 'application'] },
-  { labelKey: 'doctype.group.affidavits_and_replies', families: ['affidavit', 'pleading'] },
+  { labelKey: 'doctype.group.petitions_and_suits', families: ['petition', 'suit'] },
+  { labelKey: 'doctype.group.applications', families: ['application'] },
   { labelKey: 'doctype.group.appeals', families: ['appeal'] },
-  { labelKey: 'doctype.group.suits', families: ['suit'] },
+  { labelKey: 'doctype.group.affidavits_and_replies', families: ['affidavit', 'pleading'] },
   { labelKey: 'doctype.group.notices', families: ['notice'] },
 ];
 const GROUPED_FAMILIES: ReadonlySet<string> = new Set(GROUPS.flatMap((group) => group.families));
