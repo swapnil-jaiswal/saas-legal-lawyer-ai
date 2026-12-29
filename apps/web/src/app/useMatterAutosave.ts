@@ -63,6 +63,7 @@ import { DRAFT_FILING_KEY } from '@arzi/core/pdfJoinFormat';
 import { LEFT_NOTES_KEY } from '@arzi/core/notesBeforeDownload';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
+import { nextSummaryOf } from '../features/next/useNextState';
 import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import { planRefusedSave } from './autosavePlan';
 import { STOP_WAITING_AFTER_MS } from './useDrafting';
@@ -514,8 +515,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     const writeCopy = async (from: DraftRecord, copy: DraftRecord | null, screen: Record<string, unknown>):
       Promise<DraftRecord | null> => {
       if (droppedRef.current) return null;
+      // The copy carries its own next-step summary, read from the words it holds (gf77 point 2).
+      const summaryOf = (meta: DraftRecord['meta'], words: Record<string, unknown>) => nextSummaryOf(
+        meta.docType ?? matterOf(words).docTypeId ?? 'petition', matterOf(words));
       if (copy !== null) {
-        const next = markDiarySave(copy, { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen }, deviceId);
+        const bumped = bumpVersion(copy.meta, deviceId, now());
+        const next = markDiarySave(copy, { ...copy, meta: { ...bumped, nextSummary: summaryOf(bumped, screen) }, body: screen }, deviceId);
         if (!await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next)) return null;
         wroteRef.current.set(next.meta.id, next);
         return next;
@@ -526,7 +531,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         ...from,
         schemaVersion: 1,
         meta: { ...withoutDiaryMarks(from.meta), id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
-          createdAt: at, updatedAt: at, deleted: false, conflictOf: from.meta.id },
+          createdAt: at, updatedAt: at, deleted: false, conflictOf: from.meta.id,
+          nextSummary: summaryOf(from.meta, screen) },
         body: screen,
       };
       await store.put(first);

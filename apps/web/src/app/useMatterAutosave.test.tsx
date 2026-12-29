@@ -466,6 +466,8 @@ describe('a conflict copy', () => {
     expect(copy.body.bareFacts).toBe('mine');
     expect(copy.meta.title).toContain('conflict copy');
     expect(copy.meta.conflictOf).toBe('d1');
+    // The copy carries a next-step summary of its own (gf77 point 2), read from the words it holds.
+    expect(copy.meta.nextSummary?.key.startsWith('next_step.')).toBe(true);
     expect((fake.rows.get('d1') as DraftRecord).body.bareFacts).toBe('written elsewhere');
     expect(h.result.current.conflictCopyId).toBe('copy-1');
     expect(h.result.current.matter.bareFacts).toBe('written elsewhere');
