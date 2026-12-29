@@ -269,6 +269,10 @@ test('printing a reading result on a tablet keeps the words of another open Brie
   expect(printed).toContain('The interview');
   expect(printed).not.toContain('Bare facts');
   expect(printed).not.toContain('Check what will be sent');
+  // The open fold's own controls stay off paper, as do every other button, link or form control.
+  await expect(page.locator(
+    'button:visible, a[href]:visible, select:visible, input:visible, textarea:visible, [role="button"]:visible, [role="link"]:visible',
+  )).toHaveCount(0);
   await page.emulateMedia({ media: 'screen' });
 });
 

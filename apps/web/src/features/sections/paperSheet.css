@@ -609,9 +609,19 @@
     display: none !important;
   }
 
-  /* Nothing that can be pressed or typed in prints inside the body of a fold kept beside a reading result. */
-  main:has(.reading-result:not([hidden] *)) .fold__body :is(button, select, input, textarea) {
+  /* Nothing that can be pressed or typed in prints inside a fold kept beside a reading result: its body controls
+     stay off paper and its fold-head toggle keeps no face on paper while its child words (the title) still print. */
+  main:has(.reading-result:not([hidden] *)) :is(.fold, .fold *) :is(button:not(.fold__button), select, input, textarea, a[href]) {
     display: none !important;
+  }
+
+  /* Its fold-head toggle keeps no box or face on paper, while its child words (the title) still print. */
+  main:has(.reading-result:not([hidden] *)) .fold .fold__button {
+    visibility: hidden !important;
+  }
+
+  main:has(.reading-result:not([hidden] *)) .fold .fold__button > * {
+    visibility: visible !important;
   }
 
   /* Of a wrapper kept for the alert inside it, the alert alone prints: no button, note or panel beside it. */
