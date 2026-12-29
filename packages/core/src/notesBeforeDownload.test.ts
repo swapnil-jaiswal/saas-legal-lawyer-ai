@@ -525,6 +525,19 @@ describe('notesBeforeDownload: a party with no address', () => {
     }
   })
 
+  it('counts opposite and behind a named landmark as a place, like near', () => {
+    for (const description of ['Opposite Zorvan Temple', 'Behind Zorvan Temple', 'Near Zorvan Stand']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
   it('reads an English Post Office as a place, like the Hindi one', () => {
     for (const description of ['Post Office, Zorvanpur', 'Post Office Zorvanpur']) {
       const paper = matter({

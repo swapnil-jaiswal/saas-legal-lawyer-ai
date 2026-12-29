@@ -680,13 +680,16 @@ const hasPin = (text: string): boolean => {
   }
   return false;
 };
+// A place named by where it stands: "Near Zorvan Stand", "Opposite Zorvan Temple", "Behind Zorvan Temple". A relation
+// word before a common word ("Near Relative", "near the temple") is no address.
+const PLACE_RELATION = /(?<![\p{L}\p{M}])(?:near|opposite|behind|beside|adjacent(?:\s+to)?|next\s+to|in\s+front\s+of|across\s+from)\s+(?!(?:the|a|an|his|her|its|their|our|my|this|that|these|those|which|who|and|or|of|to|for|from|is|are|was|were|relative|relatives|kin|officers?|ones?|part(y|ies)|side|future|past|term)\b)[\p{L}][\p{L}\p{M}]*/iu;
 // A named district: "District Sitapur", "जिला सीतापुर" — the word with a name after it, never a body or an office
 // ("District Panchayat", "District Basic Education Officer") and never a post office word before a degree.
 const DISTRICT_NAMED = /(?<![\p{L}\p{M}])(?:district|distt\.?|जिला)\s+(?!(?:panchayat|पंचायत|basic|बेसिक|education|शिक्षा|officer|अधिकारी|magistrate|मजिस्ट्रेट|judge|न्यायाधीश|sessions?|सत्र|collector|कलेक्टर|police|पुलिस|court|न्यायालय|board|बोर्ड|council|परिषद|hospital|अस्पताल|jail|जेल|development|विकास|rural|ग्रामीण|urban|शहरी|the|of|and)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}]*/iu;
 const POST_NAMED = /(?<![\p{L}\p{M}])पोस्ट\s+(?!ग्रेजुएशन|ग्रेजुएट|स्नातक)/u;
 const descriptionNamesPlace = (description: string): boolean => description !== '' && (
   DESCRIPTION_OFFICE.test(description) || hasNamedPlace(description) || DESCRIPTION_KNOWN.test(description)
-  || DISTRICT_NAMED.test(description) || POST_NAMED.test(description)
+  || DISTRICT_NAMED.test(description) || POST_NAMED.test(description) || PLACE_RELATION.test(description)
   || hasPin(description) || DESCRIPTION_WORD.test(description) || /\p{N}/u.test(description));
 
 const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
