@@ -129,7 +129,13 @@ describe('a document type other than version 1 comes from its definition', () =>
         parts.splice(titleAt, 1)
         parts.splice(parts.indexOf('cause_title') + 1, 0, null)
       }
-      expect(doc.sections.map((s) => s.part)).toEqual(parts)
+      // A notice prints its fixed opening blocks (date, addressees, opening sentence) outside its model sections.
+      const expected = [...parts]
+      if (definition.family === 'notice') {
+        const closing = expected.indexOf('advocate_block')
+        expected.splice(closing, 0, null, null)
+      }
+      expect(doc.sections.map((s) => s.part)).toEqual(expected)
       // Each required section is named once, in layout order, and nothing else is missing.
       const missing = doc.warnings.filter((w) => w.code === 'section_missing').map((w) => w.detail)
       expect(missing).toEqual(requiredSectionsFor(id))
@@ -201,8 +207,18 @@ describe('the export gate of another document type', () => {
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
       return { ...emptyMatter(), docTypeId: definition.id, sections: written, ...filedUnder, docAnswers: answers }
     }
-    return suggestedAnnexuresFor(definition.id).length === 0 ? { ...emptyMatter(), ...filedUnder, docAnswers: answers }
-      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...filedUnder, docAnswers: answers,
+    // A notice prints its sender and addressee in its fixed opening and closing blocks, so a clean notice matter
+    // names both sides; the gate blocks a notice that leaves either side empty.
+    const noticeParties: Pick<MatterBodyV1, 'parties'> = definition.family === 'notice' ? {
+      parties: [
+        { id: 'n-s1', role: 'petitioner', order: 1, name: 'Invented Sender', aliases: [], description: '' },
+        { id: 'n-a1', role: 'respondent', order: 2, name: 'Invented Addressee', aliases: [], description: '' },
+      ],
+    } : {}
+    return suggestedAnnexuresFor(definition.id).length === 0
+      ? { ...emptyMatter(), ...noticeParties, ...filedUnder, docAnswers: answers }
+      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...noticeParties,
+        ...filedUnder, docAnswers: answers,
         annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
           attached: true, scanned: false, impugned: true }] }
   }

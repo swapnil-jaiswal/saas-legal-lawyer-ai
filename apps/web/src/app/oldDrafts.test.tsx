@@ -388,7 +388,20 @@ describe('the document built from an old draft prints what origin/main printed, 
     const under = lines.filter((line) => line.endsWith('|UNDER __________'));
     expect(under).toHaveLength(1);
     const withoutUnder = lines.filter((line) => !line.endsWith('|UNDER __________'));
-    expect(withoutUnder).toEqual(mainText['old-notice']!.lines);
+    // The fixed notice opening blocks print around the drafted sections, outside them, and the counsel line names
+    // the side the notice comes from; the sections' own words are unchanged.
+    const fixedLines = withoutUnder.filter((line) => line.startsWith('|paragraph|'));
+    expect(fixedLines).toEqual([
+      '|paragraph|Dated: 1 March 2099',
+      '|paragraph|To,',
+      '|paragraph|Mirel Tandakar',
+      '|paragraph|Address: ________',
+      '|paragraph|Sir/Madam,',
+      '|paragraph|Under instructions from and on behalf of my client, Zorvan Quillfeather, ________, I hereby serve upon you the following notice:',
+    ]);
+    const sectionsOnly = withoutUnder.filter((line) => !line.startsWith('|paragraph|'))
+      .map((line) => (line === 'advocate_block|paragraph|Advocate for the Sender' ? 'advocate_block|paragraph|Sender' : line));
+    expect(sectionsOnly).toEqual(mainText['old-notice']!.lines);
     // It is printed directly below the opening heading, centred.
     const at = lines.indexOf(under[0]!);
     expect(lines[at - 1]).toBe('|heading|LEGAL NOTICE');

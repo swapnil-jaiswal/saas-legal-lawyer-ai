@@ -19,6 +19,7 @@ import { DOCX_MIME } from '../contract45';
 
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_PARTS = ['Zorvan', 'Quillfeather'];
+const ADDRESSEE_NAME = ['Mirel', 'Tandakar'].join(' ');
 const NOTICE = 'notice_tpa_106';
 const NOTICE_TITLE = 'Notice under section 106 of the Transfer of Property Act';
 const APPEAL = 'second_appeal';
@@ -199,6 +200,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     // The Entry tab shows the dates this type asks for, and nothing works out a period from them.
     await goTab('Brief');
     addParty(NAME_A, 'petitioner');
+    addParty(ADDRESSEE_NAME, 'respondent');
     expect(screen.getByText('Dates this document type asks for')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Date of the notice'), { target: { value: '2026-03-03' } });
     fireEvent.change(screen.getByLabelText('Date the tenancy began'), { target: { value: '2024-01-01' } });
@@ -262,7 +264,10 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(text).toContain('invented tenancy');
     expect(text).not.toContain('SYNOPSIS');
     expect(text).not.toContain('GROUNDS');
-    for (const part of NAME_PARTS) expect(text).not.toContain(part); // no party name was ever typed into the matter's text
+    // The fixed opening names the sender and addressee; the drafted section text carries no party name.
+    expect(text).toContain(NAME_A);
+    expect(text).toContain(ADDRESSEE_NAME);
+    expect(text).toContain('invented tenancy');
   });
 
   it('an appeal: its own tab, its own sections and numbering, and a downloaded file in its layout', async () => {
