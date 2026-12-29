@@ -138,7 +138,7 @@ describe('runReading, hard cases', () => {
       : { ok: false as const, status: 429, code: 'quota_exceeded', message: 'used up' }))
     const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
     // Decision: parts 1 and 2 were answered, so the refusal carries partsCharged (the app says cannot tell).
-    expect(out).toEqual({ ok: false, stage: 'refused', code: 'quota_exceeded', message: 'used up', partsCharged: true })
+    expect(out).toEqual({ ok: false, stage: 'refused', code: 'quota_exceeded', message: 'used up', asked: 'summary', partsCharged: true })
     expect(sent.map((b) => b.task)).toEqual(['reading_summary', 'reading_summary', 'reading_summary'])
   })
 

@@ -158,6 +158,18 @@ export const relayFaultWords: UiCatalogue = {
     en: 'Wait for the month to begin again, or ask the person who runs the app to raise the limit.',
     hi: 'अगले महीने की शुरुआत का इंतज़ार करें, या ऐप चलाने वाले से सीमा बढ़ाने को कहें।',
   },
+  // The follow-up questions of one document are used up (relay 429 quota_exceeded on a follow-up question). The
+  // month's allowance is a different thing and keeps the words above.
+  'relay_fault.reading.follow_up.happened': {
+    en: 'You have used all the follow-up questions this reading of the document allows.',
+    // translator: check
+    hi: 'इस दस्तावेज़ को पढ़ने के साथ पूछे जा सकने वाले सारे आगे के प्रश्न पूरे हो गए हैं।',
+  },
+  'relay_fault.reading.follow_up.now': {
+    en: 'Read the document again as a new reading to ask more questions of it.',
+    // translator: check
+    hi: 'और प्रश्न पूछने के लिए दस्तावेज़ को नए सिरे से पढ़ें।',
+  },
   'relay_fault.reading.spend.happened': {
     en: 'The app has reached its spending limit for this month, so this document was not read.',
     hi: 'ऐप इस महीने की खर्च सीमा तक पहुँच गया है, इसलिए यह दस्तावेज़ नहीं पढ़ा गया।',
@@ -199,14 +211,15 @@ export const relayFaultWords: UiCatalogue = {
     hi: 'दस्तावेज़ का छोटा हिस्सा पढ़ें।',
   },
 
-  // Indian Kanoon: its daily searches, its setup, the search words and an answer that could not be used.
+  // Indian Kanoon: its monthly searches, its setup, the search words and an answer that could not be used.
+  // The relay's only Indian Kanoon cap is the month's (ledger.ts claimIk), so the words say the month, not the day.
   'relay_fault.ik.cap.happened': {
-    en: 'Your research searches for today are used up.',
-    hi: 'आज की आपकी खोजें पूरी हो गई हैं।',
+    en: 'You have used all the research searches your account allows this month.',
+    hi: 'इस महीने के लिए आपके खाते की सारी खोजें पूरी हो गई हैं।',
   },
   'relay_fault.ik.cap.now': {
-    en: 'Wait until tomorrow, or ask the person who runs the app about the limit.',
-    hi: 'कल तक इंतज़ार करें, या ऐप चलाने वाले से सीमा के बारे में पूछें।',
+    en: 'Wait for the month to begin again, or ask the person who runs the app to raise the limit.',
+    hi: 'अगले महीने की शुरुआत का इंतज़ार करें, या ऐप चलाने वाले से सीमा बढ़ाने को कहें।',
   },
   'relay_fault.ik.not_configured.happened': {
     en: 'Indian Kanoon is not connected for your account, so no search was made.',

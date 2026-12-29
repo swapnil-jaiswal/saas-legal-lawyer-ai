@@ -429,7 +429,7 @@ test('the banner and its note form follow the Hindi interface at 360 px, with 44
 
   const hiBanner = page.getByRole('region', { name: 'मसौदों की सीमा' });
   await expect(hiBanner).toContainText(
-    'आप आज की सीमा तक पहुँच गए हैं। आप 16 मई 2030 से आगे बढ़ सकते हैं।',
+    'आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 16 मई 2030 से संभव होगा।',
   );
   await expect(hiBanner).not.toContainText(/\b(?:am|pm)\b/i);
   await expect(page.getByText(/reached today's limit/)).toHaveCount(0);
@@ -449,7 +449,7 @@ test('the banner and its note form follow the Hindi interface at 360 px, with 44
   expect((await send.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expectNoHorizontalScroll(page, 360, 'Hindi allowance note box at 360 px');
   await send.click();
-  await expect(hiBanner).toContainText('आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आप आगे बढ़ सकेंगे।');
+  await expect(hiBanner).toContainText('आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आगे बढ़ना संभव होगा।');
   await expectNoHorizontalScroll(page, 360, 'Hindi allowance sent at 360 px');
   expect(world.posts).toHaveLength(1);
   expect(world.posts[0]?.body).toEqual({ limit: 'day_dollars', note: 'x'.repeat(200) });

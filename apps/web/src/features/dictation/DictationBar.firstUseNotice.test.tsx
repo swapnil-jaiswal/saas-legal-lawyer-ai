@@ -342,7 +342,7 @@ describe('the notice card as a modal', () => {
           {harnessTree({ uiLang: 'hi', children: <Box /> })}
         </UiLangProvider>,
       )
-      expect(screen.getByText('जहाँ आप शब्द रखना चाहते हैं, वहाँ टैप करें।')).toBeInTheDocument()
+      expect(screen.getByText('जहाँ आप शब्द रखना चाहें, वहाँ टैप करें।')).toBeInTheDocument();
     })
   })
 })

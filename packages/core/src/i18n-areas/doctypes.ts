@@ -153,7 +153,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.question.legal_representatives': {
     en: 'Who should take the place of that party?',
-    hi: 'उस पक्षकार का स्थान कौन लेगा? (Who should take the place of that party?)',
+    hi: 'उस पक्षकार का स्थान कौन ले? (Who should take the place of that party?)',
   },
   'doctype.question.setting_aside_abatement': {
     en: 'Is setting aside of abatement also sought?',

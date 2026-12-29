@@ -21,7 +21,7 @@ export type FaultCode = (typeof FAULT_CODES)[number];
 
 /** One group of words: what happened and what to do now. */
 export type FaultClass = 'busy' | 'busy_uncertain' | 'timeout' | 'no_connection' | 'signed_out' | 'not_allowed' | 'wrong_address'
-  | 'unmasked' | 'service' | 'paused' | 'allowance' | 'spend' | 'not_configured' | 'too_long' | 'cut_off'
+  | 'unmasked' | 'service' | 'paused' | 'allowance' | 'follow_up' | 'spend' | 'not_configured' | 'too_long' | 'cut_off'
   | 'cut_off_facts' | 'bad_answer' | 'cap';
 
 /** Whether the call was counted against an allowance: it never was, or the app cannot tell. */
@@ -34,7 +34,7 @@ const SHARED_CLASSES: readonly FaultClass[] = ['busy', 'busy_uncertain', 'timeou
 /** Codes whose words depend on the route, because the allowance, the unit and the next step differ. */
 export const ROUTE_CLASSES: Readonly<Record<RelayRoute, readonly FaultClass[]>> = {
   model: ['allowance', 'spend', 'not_configured', 'too_long', 'cut_off', 'cut_off_facts', 'bad_answer'],
-  reading: ['allowance', 'spend', 'not_configured', 'too_long', 'cut_off', 'bad_answer'],
+  reading: ['allowance', 'follow_up', 'spend', 'not_configured', 'too_long', 'cut_off', 'bad_answer'],
   ik: ['cap', 'not_configured', 'too_long', 'bad_answer'],
 };
 
@@ -177,13 +177,17 @@ const classKey = (route: RelayRoute, faultClass: FaultClass, part: 'happened' | 
 
 /**
  * The words for one failed call. An unknown route reads as the model route and an unknown code as an error on the
- * app's side, so a code added later still shows plain words and never the relay's own message.
+ * app's side, so a code added later still shows plain words and never the relay's own message. `asked` is what was
+ * asked of the relay: a follow-up question refused with quota_exceeded has used up this document's follow-up
+ * questions, not the month's summaries (the relay answers both with the same code; contractReading.ts).
  */
-export const relayFault = (route: RelayRoute | string, code: FaultCode | string | null | undefined): RelayFault => {
+export const relayFault = (route: RelayRoute | string, code: FaultCode | string | null | undefined,
+  asked?: 'summary' | 'review' | 'followup'): RelayFault => {
   const r: RelayRoute = isRoute(route) ? route : 'model';
   const c: FaultCode = typeof code === 'string' && isFaultCode(code) ? code : 'internal';
   const faultClass = CLASS_OF[r][c];
-  const wordClass = WORD_CLASS_OF[`${r}.${c}`] ?? faultClass;
+  const wordClass = (asked === 'followup' && r === 'reading' && c === 'quota_exceeded' ? 'follow_up'
+    : WORD_CLASS_OF[`${r}.${c}`]) ?? faultClass;
   const counted: CountState = NEVER_COUNTED.has(c) ? 'not_counted' : 'unknown';
   return {
     route: r,

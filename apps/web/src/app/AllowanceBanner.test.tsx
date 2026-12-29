@@ -463,7 +463,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
     const region = screen.getByRole('region', { name: 'मसौदों की सीमा' });
     expect(region).toBeInTheDocument();
     expect(screen.getByText(
-      'मसौदों की आपकी सीमा पूरी हो गई है। आप अपने मसौदे अब भी खोल सकते हैं, संपादित कर सकते हैं और डाउनलोड कर सकते हैं।',
+      'मसौदों की आपकी सीमा पूरी हो गई है। आपके मसौदे अब भी खोले, संपादित किए और डाउनलोड किए जा सकते हैं।',
     )).toBeInTheDocument();
     expect(screen.queryByText(/drafting allowance/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'और माँगें' }));
@@ -491,7 +491,7 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप एक घंटे की सीमा तक पहुँच गए हैं। आप रात 11:59 बजे आगे बढ़ सकते हैं।',
+      'आपकी एक घंटे की सीमा पूरी हो गई है। आगे बढ़ना रात 11:59 बजे संभव होगा।',
     )).toBeInTheDocument();
     rerender(
       <UiLangProvider value="hi">
@@ -499,21 +499,21 @@ describe('AllowanceBanner: the Hindi interface', () => {
       </UiLangProvider>,
     );
     expect(screen.getByText(
-      'आप आज की सीमा तक पहुँच गए हैं। आप 21 दिसंबर 2026 से आगे बढ़ सकते हैं।',
+      'आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 21 दिसंबर 2026 से संभव होगा।',
     )).toBeInTheDocument();
   });
 
-  it('says the one-hour limit at midnight as आप आधी रात को आगे बढ़ सकते हैं। in Hindi, with no Latin am or pm', () => {
+  it('says the one-hour limit at midnight as आगे बढ़ना आधी रात को संभव होगा। in Hindi, with no Latin am or pm', () => {
     drawHi({ kind: 'hour', againMs: MIDNIGHT_22 });
     expect(screen.getByText(
-      'आप एक घंटे की सीमा तक पहुँच गए हैं। आप आधी रात को आगे बढ़ सकते हैं।',
+      'आपकी एक घंटे की सीमा पूरी हो गई है। आगे बढ़ना आधी रात को संभव होगा।',
     )).toBeInTheDocument();
   });
 
   it('shows the day as an India date and never carries Latin am or pm in Hindi', () => {
     const { container, rerender } = drawHi({ kind: 'day', againMs: MIDNIGHT_22 });
     expect(screen.getByText(
-      'आप आज की सीमा तक पहुँच गए हैं। आप 22 दिसंबर 2026 से आगे बढ़ सकते हैं।',
+      'आपकी आज की सीमा पूरी हो गई है। आगे बढ़ना 22 दिसंबर 2026 से संभव होगा।',
     )).toBeInTheDocument();
     for (const at of [LATE_21, MIDNIGHT_22, AFTER_UTC_DAY]) {
       rerender(
@@ -539,6 +539,6 @@ describe('AllowanceBanner: the Hindi interface', () => {
         <AllowanceBanner state={{ kind: 'ended' }} request="sent" onRequestMore={vi.fn()} />
       </UiLangProvider>,
     );
-    expect(screen.getByText('आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आप आगे बढ़ सकेंगे।')).toBeInTheDocument();
+    expect(screen.getByText('आपका अनुरोध भेज दिया गया है। मंज़ूरी मिलने पर आगे बढ़ना संभव होगा।')).toBeInTheDocument();
   });
 });
