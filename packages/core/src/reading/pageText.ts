@@ -269,9 +269,19 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   return score / tokens.length >= 0.8
 }
 
+// A PDF whose Hindi font carries a broken character map gives control characters where matras and conjuncts stood,
+// and the words around them come out wrong. Sound text never holds one.
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g
+
+function looksLikeBrokenHindi(text: string): boolean {
+  const controls = countOf(text, CONTROLS)
+  return controls >= 5 && controls * 50 >= countOf(text, DEVANAGARI) && countOf(text, DEVANAGARI) >= countOf(text, LATIN)
+}
+
 export const pageStatus: PageStatusFn = (text) => {
   const str = typeof text === 'string' ? text : ''
-  if (looksLikeLegacyHindi(str)) return 'unreadable'
+  if (looksLikeLegacyHindi(str) || looksLikeBrokenHindi(str)) return 'unreadable'
   // A Hindi vowel sign or halant is a mark of its own and counts too: a short Hindi page is as readable as an English one.
   // Never more marks than letters: a text layer that lost its consonants is only signs, and that page was not read.
   const base = countOf(str, /\p{L}/gu)
