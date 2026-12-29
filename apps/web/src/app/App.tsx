@@ -1910,7 +1910,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const save = (): void => {
       // Anything already waiting here was answered by the guard before this save began (the advocate chose to leave
       // it): only what starts while the save is on its way is looked for again before the page goes.
-      const waitingAtStart = (unsavedGuard.current?.pending('reload').length ?? 0) > 0 || formTypedRef.current;
+      const waitingAtStart = (unsavedGuard.current?.pending('reload').length ?? 0) > 0 || formTypedRef.current
+        || allowanceUnfinishedRef.current;
       void flushOpenDraft().then((saved) => {
         if (!saved) {
           onNotSaved();
@@ -1925,6 +1926,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         if (!waitingAtStart) {
           if (formTypedRef.current) {
             setNewVersionTypedAsk(true);
+            return;
+          }
+          if (allowanceUnfinishedRef.current) {
+            setNewVersionNoteAsk(true);
             return;
           }
           if (unsavedGuard.current?.isAsking() === true
@@ -1952,6 +1957,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [newVersionLater, setNewVersionLater] = useState(false);
   const [newVersionUnsaved, setNewVersionUnsaved] = useState(false);
   const [newVersionTypedAsk, setNewVersionTypedAsk] = useState(false);
+  // A Request more note typed or a send on its way: reported by the banner, asked about by Reload in words of its own.
+  const [newVersionNoteAsk, setNewVersionNoteAsk] = useState(false);
+  const allowanceUnfinishedRef = useRef(false);
+  const reportAllowanceUnfinished = useCallback((unfinished: boolean): void => {
+    allowanceUnfinishedRef.current = unfinished;
+  }, []);
+  const noteAskId = useId();
+  const noteAskStayRef = useRef<HTMLButtonElement | null>(null);
   const typedAskId = useId();
   const typedAskStayRef = useRef<HTMLButtonElement | null>(null);
   const reloadButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -1966,13 +1979,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setNewVersionTypedAsk(false);
     reloadButtonRef.current?.focus();
   }, []);
+  useEffect(() => {
+    if (!newVersionNoteAsk) return;
+    announce(t('frame.new_version.unsent_request'));
+    noteAskStayRef.current?.focus();
+  }, [newVersionNoteAsk, t]);
+  const stayOnNoteAsk = useCallback((): void => {
+    setNewVersionNoteAsk(false);
+    reloadButtonRef.current?.focus();
+  }, []);
   const formTypedRef = useRef(false);
   const reportFormTyped = useCallback((typed: boolean): void => { formTypedRef.current = typed; }, []);
   const versionBusy = useCallback((): boolean =>
     unsavedGuard.current?.isAsking() === true ||
     (unsavedGuard.current?.pending('reload').length ?? 0) > 0 ||
     dictationGuard.current?.hasPending() === true ||
-    formTypedRef.current, []);
+    formTypedRef.current ||
+    allowanceUnfinishedRef.current, []);
   useEffect(() => {
     if (!newVersionFound || newVersionShown) return undefined;
     const check = (): void => {
@@ -1990,6 +2013,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const reloadForNewVersion = useCallback((): void => {
     if (formTypedRef.current) {
       setNewVersionTypedAsk(true);
+      return;
+    }
+    if (allowanceUnfinishedRef.current) {
+      setNewVersionNoteAsk(true);
       return;
     }
     reloadNow();
@@ -3494,6 +3521,28 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           </button>
           {newVersionUnsaved ? <p role="alert" style={{ margin: 0 }}>{t('frame.new_version.unsaved')}</p> : null}
         </div>
+        {newVersionNoteAsk ? (
+          <div
+            className="app-banner app-banner--info" role="group" aria-labelledby={noteAskId}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              stayOnNoteAsk();
+            }}
+          >
+            <p id={noteAskId} style={{ margin: 0 }}>{t('frame.new_version.unsent_request')}</p>
+            <button type="button" className="btn-primary" ref={noteAskStayRef} onClick={stayOnNoteAsk}>
+              {t('stagesix_unsaved.stay')}
+            </button>
+            <button type="button" className="btn-quiet" onClick={() => {
+              setNewVersionNoteAsk(false);
+              reloadNow();
+            }}>
+              {t('frame.new_version.reload_anyway')}
+            </button>
+          </div>
+        ) : null}
         {newVersionTypedAsk ? (
           <div
             className="app-banner app-banner--info" role="group" aria-labelledby={typedAskId}
@@ -3800,7 +3849,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         storage={safeStorage('local')}
       />
       <AllowanceBanner state={allowanceState} request={moreRequest} onRequestMore={sendMoreRequest}
-        documentOpen={draftShown} />
+        documentOpen={draftShown} onUnfinished={reportAllowanceUnfinished} />
       {signInAgainBar}
       {stillOpenBar}
       {newPaperNotice === null ? null : (

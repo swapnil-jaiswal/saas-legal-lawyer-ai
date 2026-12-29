@@ -160,6 +160,12 @@ export const frameWords: UiCatalogue = {
     // translator: check
     hi: 'फिर भी फिर से लोड करें',
   },
+  // Reload pressed while a Request more note is typed or its send is on its way: it is sent nowhere else.
+  'frame.new_version.unsent_request': {
+    en: 'A request for more has not been sent. Reloading loses it.',
+    // translator: check
+    hi: 'और माँगने का अनुरोध भेजा नहीं गया है। फिर से लोड करने पर वह खो जाएगा।',
+  },
   // A change to a draft that was open in this tab could not be saved after the draft closed (the save and its
   // bounded retries all failed). {title} is the draft's own title, quoted.
   'frame.last_change_lost': {

@@ -101,12 +101,16 @@ const addMainScript = (): HTMLScriptElement => {
   return el;
 };
 
-const renderApp = (empty = false) => {
+const renderApp = (empty = false, opts: { allowance?: boolean; fetchImpl?: typeof fetch } = {}) => {
   const fake = fakeStore(empty ? [] : [record({ id: 'd1', title: TITLE }, {})]);
+  const me = opts.allowance === true
+    ? { ...meOk, allowance: { period: null, leftMicroUsd: null, pct: 100,
+      stops: [{ limit: 'day_drafts', untilMs: Date.parse('2026-12-22T18:30:00.000Z') }] } }
+    : meOk;
   render(
     <App
       auth={fakeAuth(sessionA).auth}
-      relay={fakeRelay({ ok: true, data: meOk })}
+      relay={fakeRelay({ ok: true, data: me as typeof meOk })}
       openStore={async () => fake.store}
       deviceIdFor={() => DEVICE}
       startSync={fakeStartSync().startSync}
@@ -119,7 +123,7 @@ const renderApp = (empty = false) => {
         templates: [DEFAULT_TEMPLATE],
         relayBaseUrl: 'https://relay.example.com',
         getIdToken: () => sessionA.idToken,
-        fetchImpl: (async () => new Response('{}', { status: 500 })) as unknown as typeof fetch,
+        fetchImpl: opts.fetchImpl ?? ((async () => new Response('{}', { status: 500 })) as unknown as typeof fetch),
       }}
     />,
   );
@@ -410,6 +414,41 @@ describe('the new-version line', () => {
     expect(spy.flush).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(spy.order).toEqual(['save', 'reload']);
+  }, 30_000);
+
+  it('asks before dropping a typed Request more note on Reload', async () => {
+    spy.served = NEW;
+    renderApp(false, { allowance: true });
+    await pass(60_000);
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Request more' }));
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Please allow more for an invented review.' } });
+    const reload = fakeLocation();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText('A request for more has not been sent. Reloading loses it.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload anyway' }));
+    await pass(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it('asks before dropping a Request more send that is on its way on Reload', async () => {
+    spy.served = NEW;
+    const never = new Promise<Response>(() => undefined);
+    renderApp(false, { allowance: true, fetchImpl: (() => never) as unknown as typeof fetch });
+    await pass(60_000);
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Request more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await pass(0);
+    const reload = fakeLocation();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText('A request for more has not been sent. Reloading loses it.')).toBeTruthy();
   }, 30_000);
 
   it('a failed save stays on the page, says so, and does not reload', async () => {
