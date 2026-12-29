@@ -77,4 +77,22 @@ describe('Undo delete in facts and dates', () => {
     await userEvent.click(undo());
     expect(held.facts.map((one) => one.id)).toEqual(['f2', 'f3']);
   });
+
+  it('does not print a row twice when a reading added the same words again before Undo', async () => {
+    let rows: typeof START = START;
+    const Reread = ({ extra }: { extra: boolean }) => {
+      const [now, setNow] = useState(START);
+      const shown = extra ? { ...now, chronology: [...now.chronology,
+        { ...date(2), id: 'c9', status: 'proposed' as const }] } : now;
+      rows = shown;
+      return <FactsAndDates facts={shown.facts} chronology={shown.chronology} contradictions={[]}
+        onChange={(patch) => setNow({ ...shown, ...patch })} />;
+    };
+    const view = render(<Reread extra={false} />);
+    await userEvent.click(remove('List of dates', 1));
+    view.rerender(<Reread extra />);
+    await userEvent.click(undo());
+    view.rerender(<Reread extra={false} />);
+    expect(rows.chronology).toEqual(START.chronology);
+  });
 });
