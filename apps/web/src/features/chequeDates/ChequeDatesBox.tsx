@@ -6,7 +6,7 @@ import { dateInWords } from '@arzi/core/dateWords';
 import { buildCalendar } from '@arzi/core/calendarFile';
 import type { CalendarCase, CalendarDateItem } from '@arzi/core/calendarFile';
 import { translate } from '@arzi/core/i18n';
-import { CHEQUE_BOX_KEYS, CHEQUE_DATE_SETTINGS, NEW_VALIDITY_FROM } from '@arzi/core/cheque/contract';
+import { CHEQUE_BOX_KEYS, CHEQUE_RETURN_KEYS, CHEQUE_DATE_SETTINGS, NEW_VALIDITY_FROM } from '@arzi/core/cheque/contract';
 import type { ChequeDateProblem, ChequeDateSettings, ChequeDatesFn, ChequeHold, ChequeStep, ChequeStepId } from '@arzi/core/cheque/contract';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
@@ -89,6 +89,9 @@ const countLines = (step: ChequeStep, t: T, lang: 'en' | 'hi'): string[] => {
   const lines = [t('cheque.count.from', { field: t(`cheque.field.${counted.fromKey}`), date: words(counted.from) })];
   if (step.id === 'complaint_from') {
     lines.push(t('cheque.count.cause', { date: words(step.day) }));
+  } else if (step.id === 'complaint_by' && counted.fromKey === 'notice_refusal_date' && counted.leftOut !== null) {
+    lines.push(t('cheque.count.refusal', { date: words(counted.leftOut) }));
+    lines.push(t('cheque.count.left_out', { date: words(counted.leftOut), first: words(counted.firstDay) }));
   } else if (step.id === 'complaint_by' && counted.leftOut !== null) {
     lines.push(t('cheque.count.cause', { date: words(counted.leftOut) }));
     lines.push(t('cheque.count.left_out', { date: words(counted.leftOut), first: words(counted.firstDay) }));
@@ -139,7 +142,7 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   // The first problem for each key is the one shown; a second one for the same key says nothing new.
   const firstProblem = new Map<string, ChequeDateProblem>();
   for (const problem of view.problems) if (!firstProblem.has(problem.key)) firstProblem.set(problem.key, problem);
-  const boxKeys = CHEQUE_BOX_KEYS as readonly string[];
+  const boxKeys = [...CHEQUE_BOX_KEYS, ...CHEQUE_RETURN_KEYS] as readonly string[];
   const listed = Array.from(firstProblem.values()).filter((problem) => !boxKeys.includes(problem.key));
   const problemText = (problem: ChequeDateProblem): string => t(`cheque.problem.${problem.problem}`, {
     field: fieldName(problem.key),
@@ -236,6 +239,28 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
             />
             <DateWords id={inputId} value={value} />
             {key === 'notice_received_date' ? <p id={`${inputId}-note`} className="cheque__note">{t('cheque.refused_note')}</p> : null}
+            {problem === undefined ? null : <p id={messageId} className="cheque__problem">{problemText(problem)}</p>}
+          </div>
+        );
+      })}
+
+      {CHEQUE_RETURN_KEYS.map((key) => {
+        const inputId = `${prefix}-${key}`;
+        const messageId = `${inputId}-message`;
+        const value = values[key] ?? '';
+        const problem = firstProblem.get(key);
+        return (
+          <div key={key} className="cheque__field">
+            <label className="cheque__label" htmlFor={inputId}>{t(`cheque.label.${key}`)}</label>
+            <input
+              id={inputId}
+              type="date"
+              className="cheque__input"
+              value={value}
+              aria-describedby={dateBoxDescribedBy(inputId, value, problem === undefined ? null : messageId)}
+              onChange={(event) => { setSaid(null); onChange(key, event.target.value); }}
+            />
+            <DateWords id={inputId} value={value} />
             {problem === undefined ? null : <p id={messageId} className="cheque__problem">{problemText(problem)}</p>}
           </div>
         );

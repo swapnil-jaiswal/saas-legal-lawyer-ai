@@ -61,6 +61,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.dates_not_printed': { en: 'Entered dates found in the text', hi: 'दर्ज तारीखें पाठ में' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
   'export_panel.check.import_pending': { en: 'Imported text', hi: 'आयातित पाठ' },
+  // translator: check
+  'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },

@@ -20,19 +20,19 @@ describe('calendar arithmetic', () => {
   })
   it('ends a month on the same day number, or on the last day of a shorter month', () => {
     expect(addMonths('1995-10-15', 1)).toEqual({ date: '1995-11-15', monthEnd: false })
-    // Bibi Salma Khatoon v. State of Bihar (2001): no such day in the later month means its last day.
+    // No such day in the later month means its last day.
     expect(addMonths('2026-01-31', 1)).toEqual({ date: '2026-02-28', monthEnd: true })
     expect(addMonths('2028-01-30', 1)).toEqual({ date: '2028-02-29', monthEnd: true })
     expect(addMonths('2026-11-30', 3)).toEqual({ date: '2027-02-28', monthEnd: true })
     // The earlier of two readings: never the 31st for a count that starts on the last day of a short month.
     expect(addMonths('2026-02-28', 1)).toEqual({ date: '2026-03-28', monthEnd: false })
-    // Rameshchandra Ambalal Joshi v. State of Gujarat (2014): 31.12.2005 and six months end on 30.6.2006.
+    // 31.12.2005 and six months end on 30.6.2006.
     expect(addMonths('2005-12-31', 6)).toEqual({ date: '2006-06-30', monthEnd: true })
     expect(addMonths('2026-10-15', 3)).toEqual({ date: '2027-01-15', monthEnd: false })
   })
 })
 
-describe('the example in Econ Antri v. Rom Industries (Saketh India)', () => {
+describe('a receipt on 29 September and the 15 days after it', () => {
   const values = { notice_received_date: '1995-09-29' }
   it('ends the 15 days on 14 October and leaves the day of receipt out', () => {
     const pay = step(values, '1995-10-01', 'pay')
@@ -40,22 +40,22 @@ describe('the example in Econ Antri v. Rom Industries (Saketh India)', () => {
     expect(pay.counted).toEqual({ fromKey: 'notice_received_date', from: '1995-09-29', leftOut: '1995-09-29',
       firstDay: '1995-09-30', monthEnd: false, returnMemoUsed: false })
   })
-  it('lets a complaint be filed from 15 October to 15 November', () => {
+  it('lets a complaint be filed from 15 October to 14 November, the earlier of 30 days and one month', () => {
     expect(step(values, '1995-10-01', 'complaint_from').day).toBe('1995-10-15')
-    const by = step(values, '1995-11-12', 'complaint_by')
-    expect(by).toMatchObject({ day: '1995-11-15', safeDay: '1995-11-12', status: 'ahead' })
+    const by = step(values, '1995-11-11', 'complaint_by')
+    expect(by).toMatchObject({ day: '1995-11-14', safeDay: '1995-11-11', status: 'ahead' })
     expect(by.counted).toMatchObject({ fromKey: 'notice_received_date', from: '1995-09-29', leftOut: '1995-10-15',
       firstDay: '1995-10-16', monthEnd: false })
   })
   it('says near after the safe day, still near on the last day, and passed the day after', () => {
-    expect(step(values, '1995-11-13', 'complaint_by').status).toBe('near')
-    expect(step(values, '1995-11-15', 'complaint_by').status).toBe('near')
-    expect(step(values, '1995-11-16', 'complaint_by').status).toBe('passed')
+    expect(step(values, '1995-11-12', 'complaint_by').status).toBe('near')
+    expect(step(values, '1995-11-14', 'complaint_by').status).toBe('near')
+    expect(step(values, '1995-11-15', 'complaint_by').status).toBe('passed')
   })
   it('keeps the first day for a complaint open until the last day has passed, then says closed', () => {
     expect(step(values, '1995-10-14', 'complaint_from').status).toBe('ahead')
-    expect(step(values, '1995-11-15', 'complaint_from').status).toBe('ahead')
-    expect(step(values, '1995-11-16', 'complaint_from').status).toBe('closed')
+    expect(step(values, '1995-11-14', 'complaint_from').status).toBe('ahead')
+    expect(step(values, '1995-11-15', 'complaint_from').status).toBe('closed')
   })
 })
 
@@ -66,10 +66,10 @@ describe('the complaint month at a month end', () => {
     expect(by.day).toBe('2026-02-28')
     expect(by.counted).toMatchObject({ leftOut: '2026-01-31', firstDay: '2026-02-01', monthEnd: true })
   })
-  it('marks a last day that is a Sunday', () => {
-    // 15 November 2026 is a Sunday; 14 November is a Saturday.
-    expect(step({ notice_received_date: '2026-09-29' }, '2026-10-01', 'complaint_by')).toMatchObject({ day: '2026-11-15', sunday: true })
-    expect(step({ notice_received_date: '2026-09-28' }, '2026-10-01', 'complaint_by')).toMatchObject({ day: '2026-11-14', sunday: false })
+  it('marks a last day that is a Sunday, and adds no day for a court vacation', () => {
+    // Received 30 September 2026: cause of action 16 October; 30 days is 15 November, a Sunday.
+    expect(step({ notice_received_date: '2026-09-30' }, '2026-10-01', 'complaint_by')).toMatchObject({ day: '2026-11-15', sunday: true })
+    expect(step({ notice_received_date: '2026-09-29' }, '2026-10-01', 'complaint_by')).toMatchObject({ day: '2026-11-14', sunday: false })
   })
 })
 

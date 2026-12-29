@@ -36,7 +36,7 @@ import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
-  'format_unconfirmed', 'import_pending',
+  'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -45,6 +45,19 @@ const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'regi
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && showsText(paragraph.text);
+// The section 138 notice must demand exactly the cheque amount: compare the figures when both are typed.
+const amountNumber = (raw: unknown): number | null => {
+  if (typeof raw !== 'string') return null
+  const cleaned = raw.replace(/[,\s₹]/g, '')
+  if (cleaned === '' || !/^[0-9]+(\.[0-9]+)?$/.test(cleaned)) return null
+  return Number(cleaned)
+};
+const chequeDemandMismatch = (m: MatterBodyV1, document: DocumentId): boolean => {
+  if (document !== 'notice_ni_138') return false
+  const chequeAmount = amountNumber(docAnswerOf(m.docAnswers, 'cheque_amount'))
+  const demandAmount = amountNumber(docAnswerOf(m.docAnswers, 'demand_amount'))
+  return chequeAmount !== null && demandAmount !== null && chequeAmount !== demandAmount
+};
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
@@ -705,6 +718,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
+    // The notice demands exactly the cheque amount, with interest or costs stated apart; a different figure blocks.
+    cheque_demand_amount: { status: chequeDemandMismatch(input.matter, document) ? 'block' : 'pass', detail: [] },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the

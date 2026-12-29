@@ -195,6 +195,16 @@ export const doctypeWords: UiCatalogue = {
     en: 'The particulars of the cheque',
     hi: 'चेक का विवरण (The particulars of the cheque)',
   },
+  // translator: check
+  'doctype.question.cheque_amount': {
+    en: 'The amount of the cheque',
+    hi: 'चेक की राशि',
+  },
+  // translator: check
+  'doctype.question.demand_amount': {
+    en: 'The amount demanded in the notice',
+    hi: 'नोटिस में माँगी गई राशि',
+  },
   'doctype.question.deponent_knowledge': {
     en: 'How the deponent knows the facts',
     hi: 'शपथकर्ता को तथ्यों का ज्ञान कैसे है (How the deponent knows the facts)',
