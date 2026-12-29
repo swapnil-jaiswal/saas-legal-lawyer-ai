@@ -1040,18 +1040,30 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     const typed = TYPED.exec(text)
     return typed ? blankSpan(text, 0, typed[0].length) : text
   }
+  // The line of the draft this edited line was: identical wording first, then the same wording apart from numbers,
+  // then the best shared content words. A wholly new line has none.
+  let linePairs: Map<number, number> | null = null
+  const partnerOf = (line: number): number | undefined => {
+    if (linePairs === null) linePairs = pairLines([...draftLines], [...editedLines])
+    return linePairs.get(line)
+  }
   const VERIFICATION = /\bverif(?:y|ied|ying|ication)\b|सत्यापन|सत्यापित/iu
   const COURT_FEE = /\bcourt[\s-]*fee\b|न्यायालय\s*(?:शुल्क|फीस)|कोर्ट\s*फीस/iu
-  const DATED_BEFORE = /\bdated\b[^.;]{0,30}$|\bदिनांकित\b[^।;]{0,20}$/iu
-  const ON_THIS_DAY = /\bon\s+this\b[^.;]{0,60}\bday\b/iu
-  // Ordinary finishing: a date after "Dated", "on this ... day" or in the verification, and a court fee line.
+  const CLOSING_START = /^\s*(?:dated|place|दिनांक|दिनांकित|स्थान)(?:\s*[:.\-–]|\b)/iu
+  // A date newly written in a closing line that begins with Dated or Place (or Hindi), where the draft had no date.
+  const closingDate = (one: Occurrence): boolean => {
+    if (one.kind !== 'date' || !CLOSING_START.test(baseOf(one.text))) return false
+    const partner = partnerOf(one.line)
+    if (partner === undefined) return true
+    return !draft.some((other) => other.kind === 'date' && other.line === partner)
+  }
+  // Ordinary finishing: a date in a closing Dated or Place line, a date on a verified line, and a court fee line.
   const finishingContext = (one: Occurrence): boolean => {
     if (one.kind !== 'date' && one.kind !== 'amount') return false
     const base = baseOf(one.text)
     if (one.kind === 'amount') return COURT_FEE.test(base)
     if (VERIFICATION.test(base)) return true
-    const before = base.slice(0, Math.min(one.pos, base.length))
-    return DATED_BEFORE.test(before) || ON_THIS_DAY.test(before)
+    return closingDate(one)
   }
   const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
   const MARK = '\u0001'

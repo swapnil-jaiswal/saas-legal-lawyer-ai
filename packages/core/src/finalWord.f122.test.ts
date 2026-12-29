@@ -1,0 +1,30 @@
+// Repairs to ordinary finishing: a changed value is listed; only a filled draft blank, a date newly written in a
+// closing Dated or Place line, and a wholly new court fee line are finishing. Invented text only.
+import { describe, expect, it } from 'vitest'
+import { checkFinalWordFull, checkFinalWord } from './finalWord'
+
+const kinds = (draft: string, edited: string): string[] =>
+  checkFinalWordFull(draft, edited).findings.map((one) => `${one.kind}:${'change' in one ? one.change : ''}:${one.words}`)
+
+const lite = (draft: string, edited: string): string[] =>
+  checkFinalWord(draft, edited).findings.map((one) => `${one.kind}:${'change' in one ? one.change : ''}:${one.words}`)
+
+describe('1. a date after dated outside a closing line', () => {
+  it('lists a date changed after the word dated in a sentence', () => {
+    expect(kinds('The impugned order dated 12.03.2030 is illegal', 'The impugned order dated 13.03.2030 is illegal'))
+      .toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+    expect(kinds('The sale deed dated 5 March 2030', 'The sale deed dated 5 March 2031'))
+      .toEqual(['date:gone:5 March 2030', 'date:added:5 March 2031'])
+  })
+  it('skips a date newly written in a closing Dated or Place line absent from the draft', () => {
+    expect(kinds('1. The shop was sealed.', '1. The shop was sealed.\nDated: 20.04.2030')).toEqual([])
+    expect(kinds('1. The shop was sealed.', '1. The shop was sealed.\nPlace: Meerpur Date: 20.04.2030')).toEqual([])
+  })
+  it('lists a changed date in a closing Dated line that already had a date', () => {
+    expect(kinds('1. The shop was sealed.\nDated: 12.03.2030', '1. The shop was sealed.\nDated: 13.03.2030'))
+      .toEqual(['date:gone:12.03.2030', 'date:added:13.03.2030'])
+  })
+  it('stays silent in the smaller check as well', () => {
+    expect(lite('The impugned order dated 12.03.2030 is illegal', 'The impugned order dated 13.03.2030 is illegal')).toHaveLength(2)
+  })
+})
