@@ -8,11 +8,11 @@ export interface NextLineProps {
   state: NextState;
   t: T;
   onGo(step: NextStep): void;
-  /** Kept for callers that still pass it; the line offers one button only now. */
+  /** The quiet way on when the step offers one (Draft without judgments); it never replaces the main button. */
   onAlt?(step: NextStep): void;
 }
 
-export function NextLine({ state, t, onGo }: NextLineProps) {
+export function NextLine({ state, t, onGo, onAlt }: NextLineProps) {
   const step = nextStep(state);
   const line = t(step.key, step.params);
   if (step.button === null) {
@@ -23,6 +23,12 @@ export function NextLine({ state, t, onGo }: NextLineProps) {
     <div className="next-line" data-next-place={step.place} data-next-focus={step.focus}>
       <p className="next-line__text">{line}</p>
       <button type="button" className="btn-primary next-line__go" onClick={() => onGo(step)}>{label}</button>
+      {step.alt === 'draft_without_judgments' && onAlt !== undefined ? (
+        <a href="#draft-without-judgments" className="next-line__alt"
+          onClick={(event) => { event.preventDefault(); onAlt(step); }}>
+          {t('next_step.draft_without_judgments')}
+        </a>
+      ) : null}
     </div>
   );
 }

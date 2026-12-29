@@ -24,6 +24,9 @@ export const nextStepWords: UiCatalogue = {
   'next_step.btn_answer_now': { en: 'Answer now', hi: 'अभी उत्तर दें' }, // translator: check
   'next_step.read_this_section': { en: 'Read this section, then approve it or ask for changes.', hi: 'इस भाग को पढ़ें, फिर स्वीकृत करें या बदलाव माँगें।' }, // translator: check
   'next_step.btn_read_approve': { en: 'Read and approve', hi: 'पढ़ें और स्वीकृत करें' }, // translator: check
+  'next_step.authorities_add': { en: 'Next: add the judgments you rely on, then draft the {name}.', hi: 'आगे: जिन निर्णयों पर आप भरोसा करते हैं उन्हें जोड़ें, फिर {name} तैयार करें।' }, // translator: check
+  'next_step.authorities_mark_one': { en: 'Next: mark the passage you rely on in 1 judgment, then draft the {name}.', hi: 'आगे: 1 निर्णय में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें, फिर {name} तैयार करें।' }, // translator: check
+  'next_step.authorities_mark_many': { en: 'Next: mark the passage you rely on in {n} judgments, then draft the {name}.', hi: 'आगे: {n} निर्णयों में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें, फिर {name} तैयार करें।' }, // translator: check
   'next_step.mark_passage': { en: 'Only passages you mark are used. Select the words, then press Mark passage.', hi: 'केवल आपके चिह्नित अंश ही उपयोग होते हैं। शब्द चुनें, फिर Mark passage दबाएँ।' }, // translator: check
   'next_step.btn_open_judgment': { en: 'Open judgment', hi: 'निर्णय खोलें' }, // translator: check
   'next_step.marked_passage': { en: 'Marked. It is used only when you next draft or revise a section.', hi: 'चिह्नित हुआ। यह तभी उपयोग होगा जब आप अगला भाग बनाएँ या उसे फिर से तैयार करें।' }, // translator: check

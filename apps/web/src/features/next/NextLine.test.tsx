@@ -27,7 +27,7 @@ describe('NextLine', () => {
   });
 
   it('says the words and the button in Hindi', () => {
-    const state: NextState = { ...base, stoppingQuestions: 0,
+    const state: NextState = { ...base, stoppingQuestions: 0, nextSectionTakesAuthorities: false,
       sections: { total: 3, drafted: 1, nextName: 'Grounds' } };
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
     render(<NextLine state={state} t={hi} onGo={() => undefined} />);
@@ -36,13 +36,22 @@ describe('NextLine', () => {
     expect(screen.getByRole('button').textContent).not.toMatch(/Next/);
   });
 
-  it('draws one button only, never a second quiet choice', () => {
+  it('offers one main button only, and the quiet way on only before judgments are asked', () => {
     const onGo = vi.fn();
     const onAlt = vi.fn();
-    render(<NextLine state={{ ...base, openQuestions: 2 }} t={t} onGo={onGo} onAlt={onAlt} />);
+    const view = render(<NextLine state={{ ...base, openQuestions: 2 }} t={t} onGo={onGo} onAlt={onAlt} />);
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByText('Questions about the case')).toBeNull();
     expect(screen.queryByText('Draft without judgments')).toBeNull();
+    view.unmount();
+    const authorities: NextState = { ...base, stoppingQuestions: 0,
+      sections: { total: 3, drafted: 1, nextName: 'Grounds' }, nextSectionTakesAuthorities: true,
+      authoritiesListed: 0, authoritiesMarked: 0, draftWithoutJudgments: false };
+    render(<NextLine state={authorities} t={t} onGo={onGo} onAlt={onAlt} />);
+    expect(screen.getByRole('button', { name: 'Go to Authorities' })).toBeVisible();
+    const alt = screen.getByRole('link', { name: 'Draft without judgments' });
+    fireEvent.click(alt);
+    expect(onAlt).toHaveBeenCalledWith(expect.objectContaining({ alt: 'draft_without_judgments' }));
   });
 
   it('draws no button after the download when the Word check is off', () => {

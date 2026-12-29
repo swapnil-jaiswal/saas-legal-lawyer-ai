@@ -7,7 +7,7 @@ import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
-import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi/core/buildDocument';
+import { sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -226,12 +226,6 @@ export const SectionCard = ({
   const current: SectionRevision | null = revisionInForce(draft);
   // The words in force are the advocate's own: a model draft would replace them, so it asks first.
   const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
-  // The hint names the sworn text(s) that read this section on oath, in the interface language. A sworn section reads
-  // itself; the facts are read by the affidavit and the verification, an application by its affidavit.
-  const readers = asksBasis ? swornTextsReading(spec.document, spec.id).map((title) => titleInLang(t, title)) : [];
-  const basisHint = readers.length === 0 ? null
-    : t(readers.length === 1 ? 'polish_paper.basis_hint_one' : 'polish_paper.basis_hint_many',
-      { sworn: readers.join(t('sections.list_and')) });
   const withoutBasis = asksBasis && current !== null
     ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
 
@@ -284,34 +278,29 @@ export const SectionCard = ({
     return canGenerate && draft !== undefined && revisions.length > 0;
   });
 
-  // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
-  // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
-  const basisAll = withoutBasis > 0 ? (
+  // The hint on a sworn section's basis lives in the header's one next line now; the card keeps the set-all control
+  // so every paragraph the gate checks still has one place to state its basis above the paragraphs.
+  const basisAll = withoutBasis > 1 ? (
     <div style={fieldStyle}>
-      {basisHint === null ? null : <p style={emptyStyle}>{basisHint}</p>}
-      {withoutBasis > 1 ? (
-        <>
-          <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
-            {t('sections.basis_set_all')}
-          </label>
-          <select
-            id={`${fieldId}-basis-all`}
-            style={controlStyle}
-            value=""
-            disabled={busy}
-            onChange={(event) => {
-              if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
-            }}
-          >
-            <option value="">{t('sections.basis_choose')}</option>
-            {basisOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
-        </>
-      ) : null}
+      <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
+        {t('sections.basis_set_all')}
+      </label>
+      <select
+        id={`${fieldId}-basis-all`}
+        style={controlStyle}
+        value=""
+        disabled={busy}
+        onChange={(event) => {
+          if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
+        }}
+      >
+        <option value="">{t('sections.basis_choose')}</option>
+        {basisOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            {t(option.labelKey)}
+          </option>
+        ))}
+      </select>
     </div>
   ) : null;
 

@@ -26,19 +26,44 @@ const base: NextState = {
 }
 
 describe('nextStep authorities', () => {
-  it('a judgment listed with no passage marked asks for a mark, with its one button', () => {
+  it('a judgment listed with no passage marked asks for a mark before the undrafted section, with a way on', () => {
     const step = nextStep({ ...base, authoritiesListed: 2, authoritiesMarked: 0 })
     expect(translate('en', step.key, step.params))
-      .toBe('Only passages you mark are used. Select the words, then press Mark passage.')
+      .toBe('Next: mark the passage you rely on in 2 judgments, then draft the Grounds.')
     expect(step.place).toBe('authorities')
     expect(translate('en', step.button ?? '', step.buttonParams ?? {})).toBe('Open judgment')
+    expect(step.alt).toBe('draft_without_judgments')
   })
 
-  it('with no judgment listed the next section is simply the next step', () => {
-    const step = nextStep(base)
+  it('with no judgment listed the next section is drafted when the advocate chose to go on without them', () => {
+    const step = nextStep({ ...base, draftWithoutJudgments: true })
     expect(step.place).toBe('section')
     expect(translate('en', step.key, step.params)).toBe('Next: draft the Grounds')
     expect(step.button).toBe('next_step.btn_draft_section')
+  })
+
+  it('with no judgment listed a section that takes authorities asks to add them, with a way on', () => {
+    const step = nextStep({ ...base, authoritiesListed: 0, authoritiesMarked: 0, draftWithoutJudgments: false })
+    expect(translate('en', step.key, step.params))
+      .toBe('Next: add the judgments you rely on, then draft the Grounds.')
+    expect(step.place).toBe('authorities')
+    expect(translate('en', step.button ?? '', step.buttonParams ?? {})).toBe('Go to Authorities')
+    expect(step.alt).toBe('draft_without_judgments')
+  })
+
+  it('when no section is left to draft a listed judgment asks nothing and the paper goes on to download', () => {
+    const step = nextStep({ ...base, sections: { total: 3, drafted: 3, nextName: null },
+      authoritiesListed: 1, authoritiesMarked: 0 })
+    expect(step.place).toBe('download')
+    expect(step.stage).toBe('check')
+    expect(translate('en', step.key, step.params)).toBe('Next: download the Word file')
+  })
+
+  it('a next section that does not take authorities asks nothing and is simply the next step', () => {
+    const step = nextStep({ ...base, nextSectionTakesAuthorities: false, authoritiesListed: 2, authoritiesMarked: 0 })
+    expect(step.place).toBe('section')
+    expect(translate('en', step.key, step.params)).toBe('Next: draft the Grounds')
+    expect(step.alt).toBeUndefined()
   })
 
   it('a passage marked before Grounds was drafted leads to Draft Grounds', () => {
@@ -75,7 +100,8 @@ describe('nextStep authorities', () => {
     const keys = ['next_step.mark_passage', 'next_step.marked_passage', 'next_step.btn_open_judgment',
       'next_step.btn_draft_grounds', 'next_step.btn_revise_grounds', 'next_step.btn_go_to_draft',
       'next_step.go_authorities', 'next_step.draft_without_judgments', 'next_step.revise_grounds',
-      'next_step.revise_grounds_instruction']
+      'next_step.revise_grounds_instruction', 'next_step.authorities_add', 'next_step.authorities_mark_one',
+      'next_step.authorities_mark_many']
     for (const key of keys) {
       const en = translate('en', key, { name: 'Grounds', n: 2, title: 'Anil Rao v. State of Example' })
       const hi = translate('hi', key, { name: 'Grounds', n: 2, title: 'Anil Rao v. State of Example' })

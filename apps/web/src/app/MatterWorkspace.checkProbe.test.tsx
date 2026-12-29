@@ -102,20 +102,22 @@ const tick = async (ms = 0) => {
 };
 
 describe('Overview Continue check probes', () => {
-  it('names the petitioner while parties are still empty', async () => {
+  it('asks for both sides first while parties are still empty', async () => {
     atWide();
     renderDraft({ ...beforeFacts(), parties: [], interview: [], caseDetails: undefined });
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Next: name the petitioner' })).toBeInTheDocument();
+    expect(document.querySelector('.next-line__text')?.textContent)
+      .toBe('Add both sides first, so that their names are hidden before anything is sent.');
+    expect(screen.getByRole('button', { name: 'Add parties' })).toBeInTheDocument();
   });
 
-  it('offers the next section to draft when every needed step is done and an annexure exists, never the annexure', async () => {
+  it('offers the first send step when every needed step is done and an annexure exists, never the annexure', async () => {
     atWide();
     renderDraft({ ...withFacts(), annexures: [{ id: 'a1', label: 'Invented annexure', description: '', date: null,
       attached: false, scanned: false }] });
     await tick(20);
-    const next = document.querySelector('.next-line button');
-    expect(next?.textContent).toMatch(/^Next: draft the /);
+    const next = document.querySelector('.next-line__text');
+    expect(next?.textContent).toBe('Check exactly what the AI will receive, including any names still visible.');
     expect(next?.textContent).not.toMatch(/Annexures|Hearing diary/);
   });
 
@@ -123,7 +125,8 @@ describe('Overview Continue check probes', () => {
     atWide();
     renderDraft(beforeFacts());
     await tick(20);
-    expect(document.querySelector('.next-line button')?.textContent).toMatch(/^Next: /);
+    expect(document.querySelector('.next-line__text')?.textContent).toBe('Check exactly what the AI will receive, including any names still visible.');
+    expect(document.querySelector('.next-line button')?.textContent).toBe('Check what will be sent');
     expect(screen.queryByText(/Facts drafted/)).not.toBeInTheDocument();
   });
 
@@ -142,12 +145,20 @@ describe('Overview Continue check probes', () => {
     });
   });
 
-  it('offers the unconfirmed fact for a check and the overview says facts await review', async () => {
+  it('offers the unconfirmed fact for a check and the facts step says facts await review', async () => {
     atWide();
-    renderDraft({ ...beforeFacts(), facts: [{ id: 'f1', text: 'Invented fact', source: 'bare_facts',
-      status: 'proposed', quote: null, createdAt: NOW }] });
+    const drawnFacts = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p1', text: 'Invented paragraph.', factIds: [], basis: 'records' as const }] }] };
+    const body = { ...beforeFacts(), sections: { facts: drawnFacts }, facts: [{ id: 'f1', text: 'Invented fact',
+      source: 'bare_facts' as const, status: 'proposed' as const, quote: null, createdAt: NOW }] };
+    renderDraft(body);
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Next: check 1 fact' })).toBeInTheDocument();
-    expect(screen.getByText('Facts drafted · Awaiting review')).toBeInTheDocument();
+    expect(document.querySelector('.next-line__text')?.textContent)
+      .toBe('1 fact is not confirmed and will be left out of the draft.');
+    expect(screen.getByRole('button', { name: 'Review the fact' })).toBeInTheDocument();
+    expect(stepStatusOf('facts', body, { diaryCount: 0 })).toEqual({
+      kind: 'attention', messageKey: 'stagesix_brief.status.facts_need_check',
+    });
   });
 });

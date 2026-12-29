@@ -447,23 +447,15 @@ export function PaperSheet({
         <article ref={sheetRef} className="paper-sheet" aria-label={t('stagesix_paper.view_reading')}>
           {/* On a laptop the note stands above the words; on a phone it moved to the foot of the outline sheet. */}
           {wide ? <p className="paper-sheet__label">{t('stagesix_paper.reading_label')}</p> : null}
-          {firstAwaiting === undefined && next === undefined ? null : (
-            // The way to the words that wait for approval and the next section to draft, in one row with an 8 px gap
-            // (final design check, items 4 and 11). Review is a plain button, so the section's Approve stays the one navy.
+          {next === undefined ? null : (
+            // The one next step lives in the header's next line; the paper keeps its per-section controls and its
+            // empty-row Draft links, and points at the next section to draft without a second "Review" button.
             <div className="paper-sheet__top">
-              {firstAwaiting === undefined ? null : (
-                <button type="button" className="paper-sheet__review" style={{ minHeight: 48 }}
-                  data-review={firstAwaiting.id} onClick={() => jumpToSection(sheetRef.current, firstAwaiting.id)}>
-                  {t('design_m.review_section', { section: titleInLang(t, firstAwaiting.title) })}
-                </button>
-              )}
-              {next === undefined ? null : (
-                <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
-                  style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  onClick={() => (onDraftSection === undefined ? onOpenSection(next.id) : onDraftSection(next.id))}>
-                  {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
-                </button>
-              )}
+              <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
+                style={{ minHeight: 'var(--tap-target, 44px)' }}
+                onClick={() => (onDraftSection === undefined ? onOpenSection(next.id) : onDraftSection(next.id))}>
+                {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
+              </button>
             </div>
           )}
         {shown.map((spec) => {

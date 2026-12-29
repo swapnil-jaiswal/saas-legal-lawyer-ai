@@ -301,19 +301,13 @@ describe('PaperSheet', () => {
     expect(screen.getByText('Reading view, not the final Word layout')).toBeInTheDocument();
   });
 
-  it('puts "Review <section>" and "Draft the next section" in one row (final design check, item 11)', () => {
+  it('leaves no Review button at the top: the next line carries the review step', () => {
     const onApprove = vi.fn();
     setup({ sections: { grounds }, onApprove });
     const sheet = screen.getByRole('article', { name: 'Reading view' });
-    const row = sheet.querySelector('.paper-sheet__top');
-    expect(row).not.toBeNull();
-    const review = within(row as HTMLElement).getByRole('button', { name: 'Review Grounds' });
-    const next = within(row as HTMLElement).getByRole('button', { name: 'Draft the next section: Synopsis' });
-    expect(review).toHaveStyle({ minHeight: '48px' });
-    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
-    // The two edges sit side by side: neither carries a margin that would pull them apart.
-    expect(review).toHaveStyle({ margin: '0px' });
-    expect(next).toHaveStyle({ margin: '0px' });
+    expect(within(sheet).queryByRole('button', { name: /^Review / })).not.toBeInTheDocument();
+    const top = sheet.querySelector('.paper-sheet__top') as HTMLElement | null;
+    if (top !== null) expect(within(top).queryByRole('button', { name: /^Review / })).toBeNull();
   });
 });
 

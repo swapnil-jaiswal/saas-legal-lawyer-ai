@@ -37,7 +37,7 @@ export interface NextState {
   /** Questions of this paper that stop it while unanswered. */
   stoppingQuestions: number;
   /** Sections: how many the paper has, how many are drafted, and the name of the first undrafted one. */
-  sections: { total: number; drafted: number; nextName: string | null };
+  sections: { total: number; drafted: number; nextName: string | null; nextKey?: string | null };
   /** Drafted sections named again because an earlier fact changed after drafting. */
   sectionsToReview: string[];
   /** Drafted sections not yet read and approved, the last drafted first. */
@@ -76,6 +76,8 @@ export interface NextStep {
   /** The i18n key of the button's label, or null when the step has no button. */
   button: string | null;
   buttonParams?: Record<string, string | number>;
+  /** A quieter way on beside the main button: draft the next section without judgments (never blocks). */
+  alt?: 'draft_without_judgments';
 }
 
 const listOf = (items: readonly string[]): string =>
@@ -146,13 +148,10 @@ function nextStepCore(state: NextState): NextStep {
       key: n === 1 ? 'next_step.dates_one' : 'next_step.dates_many', params: { n },
       button: 'next_step.btn_review_dates' };
   }
-  // A judgment added, no passage marked: only marked passages are used.
+  // Judgments are asked for only before an undrafted section that takes authorities; a paper with nothing left to
+  // draft goes on to review and download, never back to the Authorities stage.
   const listed = state.authoritiesListed ?? 0;
   const marked = state.authoritiesMarked ?? 0;
-  if (listed > 0 && marked === 0 && !state.draftWithoutJudgments) {
-    return { place: 'authorities', stage: 'draft', focus: 'authorities', count: listed,
-      key: 'next_step.mark_passage', params: {}, button: 'next_step.btn_open_judgment' };
-  }
   // A passage marked: it is used only when a section is next drafted or revised.
   if (marked > 0 || state.markedUnused != null) {
     const unused = state.markedUnused ?? null;
@@ -179,6 +178,20 @@ function nextStepCore(state: NextState): NextStep {
   }
   if (!allDrafted && state.sections.nextName !== null) {
     const name = state.sections.nextName;
+    // A section that takes authorities asks for them first, once per draft: it stops nothing, and "Draft without
+    // judgments" goes on and is remembered for this draft. Only judgments with a passage marked travel at all.
+    const takes = state.nextSectionTakesAuthorities !== false;
+    if (takes && !state.draftWithoutJudgments && marked === 0) {
+      const count = state.sections.total - state.sections.drafted;
+      if (listed === 0) {
+        return { place: 'authorities', stage: 'draft', focus: 'authorities', count,
+          key: 'next_step.authorities_add', params: { name }, button: 'next_step.go_authorities',
+          alt: 'draft_without_judgments' };
+      }
+      return { place: 'authorities', stage: 'draft', focus: 'authorities', count: listed,
+        key: listed === 1 ? 'next_step.authorities_mark_one' : 'next_step.authorities_mark_many',
+        params: { n: listed, name }, button: 'next_step.btn_open_judgment', alt: 'draft_without_judgments' };
+    }
     return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
       key: 'next_step.section', params: { name }, button: 'next_step.btn_draft_section', buttonParams: { name } };
   }

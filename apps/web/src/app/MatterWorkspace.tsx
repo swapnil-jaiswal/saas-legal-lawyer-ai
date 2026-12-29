@@ -2540,7 +2540,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // The one line "what to do next" under the draft's title, on every stage (gf57 points 2, 7).
   // "Draft without judgments" is remembered for this draft, so the line does not ask again.
-  const draftWithoutJudgments = false;
+  const [draftWithoutJudgments, setDraftWithoutJudgments] = useState(false);
   const nextState = buildNextState({
     docType, matter, definition,
     blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
@@ -2994,14 +2994,31 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     setDraftView('cards');
     startDraft('grounds', instruction);
   }, [drafting, startDraft, setDraftView, setStage, t]);
-  // The next-step line's press: authorities open the Authorities stage; Grounds revises with its marked passage.
+  // The next-step line's press: authorities open the Authorities stage; Grounds revises with its marked passage;
+  // the first send opens the drafting "What will be sent" sheet for the next section, while typed words with no fact
+  // belong on the extraction sheet. Depends on the title as a string, never on the fresh markedUnused object.
+  const markedTitle = nextState.markedUnused?.title ?? '';
+  const nextSectionKey = nextState.sections.nextKey ?? null;
   const onNextGo = useCallback((step: NextStep): void => {
     if (step.place === 'authorities') { setStage('authorities'); return; }
-    if (step.place === 'revise_grounds') { reviseGrounds(nextState.markedUnused?.title ?? ''); return; }
-    // The send step opens the What will be sent sheet over the order card, where its button stands.
-    if (step.place === 'send') { setStage('brief'); setStep('order'); setPreviewOpen(true); return; }
+    if (step.place === 'revise_grounds') { reviseGrounds(markedTitle); return; }
+    if (step.place === 'send') {
+      if (step.button === 'polish_entry.check_sent') { setStage('brief'); setStep('order'); setPreviewOpen(true); return; }
+      setStage('draft');
+      setDraftView('cards');
+      if (nextSectionKey !== null) startDraft(nextSectionKey as ModelSectionId, null);
+      return;
+    }
     goNext(step);
-  }, [reviseGrounds, goNext, nextState.markedUnused, setStage, setStep]);
+  }, [reviseGrounds, goNext, markedTitle, nextSectionKey, setStage, setStep, setDraftView, startDraft]);
+  // Draft without judgments: remembered for this draft; goes on to the section that was next.
+  const onNextAlt = useCallback((step: NextStep): void => {
+    if (step.alt !== 'draft_without_judgments') return;
+    setDraftWithoutJudgments(true);
+    const name = nextState.sections.nextName;
+    if (name === null) return;
+    goNext({ ...step, alt: undefined, place: 'section', focus: name, key: 'next_step.section', params: { name } });
+  }, [goNext, nextState.sections.nextName]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     autosave.editWith((current) => setParagraphBasis(current, sectionId, paragraphId, basis));
@@ -3312,6 +3329,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // step of Brief now, the Sections and Questions tabs are the Draft stage.
   const statusSeen = useRef<{ status: string; stage: Stage; step: EntryStep; matter: MatterBodyV1 } | null>(null);
   const clearStatus = drafting.clearStatus;
+  const statusTab = drafting.statusTab;
   useEffect(() => {
     const status = drafting.status;
     if (status === null) {
@@ -3324,13 +3342,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return;
     }
     const moved = stage !== seen.stage || step !== seen.step;
-    const arrived = drafting.statusTab === 'entry' ? stage === 'brief' && step === 'facts' : stage === 'draft';
+    const arrived = statusTab === 'entry' ? stage === 'brief' && step === 'facts' : stage === 'draft';
     if ((moved && arrived) || matter !== seen.matter) {
       clearStatus();
     } else if (moved) {
       statusSeen.current = { ...seen, stage, step };
     }
-  }, [drafting, stage, step, matter, clearStatus]);
+  }, [drafting.status, statusTab, stage, step, matter, clearStatus]);
 
   // Stage 6: what each step and stage says, the Overview's next action, and the count the Draft questions panel shows.
   const extraStatus = useMemo(() => ({ diaryCount: diaryEntries.length }), [diaryEntries.length]);
@@ -3837,7 +3855,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('doctype.unconfirmed')}
           </span>
         )}>
-        <NextLine state={nextState} t={t} onGo={onNextGo} />
+        <NextLine state={nextState} t={t} onGo={onNextGo} onAlt={onNextAlt} />
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
