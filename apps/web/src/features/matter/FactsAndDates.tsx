@@ -310,7 +310,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   const coveredFacts = bulkFactIds.filter((id) => !takenOut.includes(id));
   const coveredDates = bulkDateIds.filter((id) => !takenOut.includes(id));
   const coveredCount = coveredFacts.length + coveredDates.length;
-  const useLabel = (): string => {
+  const pressLabel = (): string => {
     const factsPart = coveredFacts.length === 0 ? null
       : t(coveredFacts.length === 1 ? 'facts.use_one_fact' : 'facts.use_many_facts', { count: String(coveredFacts.length) });
     const datesPart = coveredDates.length === 0 ? null
@@ -358,7 +358,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
           <div style={buttons}>
             <button type="button" style={actionButton} disabled={coveredCount === 0} onClick={confirmAll}>
               <Icon name="check" size={16} />
-              {useLabel()}
+              {pressLabel()}
             </button>
             {leftOut > 0 ? (
               <span className="muted">
