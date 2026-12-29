@@ -1143,6 +1143,8 @@ describe('exportGate: the dates the document type asks for', () => {
   it('names only the fields the advocate filled in', () => {
     const m = notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '' } })
     expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date on the cheque'])
+    const p = notice({ dateValues: { notice_date: '2026-12-01', presentation_date: '2026-11-02' } })
+    expect(item(gateFor(p), 'dates_not_printed')?.detail).toEqual(['Date the cheque was presented'])
   })
 
   it('does not look for an entered date in a case detail the document never prints', () => {

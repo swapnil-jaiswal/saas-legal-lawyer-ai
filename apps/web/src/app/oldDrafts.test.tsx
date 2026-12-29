@@ -382,7 +382,7 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(doc.warnings.some((warning) => warning.code === 'verification_empty')).toBe(false);
   });
 
-  it('notice: same text, plus the empty UNDER line the Filed under question added in 3d89076b', () => {
+  it('notice: same text, plus the empty UNDER line and the printed notice date line', () => {
     const doc = buildOld(byId('old-notice'), 'notice_tpa_106');
     const lines = printedLines(doc);
     const under = lines.filter((line) => line.endsWith('|UNDER __________'));
