@@ -11,7 +11,7 @@ import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
 import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
-import { leftoverPlaceholders, resolveExportRefs, rewriteVerificationRefs } from './exportRefs';
+import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
   verificationPrints, verificationRefIdsFor } from './buildDocument';
@@ -398,10 +398,11 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
   return gaps;
 }
 
-// A reference that will print as a blank line: one to a paragraph that is gone or holds nothing visible, or one to
-// a paragraph whose section the template does not number. One line per section names where it stands. A broken
-// reference to a missing or non-printing paragraph blocks the download under this row; a reference to a paragraph that
-// prints without a number, or in another document, stays an advisory as before.
+// A reference that will print as a blank line: one to a paragraph that is gone or holds nothing visible, one to a
+// paragraph whose section the template does not number, or one to a paragraph of the verification (which prints
+// without a number). One line per section names where it stands, and a verification link names the paragraph. A broken
+// reference to a missing or non-printing paragraph blocks the download under this row; a link to a verification
+// paragraph blocks too and is named, so the advocate can reword the sentence.
 function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): { lines: string[]; blocking: boolean } {
   if (template === null) return { lines: [], blocking: false };
@@ -420,26 +421,25 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
     }
   }
   const counts = new Map<string, number>();
-  // A paragraph of the verification prints without a number. A link to one in a usual sentence prints the clause's
-  // name; any other sentence blocks the download and names the paragraph to reword.
+  // A paragraph of the verification prints without a number, so a link to one prints the blank: it blocks the download
+  // and names the paragraph.
   const verificationIds = verificationRefIdsFor(m, document, labels);
-  const unreworded: string[] = [];
+  const unnumbered: string[] = [];
   let blocking = false;
   for (const one of printed) {
-    const rewritten = rewriteVerificationRefs(asRead(one.text), (id) => verificationIds.has(id));
-    if (rewritten.unusual.length > 0) {
-      blocking = true;
-      if (!unreworded.includes(one.place)) unreworded.push(one.place);
-    }
-    for (const id of refIdsIn(rewritten.text)) {
-      // A verification paragraph is unnumbered by design: its link is judged by the usual-sentence rule above.
-      if (labels.has(id) || verificationIds.has(id)) continue;
+    for (const id of refIdsIn(asRead(one.text))) {
+      if (labels.has(id)) continue;
+      if (verificationIds.has(id)) {
+        blocking = true;
+        if (!unnumbered.includes(one.place)) unnumbered.push(one.place);
+        continue;
+      }
       counts.set(one.section, (counts.get(one.section) ?? 0) + 1);
       if (!existing.has(id) || !printing.has(id)) blocking = true;
     }
   }
   return {
-    lines: [...unreworded, ...[...counts].map(([section, count]) =>
+    lines: [...unnumbered, ...[...counts].map(([section, count]) =>
       `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`)],
     blocking,
   };

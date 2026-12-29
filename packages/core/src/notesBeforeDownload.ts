@@ -39,10 +39,8 @@ import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
-import { rewriteVerificationRefs } from './exportRefs'
 import { verificationRefIdsFor } from './buildDocument'
 import { paragraphLabels } from './paragraphLabels'
-import { paragraphPrints } from './paragraphPrints'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -58,7 +56,7 @@ export type NoteKind =
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
   | 'section_party'         // a drafted section that still names a party as the register no longer does
-  | 'verification_reference' // a verification link was replaced by "the verification" alone: read the sentence
+  | 'verification_reference' // a link to a verification paragraph, which now prints as one unnumbered clause
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -842,8 +840,9 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
       ...(!party || other !== undefined ? [note('section_stale', other ?? '')] : [])]
   })
 
-// A link to an unnumbered paragraph of the verification in a sentence that is not the one exact phrase: only the
-// mark was replaced by "the verification", so the advocate is asked to read that sentence.
+// A link to an unnumbered paragraph of the verification, which now prints as one clause without numbers: the note
+// says so and asks the advocate to reword that sentence.
+const VERIFICATION_LINK = /\{\{para:([A-Za-z0-9_-]+)\}\}/g
 const verificationRefNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {
   if (template === null) return []
@@ -852,7 +851,7 @@ const verificationRefNotes = (m: MatterBodyV1, document: DocumentId, template: C
   if (ids.size === 0) return []
   const out: Draft[] = []
   for (const place of placesOf(printed)) {
-    const text = place.texts.find((one) => rewriteVerificationRefs(one, (id) => ids.has(id)).unusual.length > 0)
+    const text = place.texts.find((one) => [...one.matchAll(VERIFICATION_LINK)].some((match) => ids.has(match[1] ?? '')))
     if (text === undefined) continue
     out.push(noteOf(document, 'verification_reference', place.place, place.sectionId, place.itemId, 'read', text))
   }

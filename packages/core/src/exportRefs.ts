@@ -9,7 +9,6 @@ import type { AuthorityEntry } from './citations';
 import type { CitationRender, ExportRefsResult } from './export';
 import type { ResolveExportRefsFn } from './signatures45';
 import { BLANK_DETAIL } from './parts';
-import { splitSentences } from './sentences';
 
 const PARA_MARKER_SOURCE = '\\{\\{para:([A-Za-z0-9_-]+)\\}\\}';
 const MARKER_SOURCE = `${PARA_MARKER_SOURCE}|${CITE_MARKER_SOURCE}`;
@@ -67,89 +66,6 @@ export const scrubExportText = (text: string): ScrubResult => {
 };
 
 const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAPE : TOKEN_SHAPE);
-
-// A paragraph of the verification prints without a number. Only a sentence holding one of a closed list of whole
-// phrases is rewritten, to ONE word "the verification" (Hindi "सत्यापन"): English "paragraph X of the/this
-// verification" and "paragraphs X, Y and Z / X to Y / X and Y of the/this verification" where every X, Y, Z is a
-// verification paragraph; Hindi "सत्यापन (के) अनुच्छेद X" and "सत्यापन (के) अनुच्छेद X और Y / X से Y". A sentence
-// holding any other link to a verification paragraph stays as typed and its marks are reported in `unusual`, so the
-// reference check stops the download with its usual message. A rewrite whose result repeats "the verification" or
-// "सत्यापन", or is followed directly by an "of ..." phrase, is taken back and blocked too.
-export interface VerificationRefRewrite { readonly text: string; readonly unusual: readonly string[] }
-interface SentenceSpan { readonly from: number; readonly to: number }
-const sentenceSpans = (text: string): SentenceSpan[] => {
-  const spans: SentenceSpan[] = [];
-  let cursor = 0;
-  for (const sentence of splitSentences(text)) {
-    const at = text.indexOf(sentence, cursor);
-    if (at < 0) continue;
-    const to = at + sentence.length;
-    spans.push({ from: at, to });
-    cursor = to;
-  }
-  return spans;
-};
-const ABBREVIATION_END = /(?:^|[^\p{L}\p{M}])(?:para|paras|paragraphs?|no|nos|sec|ss?|ord|order|rule|rr?|adj|opp|nr|sl|viz|etc|i\.e|e\.g)\.$/iu;
-// True when the phrase opens the text or a sentence, so an English replacement starts with a capital.
-const atSentenceStart = (full: string, offset: number): boolean => {
-  const raw = full.slice(0, offset);
-  const before = raw.replace(/[\s"'([]+$/u, '');
-  if (before === '') return true;
-  if (!/[.!?।]["')\]]*$/u.test(before)) return false;
-  // A full stop after an abbreviation ("para. {{para:v1}}") is not the end of a sentence.
-  return !ABBREVIATION_END.test(before) && raw !== before;
-};
-const MARK_SRC = '\\{\\{para:[A-Za-z0-9_-]+\\}\\}';
-const TAIL_SRC = '\\s*of\\s+(?:this|the(?:\\s+(?:said|above|same))?)\\s+verification(?![\\p{L}\\p{M}])';
-const PARA_WORD_SRC = '(?:(?:(?:sub|counter)[-\\s]?)?(?:paragraphs?|paras?\\.?))';
-const EN_ITEM_SRC = `(?:${PARA_WORD_SRC}\\s*)?${MARK_SRC}`;
-const EN_LIST_SRC = `${PARA_WORD_SRC}\\s*${MARK_SRC}`
-  + `(?:\\s+and\\s+${EN_ITEM_SRC}|\\s+to\\s+${EN_ITEM_SRC}|(?:\\s*,\\s*${EN_ITEM_SRC})+\\s+and\\s+${EN_ITEM_SRC})?`;
-const EN_FORM = new RegExp(`(?<![\\p{L}\\p{M}-])(?:(?:a|an|the)\\s+)?(?:said\\s+)?${EN_LIST_SRC}${TAIL_SRC}`, 'giu');
-const HI_FORM = new RegExp(`(?<![\\p{L}\\p{M}])सत्यापन\\s*(?:के\\s*)?अनुच्छेद\\s*${MARK_SRC}(?:\\s*(?:और|से)\\s*${MARK_SRC})?`, 'gu');
-const idsIn = (text: string): string[] =>
-  [...text.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1] ?? '');
-const rewriteSentence = (sentence: string, isVerification: (id: string) => boolean):
-  { readonly text: string; readonly unusual: readonly string[] } => {
-  let out = sentence;
-  let rejected = false;
-  const apply = (pattern: RegExp, targetOf: (full: string, offset: number) => string): void => {
-    out = out.replace(pattern, (whole: string, offset: number, full: string) => {
-      const ids = idsIn(whole);
-      if (ids.length === 0 || !ids.every(isVerification)) return whole;
-      if (/^\s*of\s+/iu.test(full.slice(offset + whole.length))) {
-        rejected = true;
-        return whole;
-      }
-      return targetOf(full, offset);
-    });
-  };
-  apply(EN_FORM, (full, offset) => (atSentenceStart(full, offset) ? 'The verification' : 'the verification'));
-  apply(HI_FORM, () => 'सत्यापन');
-  const doubled = (out.match(/the\s+verification/giu) ?? []).length > 1
-    || (out.match(/सत्यापन/gu) ?? []).length > 1;
-  const leftover = idsIn(out).filter(isVerification);
-  if (rejected || doubled || leftover.length > 0) {
-    return { text: sentence, unusual: idsIn(sentence).filter(isVerification) };
-  }
-  return { text: out, unusual: [] };
-};
-export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
-  const unusual: string[] = [];
-  const spans = sentenceSpans(text);
-  if (spans.length === 0) return { text, unusual };
-  let out = '';
-  let cursor = 0;
-  for (const span of spans) {
-    out += text.slice(cursor, span.from);
-    const done = rewriteSentence(text.slice(span.from, span.to), isVerification);
-    for (const id of done.unusual) if (!unusual.includes(id)) unusual.push(id);
-    out += done.text;
-    cursor = span.to;
-  }
-  out += text.slice(cursor);
-  return { text: out, unusual };
-};
 
 // A marker the refs pass settles: exactly the contract form of a paragraph reference or a citation. Anything else in
 // double braces, whole or half, is left for the sweep and prints as the blank, so it is a placeholder.

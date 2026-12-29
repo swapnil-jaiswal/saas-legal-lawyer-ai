@@ -160,8 +160,8 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     hi: 'यहाँ एक खाली जगह अभी भरनी बाकी है।',
   },
   'notes_before_download.kind.verification_reference': {
-    en: 'A reference to the verification was replaced by "the verification" here. Read this sentence to check it still says what you mean.',
-    hi: 'यहाँ सत्यापन के संदर्भ को केवल "सत्यापन" से बदला गया है। कृपया यह वाक्य पढ़कर देखें कि इसका अर्थ वही है।', // translator: check
+    en: 'The verification is now one clause without paragraph numbers. Reword this sentence instead of referring to a paragraph of the verification.',
+    hi: 'सत्यापन अब बिना अनुच्छेद संख्या के एक ही खंड के रूप में छपता है। सत्यापन के अनुच्छेद के हवाले के बिना यह वाक्य दोबारा लिखें।', // translator: check
   },
   'notes_before_download.kind.party_address': {
     en: 'This party has no address in the register.',

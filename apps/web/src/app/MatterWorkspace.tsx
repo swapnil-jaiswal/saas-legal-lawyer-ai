@@ -48,7 +48,7 @@ import type { ContradictionCoverage } from '../features/sections/SectionsScreen'
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
-import { definitionFor, verificationRefIdsFor } from '@arzi/core/buildDocument';
+import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
@@ -58,7 +58,7 @@ import { paperStateOf, standsInCase } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
 import { readCaseRegisterSetting } from './caseRegisterSetting';
 import { citesForScreen } from '@arzi/core/screenCites';
-import { resolveExportRefs, rewriteVerificationRefs } from '@arzi/core/exportRefs';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
@@ -2547,26 +2547,17 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     return numerals === 'latin' ? labels
       : new Map([...labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
   }, [labels, matter]);
-  // The old draft's link to the verification prints "the verification" on the screen and the sheet as on the paper,
-  // through the paper's own rewrite and only when this document prints the verification.
-  const verificationRefIds = useMemo(() => verificationRefIdsFor(matter, document, paperLabels),
-    [matter, document, paperLabels]);
-  const rewriteVerification = useCallback((text: string): string =>
-    rewriteVerificationRefs(text, (id) => verificationRefIds.has(id)).text,
-    [verificationRefIds]);
   // The advocate reads the case a paragraph cites, never the marker the app stores for it.
   const renderText = useCallback((text: string): string =>
-    citesForScreen(resolveCrossRefLabels(rewriteVerification(text), labels).text,
-      matter.authorities, t('workspace.citation_unknown')),
-    [labels, matter.authorities, rewriteVerification, t]);
+    citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
+    [labels, matter.authorities, t]);
   const paperText = useCallback((text: string): string =>
-    citesForScreen(resolveCrossRefLabels(rewriteVerification(text), paperLabels).text,
-      matter.authorities, t('workspace.citation_unknown')),
-    [paperLabels, matter.authorities, rewriteVerification, t]);
+    citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities, t('workspace.citation_unknown')),
+    [paperLabels, matter.authorities, t]);
   // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
   const sheetRenderText = useCallback((text: string): string =>
-    resolveExportRefs(rewriteVerification(text), paperLabels, matter.authorities).text,
-    [paperLabels, matter.authorities, rewriteVerification]);
+    resolveExportRefs(text, paperLabels, matter.authorities).text,
+    [paperLabels, matter.authorities]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
