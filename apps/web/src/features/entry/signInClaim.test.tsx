@@ -15,3 +15,14 @@ describe('what the first page promises about names', () => {
     expect(text).toContain('Party names you enter are masked before your text is sent to the AI model.');
   });
 });
+
+describe('the account that is not on the approved list', () => {
+  it('is not told to sign out where the screen has no sign-out button', () => {
+    const { container } = render(
+      <SignInScreen status="not_allowed" renderGoogleButton={vi.fn()} oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }} />,
+    );
+    const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent);
+    expect(buttons).toEqual(['Use another Google account']);
+    expect(container.textContent).not.toMatch(/sign out/i);
+  });
+});

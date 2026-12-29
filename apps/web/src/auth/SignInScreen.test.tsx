@@ -118,7 +118,7 @@ describe('SignInScreen', () => {
     );
     expect(renderGoogleButton).not.toHaveBeenCalled();
     expect(screen.getByText(/This account is not on the approved list/)).toBeInTheDocument();
-    expect(screen.getByText(/Sign in with another account, or sign out of this one\./)).toBeInTheDocument();
+    expect(screen.getByText(/Sign in with another Google account\./)).toBeInTheDocument();
     expect(screen.getByText('Arzi can see and save only its own files in your Google Drive.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue with Google' })).toBeNull();
 
