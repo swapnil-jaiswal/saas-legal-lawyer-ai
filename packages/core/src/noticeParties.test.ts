@@ -130,6 +130,84 @@ describe('notice opening and closing', () => {
     expect(openOut).not.toContain('I hereby serve upon you the following notice:')
   })
 
+
+  it('prints one salutation and one opening sentence on old drafts in Hindi and English', () => {
+    const count = (text: string, needle: string) => text.split(needle).length - 1;
+    const hindi = make('notice_ni_138', {
+      draftLanguage: 'hi',
+      sections: {
+        notice_subject: sec('notice_subject', ['Subject words.']),
+        notice_body: sec('notice_body', ['मेरे मुवक्किल Zorvan Quillfeather के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ: The cheque bounced.']),
+      } as MatterBodyV1['sections'],
+    });
+    const hindiOut = lines(build(hindi)).join('\n');
+    expect(count(hindiOut, 'मेरे मुवक्किल')).toBe(1);
+    expect(count(hindiOut, 'महोदय/महोदया,')).toBe(1);
+    const sender = make('notice_ni_138', {
+      caseDetails: { place: 'Lucknow' },
+      sections: {
+        notice_subject: sec('notice_subject', ['Subject words.']),
+        notice_body: sec('notice_body', ['I, Zorvan Quillfeather, hereby serve upon you the following notice: The cheque bounced.']),
+      } as MatterBodyV1['sections'],
+    });
+    const senderOut = lines(build(sender)).join('\n');
+    expect(count(senderOut, 'hereby serve upon you the following notice')).toBe(1);
+    expect(count(senderOut, 'Sir/Madam,')).toBe(1);
+    const salutation = make('notice_ni_138', {
+      sections: {
+        notice_subject: sec('notice_subject', ['Subject words.']),
+        notice_body: sec('notice_body', ['Sir/Madam,',
+          'Under instructions from and on behalf of my client, Zorvan Quillfeather, I hereby serve upon you the following notice:']),
+      } as MatterBodyV1['sections'],
+    });
+    const salutationOut = lines(build(salutation)).join('\n');
+    expect(count(salutationOut, 'Sir/Madam,')).toBe(1);
+    expect(count(salutationOut, 'Under instructions')).toBe(1);
+  });
+
+  it('keeps the addressee block when the body sentence starts with To', () => {
+    const m = make('notice_ni_138', {
+      sections: {
+        notice_subject: sec('notice_subject', ['Subject words.']),
+        notice_body: sec('notice_body', ['To recover the amount of the cheque, this notice is served.']),
+      } as MatterBodyV1['sections'],
+    });
+    const out = lines(build(m)).join('\n');
+    expect(out).toContain('To,');
+    expect(out).toContain('Mirel Tandakar');
+    expect(out).toContain('wife of Shri Dev Tandakar');
+    expect(out).toContain('22 Station Road, Invented Town');
+  });
+
+  it('prints the notice date in the draft numeral script', () => {
+    const m = make('notice_ni_138', { draftLanguage: 'hi', draftNumerals: 'devanagari' });
+    expect(lines(build(m)).join('\n')).toContain('दिनांक: १० नवंबर २०२६');
+  });
+
+  it('prints the fixed opening when the subject section has no revision', () => {
+    const m = make('notice_ni_138', {
+      sections: {
+        notice_body: sec('notice_body', ['The cheque bounced.']),
+      } as MatterBodyV1['sections'],
+    });
+    const out = lines(build(m)).join('\n');
+    expect(out).toContain('Dated: 10 November 2026');
+    expect(out).toContain('To,');
+    expect(out).toContain('Sir/Madam,');
+    expect(out).toContain('Under instructions from and on behalf of my client');
+  });
+
+  it('prints every sender in the opening and closing', () => {
+    const m = make('notice_ni_138', { parties: [
+      party('s1', 'petitioner', 1, 'Zorvan Quillfeather', { address: 'Addr 1' }),
+      party('s2', 'petitioner', 2, 'Second Sender', { address: 'Addr 2' }),
+      party('a1', 'respondent', 2, 'Mirel Tandakar', { parentage: 'wife of Shri Dev Tandakar', address: '22 Station Road, Invented Town' }),
+    ] });
+    const out = lines(build(m)).join('\n');
+    expect(out).toContain('Second Sender');
+    expect(out).toContain('Addr 2');
+  });
+
   it('prints Hindi lines on a Hindi draft', () => {
     const m = make('notice_ni_138', { draftLanguage: 'hi' })
     const out = lines(build(m)).join('\n')
