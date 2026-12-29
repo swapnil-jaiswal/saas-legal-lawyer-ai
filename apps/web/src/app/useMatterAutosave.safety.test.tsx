@@ -602,3 +602,20 @@ describe('a late answer after another tab saved', () => {
     expect(Object.keys(BODY_CHANGE).filter((key) => !tested.has(key) && !extra.includes(key))).toEqual([]);
   });
 });
+
+describe('a draft-wide basis through save, reload and save again', () => {
+  it('is kept, with no conflict copy', async () => {
+    const opening = record({}, { ...emptyMatter(), oneBasis: 'records' });
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    act(() => h.result.current.edit({ ...emptyMatter(), oneBasis: 'personal_knowledge' }));
+    await act(async () => { expect(await h.result.current.flush()).toBe(true); });
+    await act(async () => { await h.result.current.reload(); });
+    expect(h.result.current.matter.oneBasis).toBe('personal_knowledge');
+    act(() => h.result.current.edit({ ...emptyMatter(), oneBasis: 'legal_advice' }));
+    await act(async () => { expect(await h.result.current.flush()).toBe(true); });
+    expect(h.result.current.conflictCopyId).toBeNull();
+    expect((fake.rows.get('d1') as DraftRecord).body.oneBasis).toBe('legal_advice');
+    expect([...fake.rows.keys()]).toEqual(['d1']);
+  });
+});

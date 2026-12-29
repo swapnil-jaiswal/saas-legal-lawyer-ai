@@ -104,6 +104,19 @@ describe('a change of basis on an approved section', () => {
     expect(stated.sections.facts?.status).toBe('approved')
   })
 
+  it('marks the approved stay sections of a petition draft stale when the draft-wide choice changes', () => {
+    const staySection = (id: SectionId) => ({ sectionId: id, status: 'approved' as const, currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [para('p1', null)] }] })
+    const m = base({ docTypeId: 'petition', oneBasis: 'records',
+      sections: { stay_affidavit: staySection('stay_affidavit'), stay_application: staySection('stay_application') } })
+    const out = setOneBasis(m, 'legal_advice')
+    expect(out.sections.stay_affidavit?.status).toBe('stale')
+    expect(out.sections.stay_affidavit?.staleBecause).toBe(BASIS_STALE_REASON)
+    expect(out.sections.stay_application?.status).toBe('stale')
+    expect(out.sections.stay_application?.staleBecause).toBe(BASIS_STALE_REASON)
+  })
+
   it('leaves approved grounds and prayer approved when the draft-wide choice is set', () => {
     const p: Paragraph = { id: 'p1', text: 'Invented words.', factIds: [], basis: null }
     const drafted = draft(draft(base(), 'grounds', [p], 'approved'), 'prayer', [p], 'approved')
