@@ -30,8 +30,8 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     limitationCheck: false,
     numbering: {
+      // The verification is a clause, not a numbered paragraph, so it takes no number and prints none.
       reply: { group: 'reply', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
     },
   },
   {
