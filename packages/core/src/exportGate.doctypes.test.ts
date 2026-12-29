@@ -85,9 +85,17 @@ describe('the blanks the gate names are blanks the file has', () => {
 
   // The filing side is named as the paper's own cause title names it.
   it.each([['first_appeal', 'appellant'], ['second_appeal', 'appellant'], ['fafo', 'appellant'],
-    ['special_appeal', 'appellant'], ['replication', 'petitioner']])('names no deponent for %s, whose file never prints the typed name', (id, filing) => {
+    ['special_appeal', 'appellant']])('names no deponent for %s, whose file never prints the typed name', (id, filing) => {
     expect(missing(id)).not.toContain('deponent')
     expect(missing(id)).toEqual(expect.arrayContaining(['court', 'case number', filing, 'respondent']))
+  })
+
+  it('names the replication’s plaintiff and defendant blanks, not petitioner and respondent', () => {
+    const blanks = missing('replication')
+    expect(blanks).not.toContain('deponent')
+    expect(blanks).toEqual(expect.arrayContaining(['court', 'case number', 'plaintiff', 'defendant']))
+    expect(blanks).not.toContain('petitioner')
+    expect(blanks).not.toContain('respondent')
   })
 
   it.each(['petition', 'stay', 'misc_application', 'rejoinder', 'evidence_affidavit', 'criminal_application',
