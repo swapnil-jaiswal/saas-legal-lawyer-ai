@@ -82,6 +82,31 @@ describe('Not applicable moves on', () => {
     expect(screen.getByRole('textbox', { name: WIDE })).toBeInTheDocument();
   });
 
+  it('stays when a marked topic is cleared and marked again on the wide screen', async () => {
+    const held: InterviewAnswer[] = [{ key: 'territorial_jurisdiction', answer: '',
+      notApplicable: true, answeredAt: '2026-01-02T10:00:00.000Z' }];
+    setViewport(true);
+    render(<Harness held={held} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: WIDE })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: WIDE })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: WIDE_NEXT })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not applicable' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('stays when a marked topic is cleared and marked again on the phone', async () => {
+    const held: InterviewAnswer[] = [{ key: 'territorial_jurisdiction', answer: '',
+      notApplicable: true, answeredAt: '2026-01-02T10:00:00.000Z' }];
+    render(<Harness held={held} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: PHONE })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: PHONE })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: PHONE_NEXT })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Not applicable' })).toBeChecked();
+  });
+
   it('keeps Previous usable after the move on the phone', async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
