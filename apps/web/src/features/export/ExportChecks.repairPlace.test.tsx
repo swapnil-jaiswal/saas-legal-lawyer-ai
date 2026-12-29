@@ -36,7 +36,10 @@ describe('the repair button of a placeholder or a name code leads to the place i
     ['Grounds, paragraph 2', ['sections']],
     ['Section heading, grounds', ['sections']],
   ])('%s', async (place, call) => {
-    expect(await pressed('placeholder_left', place)).toEqual(call)
-    expect(await pressed('token_unknown', place)).toEqual(call)
+    for (const id of ['placeholder_left', 'token_unknown'] as const) {
+      const called = await pressed(id, place);
+      expect([called[0], called[1]]).toEqual([call[0], call[1]]);
+      expect(called[3]).toContain(`place:${place}`);
+    }
   })
 })

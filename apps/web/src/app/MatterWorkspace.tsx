@@ -36,7 +36,7 @@ import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize 
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
 import { marginsForDocument, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
-import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId, SectionSpec } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
@@ -69,6 +69,7 @@ import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber,
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
+import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withoutGuardMarks, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -1567,29 +1568,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A-33: an Export repair link followed leaves a quiet way back on the stage it opened, until it is used or the
   // Check stage is shown again.
   const [repairFrom, setRepairFrom] = useState(false);
-  const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string): void => {
-    const next = stageOfTab(target);
-    if (next === null) return;
-    guard(() => {
-      setStage(next);
-      setRepairFrom(next !== 'check');
-      if (target !== 'entry') return;
-      if (fold === 'case') setStep('court');
-      else if (fold === 'import') setStep('order');
-      else if (fold === 'parties') setStep('parties');
-      else if (fold === 'facts') setStep('facts');
-      else if (fold === 'annexures') setStep('annexures');
-      else if (fold === 'questions') setStep('questions');
-      else if (fieldId !== undefined) {
-        // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
-        setStep('questions');
-        requestReveal('target', fieldId);
-        return;
-      }
-      else return;
-      requestReveal();
-    });
-  }, [guard, setStage, requestReveal]);
   useEffect(() => {
     if (stage === 'check') setRepairFrom(false);
   }, [stage]);
@@ -1631,7 +1609,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A request made from the paper (`paper: true`) is kept after the cards carry it out, so the paper can focus that
   // paragraph again on the way back; the paper clears it once used, and the cards clear any other request once used.
   const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number;
-    paper?: true } | null>(null);
+    paper?: true; basis?: true } | null>(null);
   // One editor per paragraph, app-wide: the workspace holds which paragraphs are open, and where they are open is
   // where the advocate is (the paper in the Reading view, the cards in Edit sections). A switch of view carries an
   // open editor and its typed words across; the other view's editor for that paragraph stays closed.
@@ -1650,6 +1628,120 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     setFocusParagraph((current) => (current === null || current.paper === true ? current : null));
   }, []);
   const focusNonceRef = useRef(0);
+  // The repair link of a blocked check opens its stage and lands on the exact place the check names: a sworn
+  // paragraph on its basis choice, a section on its heading, a party on its sheet and the empty box.
+  const visitRepairSection = useCallback((sectionId: string, documentId: DocumentId, paragraphId: string,
+    basis = false): void => {
+    setDraftView('cards');
+    if (documentId !== document) setDocument(documentId);
+    focusNonceRef.current += 1;
+    setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current, ...(basis ? { basis: true as const } : {}) });
+  }, [document, setDocument]);
+  const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string, anchor?: string): void => {
+    const next = stageOfTab(target);
+    if (next === null) return;
+    const findSpec = (wanted: string): SectionSpec | null => {
+      const want = wanted.trim().toLowerCase().replace(/\.$/, '');
+      const matches = ALL_CATALOGUE.filter((spec) => spec.id === wanted
+        || spec.title.trim().toLowerCase().replace(/\.$/, '') === want);
+      return matches.find((spec) => spec.document === document) ?? matches[0] ?? null;
+    };
+    const kind = anchor === undefined ? null : anchor.slice(0, anchor.indexOf(':'));
+    const value = anchor === undefined ? '' : anchor.slice(anchor.indexOf(':') + 1);
+    const cleanPlace = value.split(':')[0] ?? '';
+    guard(() => {
+      setStage(next);
+      setRepairFrom(next !== 'check');
+      if (target === 'entry') {
+        // A party check or a party place opens that party's sheet at the detail it names.
+        if (kind === 'partyrole') {
+          const name = value.replace(/^Choose a role for /, '').trim();
+          const party = realParties(matter.parties).find((one) => one.name.trim() === name);
+          if (party !== undefined) requestPartyDetail(party.id, 'role');
+          setStep('parties');
+          requestReveal('target', party === undefined ? null : `party-edit-${party.id}`);
+          return;
+        }
+        if (kind === 'place') {
+          const partyPlace = /^Party register, row (\d+)(?:, (name|address|description))?$/.exec(cleanPlace);
+          if (partyPlace !== null) {
+            const ordered = [...realParties(matter.parties)].sort((a, b) => a.order - b.order);
+            const party = ordered[Number(partyPlace[1]) - 1];
+            const field = partyPlace[2] ?? 'name';
+            if (party !== undefined) requestPartyDetail(party.id, field);
+            setStep('parties');
+            requestReveal('target', party === undefined ? null : `party-edit-${party.id}`);
+            return;
+          }
+        }
+        if (fold === 'case') setStep('court');
+        else if (fold === 'import') setStep('order');
+        else if (fold === 'parties') setStep('parties');
+        else if (fold === 'facts') setStep('facts');
+        else if (fold === 'annexures') setStep('annexures');
+        else if (fold === 'questions') setStep('questions');
+        else if (fieldId !== undefined) {
+          // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
+          setStep('questions');
+          requestReveal('target', fieldId);
+          return;
+        }
+        else return;
+        requestReveal();
+        return;
+      }
+      if (target !== 'sections' || kind === null) return;
+      if (kind === 'sworn') {
+        // The very paragraph without a basis, its basis choice focused; the verification card is read too.
+        const want = value.trim().toLowerCase().replace(/\.$/, '');
+        const titled = ALL_CATALOGUE.filter((spec) => spec.title.trim().toLowerCase().replace(/\.$/, '') === want
+          || spec.id === value);
+        const orderedSpecs = [...titled.filter((spec) => spec.document === document), ...titled.filter((spec) => spec.document !== document)];
+        for (const spec of orderedSpecs) {
+          const missing = revisionInForce(matter.sections[spec.id])?.paragraphs.find((p) => !p.basis && paragraphPrints(p));
+          if (missing !== undefined) { visitRepairSection(spec.id, spec.document, missing.id, true); return; }
+        }
+        const any = orderedSpecs[0] ?? null;
+        if (any !== null) visitRepairSection(any.id, any.document, '', false);
+        return;
+      }
+      if (kind === 'verification') {
+        const own = definition?.sections.find((section) => section.title.trim().toLowerCase() === 'verification'
+          || section.key === 'verification');
+        const spec = own === undefined ? null : findSpec(own.title);
+        if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        return;
+      }
+      if (kind === 'revision') {
+        const spec = ALL_CATALOGUE.find((entry) => entry.id === value) ?? null;
+        if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        return;
+      }
+      if (kind === 'refs' || kind === 'section') {
+        const wanted = kind === 'refs' ? value.split(':')[0] ?? '' : value;
+        const spec = findSpec(wanted.trim()) ?? ALL_CATALOGUE.find((entry) => entry.id === wanted.trim()) ?? null;
+        if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        return;
+      }
+      if (kind === 'place') {
+        const paragraphPlace = /^(.+), paragraph (\d+)$/.exec(cleanPlace);
+        if (paragraphPlace !== null) {
+          const spec = findSpec(paragraphPlace[1] ?? '');
+          if (spec !== null) {
+            const paragraph = revisionInForce(matter.sections[spec.id])?.paragraphs[Number(paragraphPlace[2]) - 1];
+            visitRepairSection(spec.id, spec.document, paragraph?.id ?? '');
+          }
+          return;
+        }
+        const headingPlace = /^Section heading, (.+)$/.exec(cleanPlace);
+        if (headingPlace !== null) {
+          const id = (headingPlace[1] ?? '').trim();
+          const spec = ALL_CATALOGUE.find((entry) => entry.id === id) ?? findSpec(id);
+          if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        }
+      }
+    });
+  }, [definition, document, guard, matter, requestPartyDetail, requestReveal, setStage, visitRepairSection]);
   const onOpenContradictionParagraph = useCallback((sectionId: string, paragraphId: string): void => {
     // A question already open refuses this press before it changes the document or the view (review 20).
     if (isAsking()) {

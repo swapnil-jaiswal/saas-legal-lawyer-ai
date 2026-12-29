@@ -417,6 +417,25 @@ export const repairOf = ({ id, detail }: ExportGateItem): Repair | undefined => 
 };
 
 /**
+ * The place a repair must land on, handed to the workspace as a short token: the section title or key a blocked check
+ * names, the paragraph of a place, the party a party check names. Empty when the check names only its stage.
+ */
+export const repairAnchorOf = ({ id, detail }: ExportGateItem): string | undefined => {
+  const first = detail[0] ?? '';
+  if (first === '') return undefined;
+  if (id === 'placeholder_left' || id === 'token_unknown') return `place:${first}`;
+  if (id === 'sworn_basis') return `sworn:${first}`;
+  if (id === 'verification_missing') return `verification:${first}`;
+  if (id === 'revision_missing') return `revision:${first}`;
+  if (id === 'refs_missing') return `refs:${first}`;
+  if (id === 'sections_missing') return `section:${first}`;
+  if (id === 'party_role_missing') return `partyrole:${first}`;
+  return undefined;
+};
+
+type RepairCallback = (target: string, fold?: string, fieldId?: string, anchor?: string) => void;
+
+/**
  * The questions of a document type live on the Questions about the case step of Brief. A repair pass names the field
  * that needs typing to the workspace (`onRepair(target, fold, fieldId)`), so EntrySteps opens the step and puts the
  * keyboard on that field after its own reveal, on a laptop and a phone. When the pane is already shown and no
@@ -446,7 +465,7 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElem
   return null;
 };
 
-const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string, fieldId?: string) => void,
+const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallback,
   t: T, lang: UiLang): void => {
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
@@ -456,12 +475,18 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: stri
   const pane = find === null ? null : globalThis.document.getElementById('step-questions');
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
+  const anchor = repairAnchorOf(item);
   if (repair.fold === undefined) {
     // An answer whose box cannot be found still opens its step.
-    if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
-    else if (fieldId === undefined) onRepair(repair.target);
-    else onRepair(repair.target, undefined, fieldId);
-  } else onRepair(repair.target, repair.fold);
+    if (anchor === undefined) {
+      if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
+      else if (fieldId === undefined) onRepair(repair.target);
+      else onRepair(repair.target, undefined, fieldId);
+    } else if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions', undefined, anchor);
+    else if (fieldId === undefined) onRepair(repair.target, undefined, undefined, anchor);
+    else onRepair(repair.target, undefined, fieldId, anchor);
+  } else if (anchor === undefined) onRepair(repair.target, repair.fold);
+  else onRepair(repair.target, repair.fold, undefined, anchor);
   if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
     if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
     field.focus();
@@ -504,7 +529,7 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?: RepairCallback }> = ({
   item,
   sentence,
   note,
@@ -610,7 +635,7 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
+  onRepair?: RepairCallback }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -694,7 +719,7 @@ export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
   selfChecked?: boolean;
-  onRepair?(target: string, fold?: string, fieldId?: string): void;
+  onRepair?: RepairCallback;
   hideVerdict?: boolean;
   notesCount?: number;
 }> = ({

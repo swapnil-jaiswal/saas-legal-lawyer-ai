@@ -258,6 +258,8 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, openDeta
     if (!ordered.some((party) => party.id === openDetail.partyId)) return;
     handledDetail.current = openDetail.nonce;
     openEdit(openDetail.partyId);
+    // openEdit is rebuilt every render; the nonce above is the request's own identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openDetail, ordered]);
 
   // A row still waiting for its role is not counted as a party of the placeholder role.

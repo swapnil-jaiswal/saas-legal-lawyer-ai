@@ -86,7 +86,7 @@ export interface SectionsScreenFactProps {
  * asked for twice still moves the focus again. Optional so a screen without it reads exactly as before.
  */
 export interface SectionsScreenFocusProps {
-  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number } | null;
+  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number; basis?: boolean } | null;
   /** Called once the screen has carried out a `focusParagraph` request, so the workspace can clear it. */
   onFocusUsed?(): void;
 }
@@ -237,8 +237,11 @@ export const SectionsScreen = ({
       return;
     }
     focusedNonce.current = focusParagraph.nonce;
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
-    target.focus();
+    // A repair to a sworn paragraph without a basis puts the keyboard on that paragraph's basis choice.
+    const basis = focusParagraph.basis === true ? target.querySelector<HTMLElement>('select') : null;
+    const focusTarget = basis ?? target;
+    if (typeof focusTarget.scrollIntoView === 'function') focusTarget.scrollIntoView({ block: 'center' });
+    focusTarget.focus();
     onFocusUsedRef.current?.();
   }, [focusParagraph, document]);
 

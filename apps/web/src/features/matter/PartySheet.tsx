@@ -192,6 +192,8 @@ export interface PartySheetProps {
   focusField?: { field: string; nonce: number } | null;
 }
 
+const DETAIL_FIELDS: readonly string[] = ['description', 'aliases', 'spelling', 'age', 'parentage', 'address'];
+
 const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
@@ -242,7 +244,6 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
 
   // A named missing detail: the details fold opens for a box inside it, and the keyboard waits until the fold is
   // drawn open. A microtask lets the step's own reveal finish first, so the focus lands in the box, never its heading.
-  const DETAIL_FIELDS = ['description', 'aliases', 'spelling', 'age', 'parentage', 'address'];
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
   const handledFocus = useRef<number | null>(null);

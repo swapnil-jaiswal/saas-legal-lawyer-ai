@@ -158,7 +158,7 @@ describe('the repair link of a blocked check', () => {
     ])} gateText={gateText} onRepair={onRepair} />)
     await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Brief' }))
     await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Draft' }))
-    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections', undefined, undefined, 'sworn:Facts']])
   })
 
   it('opens the Questions step of Brief and focuses the first empty required answer', async () => {
@@ -238,9 +238,10 @@ describe('the repair link of a blocked check', () => {
     await fix('sworn_basis', 'Draft')
     // The Entry checks say which fold holds their fix, so the workspace can open it and put the focus there.
     expect(onRepair.mock.calls).toEqual([
-      ['sections'], ['sections'],
-      ['entry', 'import'], ['entry', 'parties'], ['entry', 'facts'],
-      ['export'], ['authorities'], ['sections'],
+      ['sections', undefined, undefined, 'revision:Facts'],
+      ['sections', undefined, undefined, 'place:Grounds, paragraph 1'],
+      ['entry', 'import'], ['entry', 'parties', undefined, 'place:Party register, row 2, name'], ['entry', 'facts'],
+      ['export'], ['authorities'], ['sections', undefined, undefined, 'sworn:Facts'],
     ])
   })
 
@@ -265,7 +266,7 @@ describe('the repair link of a blocked check', () => {
     expect(within(row).getByText('Blocked')).toBeInTheDocument()
     expect(within(row).getByText('Choose a role for Zorvan Quillfeather')).toBeInTheDocument()
     await userEvent.click(within(row).getByRole('button', { name: 'Fix this in Brief' }))
-    expect(onRepair.mock.calls).toEqual([['entry', 'parties']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties', undefined, 'partyrole:Choose a role for Zorvan Quillfeather']])
     view.unmount()
     // The screen speaks its own words around the party's name.
     const hi = UI_CATALOGUE['design_k3.choose_role_for']?.hi ?? ''
