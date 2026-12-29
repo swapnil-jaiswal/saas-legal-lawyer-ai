@@ -145,6 +145,27 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     expect(document.activeElement).toBe(heading())
   })
 
+  it('does not move once the arrival window has passed while the move waited', async () => {
+    const t0 = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t0)
+    try {
+      render(<input aria-label="field" />)
+      const field = screen.getByLabelText('field')
+      field.focus()
+      render(<ReadingResultView {...props(record({ createdAt: new Date(t0).toISOString() }))} />)
+      expect(scrolled).toEqual([])
+      clock.mockReturnValue(t0 + 60_000)
+      field.blur()
+      document.documentElement.className = 'changed'
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(scrolled).toEqual([])
+      expect(document.activeElement).not.toBe(heading())
+    } finally {
+      document.documentElement.className = ''
+      clock.mockRestore()
+    }
+  })
+
   it('moves to a result that arrives in a hidden pane while an input elsewhere has focus once the pane is shown', async () => {
     const r = record()
     const { rerender } = render(pane(r, 'field'))
