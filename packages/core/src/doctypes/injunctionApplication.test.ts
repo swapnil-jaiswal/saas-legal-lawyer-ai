@@ -537,6 +537,16 @@ describe('continuous numbering through all headings, and the verification refere
     expect(labels.get('application_affidavit-1')).toBe('1')
   })
 
+  it.each(['en', 'hi'] as const)('prints the marks of the definition numbering before each paragraph (%s)', (lang) => {
+    const doc = build(matter({ draftLanguage: lang }))
+    const sectionLabels = (sectionId: SectionId): string[] => doc.sections
+      .filter((s) => s.sectionId === sectionId).flatMap((s) => s.blocks)
+      .flatMap((b) => (b.kind === 'paragraph' && b.label !== null ? [b.label] : []))
+    expect(BODY.flatMap((key) => sectionLabels(key))).toEqual(['1.', '2.', '3.', '4.', '5.'])
+    expect(sectionLabels('injunction_prayer')).toEqual(['1.'])
+    expect(sectionLabels('application_affidavit')).toEqual(['1.'])
+  })
+
   it('prints the affidavit verification against the affidavit paragraphs, not the body numbers', () => {
     const two = sec('application_affidavit', [
       para('application_affidavit-1', 'Invented first affidavit paragraph.'),

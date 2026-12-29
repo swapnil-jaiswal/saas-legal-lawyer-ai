@@ -192,8 +192,9 @@ describe('application definitions', () => {
       'urgency_and_ex_parte_relief']
     for (const d of APPLICATION_DEFINITIONS) {
       for (const s of d.sections.filter((x) => x.source === 'model')) {
-        if (d.id === 'injunction_application' && SHARED_INJUNCTION.includes(s.key)) {
-          expect(d.numbering[s.key]).toEqual({ group: 'application', style: 'arabic' })
+        if (d.id === 'injunction_application') {
+          expect(d.numbering[s.key]).toEqual({ group: SHARED_INJUNCTION.includes(s.key) ? 'application' : s.key,
+            style: 'arabic', prefix: '', suffix: '.' })
         } else {
           expect(d.numbering[s.key]).toEqual({ group: s.key, style: 'arabic' })
         }

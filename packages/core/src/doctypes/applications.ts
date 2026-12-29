@@ -139,13 +139,13 @@ const INJUNCTION_SECTIONS = [
 // One numbering run across the five body headings; the prayer and the affidavit are numbered in their own groups, so
 // the verification clause names the affidavit's own paragraphs.
 const INJUNCTION_NUMBERING = {
-  brief_facts: { group: 'application', style: 'arabic' },
-  prima_facie_case: { group: 'application', style: 'arabic' },
-  balance_of_convenience: { group: 'application', style: 'arabic' },
-  irreparable_injury: { group: 'application', style: 'arabic' },
-  urgency_and_ex_parte_relief: { group: 'application', style: 'arabic' },
-  injunction_prayer: { group: 'injunction_prayer', style: 'arabic' },
-  application_affidavit: { group: 'application_affidavit', style: 'arabic' },
+  brief_facts: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  prima_facie_case: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  balance_of_convenience: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  irreparable_injury: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  urgency_and_ex_parte_relief: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  injunction_prayer: { group: 'injunction_prayer', style: 'arabic', prefix: '', suffix: '.' },
+  application_affidavit: { group: 'application_affidavit', style: 'arabic', prefix: '', suffix: '.' },
 }
 const INJUNCTION_LAYOUT = [
   { kind: 'part', part: 'cause_title', sectionId: null },

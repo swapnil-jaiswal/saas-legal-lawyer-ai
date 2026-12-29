@@ -62,9 +62,9 @@ describe('paragraph numbering around leftover placeholder marks', () => {
     expect(labels.get('b3')).toBe('2')
     expect(labels.get('prima_facie_case-1')).toBe('3')
     const doc = build(m)
-    expect(numbered(doc)[0]?.label).toBe('1')
-    expect(numbered(doc)[1]?.label).toBe('2')
-    expect(numbered(doc)[2]?.label).toBe('3')
+    expect(numbered(doc)[0]?.label).toBe('1.')
+    expect(numbered(doc)[1]?.label).toBe('2.')
+    expect(numbered(doc)[2]?.label).toBe('3.')
   })
 
   it.each(['}}', '[[]]'])('a paragraph with real words and %j is still numbered and printed', (mark) => {
@@ -77,6 +77,6 @@ describe('paragraph numbering around leftover placeholder marks', () => {
     expect(labels.get('b2')).toBe('2')
     expect(labels.get('b3')).toBe('3')
     const doc = build(m)
-    expect(labelsPrinted(doc).slice(0, 3)).toEqual(['1', '2', '3'])
+    expect(labelsPrinted(doc).slice(0, 3)).toEqual(['1.', '2.', '3.'])
   })
 })
