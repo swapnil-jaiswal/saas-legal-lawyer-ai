@@ -1,9 +1,10 @@
 // The side labels of the cause title and the memo of parties where a document type names its sides differently from
 // the court template. An appeal names Appellant and Respondent, a bail application Applicant
-// and Opposite party. Every other type keeps the labels it prints today:
-// an application keeps the template's Petitioner and Respondent even when it is filed in an appeal, because a draft
-// holds one document type and no reliable record of the case it is filed in (the main-case answer is free text).
-// Choosing the main case explicitly is a later piece.
+// and Opposite party, and the five general applications (misc, condonation, early hearing, amendment, substitution)
+// name Applicant and Opposite party while the excluded papers keep the labels they print today.
+// An excluded application keeps the template's Petitioner and Respondent even when it is filed in an appeal, because
+// a draft holds one document type and no reliable record of the case it is filed in (the main-case answer is free
+// text). Choosing the main case explicitly is a later piece.
 import type { DocTypeDefinition } from './doctype';
 
 export interface CauseSideLabels {
@@ -26,14 +27,15 @@ export const APPELLANT_RESPONDENT: CauseSideLabels = {
 export const APPLICANT_OPPOSITE_PARTY: CauseSideLabels = { petitioner: side('Applicant'), respondent: '\u2026Opposite party' };
 
 // The five general applications in a pending case: the moving side is the applicant and the other side the
-// opposite parties. The plural bracket of the opposite party reads 'Opposite parties' when the label follows count.
+// opposite parties. The bracket plural reads 'Opposite party(ies)' (accepted by finalWord's SIDE_LEADER), and when
+// the label follows the party count partyLabel turns it into 'Opposite parties'.
 const GENERAL_APPLICATIONS: ReadonlySet<string> = new Set([
   'misc_application', 'condonation_application', 'early_hearing_application', 'amendment_application',
   'substitution_application',
 ]);
 export const GENERAL_APPLICATION_SIDES: CauseSideLabels = {
   petitioner: side('Applicant'),
-  respondent: side('Opposite party'),
+  respondent: '\u2026Opposite party(ies)',
 };
 
 /**

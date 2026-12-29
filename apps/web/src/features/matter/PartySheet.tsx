@@ -24,8 +24,9 @@ export const PARTY_ROLES: readonly { value: PartyRole; labelKey: string }[] = [
 
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
-// A notice and an appeal title their two sides in their own words, not a writ petition's. Only the word shown changes:
-// the stored role is the same. An application follows the main petition (causeTitleContext.ts), so it is not here.
+// A notice and an appeal title their two sides in their own words, not a writ petition's. The five general
+// applications name their two sides Applicant and Opposite party (the stored role is still petitioner or
+// respondent). An excluded application follows the main petition (causeTitleContext.ts), so it is not here.
 export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
   const family = paper === undefined ? undefined : definitionFor(paper)?.family;
   if (paper !== undefined && APPLICANT_APPLICATIONS.has(paper)) {
@@ -40,6 +41,11 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string): string => {
 
 const APPLICANT_APPLICATIONS: ReadonlySet<string> = new Set(['misc_application', 'condonation_application',
   'early_hearing_application', 'amendment_application', 'substitution_application']);
+
+// The five general applications have only the two sides an application in a pending case names: the party who
+// files it (stored as petitioner, shown as Applicant) and the other side (stored as respondent, shown as Opposite
+// party). The other papers keep every role choice.
+const APPLICANT_ROLES = PARTY_ROLES.filter((role) => role.value === 'petitioner' || role.value === 'respondent');
 
 const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
   { field: 'age', labelKey: 'parties.register.age' },
@@ -207,6 +213,7 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
   const nameVisibleId = useId();
   const nameLabelId = useId();
   const roleId = useId();
+  const applicantHintId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement>(null);
   const confirmRemoveId = useId();
@@ -246,6 +253,8 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
   }, [confirmingRemove]);
 
   if (party === null) return null;
+  const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
+  const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
   // The vakalatnama is named only while the new papers are switched on; the paper is not there while they are off.
   const particularsHintKey = readNewPapersSetting().enabled
@@ -286,17 +295,23 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
             style={controlStyle}
             value={chosen ? party.role : ''}
             aria-required={chosen ? undefined : true}
+            aria-describedby={applicantPaper ? applicantHintId : undefined}
             onChange={(event) => onPatch({ role: event.target.value as PartyRole })}
           >
             {chosen ? null : (
               <option value="" disabled>{t('design_ff.choose_role_prompt')}</option>
             )}
-            {PARTY_ROLES.map((role) => (
+            {shownRoles.map((role) => (
               <option key={role.value} value={role.value}>
                 {t(roleLabelKeyFor(role.value, paper))}
               </option>
             ))}
           </select>
+          {applicantPaper ? (
+            <span id={applicantHintId} className="muted" style={{ ...labelStyle, marginTop: 4 }}>
+              {t('parties.application_side_hint')}
+            </span>
+          ) : null}
         </div>
 
         <Fold title={t('stagesix_parties.address_details')} level={3}>

@@ -349,7 +349,7 @@ describe('Hindi buildDocument', () => {
     const englishSideLabels = new Set([
       'Petitioner', 'Respondent', 'Proforma respondent', '…Petitioner', '…Respondent', '…Proforma Respondent',
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
-      '…Applicant(s)', '…Opposite party', '…Opposite party(s)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
+      '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
     const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
@@ -378,11 +378,11 @@ describe('Hindi buildDocument', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: 'b01fe648fa80a485e677e957c68fb86aa71091ccbbe475d19f0946629a0f696b',
-      condonation_application: '66390c5346337ce25479aea887667feeeb756ec0f84cb5bf2d0f63a88053ac3e',
-      early_hearing_application: '1aec94a7e5b13c418c8b0673c1ddc44b4a67495873a9147cc2e1e1c18b7e4b5e',
-      amendment_application: 'ea36fdf5aea72683f524a0a709dcdbf72335bcdd794ce9252f8dd82d298e03a9',
-      substitution_application: '0e5d57b33b317c7d52a6fc6145a321ec027779649c9102224464fd246721ff02',
+      misc_application: '541fe73586e116a9f8ad8ba3180c467911d84633cb25eebe78c54201916afc04',
+      condonation_application: '38df63bc902ceb812cc81599716f86a040c216973b09b65480c01518b50d93e2',
+      early_hearing_application: 'b07f32bfbc37962a997ffe625316ccc4475e26251938ed5df104a9778beb8dc5',
+      amendment_application: '46c69959f0619e729f34dcc9a6be7b9193370af7810042898ae34bedbc8683a5',
+      substitution_application: '58d1338f36cd508cf244d383de87d4d18dc9639b7ad7eb59b3d7b2068d7139a0',
       interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',

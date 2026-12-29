@@ -1,7 +1,7 @@
-// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; an application keeps the
-// template's Petitioner and Respondent (its main case is not chosen explicitly yet); the injunction, replication and
-// evidence affidavit keep the labels they print today. The existing
-// partyLabelsByCount choice keeps working for the new labels.
+// Cause-title side labels: appeals print Appellant and Respondent in English and Hindi; the five general
+// applications print Applicant and Opposite party while the excluded papers keep the template's Petitioner and
+// Respondent (the main case is not chosen explicitly yet); the injunction, replication and evidence affidavit keep
+// the labels they print today. The existing partyLabelsByCount choice keeps working for the new labels.
 import { describe, expect, it } from 'vitest';
 import { buildCaseDocument, definitionFor } from './buildDocument';
 import { causeTitleContextFor } from './causeTitleContext';
@@ -83,7 +83,7 @@ describe('cause-title side labels', () => {
         const en = causeTexts(build(matter(app, 'en', over), app));
         if ((APPLICANT_APPS as readonly string[]).includes(app)) {
           expect(en, app).toContain('…Applicant(s)');
-          expect(en, app).toContain('…Opposite party(s)');
+          expect(en, app).toContain('…Opposite party(ies)');
           expect(en, app).not.toContain('…Petitioner(s)');
           expect(en, app).not.toContain('…Respondent(s)');
         } else {
@@ -102,7 +102,7 @@ describe('cause-title side labels', () => {
       const hi = causeTexts(build(matter(app, 'hi'), app));
       if ((APPLICANT_APPS as readonly string[]).includes(app)) {
         expect(en, app).toContain('…Applicant(s)');
-        expect(en, app).toContain('…Opposite party(s)');
+        expect(en, app).toContain('…Opposite party(ies)');
         expect(hi, app).toContain('…आवेदक(गण)');
         expect(hi, app).toContain('…प्रत्यर्थी(गण)');
         expect(hi.join('\n'), app).not.toContain('Applicant');
