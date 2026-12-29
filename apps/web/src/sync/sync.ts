@@ -296,11 +296,6 @@ const isDamagedBody = (record: DraftRecord, body: unknown): boolean =>
 const hasContent = (body: unknown): boolean =>
   body !== undefined && body !== null && body !== '' && (typeof body !== 'object' || Object.keys(body).length > 0);
 
-/** An older version wrote a missing body back as {} with the same save counts: beside that damaged file, it is damage too. */
-const isHollowOf = (record: DraftRecord, body: unknown, damaged: DownloadedFile[]): boolean =>
-  record.meta.deleted !== true && !isDamagedBody(record, body) && !hasContent(body)
-  && damaged.some((one) => sameVersions(one.record.meta.versions, record.meta.versions));
-
 /** The damaged record has no content and no editable field the sound record lacks. */
 const holdsNothingMore = (damaged: DraftRecord, sound: DraftRecord): boolean =>
   !hasContent(damaged.body)
@@ -358,14 +353,12 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
    * once more from a fresh read; a second false leaves the draft for the next sync.
    */
   const settleOne = async (id: string, files: DownloadedFile[]): Promise<PlannedDraft | null> => {
-    const misshapen = files.filter(({ record }) => isDamagedBody(record, record.body));
-    const damagedFiles = files.filter((file) => misshapen.includes(file) || isHollowOf(file.record, file.record.body, misshapen));
+    const damagedFiles = files.filter(({ record }) => isDamagedBody(record, record.body));
     const downloaded = files.filter((file) => !damagedFiles.includes(file));
-    // A damaged file is removed only once the merged record is really ahead of it and lacks nothing it holds: until
-    // then it is what tells an older version's {} apart from a draft that is really empty.
+    // The damaged files this run may remove go to the clean-up with the others; none equals the merged record.
     const planOf = (merged: DraftRecord, copies: DraftRecord[]): PlannedDraft => ({
       id, merged, copies,
-      downloaded: [...downloaded, ...damagedFiles.filter(({ record }) => recordAheadOf(merged, record) && holdsNothingMore(record, merged))],
+      downloaded: [...downloaded, ...damagedFiles.filter(({ record }) => holdsNothingMore(record, merged))],
     });
     // The copies this run already stored for this draft: the retry must not store one of them again.
     const stored: DraftRecord[] = [];
@@ -400,11 +393,32 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       // this device never lands in a merged draft or its conflict copy, and the Drive file holding it is replaced.
       // A damaged detail (repairDraft) is repaired the same way on both sides before any check reads the record.
       const held = savedLocal === null ? null : clearBadDraftDates(repairDraft(savedLocal));
-      // A damaged record here takes no part in the merge and is never uploaded: the sound words come from Drive.
-      const body = held !== null && store.storedBody ? await store.storedBody(id) : held?.body;
-      const broken = held !== null && (isDamagedBody(held, body) || isHollowOf(held, body, misshapen)) ? held : null;
-      const local = broken === null ? held : null;
-      const fresh = downloaded.map(({ record }) => clearBadDraftDates(repairDraft(record)));
+      // A damaged record here takes no part in the merge and is never uploaded: the sound words come from Drive. A
+      // body missing with no Drive file at all holds nothing and goes up empty, as ever.
+      let body: unknown = held?.body;
+      try {
+        if (held !== null && store.storedBody) body = await store.storedBody(id);
+      } catch (error) {
+        triedIds.add(id);
+        throw error;
+      }
+      const missing = files.length === 0 && (body === undefined || body === null);
+      const broken = held !== null && !missing && isDamagedBody(held, body) ? held : null;
+      const sound = downloaded.map(({ record }) => clearBadDraftDates(repairDraft(record)));
+      // An empty body never silently beats words: it takes them before the merge, unless it is simply behind them.
+      // No editor writes {} over words, so such a body comes from damage.
+      const live = [...(held === null || broken !== null ? [] : [held]), ...sound].filter((record) => !record.meta.deleted);
+      const written = live.filter((record) => hasContent(record.body));
+      const words = written.length === 0 || written.length === live.length ? null : foldAll(written, merge, now, newId);
+      let filled = false;
+      const fill = (record: DraftRecord): DraftRecord => {
+        const best = words?.record ?? null;
+        if (best === null || record.meta.deleted || hasContent(record.body) || recordAheadOf(best, record)) return record;
+        filled = true;
+        return { ...record, body: best.body };
+      };
+      const local = held === null || broken !== null ? null : fill(held);
+      const fresh = sound.map(fill);
       const records = [...(local === null ? [] : [local]), ...fresh];
       // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
       // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
@@ -431,7 +445,13 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       // A Drive file with the same text is no reason to let go of it: that file may itself be behind and be removed by
       // this run (an upload whose clean-up was cut off leaves it there). foldAll looks at what survives the merge.
       const contestedLocal = behind || restoredWin ? local : null;
-      const { record: merged, copies } = foldAll(records, merge, now, newId, contestedLocal);
+      const result = foldAll(records, merge, now, newId, contestedLocal);
+      let merged = result.record;
+      const copies = filled ? [...(words?.copies ?? []), ...result.copies] : result.copies;
+      // The healed record is one save ahead of everything it was made from, so it is uploaded and every device takes it.
+      if (filled && merged !== null && !merged.meta.deleted) {
+        merged = withVersions(merged, { ...merged.meta.versions, 'm:body': (merged.meta.versions['m:body'] ?? 0) + 1 });
+      }
       if (merged === null) {
         // Only damaged files and nothing here: no empty draft is made, and the draft is named as still waiting.
         if (damagedFiles.length > 0 || broken !== null) {
@@ -442,7 +462,9 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       }
 
       // What the damaged record here holds beyond the sound one is kept as a conflict copy before it is written over.
-      if (broken !== null && (hasContent(body) || (!recordAheadOf(merged, broken) && !holdsNothingMore({ ...broken, body: {} }, merged)))) {
+      // A deletion that had seen this save deletes it too.
+      if (broken !== null && !(merged.meta.deleted && recordAheadOf(merged, broken))
+        && (hasContent(body) || (!recordAheadOf(merged, broken) && !holdsNothingMore({ ...broken, body: {} }, merged)))) {
         const meta = { ...broken.meta, id: newId(), title: `${broken.meta.title}${CONFLICT_COPY_SUFFIX}`, conflictOf: id };
         copies.push({ ...broken, meta, body: hasContent(body) ? { damagedBody: body } : {} });
       }
