@@ -664,7 +664,7 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
     // Any other sum of a list counts whatever word follows.
     const tail = work.slice(end)
     if (!RANGE_TAIL.test(tail) && asAscii(figure).replace(/[.,]/g, '').length <= 2
-      && /^\s*[\p{L}]+s(?![^\p{L}])/u.test(tail)) break
+      && /^\s*[\p{L}]+s(?![\p{L}])/u.test(tail)) break
     out.push({ start: at, end, value, written: work.slice(at, end).trim() })
     cursor = end
   }
@@ -1091,6 +1091,15 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     if (linePairs === null) linePairs = pairLines([...draftLines], [...editedLines])
     return linePairs.get(line)
   }
+  let draftToEdited: Map<number, number> | null = null
+  const editedPartnerOf = (draftLine: number): number | undefined => {
+    if (linePairs === null) linePairs = pairLines([...draftLines], [...editedLines])
+    if (draftToEdited === null) {
+      draftToEdited = new Map()
+      for (const [edited, draftAt] of linePairs) draftToEdited.set(draftAt, edited)
+    }
+    return draftToEdited.get(draftLine)
+  }
   const COURT_FEE = /\bcourt[\s-]*fee\b|न्यायालय\s*(?:शुल्क|फीस)|कोर्ट\s*फीस/iu
   const CLOSING_START = /^\s*(?:dated|place|दिनांक|दिनांकित|स्थान)(?:\s*[:.\-–]|\b)/iu
   // A date newly written in a closing line that begins with Dated or Place (or Hindi), where the draft had no date.
@@ -1149,7 +1158,18 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     }
     return false
   }
-  void editedLines
+  // A value the draft read on a line whose blank was filled, when the edited line still holds its words.
+  const goneFromFilledBlank = (one: Occurrence): boolean => {
+    const edited = editedPartnerOf(one.line)
+    if (edited === undefined) return false
+    const draftLine = draftLines[one.line]
+    const editedLine = editedLines[edited]
+    if (!draftLine || !editedLine) return false
+    const pattern = fillPatternOf(draftLine.display)
+    if (!pattern) return false
+    const editedBase = collapse(baseOf(editedLine.display))
+    return pattern.test(editedBase) && editedBase.includes(collapse(one.words))
+  }
   const findings: FinalWordFinding[] = []
   for (const kind of kinds) {
     const inDraft = group(liveDraft, kind)
@@ -1157,6 +1177,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     const allDraft = group(draft, kind)
     const allEdited = group(edited, kind)
     for (const one of surplus(inDraft, inEdited, editedNorms)) {
+      if (goneFromFilledBlank(one)) continue
       findings.push({ kind, change: 'gone', words: one.words, line: one.text, elsewhere: allEdited.has(one.key) })
     }
     for (const one of surplus(inEdited, inDraft, draftNorms)) {
