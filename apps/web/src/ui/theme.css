@@ -615,12 +615,13 @@ a {
 }
 
 /* Below 1024 px only the stage stepper stays in view: the header is sticky with its top lifted above the viewport by
-   its own height less the 48 px strip, so the title row flows away and only the strip with its own ground remains.
-   Panels (z-index 4) and side sheets (z-index 30) stay above it. Screen only; print keeps its static header. */
+   its own height less the strip (--stage-strip-h, 48 px at normal text and taller when the labels need it), so the
+   title row flows away and only the strip with its own ground remains. Panels (z-index 4) and side sheets (z-index 30)
+   stay above it. Screen only; print keeps its static header. */
 @media screen and (max-width: 1023.98px) {
   html .draft-header {
     position: sticky;
-    top: calc(48px + env(safe-area-inset-top, 0px) - var(--draft-header-h, 0px));
+    top: calc(var(--stage-strip-h, 48px) + env(safe-area-inset-top, 0px) - var(--draft-header-h, 0px));
     z-index: 3;
     padding-bottom: 0;
     border-bottom: 0;
@@ -649,9 +650,9 @@ a {
     scroll-margin-top: 0;
   }
 
-  /* A field scrolled to by focus clears the 48 px strip and its safe area, with 12 px over. */
+  /* A field scrolled to by focus clears the pinned strip and its safe area, with 12 px over. */
   html:has(.draft-header) {
-    scroll-padding-top: calc(48px + env(safe-area-inset-top, 0px) + 12px);
+    scroll-padding-top: calc(var(--stage-strip-h, 48px) + env(safe-area-inset-top, 0px) + 12px);
   }
 }
 
