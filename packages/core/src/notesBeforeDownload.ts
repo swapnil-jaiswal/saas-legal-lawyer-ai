@@ -21,6 +21,7 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
+import { resolveSlots } from './doctypeRegistry'
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
   chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
@@ -600,7 +601,29 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   return out
 }
 
-const partyNotes = (m: MatterBodyV1, document: DocumentId,
+// True when this paper prints the memo of parties, the one place a party's address prints (the same condition
+// printedTexts reads: the type's layout holds the part, the template keeps the component and has a party layout, and
+// its memo lines ask for the party list). A paper with no memo of parties prints no address, so no address is missing.
+const printsPartyAddresses = (document: DocumentId, template: CourtTemplateV1 | null): boolean => {
+  const definition = definitionFor(document)
+  if (definition === null || template === null) return false
+  if (!resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'memo_of_parties')) return false
+  if (template.components?.memoOfParties !== true || template.causeTitle?.partyLayout === undefined) return false
+  return (template.parts?.memoOfParties?.lines ?? []).some((raw) =>
+    /^\{\{\s*(?:parties|petitioners|respondents)\s*\}\}$/.test(raw.trim()))
+}
+
+// An office or the State described through its officer ("through Principal Secretary ...", "... द्वारा") or with the
+// place it stands at needs no separate address: the description already says how it is served and where it is.
+const DESCRIPTION_THROUGH = /\bthrough\b|द्वारा/u
+const DESCRIPTION_PLACE = /\b(?:at|near|village|vill\.?|district|distt\.?|tehsil|taluka|nagar|colony|enclave|chowk|ganj|bazar|bazaar|marg|road|secretariat|collectorate)\b|ग्राम|गाँव|गांव|जिला|तहसील|तालुका|नगर|मार्ग|रोड|कॉलोनी|चौक|बाज़ार|बाजार|सचिवालय|कलेक्ट्रेट/iu
+const DESCRIPTION_LOCALITY = /,\s*(?:\p{Lu}|[\u0900-\u097F])/u
+const DESCRIPTION_PIN = /\b[1-9]\d{5}\b/u
+const descriptionNamesPlace = (description: string): boolean => description !== '' && (
+  DESCRIPTION_THROUGH.test(description) || DESCRIPTION_PLACE.test(description)
+  || DESCRIPTION_LOCALITY.test(description) || DESCRIPTION_PIN.test(description))
+
+const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
@@ -629,11 +652,16 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
       }
     }
   }
+  // A paper that prints no address leaves no address missing; an office whose description already gives the officer
+  // or the place needs none either.
+  if (!printsPartyAddresses(document, template)) return out
   register.forEach((party, at) => {
     const shown = printedRolesFor(document).includes(party.role) && party.name.trim() !== ''
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return
+    const description = typeof party.description === 'string' ? party.description.trim() : ''
+    if (descriptionNamesPlace(description)) return
     out.push(noteOf(document, 'party_address', `Party register, row ${String(at + 1)}`, PARTY_REGISTER_PLACE, party.id,
       'party_address', `${party.name}\u001f${address}`))
   })
@@ -755,7 +783,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...referenceNotes(m, input.document, printed),
     ...dateFormNotes(input.document, printed),
     ...dateOrderNotes(m, input.document, input.template, printed),
-    ...partyNotes(m, input.document, printed),
+    ...partyNotes(m, input.document, input.template, printed),
     ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
   ]

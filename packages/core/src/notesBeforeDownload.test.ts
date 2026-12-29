@@ -10,6 +10,8 @@ import { fold, notesBeforeDownload, readLeftNotes, readWrittenDate, setLeftNote,
 import type { DownloadNote } from './notesBeforeDownload'
 import { PAPER_CHOICES_KEY } from './paperChoices'
 import { CASE_STALE_REASON } from './caseTypes'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
 
 const AT = '2099-01-01T00:00:00Z'
 
@@ -436,12 +438,17 @@ describe('notesBeforeDownload: one petitioner and the word petitioners', () => {
 })
 
 describe('notesBeforeDownload: a party with no address', () => {
-  it('notes each printed party whose register entry holds no address, one row each', () => {
+  const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+  const onPaper = (m: MatterBodyV1, document: DocumentId = 'petition') =>
+    notesBeforeDownload({ matter: m, document, template: template(), left: [] })
+  const withDescription = (p: MatterBodyV1['parties'][number], description: string) => ({ ...p, description })
+
+  it('notes each printed party whose register entry holds no address, one row each, on a paper that prints addresses', () => {
     const paper = matter({
       parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather', ''), party('p-2', 'respondent', 2, 'Mirel Tandakar',
         '  ')],
     })
-    const list = notes(paper).filter((one) => one.kind === 'party_address')
+    const list = onPaper(paper).filter((one) => one.kind === 'party_address')
     expect(list.map((one) => one.place)).toEqual(['Party register, row 1', 'Party register, row 2'])
     expect(list.map((one) => one.itemId)).toEqual(['p-1', 'p-2'])
   })
@@ -457,6 +464,35 @@ describe('notesBeforeDownload: a party with no address', () => {
         party('p-3', 'deponent', 4, 'Zorvan Quillfeather')],
     })
     expect(notes(paper).filter((one) => one.kind === 'party_address')).toEqual([])
+  })
+
+  it('gives no address note at all for a paper that prints no addresses', () => {
+    const paper = matter({
+      docTypeId: 'counter_affidavit',
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather', ''),
+        party('p-2', 'respondent', 2, 'Mirel Tandakar', '')],
+    })
+    for (const document of ['counter_affidavit', 'writ_rejoinder_affidavit', 'misc_application', 'replication'] as const) {
+      expect(onPaper(paper, document).filter((one) => one.kind === 'party_address'), document).toEqual([])
+    }
+  })
+
+  it('gives no address note for an office or the State described through, द्वारा or a place', () => {
+    const paper = matter({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        withDescription(party('p-2', 'respondent', 2, 'Union of India', ''),
+          'through Principal Secretary, Basic Education, Civil Secretariat, Lucknow'),
+        withDescription(party('p-3', 'respondent', 3, 'State of U.P.', ''),
+          'मुख्य सचिव, शिक्षा विभाग द्वारा'),
+        withDescription(party('p-4', 'respondent', 4, 'Invented Board', ''),
+          'Office at Civil Secretariat, Lucknow'),
+        withDescription(party('p-5', 'respondent', 5, 'Invented Nigam', ''), 'District Magistrate, Lucknow'),
+        party('p-6', 'respondent', 6, 'Mirel Tandakar', ''),
+      ],
+    })
+    const list = onPaper(paper).filter((one) => one.kind === 'party_address')
+    expect(list.map((one) => one.itemId)).toEqual(['p-6'])
   })
 })
 
