@@ -25,6 +25,7 @@ import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } fro
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints } from './paragraphPrints';
+import { rewriteVerificationRefs } from './exportRefs';
 import { realParties } from './hiddenWords';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
@@ -401,6 +402,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const labels: ReadonlyMap<string, string> = numerals === 'latin'
     ? i.labels
     : new Map([...i.labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
+  // The verification's paragraphs print without a number; an old draft's link to one of them prints the clause.
+  const verificationRefIds = new Set<string>();
+  const verificationRevision = revisionInForce(m.sections.verification);
+  if (verificationRevision !== null) {
+    for (const paragraph of verificationRevision.paragraphs) {
+      if (paragraphPrints(paragraph) && !labels.has(paragraph.id)) verificationRefIds.add(paragraph.id);
+    }
+  }
 
   if (i.usedFallback) warnings.push({ code: 'template_fallback', detail: null });
   if (i.unconfirmed.length > 0) warnings.push({ code: 'template_unconfirmed', detail: null });
@@ -455,7 +464,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // One text resolved by the injected refs function, with every reference it could not settle reported once. The
   // paragraph case adds the confirmation times it carries; a cell of a table or a line of a part carries none.
   const referencesOf = (text: string): ReturnType<typeof d.refs> => {
-    const out = d.refs(text, labels, m.authorities);
+    const rewritten = rewriteVerificationRefs(text, (id) => verificationRefIds.has(id)).text;
+    const out = d.refs(rewritten, labels, m.authorities);
     for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
     for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });
     return out;

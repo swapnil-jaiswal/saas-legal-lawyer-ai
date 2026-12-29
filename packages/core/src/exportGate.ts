@@ -11,7 +11,7 @@ import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
 import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
-import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
+import { leftoverPlaceholders, resolveExportRefs, rewriteVerificationRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
   verificationPrints } from './buildDocument';
@@ -420,17 +420,32 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
     }
   }
   const counts = new Map<string, number>();
+  // A paragraph of the verification prints without a number. A link to one in a usual sentence prints the clause's
+  // name; any other sentence blocks the download and names the paragraph to reword.
+  const verificationIds = new Set<string>();
+  const verificationRevision = revisionInForce(m.sections.verification);
+  if (verificationRevision !== null) {
+    for (const paragraph of verificationRevision.paragraphs) {
+      if (paragraphPrints(paragraph) && !labels.has(paragraph.id)) verificationIds.add(paragraph.id);
+    }
+  }
+  const unreworded: string[] = [];
   let blocking = false;
   for (const one of printed) {
-    for (const id of refIdsIn(asRead(one.text))) {
+    const rewritten = rewriteVerificationRefs(asRead(one.text), (id) => verificationIds.has(id));
+    if (rewritten.unusual.length > 0) {
+      blocking = true;
+      if (!unreworded.includes(one.place)) unreworded.push(one.place);
+    }
+    for (const id of refIdsIn(rewritten.text)) {
       if (labels.has(id)) continue;
       counts.set(one.section, (counts.get(one.section) ?? 0) + 1);
       if (!existing.has(id) || !printing.has(id)) blocking = true;
     }
   }
   return {
-    lines: [...counts].map(([section, count]) =>
-      `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`),
+    lines: [...unreworded, ...[...counts].map(([section, count]) =>
+      `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`)],
     blocking,
   };
 }
