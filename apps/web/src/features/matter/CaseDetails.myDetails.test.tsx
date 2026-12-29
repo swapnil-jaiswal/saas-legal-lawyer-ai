@@ -113,3 +113,62 @@ describe('Changing the court empties the earlier bench', () => {
     expect(screen.queryByText('Bench: Invented Bench')).toBeNull();
   });
 });
+
+describe('Keep saves a bench only with the court it was typed for', () => {
+  it('saves an empty bench when the court is changed to a new court and no bench is typed', async () => {
+    saveMyDetails('sub-a', { ...loadMyDetails('sub-a'), court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    await changeFilled('Court', 'Allahabad High Court', 'Delhi High Court');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    const kept = loadMyDetails('sub-a');
+    expect(kept.court).toBe('Delhi High Court');
+    expect(kept.bench).toBe('');
+  });
+
+  it('saves a new court together with the bench typed after the change', async () => {
+    saveMyDetails('sub-a', { ...loadMyDetails('sub-a'), court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    await changeFilled('Court', 'Allahabad High Court', 'Delhi High Court');
+    const benchBox = screen.getByRole('textbox', { name: 'Bench' });
+    fireEvent.focus(benchBox);
+    fireEvent.change(benchBox, { target: { value: 'Invented Bench' } });
+    fireEvent.blur(benchBox);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    const kept = loadMyDetails('sub-a');
+    expect(kept.court).toBe('Delhi High Court');
+    expect(kept.bench).toBe('Invented Bench');
+  });
+
+  it('saves a typed bench with the court already kept when the court is not changed', () => {
+    saveMyDetails('sub-a', { ...loadMyDetails('sub-a'), court: 'Invented Forum', bench: '' });
+    render(<Controlled initial={{ court: 'Invented Forum' }} accountKey="sub-a" />);
+    const benchBox = screen.getByRole('textbox', { name: 'Bench' });
+    fireEvent.focus(benchBox);
+    fireEvent.change(benchBox, { target: { value: 'Invented Bench' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    const kept = loadMyDetails('sub-a');
+    expect(kept.court).toBe('Invented Forum');
+    expect(kept.bench).toBe('Invented Bench');
+  });
+
+  it('keeps the held court and bench when only another detail is typed', () => {
+    saveMyDetails('sub-a', { ...loadMyDetails('sub-a'), court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Place' }), { target: { value: 'Zentapur' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    const kept = loadMyDetails('sub-a');
+    expect(kept.court).toBe('Allahabad High Court');
+    expect(kept.bench).toBe('Lucknow Bench');
+  });
+
+  it('never saves a bench that was typed for the court before the court was changed', async () => {
+    saveMyDetails('sub-a', { ...loadMyDetails('sub-a'), court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    render(<Controlled initial={{ court: 'Allahabad High Court', bench: 'Lucknow Bench' }} accountKey="sub-a" />);
+    await changeFilled('Bench', 'Lucknow Bench', 'Invented Bench');
+    await changeFilled('Court', 'Allahabad High Court', 'Delhi High Court');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    const kept = loadMyDetails('sub-a');
+    expect(kept.court).toBe('Delhi High Court');
+    expect(kept.bench).toBe('');
+  });
+});

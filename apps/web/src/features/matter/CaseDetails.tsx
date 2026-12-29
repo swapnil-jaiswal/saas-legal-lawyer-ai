@@ -202,13 +202,17 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
     if (accountKey === null || accountKey === '') return;
     const held = loadMyDetails(accountKey);
     const typed = (field: keyof CaseDetailsValue): string => (typedFields.has(field) ? rawOf(field).trim() : '');
+    const typedCourt = typed('court');
+    const court = typedCourt || held.court;
+    // A bench is saved only together with the court it was typed for: a new court without a typed bench saves none.
+    const bench = typed('bench') || (typedCourt !== '' && typedCourt !== held.court ? '' : held.bench);
     saveMyDetails(accountKey, {
       ...held,
       name: typed('advocateName') || held.name,
       enrolment: typed('advocateEnrolment') || held.enrolment,
       place: typed('place') || held.place,
-      court: typed('court') || held.court,
-      bench: typed('bench') || held.bench,
+      court,
+      bench,
     });
     setOfferClosed(true);
   };
