@@ -54,10 +54,13 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
 
 // The facts a request carries: only those the advocate confirmed. A fact still proposed is left out, and the one
 // count of what a request leaves out is read from this same selection (factsLeftOut), never counted a second way.
-const confirmedFactsOf = (m: MatterBodyV1): MatterBodyV1['facts'] => m.facts.filter((f) => f.status === 'confirmed')
+// A row with no visible text holds nothing: it prints nothing, is not sent and is not counted as left out.
+const confirmedFactsOf = (m: MatterBodyV1): MatterBodyV1['facts'] =>
+  m.facts.filter((f) => f.status === 'confirmed' && hasVisibleText(f.text))
 
 /** How many facts in the matter a request leaves out, read from the same selection that builds the request. */
-export const factsLeftOut = (m: MatterBodyV1): number => m.facts.length - confirmedFactsOf(m).length
+export const factsLeftOut = (m: MatterBodyV1): number =>
+  m.facts.filter((f) => hasVisibleText(f.text)).length - confirmedFactsOf(m).length
 
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:

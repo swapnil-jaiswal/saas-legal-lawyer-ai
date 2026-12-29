@@ -23,4 +23,12 @@ describe('facts left out of a request', () => {
     const matter = matterOf([fact('a', 'confirmed')])
     expect(factsLeftOut(matter)).toBe(0)
   })
+
+  it('counts no blank row: a fact with no text holds nothing to leave out or send', () => {
+    const blank = { ...fact('z', 'proposed'), text: '' }
+    const space = { ...fact('y', 'confirmed'), text: '   ' }
+    const matter = matterOf([blank, space])
+    expect(factsLeftOut(matter)).toBe(0)
+    expect(toPromptMatter(matter).facts).toEqual([])
+  })
 })
