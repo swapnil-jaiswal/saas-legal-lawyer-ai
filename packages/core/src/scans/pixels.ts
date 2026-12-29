@@ -119,6 +119,12 @@ const BLOCK_MIN = 4
 /** Strokes this much darker than the patch they stand in, over this share of it, make the patch a shadow. */
 const DARKER_SHARE = 0.8
 const SHADOW_TEXT_SHARE = 0.02
+/** A dark patch that reaches the edge of the page and keeps at least this share of the paper's tone, with ink
+ * clearly darker than it in it, is a shadow over that ink: the threshold is then taken locally, from the patch's
+ * own tone, so the ink stays readable and the shadow stays white. */
+export const SHADOW_EDGE_SHARE = 0.45
+/** This many pixels of ink clearly darker than a dark edge patch show the ink in the shadow. */
+const SHADOW_EDGE_INK = 60
 /** No paper anywhere on the page: an all-dark page stays dark. */
 export const PAPERLESS_BELOW = 100
 
@@ -231,10 +237,11 @@ export const readGround = (plane: GreyPlane): Ground => {
  * photo look the same in grey. A shadow falls in from an edge of the page, so a patch that touches none is counted in
  * `inside`, in pixels, for the report.
  */
-const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; inside: number } => {
+const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; tone: Uint8Array; inside: number; unsure: boolean } => {
   const { cols, rows, paper, scale, under, width } = ground
   const size = ground.block * scale
   const shadow = new Uint8Array(cols * rows)
+  const toneOf = new Uint8Array(cols * rows)
   const patch = new Uint8Array(cols * rows)
   const eachPixel = (at: number, see: (v: number, i: number, writing: boolean) => void): void => {
     const bx = at % cols
@@ -249,6 +256,7 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
   }
   let any = false
   let inside = 0
+  let unsure = false
   for (let at = 0; at < patch.length; at += 1) {
     const cut = paper[at]! * SOLID_SHARE
     const bx = at % cols
@@ -257,7 +265,7 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
     const middle = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, bx * ground.block + (ground.block >> 1))]!
     if (middle < cut) { patch[at] = 1; any = true }
   }
-  if (!any) return { shadow, inside }
+  if (!any) return { shadow, tone: toneOf, inside, unsure }
   for (let start = 0; start < patch.length; start += 1) {
     if (patch[start] !== 1) continue
     const members = [start]
@@ -273,32 +281,47 @@ const shadowBlocks = (plane: GreyPlane, ground: Ground): { shadow: Uint8Array; i
     }
     let all = 0
     let strokes = 0
+    let tones = 0
+    let sheets = 0
     for (const at of members) {
       const by = (at / cols) | 0
       const tone = under[Math.min(ground.height - 1, by * ground.block + (ground.block >> 1)) * width + Math.min(width - 1, (at % cols) * ground.block + (ground.block >> 1))]!
+      tones += tone
+      sheets += paper[at]!
       eachPixel(at, (v, _i, writing) => { all += 1; if (writing && v < tone * DARKER_SHARE) strokes += 1 })
     }
-    if (strokes / all < SHADOW_TEXT_SHARE) continue
     const atEdge = members.some((at) => at < cols || at >= cols * (rows - 1) || at % cols === 0 || at % cols === cols - 1)
+    // A dark patch at the page's edge holding ink clearly darker than its own tone, and not ink-dark itself, is a
+    // shadow over that ink. Ink in a patch too dark to tell from a solid mark leaves the page to stay grey.
+    const overInk = strokes >= SHADOW_EDGE_INK
+    const edgeShadow = atEdge && overInk && tones >= sheets * SHADOW_EDGE_SHARE
+    if (atEdge && overInk && !edgeShadow) unsure = true
+    if (strokes / all < SHADOW_TEXT_SHARE && !edgeShadow) continue
     if (!atEdge) inside += all - strokes
+    const localTone = Math.round(tones / members.length)
     for (const at of members) {
       const x = at % cols
       const y = (at / cols) | 0
       for (let yy = Math.max(0, y - 1); yy <= Math.min(rows - 1, y + 1); yy += 1) {
-        for (let xx = Math.max(0, x - 1); xx <= Math.min(cols - 1, x + 1); xx += 1) shadow[yy * cols + xx] = 1
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(cols - 1, x + 1); xx += 1) {
+          shadow[yy * cols + xx] = 1
+          if (toneOf[yy * cols + xx] === 0 || localTone < toneOf[yy * cols + xx]!) toneOf[yy * cols + xx] = localTone
+        }
       }
     }
   }
-  return { shadow, inside }
+  return { shadow, tone: toneOf, inside, unsure }
 }
 
-/** Only 0 and 255: writing on whatever it stands on, and the inside of solid marks. */
-export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
+/** Only 0 and 255: writing on whatever it stands on, and the inside of solid marks. When `doubt` is given and a dark
+ * edge patch could not be told as a shadow over ink or as a solid mark, its `unsure` is set: the page then stays grey. */
+export const toBlackWhite = (plane: GreyPlane, doubt?: { unsure: boolean }): GreyPlane => {
   const { width, height, data } = plane
   const out = new Uint8Array(width * height)
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return { width, height, data: out }
-  const { shadow } = shadowBlocks(plane, ground)
+  const { shadow, tone: shadowTone, unsure } = shadowBlocks(plane, ground)
+  if (doubt !== undefined && unsure) doubt.unsure = true
   const { scale, block, cols, rows, paper, under } = ground
   const size = block * scale
   // The paper is smoothed between the middles of the blocks. In a shadow over writing nothing is a solid mark.
@@ -315,7 +338,8 @@ export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
     const underRow = ((y / scale) | 0) * ground.width
     const row = y * width
     for (let bx = 0; bx < cols; bx += 1) {
-      const solid = shadow[here + bx] === 1 ? -1 : cutOf[bx]!
+      // In a shadow over ink the threshold is taken locally, from the shadow's own tone, so the ink stays readable.
+      const solid = shadow[here + bx] === 1 ? shadowTone[here + bx]! * SOLID_SHARE : cutOf[bx]!
       const end = Math.min(width, (bx + 1) * size)
       for (let x = bx * size; x < end; x += 1) {
         const v = data[row + x]!

@@ -148,6 +148,55 @@ describe('black and white', () => {
       }
     }
   })
+  it.each([115, 135])('keeps a thin signature readable in a flat shadow of %i reaching in from any edge or corner', (tone) => {
+    const W = 2550
+    const H = 4200
+    const D = 800
+    const bands: [(x: number, y: number) => boolean, number, number][] = [
+      [(x) => x < D, 400, 2100],
+      [(x) => x >= W - D, W - 400, 2100],
+      [(_x, y) => y < D, 1275, 400],
+      [(_x, y) => y >= H - D, 1275, H - 400],
+      [(x, y) => x < D && y < D, 400, 400],
+      [(x, y) => x >= W - D && y < D, W - 400, 400],
+      [(x, y) => x < D && y >= H - D, 400, H - 400],
+      [(x, y) => x >= W - D && y >= H - D, W - 400, H - 400],
+    ]
+    for (const [inside, cx, cy] of bands) {
+      const sign = (x: number, y: number): boolean => (Math.abs(y - cy) <= 1 && Math.abs(x - cx) <= 200)
+        || (Math.abs(x - (cx + 180)) <= 1 && y >= cy - 80 && y <= cy + 80)
+      const p = made(W, H, (x, y) => (inside(x, y) ? (sign(x, y) ? 40 : tone) : 235))
+      const doubt = { unsure: false }
+      const out = toBlackWhite(p, doubt)
+      let sigAll = 0
+      let sigBlack = 0
+      let shadeAll = 0
+      let shadeBlack = 0
+      for (let y = 0; y < H; y += 1) {
+        for (let x = 0; x < W; x += 1) {
+          if (!inside(x, y)) continue
+          if (sign(x, y)) {
+            sigAll += 1
+            if (out.data[y * W + x] === 0) sigBlack += 1
+          } else {
+            shadeAll += 1
+            if (out.data[y * W + x] === 0) shadeBlack += 1
+          }
+        }
+      }
+      expect(sigBlack / sigAll, `centre ${cx},${cy}`).toBeGreaterThan(0.98)
+      expect(shadeBlack / shadeAll, `centre ${cx},${cy}`).toBeLessThan(0.01)
+      expect(doubt.unsure, `centre ${cx},${cy}`).toBe(false)
+    }
+  })
+  it('says when ink in a dark edge patch cannot be told from a solid mark, so the page can stay grey', () => {
+    const W = 600
+    const H = 900
+    const p = made(W, H, (x, y) => (x < 200 ? (y >= 448 && y <= 452 && x >= 20 && x <= 180 ? 20 : 60) : 235))
+    const doubt = { unsure: false }
+    toBlackWhite(p, doubt)
+    expect(doubt.unsure).toBe(true)
+  })
   it('cleans a scanner’s thin black border to solid black and keeps the paper and print clean', () => {
     const W = 600
     const H = 900

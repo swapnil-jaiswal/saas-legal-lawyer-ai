@@ -20,7 +20,7 @@ export const fullPagePlane = (
  * the making of a PDF holds the queue from the draw to the saved JPEG or bits, so no preview draws meanwhile.
  */
 export const makeFullPage = async (
-  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour,
+  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour, kept?: { grey: boolean },
 ): Promise<GreyPlane> => {
   const source = await page.render(drawLongSide(page.aspect, edits, paper))
   let out = source
@@ -41,9 +41,15 @@ export const makeFullPage = async (
     out = next
   }
   if (colour === 'black_white') {
-    const binary = toBlackWhite(out)
-    releasePlane(out)
-    return binary
+    // When a dark edge shadow cannot be told from a solid mark, the page keeps its grey picture and the caller says so.
+    const doubt = { unsure: false };
+    const binary = toBlackWhite(out, doubt);
+    if (doubt.unsure) {
+      if (kept !== undefined) kept.grey = true;
+      return out;
+    }
+    releasePlane(out);
+    return binary;
   }
-  return out
+  return out;
 }

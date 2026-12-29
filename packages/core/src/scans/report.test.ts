@@ -147,6 +147,21 @@ describe('a file pressed lower to fit the limit', () => {
   })
 })
 
+describe('a page kept grey because its dark edge shadow could not be told from a solid mark', () => {
+  it('names one page, and several', () => {
+    const one = line(facts([page(300), page(300, false, { colour: 'grey', keptGrey: true })]), 'scans.report.kept_grey_page')
+    expect(one).toEqual({ key: 'scans.report.kept_grey_page', params: { pages: '2' }, met: null })
+    const many = line(facts([page(300, false, { keptGrey: true }), page(300, false, { keptGrey: true })]), 'scans.report.kept_grey_pages')
+    expect(many?.params).toEqual({ pages: '1-2' })
+    expect(scanReport(facts([page(300)])).some((one0) => one0.key.includes('kept_grey'))).toBe(false)
+    for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, one!.key, one!.params)
+      expect(words).not.toContain(one!.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+  })
+})
+
 describe('the file name', () => {
   it('comes from the name of the draft', () => {
     expect(scanFileName('Invented Writ: Asha / State')).toBe('invented-writ-asha-state-scans.pdf')
