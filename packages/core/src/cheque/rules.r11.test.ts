@@ -62,4 +62,15 @@ describe('a first complaint day after the last complaint day', () => {
     expect(step(values, 'complaint_from').day).toBeNull()
     expect(step(values, 'complaint_by').day).toBeNull()
   })
+
+  it('shows no firm complaint days when a refusal date makes the first day fall after the last', () => {
+    for (const key of ['notice_received_date', 'notice_return_date']) {
+      const values = { bank_information_date: '2026-10-12', notice_date: '2026-10-20',
+        [key]: '2026-10-25', notice_refusal_date: '2026-11-27' }
+      const view = chequeDates(values, TODAY)
+      expect(view.warnings).toContain('receipt_dates_order')
+      expect(step(values, 'complaint_from').day).toBeNull()
+      expect(step(values, 'complaint_by').day).toBeNull()
+    }
+  })
 })

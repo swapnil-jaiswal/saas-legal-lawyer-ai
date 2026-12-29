@@ -85,7 +85,9 @@ describe('a refused notice', () => {
     // after the last day.
     const view = chequeDates({ notice_return_date: '2026-12-02', notice_refusal_date: '2026-11-01' }, TODAY)
     expect(view.warnings).toContain('notice_refusal_no_day')
-    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBe('2026-12-17')
+    expect(view.warnings).toContain('receipt_dates_order')
+    expect(view.steps.find((row) => row.id === 'complaint_from')?.day).toBeNull()
+    expect(view.steps.find((row) => row.id === 'complaint_by')?.day).toBeNull()
   })
 
   it('says plainly when the two counts leave only a few days', () => {

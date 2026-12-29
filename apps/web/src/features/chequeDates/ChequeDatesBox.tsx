@@ -196,6 +196,14 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
   if (chainMissing) {
     for (const step of view.steps) if (restsOnTime(step) && !rowHolds.has(step.id)) rowHolds.set(step.id, 'missing_earlier');
   }
+  // A first day after the last day leaves no complaint day to show; the rows say why they are held.
+  if (view.warnings.includes('receipt_dates_order')) {
+    for (const step of view.steps) {
+      if ((step.id === 'complaint_from' || step.id === 'complaint_by') && !rowHolds.has(step.id)) {
+        rowHolds.set(step.id, 'date_problem');
+      }
+    }
+  }
   const alertHold: RowHold | null = view.hold !== null ? view.hold
     : Array.from(rowHolds.values()).includes('date_problem') ? 'date_problem'
       : chainMissing && view.steps.some((step) => restsOnTime(step)) ? 'missing_earlier' : null;
@@ -318,7 +326,8 @@ export const ChequeDatesBox = ({ t, lang, values, today, stamp, draftId, rules, 
             <li key={step.id} className="cheque__step">
               <p className="cheque__name">{name}</p>
               {day === null ? (
-                step.needs === null ? null : <p className="cheque__needs">{t('cheque.needs', { field: fieldName(step.needs) })}</p>
+                step.needs !== null ? <p className="cheque__needs">{t('cheque.needs', { field: fieldName(step.needs) })}</p>
+                  : heldSentence === null ? null : <p className="cheque__status">{t(heldSentence)}</p>
               ) : held ? (
                 sentence === null ? null : <p className="cheque__status">{sentence}</p>
               ) : (

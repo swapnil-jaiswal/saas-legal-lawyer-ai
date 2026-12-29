@@ -1,7 +1,7 @@
 // R11 and R12: what the section 138 dates box shows for impossible receipt dates, a first day after the last
 // day, and a receipt-side date typed on its own.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { dateInWords } from '@arzi/core/dateWords';
 import { translate } from '@arzi/core/i18n';
 import { chequeDates } from '@arzi/core/cheque/rules';
@@ -98,6 +98,29 @@ describe('a first complaint day after the last complaint day', () => {
       rules={chequeDates} onChange={vi.fn()} />);
     expect(screen.getByText(hi('cheque.warning.receipt_dates_order'))).toBeInTheDocument();
     expect(stepRow(hi('cheque.step.complaint_by')).querySelector('time')).toBeNull();
+  });
+
+  it('shows no firm complaint days or calendar events when a refusal date makes the first day fall after the last', () => {
+    for (const key of ['notice_received_date', 'notice_return_date']) {
+      const save = vi.fn((_name: string, _text: string) => undefined);
+      const values = { bank_information_date: '2026-10-12', notice_date: '2026-10-20',
+        [key]: '2026-10-25', notice_refusal_date: '2026-11-27' };
+      const { container, unmount } = renderBox({ values, today: '2026-12-01', save });
+      expect(container.textContent).toContain(en('cheque.warning.receipt_dates_order'));
+      for (const name of [en('cheque.step.complaint_from'), en('cheque.step.complaint_by')]) {
+        expect(stepRow(name).querySelector('time')).toBeNull();
+        expect(stepRow(name)).toHaveTextContent(en('cheque.status.held_date_problem'));
+      }
+      expect(container.textContent).not.toContain(words('2026-12-13'));
+      expect(container.textContent).not.toContain(words('2026-12-10'));
+      const button = screen.queryByRole('button', { name: en('cheque.calendar') });
+      if (button !== null) {
+        fireEvent.click(button);
+        const text = save.mock.calls[0]?.[1] ?? '';
+        expect(text).not.toContain('s138-complaint');
+      }
+      unmount();
+    }
   });
 });
 
