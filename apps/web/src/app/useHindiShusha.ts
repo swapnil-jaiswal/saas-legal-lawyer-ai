@@ -70,14 +70,15 @@ interface Held {
   value: string
 }
 
-/** True when `after` comes from `before` by one replacement that ends at the caret and puts in no space. */
-const isOneEdit = (before: string, after: string, caret: number): boolean => {
+/** Where one replacement that ends at the caret and puts in no space starts, or -1. */
+const oneEditAt = (before: string, after: string, caret: number): number => {
   const rest = after.length - caret
-  if (before.endsWith(after.slice(caret)) === false) return false
+  if (before.endsWith(after.slice(caret)) === false) return -1
   const most = Math.min(before.length - rest, caret)
   let same = 0
   while (same < most && before.charAt(same) === after.charAt(same)) same += 1
-  return /\s/.test(after.slice(same, caret)) === false
+  if (/\s/.test(after.slice(same, caret))) return -1
+  return same
 }
 
 /**
@@ -88,7 +89,9 @@ const isOneEdit = (before: string, after: string, caret: number): boolean => {
 const isInsideHeld = (text: string, held: Held, caret: number): boolean => {
   const tail = held.base.slice(held.start)
   const end = text.length - tail.length
-  return caret >= held.start && caret < end && isOneEdit(held.value, text, caret) && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
+  // The key goes in strictly after the held word's first letter: one at its very start begins a new word.
+  const editAt = caret >= held.start && caret < end ? oneEditAt(held.value, text, caret) : -1
+  return editAt > held.start && text.startsWith(held.base.slice(0, held.start)) && text.endsWith(tail)
 }
 
 /**
@@ -261,6 +264,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
           // and take it as the new base.
           baseOf.current.set(field, text)
+          heldOf.current.delete(field)
           if (wrotePending) {
             undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: text, afterCaret: at, baseBefore: base })
             writeField(field, text, at, false)
@@ -271,12 +275,14 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         if (step.changed === false || step.text === text) {
           if (final === true) {
             baseOf.current.set(field, text)
+            heldOf.current.delete(field)
             if (wrotePending) writeField(field, text, at, false)
             return
           }
           const typedRun = text.slice(run.start, run.end)
           if (typedRun !== '' && /[ \t\n\r]$/.test(typedRun)) {
             baseOf.current.set(field, text)
+            heldOf.current.delete(field)
           } else {
             // Keep the unfinished typed run out of the base so the next key extends the same run.
             const without = text.slice(0, run.start) + text.slice(run.end)
@@ -306,7 +312,11 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             const pendingStart = lastBreak + 1
             newBase = step.text.slice(0, run.start + pendingStart) + step.text.slice(place)
             heldOf.current.set(field, { start: run.start + pendingStart, base: newBase, value: step.text })
+          } else {
+            heldOf.current.delete(field)
           }
+        } else {
+          heldOf.current.delete(field)
         }
         baseOf.current.set(field, newBase)
         undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: step.text, afterCaret: place, baseBefore: base })
@@ -330,6 +340,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         const afterCaret = Math.min(Math.max(Number.isFinite(edit.caret) ? Math.trunc(edit.caret) : before.length, 0), edit.text.length)
         const baseBefore = baseOf.current.get(field) ?? beforeCaretWord(before, caretBefore)
         baseOf.current.set(field, edit.text)
+        heldOf.current.delete(field)
         writeField(field, edit.text, afterCaret, true)
         // Set after the write: the field takes the focus back from the button there, which ends older offers.
         undoOf.current.set(field, { before, caretBefore, after: edit.text, afterCaret, baseBefore })
@@ -413,10 +424,12 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           }
         }
         baseOf.current.set(field, field.value)
+        heldOf.current.delete(field)
         return
       }
       if (baseOf.current.has(field) === false) {
         baseOf.current.set(field, field.value === '' ? '' : field.value)
+        heldOf.current.delete(field)
         return
       }
       commit(field, false, inputType === 'inserttext')
@@ -460,6 +473,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
         if (record.restored === true) return
         undoOf.current.set(field, { ...record, restored: true })
         baseOf.current.set(field, record.before)
+        heldOf.current.delete(field)
         writeField(field, record.before, Math.min(record.caretBefore, record.before.length), true)
       } catch {
         // A field that refuses the text keeps what it has.
@@ -478,6 +492,7 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
       lastField.current = field
       if (mayConvert() === false) return
       baseOf.current.set(field, field.value)
+      heldOf.current.delete(field)
       undoOf.current.delete(field)
     }
 

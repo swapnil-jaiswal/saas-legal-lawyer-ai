@@ -101,33 +101,31 @@ const resync = (model: Model, field: string): Model | null => {
     regions.push({ parked: model.kind[i] === 'f', text: model.chars.slice(i, j).join(''), kind: model.kind.slice(i, j) })
     i = j
   }
-  const chars: string[] = []
-  const kind: Kind[] = []
-  let at = 0
-  for (let r = 0; r < regions.length; r += 1) {
-    const region = regions[r]!
+  // A parked region is an anchor; a typed region takes the text between anchors. Every anchor is tried where
+  // it fits whole, so a letter that also occurs inside a typed region (a space, say) is not taken for one.
+  const align = (index: number, at: number): Model | null => {
+    if (index === regions.length) return at === field.length ? { chars: [], kind: [] } : null
+    const region = regions[index]!
     if (region.parked === true) {
       if (field.startsWith(region.text, at) === false) return null
-      for (const ch of Array.from(region.text)) {
-        chars.push(ch)
-        kind.push('f')
+      const rest = align(index + 1, at + region.text.length)
+      if (rest === null) return null
+      const chars = Array.from(region.text)
+      return { chars: [...chars, ...rest.chars], kind: [...chars.map(() => 'f' as Kind), ...rest.kind] }
+    }
+    for (let stop = at; stop <= field.length; stop += 1) {
+      const rest = align(index + 1, stop)
+      if (rest === null) continue
+      const shown = Array.from(field.slice(at, stop))
+      const same = shown.join('') === region.text
+      return {
+        chars: [...shown, ...rest.chars],
+        kind: [...shown.map((_, k) => (same && (region.kind[k] === 's' || region.kind[k] === 't') ? region.kind[k]! : 't') as Kind), ...rest.kind],
       }
-      at += region.text.length
-      continue
     }
-    const next = regions.slice(r + 1).find((one) => one.parked === true)
-    const stop = next === undefined ? field.length : field.indexOf(next.text, at)
-    if (stop < 0) return null
-    const shown = Array.from(field.slice(at, stop))
-    const same = shown.join('') === region.text
-    for (let k = 0; k < shown.length; k += 1) {
-      chars.push(shown[k] ?? '')
-      const own = region.kind[k]
-      kind.push(same && (own === 's' || own === 't') ? own : 't')
-    }
-    at = stop
+    return null
   }
-  return { chars, kind }
+  return align(0, 0)
 }
 
 const modelOf = (text: string): Model => ({ chars: Array.from(text), kind: Array.from(text).map(() => 'f' as Kind) })
@@ -153,10 +151,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('only typed letters change through random flows', () => {
-  it('keeps parked letters and converts typed words whole in 500 seeded flows', () => {
-    const random = seeded(20261230)
-    for (let flow = 0; flow < 500; flow += 1) {
+const runFlows = (randomAt: (flow: number) => () => number, from: number, count: number): void => {
+    for (let flow = from; flow < from + count; flow += 1) {
+      const random = randomAt(flow)
       const start = SEEDS[Math.floor(random() * SEEDS.length)] ?? 'Alpha Beta'
       const el = setup(start)
       let model = modelOf(start)
@@ -243,5 +240,23 @@ describe('only typed letters change through random flows', () => {
       cleanup()
       document.body.innerHTML = ''
     }
+}
+
+describe('only typed letters change through random flows', () => {
+  it('keeps parked letters and converts typed words whole in 500 seeded flows', () => {
+    const random = seeded(20261230)
+    runFlows(() => random, 0, 500)
+  })
+
+  // A second seed of 1,500 flows, in three parts so each stays under the test timeout.
+  const second = (flow: number): (() => number) => seeded(20261231 + Math.imul(flow, 0x51ed270b))
+  it('keeps them whole in the second seed of 1,500 flows, part 1', () => {
+    runFlows(second, 0, 500)
+  })
+  it('keeps them whole in the second seed of 1,500 flows, part 2', () => {
+    runFlows(second, 500, 500)
+  })
+  it('keeps them whole in the second seed of 1,500 flows, part 3', () => {
+    runFlows(second, 1000, 500)
   })
 })
