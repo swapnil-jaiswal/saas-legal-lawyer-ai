@@ -402,6 +402,15 @@ function keepPlan(doc: CaseDocument): KeepPlan {
   let lastPrinted: DocParagraph | null = null;   // the last paragraph of the section before this one
   for (const section of doc.sections) {
     const blocks = section.blocks;
+    // The template's line that leads into the advocate's paragraphs, the deponent's "state as under:" or the prayer's
+    // "may be pleased to:", stays on the page of the first of them, never left with its heading at the foot of a page.
+    // It stands before the first bookmarked paragraph of its section; a shared opening is a section of its own.
+    const drafted = section.part === null && section.sectionId !== null
+      ? blocks.findIndex((block) => block.kind === 'paragraph' && block.bookmark !== null) : -1;
+    for (const block of section.part === 'affidavit_opening' ? blocks : blocks.slice(0, Math.max(drafted, 0))) {
+      // A shared opening holds the section's start bookmark, so every paragraph of it leads in.
+      if (block.kind === 'paragraph' && (section.part === 'affidavit_opening' || block.bookmark === null)) lead.add(block);
+    }
     const last = blocks[blocks.length - 1];
     const before: DocParagraph | null = lastPrinted;
     lastPrinted = last !== undefined && last.kind === 'paragraph' ? last : null;

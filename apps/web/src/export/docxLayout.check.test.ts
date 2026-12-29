@@ -679,6 +679,10 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     ...model.filter((paragraph) => (paragraph.kind === 'heading' && !inBlock.has(paragraph)) || paragraph.keepWithNext),
     ...[...blocks, ...closing].flatMap((block) => block.slice(0, -1)),
     ...leads,
+    // The template's line that leads into the drafted paragraphs keeps with the first of them.
+    // A notice has no cause title, so its UNDER line stands above the first drafted paragraph and keeps with it too.
+    ...model.filter((paragraph) => (document.startsWith('notice_') ? /(state as under|may be pleased to):$|^UNDER / : /(state as under|may be pleased to):$/)
+      .test(paragraph.runs.map((run) => run.text).join(''))),
   ]);
   // A table cell keeps with the next row only for a heading inside the table: nothing stands beside the heading.
   const keptInCells = (n: Element): Element[] => els(n, 'w:tc').flatMap((cell) => els(cell, 'w:p'))
