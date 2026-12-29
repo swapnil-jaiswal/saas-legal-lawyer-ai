@@ -10,25 +10,25 @@ export const doctypeWords: UiCatalogue = {
   'doctype.suggestions.follow_up': { en: 'Follow-up document: {title}', hi: 'अनुवर्ती दस्तावेज़: {title}' },
   'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया अनुलग्नक: {description}' },
   // The headings of the document type list. A heading with no paper of its family in the list is left out.
-  'doctype.group.writ_and_applications': {
-    en: 'Writ petition and its applications',
+  'doctype.group.petitions_and_suits': {
+    en: 'Petitions and suits',
     // translator: check
-    hi: 'रिट याचिका और उसके आवेदन',
+    hi: 'याचिकाएँ और वाद',
   },
-  'doctype.group.affidavits_and_replies': {
-    en: 'Affidavits and replies',
+  'doctype.group.applications': {
+    en: 'Applications',
     // translator: check
-    hi: 'शपथपत्र और उत्तर',
+    hi: 'आवेदन',
   },
   'doctype.group.appeals': {
     en: 'Appeals',
     // translator: check
     hi: 'अपीलें',
   },
-  'doctype.group.suits': {
-    en: 'Suits',
+  'doctype.group.affidavits_and_replies': {
+    en: 'Affidavits and replies',
     // translator: check
-    hi: 'वाद',
+    hi: 'शपथपत्र और उत्तर',
   },
   'doctype.group.notices': {
     en: 'Notices',
