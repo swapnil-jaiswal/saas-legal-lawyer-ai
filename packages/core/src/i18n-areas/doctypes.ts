@@ -129,6 +129,7 @@ export const doctypeWords: UiCatalogue = {
   // The questions a document type asks, by the question's own key and by the type and key where two types share a key
   // with different words. The English is the definition's own label.
   'doctype.questions_heading': { en: 'Questions this document type asks', hi: 'इस दस्तावेज़ के प्रकार के प्रश्न' },
+  'doctype.more_details': { en: 'More details', hi: 'अधिक विवरण (More details)' }, // translator: check
   'doctype.answer.yes': { en: 'Yes', hi: 'हाँ' },
   'doctype.answer.no': { en: 'No', hi: 'नहीं' },
   'doctype.answer.clear': { en: 'Clear answer', hi: 'उत्तर हटाएँ' }, // translator: check

@@ -107,7 +107,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     dateFields: [
       { key: 'cheque_date', label: 'Date on the cheque', required: true },
-      { key: 'presentation_date', label: 'Date the cheque was presented', required: false },
+      { key: 'presentation_date', label: 'Date the cheque was presented', required: false, group: 'more_details' },
       { key: 'return_memo_date', label: 'Date of the return memo', required: true },
       { key: 'notice_date', label: 'Date of the notice', required: true },
     ],
