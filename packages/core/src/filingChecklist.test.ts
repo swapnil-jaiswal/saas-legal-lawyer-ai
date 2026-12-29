@@ -129,23 +129,24 @@ describe('the ticks in a matter', () => {
     if (r.ok) expect(r.matter.filingChecks).toEqual(['court_fee_checked', 'signed_by_advocate'])
   })
 
-  it('drops a duplicate, a value that is not text and an id its document type does not name', () => {
+  it('drops a duplicate, a value that is not text and an id no list names, while keeping a known point of another list', () => {
     const r = read({ filingChecks: ['copies_for_other_side', 'copies_for_other_side', 7, null, 'not_a_point',
       'order_copy_attached', 'names_checked'] })
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.matter.filingChecks).toEqual(['copies_for_other_side', 'names_checked'])
+    if (r.ok) expect(r.matter.filingChecks).toEqual(['copies_for_other_side', 'order_copy_attached', 'names_checked'])
   })
 
-  it('reads the ticks against the type the matter is filed as, not against another type', () => {
+  it('keeps a tick its type does not show, in the order it was stored, and its list still does not show it', () => {
     const r = read({ docTypeId: 'notice_tpa_106', filingChecks: ['dispatch_proof_kept', 'order_copy_attached'] })
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.matter.filingChecks).toEqual(['dispatch_proof_kept'])
+    if (r.ok) expect(r.matter.filingChecks).toEqual(['dispatch_proof_kept', 'order_copy_attached'])
+    expect(ids('notice_tpa_106')).not.toContain('order_copy_attached')
   })
 
-  it('drops every tick of a type this build does not know, and still opens the matter', () => {
+  it('keeps a known tick of a type this build does not know, and still opens the matter', () => {
     const r = read({ docTypeId: 'a_type_from_a_later_build', filingChecks: ['signed_by_advocate'] })
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.matter.filingChecks).toEqual([])
+    if (r.ok) expect(r.matter.filingChecks).toEqual(['signed_by_advocate'])
   })
 
   it('drops an entry past the cap of two hundred, even when it names a real point', () => {
@@ -169,6 +170,15 @@ describe('the ticks in a matter', () => {
     if (!first.ok) return
     const second = parseMatterBody(first.matter)
     expect(second).toEqual(first)
+  })
+
+  it('keeps every stored tick of a notice that names a known point, so a save round trip loses none', () => {
+    const stored = ['dispatch_proof_kept', 'court_fee_checked', 'court_fee_paid', 'pdf_signed_digital_signature']
+    const first = read({ docTypeId: 'notice_tpa_106', filingChecks: stored })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.matter.filingChecks).toEqual(stored)
+    expect(parseMatterBody(first.matter)).toEqual(first)
   })
 })
 
@@ -293,11 +303,11 @@ describe('the ticks of the stay application', () => {
     if (r.ok) expect(r.matter.stayFilingChecks).toEqual(['names_checked', 'page_numbers_checked'])
   })
 
-  it('reads the stay ticks against the type the matter is filed as, not against another type', () => {
+  it('keeps a stay tick its type does not show, in the order it was stored', () => {
     const r = read({ docTypeId: 'notice_tpa_106',
       stayFilingChecks: ['dispatch_proof_kept', 'order_copy_attached'] })
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.matter.stayFilingChecks).toEqual(['dispatch_proof_kept'])
+    if (r.ok) expect(r.matter.stayFilingChecks).toEqual(['dispatch_proof_kept', 'order_copy_attached'])
   })
 
   it('drops the field, and never refuses the matter, when it is not a list', () => {
