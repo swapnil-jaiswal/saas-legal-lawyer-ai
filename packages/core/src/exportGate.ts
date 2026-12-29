@@ -38,7 +38,7 @@ import { chequeDemand } from './amountWords';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
@@ -464,6 +464,32 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
     .map((question) => question.label);
 }
 
+// A required date the document type asks for that holds nothing or something that is no date: the same test the date
+// screen uses (dateFields.ts). A date the paper cannot be filed without blocks the download, with the field's own label
+// in the detail; a date that is only useful warns instead and never stops the file. The keys are type and field key.
+const USEFUL_ONLY_DATES: ReadonlySet<string> = new Set([
+  'replication.reply_served_date', 'rejoinder.reply_served_date',
+  'counter_affidavit.filing_date', 'writ_rejoinder_affidavit.filing_date',
+])
+export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition | null):
+  { status: 'pass' | 'warn' | 'block'; detail: string[] } {
+  if (definition === null) return { status: 'pass', detail: [] }
+  const missing = definition.dateFields.filter((field) => {
+    if (!field.required) return false
+    const value = (m.dateValues?.[field.key] ?? '').trim()
+    return value === '' || !isIsoDate(value)
+  })
+  const blocking = missing
+    .filter((field) => !USEFUL_ONLY_DATES.has(`${definition.id}.${field.key}`))
+    .map((field) => field.label)
+  const advisory = missing
+    .filter((field) => USEFUL_ONLY_DATES.has(`${definition.id}.${field.key}`))
+    .map((field) => field.label)
+  if (blocking.length > 0) return { status: 'block', detail: blocking }
+  if (advisory.length > 0) return { status: 'warn', detail: advisory }
+  return { status: 'pass', detail: [] }
+}
+
 // The reasons for seeking an ex parte order without notice (the proviso to Order XXXIX Rule 3): while the answer says
 // an ex parte ad interim order is sought, the print-only-with-text section holding those reasons must have text. The
 // detail names the section's heading, never its key.
@@ -634,6 +660,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
   const requiredAnswers = requiredQuestionGaps(input.matter, definition);
+  const requiredDates = requiredDateGaps(input.matter, definition);
   const sectionDefs = definition === null ? [] : definition.sections;
   const sectionById = new Map(sectionDefs.map((section) => [section.key, section]));
   // A section marked blocksWhenEmpty stops the download while it holds no text; its heading is named in the detail,
@@ -698,6 +725,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // A required answer of this document type is empty: the file would carry a blank where the advocate must state
     // it. The detail names the questions by their own labels, never matter text.
     required_answer_missing: { status: requiredAnswers.length > 0 ? 'block' : 'pass', detail: requiredAnswers },
+    // A required date of this document type is empty: a date the paper cannot be filed without stops the download,
+    // and one that is only useful warns. The detail names the dates by their own labels, never a value.
+    required_date_missing: { status: requiredDates.status, detail: requiredDates.detail },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
