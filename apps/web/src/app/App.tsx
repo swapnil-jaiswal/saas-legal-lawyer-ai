@@ -3631,6 +3631,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onHindiSound={setHindiSoundOn}
           hindiShushaOn={hindiShusha.on}
           onHindiShusha={setHindiShushaOn}
+          accountKey={sessionSub}
         />
         <ReportOrderSettings t={t} />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}

@@ -76,6 +76,8 @@ const openDraft = async (): Promise<void> => {
 
 /** The switch beside the fields of the open draft, turned on. */
 const switchOn = async (): Promise<void> => {
+  const typing = await screen.findByRole('button', { name: 'Typing in Hindi' });
+  if (typing.getAttribute('aria-expanded') === 'false') await userEvent.click(typing);
   const box = await screen.findByRole('checkbox', { name: 'Type Hindi with English letters' })
   await userEvent.click(box)
   expect(box).toBeChecked()

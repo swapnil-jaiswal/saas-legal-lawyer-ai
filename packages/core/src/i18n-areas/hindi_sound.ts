@@ -63,6 +63,10 @@ export const hindiSoundWords: UiCatalogue = {
   'hindi.choice.nukta': { en: 'Nukta', hi: 'नुक़्ता' },
   'hindi.choice.retroflex': { en: 'Retroflex letters', hi: 'मूर्धन्य अक्षर' },
 
+  // One quiet line over the Hindi typing switches: open at first only when the draft's language is Hindi.
+  // translator: check
+  'hindi.typing.title': { en: 'Typing in Hindi', hi: 'हिन्दी में टाइप करें' },
+
   // Shusha keys (piece p8-shusha): the legacy typewriter layout many Hindi typists in UP courts use.
   'hindi.shusha.switch.label': { en: 'Type Hindi with Shusha keys', hi: 'शुशा कीबोर्ड से हिन्दी लिखें' },
   'hindi.shusha.switch.on': { en: 'Shusha: On', hi: 'शुशा: चालू' },

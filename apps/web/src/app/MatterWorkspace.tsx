@@ -219,6 +219,7 @@ import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
+import { HindiTypingGroup } from '../features/hindi/HindiTypingGroup';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { outgoingFreeTexts, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden } from '../drafting/docAnswerNames';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
@@ -3296,7 +3297,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             // Final design check, item 6: the one-line Hindi typing switch sits immediately under the order box,
             // before the bare facts and the buttons, its help behind "How it works" (review 24, Sol 3).
             underOrder={p.hindiSound === undefined && p.hindiShusha === undefined ? undefined : (
-              <>
+              <HindiTypingGroup t={t} draftLanguage={matter.draftLanguage} accountKey={p.accountKey}>
                 {p.hindiSound === undefined ? null : (
                   <HindiSoundToggle
                     t={t}
@@ -3316,7 +3317,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                     compact
                   />
                 )}
-              </>
+              </HindiTypingGroup>
             )}
           />
           <ReadingPanel

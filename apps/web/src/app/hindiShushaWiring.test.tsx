@@ -54,6 +54,13 @@ const renderApp = () => {
 const openSettings = async (): Promise<void> => {
   const nav = await screen.findByRole('navigation', { name: 'Main' });
   await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
+  await openHindiTyping();
+};
+
+/** Opens the quiet "Typing in Hindi" line when it is still closed for this account. */
+const openHindiTyping = async (): Promise<void> => {
+  const button = screen.getByRole('button', { name: 'Typing in Hindi' });
+  if (button.getAttribute('aria-expanded') === 'false') await userEvent.click(button);
 };
 
 const soundBox = (): HTMLElement => screen.getByRole('checkbox', { name: 'Type Hindi with English letters' });
@@ -178,6 +185,7 @@ describe('the Shusha keys switch on the screens of the app', () => {
     renderApp();
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
     const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement;
+    await openHindiTyping();
     const box = screen.getByRole('checkbox', { name: 'Type Hindi with Shusha keys' });
     expect(box).not.toBeChecked();
     await userEvent.click(box);
