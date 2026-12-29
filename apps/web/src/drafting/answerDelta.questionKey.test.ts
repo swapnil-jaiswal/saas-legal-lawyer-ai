@@ -28,6 +28,18 @@ describe('a question the matter already holds, in another case, spacing or last 
     });
   }
 
+  it('keeps the question about another date beside the answered one', () => {
+    const asked = (date: string): string =>
+      `The extracted entry "Order passed" gives the date ${date}, which its quote does not state. Please confirm it or leave it out.`;
+    const held = q('q1', asked('20 April 2026'), { origin: 'extraction', sectionId: null, status: 'answered',
+      answer: 'It is 20 April 2026.', answeredAt: AT });
+    const current = base({ questions: [held] });
+    const answer = { ...current, questions: [...current.questions,
+      q('q2', asked('21 April 2026'), { origin: 'extraction', sectionId: null })] };
+    const next = withExtractAnswer(current, current, answer);
+    expect(next.questions.map((row) => row.id)).toEqual(['q1', 'q2']);
+  });
+
   it('treats a danda and a question mark as the same last mark', () => {
     const current = base({ questions: [q('q1', 'क्या नोटिस दी गई थी?')] });
     const answer = { ...current, questions: [...current.questions, q('q2', 'क्या नोटिस दी गई थी।')] };

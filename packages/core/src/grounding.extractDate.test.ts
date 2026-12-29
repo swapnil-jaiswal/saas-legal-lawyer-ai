@@ -34,6 +34,25 @@ describe('an extracted date row that states another date than its quote', () => 
     expect(r.questions).toEqual([])
   })
 
+  it('names the doubted date so two rows with the same event are asked apart', () => {
+    const r = groundExtraction({ facts: [], questions: [], chronology: [
+      { dateText: '15 March 2026', event: 'Order passed', quote: 'passed on 12 March 2026' },
+      { dateText: '16 March 2026', event: 'Order passed', quote: 'passed on 12 March 2026' },
+    ] }, 'The order passed on 12 March 2026.', NOW, ids())
+    expect(r.questions).toHaveLength(2)
+    expect(r.questions[0]?.text).toContain('15 March 2026')
+    expect(r.questions[1]?.text).toContain('16 March 2026')
+    expect(r.questions[0]?.text).not.toBe(r.questions[1]?.text)
+  })
+
+  it('keeps a hidden name as a stand-in in the question', () => {
+    const quote = 'passed on 12 March 2026 in [[PARTY_2]]'
+    const r = run(`The order ${quote}.`, '15 March 2026', 'Order passed in [[PARTY_2]]', quote)
+    expect(r.questions).toHaveLength(1)
+    expect(r.questions[0]?.text).toContain('[[PARTY_2]]')
+    expect(r.questions[0]?.text).toContain('15 March 2026')
+  })
+
   it('keeps a Hindi date row as before', () => {
     const r = run('आदेश दिनांक १२ मार्च २०२६ को पारित हुआ।', '१५ मार्च २०२६', 'आदेश', 'आदेश दिनांक १२ मार्च २०२६ को पारित हुआ')
     expect(r.chronology).toHaveLength(1)

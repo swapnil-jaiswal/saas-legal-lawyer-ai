@@ -1216,7 +1216,7 @@ export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newI
           id: newId(),
           origin: 'extraction',
           sectionId: null,
-          text: `The extracted entry "${collapse(entry.event)}" gives a date that its quote does not state. Please confirm it or leave it out.`,
+          text: `The extracted entry "${collapse(entry.event)}" gives the date ${collapse(entry.dateText)}, which its quote does not state. Please confirm it or leave it out.`,
           factKey: null,
           status: 'open',
           answer: null,
