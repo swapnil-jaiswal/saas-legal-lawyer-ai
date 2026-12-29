@@ -110,6 +110,13 @@ describe('the colour of the pages', () => {
     expect(keys([page(300, false, { colour: 'grey' }), page(300, false, { colour: 'grey' })])).toEqual(['scans.report.colour_grey'])
     expect(keys([page(300, false, { colour: 'black_white' }), page(300, false, { colour: 'black_white' })])).toEqual(['scans.report.colour_bw'])
   })
+  it('warns that pale stamps and signatures can vanish when any page is black and white', () => {
+    const warning = 'Pale stamps and signatures can vanish in black and white. Look at each page.'
+    expect(said(facts([page(300, false, { colour: 'black_white' })]))).toContain(warning)
+    expect(said(facts([page(300, false, { colour: 'grey' }), page(300, false, { colour: 'black_white' })]))).toContain(warning)
+    expect(translate('hi', 'scans.bw_warning')).toMatch(/[\u0900-\u097F]/)
+    expect(said(facts([page(300, false, { colour: 'grey' })]))).not.toContain(warning)
+  })
   it('has English and Hindi words for each line', () => {
     const pages = [page(300, false, { colour: 'black_white' }), page(300, false, { colour: 'grey' })]
     for (const one of scanReport(facts(pages))) for (const lang of ['en', 'hi'] as const) {

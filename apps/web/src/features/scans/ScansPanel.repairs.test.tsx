@@ -262,6 +262,10 @@ describe('making waits for the pictures', () => {
     await screen.findByRole('button', { name: en('scans.download') });
     expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
   });
+  it('shows the loss warning beside All pages black and white', async () => {
+    await withPages();
+    expect(screen.getByText('Pale stamps and signatures can vanish in black and white. Look at each page.')).toBeInTheDocument();
+  });
 });
 describe('making', () => {
   it('starts one making when Make is pressed twice', async () => {

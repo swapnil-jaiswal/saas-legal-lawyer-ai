@@ -485,6 +485,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
               <button type="button" className="scans__btn" disabled={busy} onClick={undoColours}>{t('scans.undo')}</button>
             )}
             {colourUndo === null && !allDrawn && <p id={allWaitId} className="scans__help">{t('scans.all_colour_wait')}</p>}
+            <p className="scans__help">{t('scans.bw_warning')}</p>
           </div>
         </>
       )}

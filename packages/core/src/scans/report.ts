@@ -64,6 +64,7 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const anyBw = colours.some((colour) => colour === 'black_white')
   const colour = anyGrey && anyBw ? 'colour_mixed' : anyGrey ? 'colour_grey' : 'colour_bw'
   lines.push({ key: `scans.report.${colour}`, params: {}, met: null })
+  if (anyBw) lines.push({ key: 'scans.bw_warning', params: {}, met: null })
   lines.push({ key: facts.options.paper === 'a4' ? 'scans.report.paper_a4' : 'scans.report.paper_legal', params: {}, met: null })
   lines.push({ key: 'scans.report.not_searchable', params: {}, met: null })
   lines.push({ key: 'scans.report.bookmarks', params: {}, met: null })
