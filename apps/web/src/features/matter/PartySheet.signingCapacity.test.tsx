@@ -38,6 +38,16 @@ describe('the signing capacity controls on the party sheet', () => {
     expect(onPatch).toHaveBeenLastCalledWith({ signingFor: 'Zorvan Minor' });
   });
 
+  it('offers Signs for on a next friend deponent and records the name', async () => {
+    const onPatch = vi.fn();
+    render(<PartySheet open party={{ ...deponent, signingAs: 'next_friend' }} paper="misc_application"
+      onPatch={onPatch} onClose={() => {}} />);
+    await openDetails();
+    const signsFor = screen.getByLabelText(translate('en', 'parties.register.signing_for'));
+    fireEvent.change(signsFor, { target: { value: 'Zorvan' } });
+    expect(onPatch).toHaveBeenLastCalledWith({ signingFor: 'Zorvan' });
+  });
+
   it('does not offer Signs as or Signs for on a petitioner and leaves a stored value untouched', async () => {
     const onPatch = vi.fn();
     render(<PartySheet open party={{ ...ram, signingAs: 'guardian', signingFor: 'Zorvan Minor' }} paper="petition"

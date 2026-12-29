@@ -426,7 +426,7 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
                   {t('parties.register.signing_hint')}
                 </span>
               </div>
-              {party.signingAs === 'guardian' ? (
+              {party.signingAs === 'guardian' || party.signingAs === 'next_friend' ? (
                 <div style={fieldStyle}>
                   <label style={labelStyle} htmlFor={`${roleId}-signing-for`}>
                     {t('parties.register.signing_for')}

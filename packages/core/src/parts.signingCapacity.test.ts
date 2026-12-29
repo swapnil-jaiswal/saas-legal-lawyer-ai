@@ -82,6 +82,23 @@ describe('a signatory who acts in a capacity', () => {
     expect(texts(run('deponent_signature', attorney).blocks)).toEqual(['शपथकर्ता', 'मुख्तार Ram Prakash'])
   })
 
+  it('names the person a next friend signs for in the signature and the affidavit paragraph', () => {
+    const m = matter({ signingAs: 'next_friend', signingFor: 'Zorvan' })
+    expect(texts(run('deponent_signature', m).blocks))
+      .toEqual(['DEPONENT', 'Ram Prakash (next friend of Zorvan)'])
+    const opening = texts(run('affidavit_opening', m).blocks)
+    expect(opening).toHaveLength(2)
+    expect(opening[1]).toContain('as next friend of Zorvan.')
+  })
+
+  it('names the person a next friend signs for in Hindi', () => {
+    const m = matter({ signingAs: 'next_friend', signingFor: 'Zorvan' }, { draftLanguage: 'hi' })
+    expect(texts(run('deponent_signature', m).blocks))
+      .toEqual(['शपथकर्ता', 'Zorvan के निकट मित्र Ram Prakash'])
+    const opening = texts(run('affidavit_opening', m).blocks)
+    expect(opening[1]).toContain('Zorvan के निकट मित्र')
+  })
+
   it('keeps the capacity fields when the draft body is read again', () => {
     const parsed = parseMatterBody(matter({ signingAs: 'guardian', signingFor: 'Zorvan Minor' }))
     expect(parsed.ok).toBe(true)
