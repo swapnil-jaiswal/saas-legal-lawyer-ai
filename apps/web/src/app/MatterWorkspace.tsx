@@ -3375,6 +3375,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           template={template}
           references={annexureRefs}
           used={annexureUsed}
+          filingOrder={(readFilingSettings(matter)?.order.length ?? 0) > 0}
         />
       ),
     },

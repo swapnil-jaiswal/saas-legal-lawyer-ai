@@ -586,9 +586,32 @@ export const annexuresToRead = (annexures: M.Annexure[], references: readonly An
   // A missing or a repeated number is read the same way the list itself reads it: two spellings of one number are one
   // label, so both have to be completed.
   const labels = new Set(annexures.map((annexure) => labelIdentity(annexure.label)))
-  return labels.size === annexures.length && !labels.has('')
-    ? annexures
-    : numberAnnexures(annexures, references, labelOf, used).annexures
+  if (labels.size === annexures.length && !labels.has('')) return annexures
+  // A stored label stays with its row. A missing or repeated label takes the next number no row carries, past the
+  // numbers of removed annexures: a number only a sentence names is not reserved here, because the row being
+  // completed may be the very annexure that sentence names.
+  const numbers = numbersByLabel(labelOf)
+  const keep: boolean[] = []
+  const takenLabels = new Set<string>()
+  const takenNumbers = new Set<number>()
+  for (const annexure of annexures) {
+    const identity = labelIdentity(annexure.label)
+    const known = annexure.label !== '' && !takenLabels.has(identity)
+    if (known) {
+      takenLabels.add(identity)
+      const n = numberOfLabel(numbers, annexure.label)
+      if (n !== undefined) takenNumbers.add(n)
+    }
+    keep.push(known)
+  }
+  let next = used + 1
+  return annexures.map((annexure, index) => {
+    if (keep[index] === true) return { ...annexure, label: annexure.label }
+    while (takenNumbers.has(next)) next += 1
+    const label = labelOf(next)
+    takenNumbers.add(next)
+    return { ...annexure, label }
+  })
 }
 
 // The advocate's second press: number the list in this order again. Every number whose annexure changes is named, so
@@ -661,7 +684,7 @@ const HINDI_AFTER = [
   '\\s{0,3}:(?!\\s{0,3}\\d)',
   '\\s{0,3},(?!\\s{0,3}(?:\\d|और|तथा|एवं|व\\s|या))',
   `${SPACE}{1,3}\\((?![^\\s)]{1,2}\\))`,
-  '\\s{1,3}(?:(?:के|का|की|में|पर|को|देखें|देखिए|द्वारा)|से(?!\\s{0,3}(?:\\d|लेकर|अधिक|ज़्यादा|ज्यादा|कम))'
+  '\\s{1,3}(?:(?:के|का|की|में|पर|को|देखें|देखिए|द्वारा|असत्य|सत्य)|से(?!\\s{0,3}(?:\\d|लेकर|अधिक|ज़्यादा|ज्यादा|कम))'
     + '|(?:और|तथा|एवं|व|या)(?!\\s{0,3}\\d))(?![\\p{L}\\p{M}])',
 ].join('|')
 const HINDI_MARK = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?<!(?:कुल|का|के|की|साथ|में)${SPACE}{1,3})(?:अनुलग्नक|संलग्नक)`

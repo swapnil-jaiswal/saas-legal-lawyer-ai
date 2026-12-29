@@ -34,6 +34,11 @@ export const annexuresWords: UiCatalogue = {
     hi: 'अंक वैसे ही रहेंगे, क्योंकि पाठ में उनका ज़िक्र है।',
   },
   'annexures.list.number_again': { en: 'Number again in this order', hi: 'इसी क्रम में फिर से अंक दें' },
+  // translator: check
+  'annexures.list.filing_order_note': {
+    en: 'The Word index and the joined PDF follow the filing order saved in the PDF panel, not the order shown here.',
+    hi: 'वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़ पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।',
+  },
 
   // The annexure list: the places a text names an annexure, which the advocate corrects by hand.
   'annexures.list.places_none': {

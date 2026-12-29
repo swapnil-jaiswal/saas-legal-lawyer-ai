@@ -13,7 +13,7 @@ import type { CourtTemplate } from '@arzi/core/template';
 import type { AnnexureReference } from '@arzi/core/annexures';
 
 const modPath = './AnnexureList';
-const { AnnexureList } = (await import(/* @vite-ignore */ modPath)) as { AnnexureList: ComponentType<AnnexureListProps & { references?: readonly AnnexureReference[] }> };
+const { AnnexureList } = (await import(/* @vite-ignore */ modPath)) as { AnnexureList: ComponentType<AnnexureListProps & { references?: readonly AnnexureReference[]; filingOrder?: boolean }> };
 
 const template: CourtTemplate = { id: 'test-only', defaultPaperSize: 'A4',
   annexure: { pattern: 'Exhibit Q-{n}', style: 'arabic' }, numbering: {} };
@@ -186,6 +186,14 @@ describe('AnnexureList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
     expect(screen.getByText('Exhibit Q-1 is named in List of dates, row 2')).toBeInTheDocument();
     expect(screen.queryByText(/list_of_dates|section facts/)).not.toBeInTheDocument();
+  });
+
+  it('says plainly when the Word index and the joined PDF follow a saved filing order', () => {
+    render(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} filingOrder />);
+    expect(screen.getByText('The Word index and the joined PDF follow the filing order saved in the PDF panel, not the order shown here.')).toBeInTheDocument();
+    cleanup();
+    setup();
+    expect(screen.queryByText(/filing order saved in the PDF panel/)).not.toBeInTheDocument();
   });
 
   it('marks nothing to check until the second press', async () => {

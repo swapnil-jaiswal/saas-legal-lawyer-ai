@@ -58,6 +58,12 @@ describe('AnnexureList in Hindi', () => {
     expect(allowed()).toEqual([]);
   });
 
+  it('says in Hindi that the Word index and the joined PDF follow the saved filing order', () => {
+    renderHindi(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} filingOrder />);
+    expect(screen.getByText('वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़ पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।')).toBeInTheDocument();
+    expect(allowed()).toEqual([]);
+  });
+
   it('asks the advocate to read the draft first, in Hindi, when no text names an annexure', async () => {
     const onChange = vi.fn();
     renderHindi(<AnnexureList annexures={[a2, a1]} onChange={onChange} template={template} />);

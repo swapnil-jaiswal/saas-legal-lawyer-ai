@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { annexureReferences, checkAnnexures } from './annexures'
 import type { MatterBodyV1 } from './matter'
 import type { CourtTemplateV1 } from './courtFormat'
+import { COURT_TEMPLATE_DATA } from './templateData'
 
 const body = (text: string, labels: string[] = ['Annexure 1']): MatterBodyV1 => ({ kind: 'matter', version: 1,
   entryMode: 'full_form', impugnedOrder: null, bareFacts: text, reliefSought: '', stay: { sought: false, interimRelief: '' },
@@ -73,6 +74,14 @@ describe('a Hindi mark that names a missing annexure', () => {
     const report = checkAnnexures(body('संलग्नक 1 देखें।', ['Annexure 1A', 'Annexure 1']), template('Annexure {n}'), (n) => String(n))
     expect(report.items.map((item) => item.status)).toEqual(['listed_not_referenced', 'attached'])
   })
+
+  it.each(['अनुलग्नक 5 असत्य है।', 'अनुलग्नक क्रमांक 5 असत्य है।', 'संलग्नक 5 असत्य है।'])(
+    'reads a Hindi mention that denies the annexure: %s', (text) => {
+      const real = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+      const m = { ...body(text, []), docTypeId: 'counter_affidavit' } as unknown as MatterBodyV1
+      const report = checkAnnexures(m, real, (n) => String(n))
+      expect(report.items.map((item) => [item.label, item.status])).toEqual([['Annexure No. 5', 'referenced_not_listed']])
+    })
 
   it('reads a long run of spaces quickly', () => {
     const started = performance.now()
