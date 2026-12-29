@@ -22,6 +22,7 @@ import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints } from './paragraphPrints';
@@ -165,12 +166,13 @@ export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDe
 // The clause of a closing verification, over the whole scope. Null when nothing in the scope can be sworn or a label
 // is missing, as the single-section clause was.
 export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDefinition, closesKey: SectionKey,
-  labelOf: (paragraph: Paragraph, position: number) => string | null): string | null => {
+  labelOf: (paragraph: Paragraph, position: number) => string | null,
+  options: { language?: 'en' | 'hi'; hindiLines?: boolean } = {}): string | null => {
   const parts = swornVerificationScope(definition, closesKey).flatMap((key) => {
     const revision = revisionInForce(m.sections[key]);
     return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf }];
   });
-  return parts.length === 0 ? null : affidavitVerificationClauseOf(parts);
+  return parts.length === 0 ? null : affidavitVerificationClauseOf(parts, options);
 };
 
 export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,
@@ -321,20 +323,23 @@ function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pa
 
 /** The title heading a type that prints its own title carries: the variant when an answer selects one, else the
  * Hindi catalogue title for a Hindi draft and the definition title otherwise. Shared by the builder and printedTexts. */
-export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: MatterBodyV1): string => {
+export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: MatterBodyV1,
+  hindiLines = false): string => {
   const titleVariant = matchingTitleVariant(definition, m.docAnswers);
-  return titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
+  const title = titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
     : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
+  // A title the table marks (a row a later piece adds) prints its proposed Hindi through the one function.
+  return hindiFixedLine(title, { matter: m, hindiLines });
 };
 
 // The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title
 // numbers the named respondents (from 1 within the side). The number is left as the app's blank when the register
 // does not settle which respondent it is: nobody named, more than one named and none matching the deponent.
-export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
+export const counterAffidavitHeadingFor = (m: MatterBodyV1, hindiLines = false): string => {
   const make = (num: string): string => printLanguageOf(m) === 'hi'
     // translator: check
     ? `प्रतिवादी संख्या ${num} की ओर से प्रति शपथपत्र`
-    : `COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`;
+    : hindiFixedLine(`COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. ${num}`, { matter: m, hindiLines });
   // The same register rules as the cause title: a party whose role is not chosen yet is no party, and the named
   // respondents are numbered first, then the named proforma respondents continuing their numbers.
   const register = realParties(Array.isArray(m.parties) ? m.parties : []).filter((p) => p.roleChosen !== false);
@@ -353,9 +358,9 @@ export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
 };
 
 /** The word before a notice's subject line: Hindi on a Hindi draft, English otherwise. */
-export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
+export const noticeSubjectLabelFor = (m: MatterBodyV1, hindiLines = false): string =>
   // translator: check
-  printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
+  printLanguageOf(m) === 'hi' ? 'विषय:' : hindiFixedLine('Subject:', { matter: m, hindiLines });
 
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
@@ -386,12 +391,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   if (filedUnderAsked && filedUnder === '' && filedUnderMust) {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
+  const hindiDraft = printLanguageOf(m) === 'hi';
+  const fixed = (english: string): string =>
+    hindiFixedLine(english, { matter: m, hindiLines: i.hindiLines === true });
+  const underWord = fixed('UNDER');
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust)
     // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
     // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
-    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, '')}` : undefined;
+    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![^\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `${underWord} ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![^\p{L}\p{M}]))/iu, '')}` : undefined;
 
-  const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
@@ -586,7 +594,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
     if (english === null || !hindiDraft) return english;
-    return hindiHeading(english, sectionId) ?? english;
+    return hindiHeading(english, sectionId) ?? fixed(english);
   };
 
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
@@ -830,7 +838,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The slot names the section it verifies (`closes`), never a key suffix: the evidence affidavit's closing key
   // does not end in `_affidavit`. The named section must be a sworn model section of this definition that prints.
   const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
-    const clause = closingVerificationClause(m, definition, affidavitKey, (paragraph) => labels.get(paragraph.id) ?? null);
+    const clause = closingVerificationClause(m, definition, affidavitKey, (paragraph) => labels.get(paragraph.id) ?? null,
+      { language: hindiDraft ? 'hi' : 'en', hindiLines: i.hindiLines === true });
     if (clause === null) return null;
     const blocks: DocBlock[] = partBlocks('verification_block');
     const drafted: DocParagraph = {
@@ -966,13 +975,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const oathAt = body.findIndex((section) => section.part === 'affidavit_opening');
     if (oathAt >= 0) {
       const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
-        blocks: [heading(counterAffidavitHeadingFor(m), null, 'counter_affidavit_title')] };
+        blocks: [heading(counterAffidavitHeadingFor(m, i.hindiLines === true), null, 'counter_affidavit_title')] };
       body.splice(oathAt, 0, titleSection);
     }
   }
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
   // An answer that renames the paper renames this heading too, so it never disagrees with the rest of the file.
-  const printedTitle = documentTitleHeadingFor(definition, m);
+  const printedTitle = documentTitleHeadingFor(definition, m, i.hindiLines === true);
   if (definition.titleHeading === true && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
       blocks: [heading(printedTitle, null, 'document_title_heading')] };

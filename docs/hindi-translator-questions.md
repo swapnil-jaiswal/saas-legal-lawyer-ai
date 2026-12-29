@@ -7,59 +7,59 @@ left in it. Nothing here changes the stored templates or an English draft.
 
 ## Words for the translator
 
-| English term | Where it prints | Hindi the app already has for it on screen (if any) | Confirmed Hindi word |
-| --- | --- | --- | --- |
-| LEGAL NOTICE | Notice title heading | विधिक नोटिस — printed on a Hindi paper, translator: check | |
-| Subject: | Notice subject line | विषय: — printed on a Hindi paper, translator: check | |
-| MEMO OF APPEAL | Appeal title heading | अपील का ज्ञापन — printed on a Hindi paper, translator: check | |
-| COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |
-| Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |
-| Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |
-| Early hearing application | Early hearing application document title | शीघ्र सुनावाई आवेदन — printed on a Hindi paper, translator: check | |
-| Amendment application | Amendment application document title | संशोधन आवेदन — printed on a Hindi paper, translator: check | |
-| Substitution application | Substitution application document title | प्रतिस्थापन आवेदन — printed on a Hindi paper, translator: check | |
-| INDEX | Index page heading | none | |
-| Sl. No. | Index table, first column heading | none | |
-| Particulars | Index table, description column heading | none | |
-| Annexure | Index table, annexure column heading | none | |
-| Page No. | Index table, page column heading | none | |
-| MEMO OF PARTIES | Memo of parties part heading | none | |
-| VERSUS | Cause title and memo of parties, between the two sides | none | |
-| UNDER | Provision line in the cause title of applications, appeals and notices | none | |
-| Place: | Line above a signature and in the verification | स्थान (case-detail label; the printed line is English) | |
-| Date: | Line above a signature and in the verification | दिनांक (case-detail label; the printed line is English) | |
-| Civil Misc. Stay Application No. | Stay title, first numbered line | none | |
-| In re: | Stay title, line above the case number | none | |
-| APPLICATION FOR INTERIM RELIEF | Stay application section heading | none for this heading; the screen card of the section says Application for stay — स्थगन के लिए आवेदन, which means stay and is not used here | |
-| Application for temporary injunction | Injunction application document title heading | अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction) — screen text with English in brackets, so it stays English on paper | |
-| Application for substitution and for setting aside abatement | Substitution application title heading when the setting-aside-abatement answer is yes | प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन — printed on a Hindi paper, translator: check | |
-| Plaintiff | Suit-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | |
-| Defendant | Opposite-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | |
-| Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | |
-| Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | |
-| Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | |
-| Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | |
-| Sender | Notice: party label of the side that sends the notice | none | |
-| Addressee | Notice: party label of the side that receives the notice | none | |
-| Witness | Evidence affidavit: party label defined for the deponent's side | none | |
-| Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |
-| Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन — printed on a Hindi paper, translator: check | |
-| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |
-| Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |
-| Bail application | Bail application document title heading | ज़मानत आवेदन (Bail application), screen text with English in brackets | |
-| Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | |
-| Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | |
-| Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र (Rejoinder affidavit): choose प्रत्युत्तर शपथपत्र or another word, since जवाबी शपथपत्र clashes with the counter affidavit | |
-| Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | |
-| Para-wise reply to the counter affidavit | Rejoinder affidavit section heading | प्रति शपथपत्र का पैरा-वार उत्तर: no confirmed word yet | |
-| No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | |
-| It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | |
-| I, …, aged about … years, …, resident of …, the deponent, do hereby solemnly affirm and state as under: | Opening line under an affidavit heading, with the deponent's name, age, parentage and address filled in or left blank | none | |
-| I, the deponent above named, do hereby verify that the contents of paragraph | Closing verification clause; the paragraph number is one number or a range such as paragraphs 1 to 4, as the sworn text numbers them | none | |
-| Court fee paid on the memo of appeal | Appeal particulars line under the memo of parties | अपील के ज्ञापन पर दिया गया न्यायालय शुल्क | |
-| Valuation of the appeal | Appeal particulars line under the memo of parties | अपील का मूल्यांकन | |
-| Declaration about other proceedings | Appeal particulars line under the memo of parties | अन्य कार्यवाहियों के बारे में घोषणा | |
-| Maintainability of the appeal | Appeal particulars line under the memo of parties | अपील की पोषणीयता | |
+| English term | Where it prints | Hindi the app already has for it on screen (if any) | Confirmed Hindi word | Proposed Hindi (not yet confirmed) |
+| --- | --- | --- | --- | --- |
+| LEGAL NOTICE | Notice title heading | विधिक नोटिस — printed on a Hindi paper, translator: check | |  |
+| Subject: | Notice subject line | विषय: — printed on a Hindi paper, translator: check | |  |
+| MEMO OF APPEAL | Appeal title heading | अपील का ज्ञापन — printed on a Hindi paper, translator: check | |  |
+| COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. | Counter affidavit title heading above the oath | प्रतिवादी संख्या … की ओर से प्रति शपथपत्र — printed on a Hindi paper, translator: check | |  |
+| Miscellaneous application | Miscellaneous application document title | विविध आवेदन — printed on a Hindi paper, translator: check | |  |
+| Condonation of delay | Condonation of delay document title | विलंब की क्षमा — printed on a Hindi paper, translator: check | |  |
+| Early hearing application | Early hearing application document title | शीघ्र सुनावाई आवेदन — printed on a Hindi paper, translator: check | |  |
+| Amendment application | Amendment application document title | संशोधन आवेदन — printed on a Hindi paper, translator: check | |  |
+| Substitution application | Substitution application document title | प्रतिस्थापन आवेदन — printed on a Hindi paper, translator: check | |  |
+| INDEX | Index page heading | none | |  |
+| Sl. No. | Index table, first column heading | none | |  |
+| Particulars | Index table, description column heading | none | |  |
+| Annexure | Index table, annexure column heading | none | |  |
+| Page No. | Index table, page column heading | none | |  |
+| MEMO OF PARTIES | Memo of parties part heading | none | |  |
+| VERSUS | Cause title and memo of parties, between the two sides | none | | बनाम |
+| UNDER | Provision line in the cause title of applications, appeals and notices | none | | अधीन |
+| Place: | Line above a signature and in the verification | स्थान (case-detail label; the printed line is English) | | स्थान: |
+| Date: | Line above a signature and in the verification | दिनांक (case-detail label; the printed line is English) | | दिनांक: |
+| Civil Misc. Stay Application No. | Stay title, first numbered line | none | | सिविल मिस. स्थगन आवेदन संख्या |
+| In re: | Stay title, line above the case number | none | | के मामले में |
+| APPLICATION FOR INTERIM RELIEF | Stay application section heading | none for this heading; the screen card of the section says Application for stay — स्थगन के लिए आवेदन, which means stay and is not used here | | अंतरिम राहत के लिए आवेदन |
+| Application for temporary injunction | Injunction application document title heading | अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction) — screen text with English in brackets, so it stays English on paper | |  |
+| Application for substitution and for setting aside abatement | Substitution application title heading when the setting-aside-abatement answer is yes | प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन — printed on a Hindi paper, translator: check | |  |
+| Plaintiff | Suit-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | | वादी |
+| Defendant | Opposite-side party label in the cause title and memo of parties of the injunction application, replication and evidence affidavit | none | | प्रतिवादी |
+| Applicant | Moving-side party label in the cause title of applications (not the injunction) | none | | आवेदक |
+| Opposite party | Other-side party label in the cause title of applications (not the injunction) | none | | विपक्षी |
+| Appellant | Moving-side party label in the cause title and memo of parties of appeals | none | | अपीलार्थी |
+| Respondent | Party label in an appeal, printed in English with Appellant because the pair has no Hindi word for Appellant; in all other papers the same label prints प्रतिवादी | प्रतिवादी | | प्रतिवादी |
+| Sender | Notice: party label of the side that sends the notice | none | | प्रेषक |
+| Addressee | Notice: party label of the side that receives the notice | none | | प्रेषिती |
+| Witness | Evidence affidavit: party label defined for the deponent's side | none | | साक्षी |
+| Counter affidavit | Counter affidavit document title | प्रति शपथपत्र (Counter affidavit) — choose प्रति शपथपत्र or जवाबी शपथपत्र | |  |
+| Interim relief application | Interim relief application document title | अंतरिम राहत आवेदन — printed on a Hindi paper, translator: check | |  |
+| Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन (Application for impleadment), screen text with English in brackets, so it stays English on paper | |  |
+| Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन (Application to vacate the interim order), screen text with English in brackets, so it stays English on paper | |  |
+| Bail application | Bail application document title heading | ज़मानत आवेदन (Bail application), screen text with English in brackets | |  |
+| Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | |  |
+| Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | | रिट याचिका का पैरा-वार उत्तर |
+| Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र (Rejoinder affidavit): choose प्रत्युत्तर शपथपत्र or another word, since जवाबी शपथपत्र clashes with the counter affidavit | |  |
+| Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | | प्रारंभिक प्रस्तुतियों का उत्तर |
+| Para-wise reply to the counter affidavit | Rejoinder affidavit section heading | प्रति शपथपत्र का पैरा-वार उत्तर: no confirmed word yet | | प्रति शपथपत्र का पैरा-वार उत्तर |
+| No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court. | Statement printed in the earlier-petition part when the advocate chose that none was filed | none | | इस वाद कारण से याचिकाकर्ता/याचिकाकर्ताओं द्वारा इस माननीय न्यायालय या किसी अन्य न्यायालय में कोई पूर्व याचिका दायर नहीं की गई है। |
+| It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to: | Opening line under the prayer heading | none | | अतः माननीय न्यायालय से सविनय प्रार्थना है कि यह माननीय न्यायालय निम्नलिखित आदेश देने की कृपा करे: |
+| I, …, aged about … years, …, resident of …, the deponent, do hereby solemnly affirm and state as under: | Opening line under an affidavit heading, with the deponent's name, age, parentage and address filled in or left blank | none | | मैं, …, आयु लगभग … वर्ष, …, निवासी …, शपथकर्ता, एतद्द्वारा सशपथ बयान करता/करती हूँ कि निम्नलिखित है: |
+| I, the deponent above named, do hereby verify that the contents of paragraph | Closing verification clause; the paragraph number is one number or a range such as paragraphs 1 to 4, as the sworn text numbers them | none | | मैं, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित करता/करती हूँ कि … (अनुच्छेद 1 की विषय-वस्तु …) |
+| Court fee paid on the memo of appeal | Appeal particulars line under the memo of parties | अपील के ज्ञापन पर दिया गया न्यायालय शुल्क | | अपील के ज्ञापन पर दिया गया न्यायालय शुल्क |
+| Valuation of the appeal | Appeal particulars line under the memo of parties | अपील का मूल्यांकन | | अपील का मूल्यांकन |
+| Declaration about other proceedings | Appeal particulars line under the memo of parties | अन्य कार्यवाहियों के बारे में घोषणा | | अन्य कार्यवाहियों के बारे में घोषणा |
+| Maintainability of the appeal | Appeal particulars line under the memo of parties | अपील की पोषणीयता | | अपील की पोषणीयता |
 
 ## Where each word comes from in the app
 

@@ -1,0 +1,150 @@
+// The Hindi fixed lines (docs/hindi-translator-questions.md): one table, one function, off unless the draft prints
+// Hindi and the switch is on. Off, every document type in Hindi and English prints letter for letter as the base.
+import { describe, expect, it } from 'vitest'
+import { buildCaseDocument } from './buildDocument'
+import { buildPart } from './parts'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import { ALL_DEFINITIONS } from './doctypes'
+import { paragraphLabels } from './paragraphLabels'
+import { HINDI_FIXED_LINES, hindiFixedLine } from './hindiFixedLines'
+import { hindiPartyLabel } from './hindiPrint'
+import { affidavitVerificationClauseOf } from './sections'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { CaseDocument, DocBlock } from './document'
+import type { MatterBodyV1, Party, SectionDraft } from './matter'
+
+const NOW = '2030-01-10T10:00:00.000Z'
+const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const party = (id: string, role: Party['role'], order: number, name: string): Party =>
+  ({ id, role, order, name, aliases: [], description: '' })
+const sec = (sectionId: string, text: string, basis: 'records' | 'personal_knowledge' = 'records'): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis }] }],
+}) as SectionDraft
+const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
+  if (b.kind === 'pageBreak') return []
+  if (b.kind === 'table') return b.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')))
+  return [b.runs.map((r) => r.text).join('')]
+})
+const matter = (lang: 'en' | 'hi', over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: false, interimRelief: '' },
+  parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('p2', 'petitioner', 2, 'Mirel Tandakar'),
+    party('r1', 'respondent', 1, 'Tavish Cordal')],
+  facts: [], chronology: [], annexures: [], interview: [], sections: {
+    facts: sec('facts', 'काल्पनिक तथ्य।'), prayer: sec('prayer', 'काल्पनिक प्रार्थना।'),
+    affidavit: sec('affidavit', 'काल्पनिक बयान।'), verification: sec('verification', 'काल्पनिक सत्यापन।'),
+  }, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+  caseDetails: { court: 'काल्पनिक न्यायालय', bench: 'काल्पनिक पीठ', caseNumber: 'काल्पनिक वाद 1',
+    advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', counselFor: 'काल्पनिक',
+    deponent: 'ज़ोरवन क्विलफ़ेदर', place: 'काल्पनिक नगर', date: '2030-01-10', earlierPetition: 'none_filed' },
+  draftLanguage: lang, draftNumerals: 'latin', ...over,
+} as unknown as MatterBodyV1)
+const build = (m: MatterBodyV1, document = 'petition', hindiLines?: boolean): CaseDocument => {
+  const t = tpl()
+  let n = 0
+  return buildCaseDocument({
+    matter: m, document: document as never, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'काल्पनिक', labels: paragraphLabels(m, document as never, t.numbering),
+    values: { advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', place: 'काल्पनिक नगर',
+      date: '2030-01-10', caseNumber: 'काल्पनिक वाद 1', deponent: 'ज़ोरवन क्विलफ़ेदर' },
+    now: NOW, newId: () => `id-${++n}`, ...(hindiLines === undefined ? {} : { hindiLines }),
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+}
+const allText = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
+
+describe('hindiFixedLine', () => {
+  it('is off unless the draft is Hindi and the switch is exactly on', () => {
+    const on = { language: 'hi' as const, hindiLines: true }
+    expect(hindiFixedLine('VERSUS', on)).toBe('बनाम')
+    expect(hindiFixedLine('VERSUS', { language: 'hi', hindiLines: false })).toBe('VERSUS')
+    expect(hindiFixedLine('VERSUS', { language: 'hi' })).toBe('VERSUS')
+    expect(hindiFixedLine('VERSUS', { language: 'en', hindiLines: true })).toBe('VERSUS')
+    expect(hindiFixedLine('A line not in the table', on)).toBe('A line not in the table')
+  })
+
+  it('keeps the blank of a template line and carries gender and the number of petitioners', () => {
+    const on = { language: 'hi' as const, hindiLines: true }
+    expect(hindiFixedLine('Place: {{place}}', on)).toBe('स्थान: {{place}}')
+    expect(hindiFixedLine('Date: {{date}}', on)).toBe('दिनांक: {{date}}')
+    expect(hindiFixedLine('Civil Misc. Stay Application No. {{application_number}}', on))
+      .toBe('सिविल मिस. स्थगन आवेदन संख्या {{application_number}}')
+    const opening = 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:'
+    expect(hindiFixedLine(opening, on)).toContain('करता/करती हूँ')
+    expect(hindiFixedLine(opening, { ...on, gender: 'male' })).toContain('करता हूँ')
+    expect(hindiFixedLine(opening, { ...on, gender: 'female' })).toContain('करती हूँ')
+    const none = 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.'
+    expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toContain('याचिकाकर्ता द्वारा')
+    expect(hindiFixedLine(none, { ...on, petitioners: 2 })).toContain('याचिकाकर्ताओं द्वारा')
+  })
+
+  it('prints the party labels through the same table through hindiPartyLabel', () => {
+    expect(hindiPartyLabel('Plaintiff')).toBeNull()
+    expect(hindiPartyLabel('Plaintiff', true)).toBe('वादी')
+    expect(hindiPartyLabel('…Defendant(s)', true)).toBe('…प्रतिवादी(गण)')
+  })
+
+  it('holds a proposed Hindi in Devanagari for every row, with no duplicate English line', () => {
+    expect(HINDI_FIXED_LINES.length).toBeGreaterThan(20)
+    const seen = new Set<string>()
+    for (const row of HINDI_FIXED_LINES) {
+      expect(row.en.trim()).not.toBe('')
+      expect(/[\u0900-\u097F]/.test(row.hi)).toBe(true)
+      expect(seen.has(row.en)).toBe(false)
+      seen.add(row.en)
+    }
+  })
+})
+
+describe('built paper with the switch on', () => {
+  it('prints the proposed Hindi for versus, place, date, the opening lines and the clause', () => {
+    const all = allText(build(matter('hi'), 'petition', true))
+    expect(all).toContain('बनाम')
+    expect(all.some((line) => line.startsWith('स्थान:'))).toBe(true)
+    expect(all.some((line) => line.startsWith('दिनांक:'))).toBe(true)
+    expect(all.some((line) => line.includes('सशपथ बयान करता/करती हूँ कि'))).toBe(true)
+    expect(all.some((line) => line.startsWith('अतः माननीय न्यायालय से सविनय प्रार्थना है कि'))).toBe(true)
+    expect(all.some((line) => line.includes('याचिकाकर्ताओं द्वारा'))).toBe(true)
+    expect(all).not.toContain('VERSUS')
+  })
+
+  it('builds the verification clause in Hindi for one paragraph or a range, man, woman or unknown', () => {
+    const paragraphs = [
+      { id: 'a', text: 'one', factIds: [], basis: 'personal_knowledge' },
+      { id: 'b', text: 'two', factIds: [], basis: 'records' },
+      { id: 'c', text: 'three', factIds: [], basis: 'records' },
+    ] as never
+    const labelOf = (p: { id: string }) => ({ a: '1', b: '2', c: '3' }[p.id] ?? null)
+    const hi = affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: true })
+    expect(hi).toContain('मैं, उपर्युक्त शपथकर्ता, एतद्द्वारा सत्यापित करता/करती हूँ कि')
+    expect(hi).toContain('अनुच्छेद 1 की विषय-वस्तु मेरी व्यक्तिगत जानकारी के अनुसार सत्य है')
+    expect(hi).toContain('अनुच्छेद 2 से 3 की विषय-वस्तु अभिलेखों के अनुसार सत्य है')
+    expect(affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: true, gender: 'female' }))
+      .toContain('सत्यापित करती हूँ')
+    expect(affidavitVerificationClauseOf([{ paragraphs, labelOf }], { language: 'hi', hindiLines: false }))
+      .toBe('I, the deponent above named, do hereby verify that the contents of paragraph 1 are true to my personal knowledge and that the contents of paragraphs 2 to 3 are true as per records.')
+  })
+
+  it('turns off completely when the switch is off or the draft is English, for every document type', () => {
+    for (const def of ALL_DEFINITIONS) {
+      for (const lang of ['hi', 'en'] as const) {
+        const m = matter(lang)
+        const base = JSON.stringify(build(m, def.id))
+        expect(JSON.stringify(build(m, def.id, false))).toBe(base)
+        // An English draft is the same paper with the switch on as with it off.
+        if (lang === 'en') expect(JSON.stringify(build(m, def.id, true))).toBe(base)
+      }
+    }
+  })
+
+  it('is the switch that changes a Hindi paper, and only for the lines the table holds', () => {
+    const off = JSON.stringify(build(matter('hi'), 'petition'))
+    const on = JSON.stringify(build(matter('hi'), 'petition', true))
+    expect(on).not.toBe(off)
+    expect(allText(build(matter('hi'), 'petition'))).toContain('VERSUS')
+    expect(allText(build(matter('hi'), 'petition'))).not.toContain('बनाम')
+  })
+})
