@@ -126,9 +126,14 @@ test('notice served: screen lines, matching amounts and the Word text', async ({
   });
   await openTab(page, 'Export');
   const download = page.getByRole('button', { name: 'Download Word file' });
-  await expect(download).toBeDisabled();
-  await expect(page.getByRole('list', { name: 'Export checks' }))
-    .toContainText('The amount demanded in the notice is not the cheque amount');
+  await expect(download).toBeEnabled();
+  const checks = page.getByRole('list', { name: 'Export checks' });
+  const amountCheck = checks.getByRole('listitem').filter({ hasText: 'Amount demanded equals the cheque amount' });
+  await expect(amountCheck).toContainText('Warning');
+  await expect(amountCheck).toContainText('The amount demanded in the notice is not the cheque amount');
+  await expect(amountCheck).not.toContainText(/then export again/i);
+  await expect(amountCheck).toContainText('1,25,000');
+  await expect(amountCheck).toContainText('1,30,000');
 
   await openTab(page, 'Brief');
   await openStep(page, 'Questions about the case');
@@ -138,7 +143,7 @@ test('notice served: screen lines, matching amounts and the Word text', async ({
   const xml = await readDocxPart(bytes, 'word/document.xml');
   expect(xml).not.toBeNull();
   const text = wordText(xml ?? '');
-  expect(text).toContain('Notice under section 138 of the Negotiable Instruments Act');
+  expect(text).toContain('LEGAL NOTICE');
   expect(text).toContain(NAME_A);
   expect(text).toContain(NAME_B);
   expect(text).not.toContain('{{');

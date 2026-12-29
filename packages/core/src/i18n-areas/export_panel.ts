@@ -115,6 +115,7 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Questions still to answer',
     hi: 'जिन प्रश्नों के उत्तर अभी देने हैं',
   },
+  'export_panel.places.cheque_demand_amount': { en: 'The two amounts typed', hi: 'टाइप की गई दोनों राशियाँ' },
   'export_panel.places.verification_numbers': {
     en: 'Numbers the paragraphs now have',
     hi: 'अनुच्छेदों के अभी के नंबर',

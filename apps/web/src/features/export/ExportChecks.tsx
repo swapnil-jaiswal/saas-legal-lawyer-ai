@@ -37,6 +37,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   sections_missing: 'export_panel.places.sections_missing',
   required_answer_missing: 'export_panel.places.required_answer_missing',
   verification_numbers: 'export_panel.places.verification_numbers',
+  cheque_demand_amount: 'export_panel.places.cheque_demand_amount',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
