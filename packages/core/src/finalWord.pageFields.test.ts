@@ -132,14 +132,14 @@ describe('the index page column filled by hand gives no finding, found by headin
 })
 
 describe('numbers outside a page column are still named', () => {
-  it('names an amount in a table cell changed from 5000 to 6000', async () => {
+  it('names a number in a table cell changed from 5000 to 6000', async () => {
     const table = (amount: string): string => tbl(
       tr(tc('Item'), tc('Amount')),
       tr(tc('Fee'), tc(amount)),
     )
     const findings = (await checkBodies(p('Details.') + table('5000'), p('Details.') + table('6000'))).findings
     expect(findings.map((one) => [one.kind, 'change' in one ? one.change : '', one.words])).toEqual([
-      ['amount', 'gone', '5000'], ['amount', 'added', '6000'],
+      ['number', 'gone', '5000'], ['number', 'added', '6000'],
     ])
   })
 

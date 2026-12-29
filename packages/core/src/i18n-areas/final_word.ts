@@ -9,7 +9,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.compares_with': { en: 'This file is set beside the draft document “{name}”.', hi: 'यह फ़ाइल मसौदे के दस्तावेज़ “{name}” से मिलाई जाती है।' },
   // translator: check
-  'final_word.checks': { en: 'Checks: citations of law reports, dates and amounts written with figures or common number words. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.', hi: 'जाँचता है: निर्णय-संदर्भ (रिपोर्ट), तारीखें और अंकों या सामान्य संख्या-शब्दों में लिखी राशियाँ। जाँचता नहीं: केस संख्याएँ, केस के नाम, उद्धरण, नाम, धाराएँ, फ़ुटनोट, हेडर, या कुछ और भी नहीं। कागज़ को एक बार फिर स्वयं पढ़ें।' },
+  'final_word.checks': { en: 'Checks: citations of law reports, dates and amounts written with figures or common number words. Figures without Rs. or ₹ are not checked, for example in a table. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.', hi: 'जाँचता है: निर्णय-संदर्भ (रिपोर्ट), तारीखें और अंकों या सामान्य संख्या-शब्दों में लिखी राशियाँ। बिना Rs. या ₹ वाले अंक नहीं जाँचे जाते, जैसे टेबल में। जाँचता नहीं: केस संख्याएँ, केस के नाम, उद्धरण, नाम, धाराएँ, फ़ुटनोट, हेडर, या कुछ और भी नहीं। कागज़ को एक बार फिर स्वयं पढ़ें।' },
   // translator: check
   'final_word.notes_unchecked': { en: 'The footnotes and the page header of this file were not checked.', hi: 'इस फ़ाइल के फ़ुटनोट और पृष्ठ का हेडर नहीं जाँचे गए।' },
   // translator: check

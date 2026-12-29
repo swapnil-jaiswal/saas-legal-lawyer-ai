@@ -37,3 +37,18 @@ describe('name codes are read only in the forms the app writes', () => {
     expect(checkFinalWord(same, same).findings).toEqual([])
   })
 })
+
+describe('only sums with a rupee mark or word are compared', () => {
+  it('leaves an unmarked figure in the body alone', () => {
+    expect(checkFinalWord(text('1. A sum of 5,00,000 was paid.'), text('1. A sum of 6,00,000 was paid.')).findings).toEqual([])
+  })
+  it('leaves an unmarked figure in a table column headed Amount alone', () => {
+    const sheet = (fee: string): string => text('Details.', 'Item', 'Amount', 'Fee', fee, 'Cost', '700')
+    expect(checkFinalWord(sheet('5000'), sheet('6000')).findings).toEqual([])
+  })
+  it('still compares a figure with a rupee mark in a table cell', () => {
+    const sheet = (fee: string): string => text('Details.', 'Item', 'Amount', 'Fee', fee, 'Cost', '700')
+    const findings = checkFinalWord(sheet('Rs. 5000'), sheet('Rs. 6000')).findings
+    expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([['amount', 'gone'], ['amount', 'added']])
+  })
+})

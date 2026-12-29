@@ -237,7 +237,7 @@ describe('FinalWordPanel', () => {
   it('says in two lines what it checks and what it does not', () => {
     show();
     const checks = screen.getByText(/Checks: citations of law reports, dates and amounts written with figures or common number words/);
-    expect(checks).toHaveTextContent('Checks: citations of law reports, dates and amounts written with figures or common number words. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.');
+    expect(checks).toHaveTextContent('Checks: citations of law reports, dates and amounts written with figures or common number words. Figures without Rs. or ₹ are not checked, for example in a table. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.');
   });
   it('says with no finding only that no difference was found in citations, dates and amounts', async () => {
     show({ file: DRAFT });

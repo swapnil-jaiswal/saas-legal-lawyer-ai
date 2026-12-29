@@ -114,15 +114,23 @@ describe('a table column headed with an amount name', () => {
     { unzip: vi.fn(async (_zip: Uint8Array, entry: string) => (entry === 'word/document.xml'
       ? new TextEncoder().encode(docx(body)) : null)) } as { unzip: UnzipEntryFn },
   )).text
-  it.each([['Amount'], ['Rs.'], ['₹'], ['रु'], ['राशि']])('reads a figure under the heading %s as an amount', async (heading) => {
+  it.each([['Amount'], ['Rs.'], ['₹'], ['रु'], ['राशि']])('leaves a figure without Rs. or ₹ under the heading %s unread, as the screen says', async (heading) => {
     const sheet = (fee: string): string => p('Details.') + tbl(
       tr(tc('Item'), tc(heading)),
       tr(tc('Fee'), tc(fee)),
-      tr(tc('Cost'), tc(fee === '5000' ? '700' : '700')),
+      tr(tc('Cost'), tc('700')),
     )
     const draft = await read(sheet('5000'))
     const edited = await read(sheet('6000'))
-    const findings = checkFinalWord(draft, edited).findings
+    expect(checkFinalWord(draft, edited).findings).toEqual([])
+  })
+  it('still reads a figure with a rupee mark in a table cell', async () => {
+    const sheet = (fee: string): string => p('Details.') + tbl(
+      tr(tc('Item'), tc('Amount')),
+      tr(tc('Fee'), tc(fee)),
+      tr(tc('Cost'), tc('700')),
+    )
+    const findings = checkFinalWord(await read(sheet('Rs. 5000')), await read(sheet('Rs. 6000'))).findings
     expect(findings.map((one) => [one.kind, 'change' in one ? one.change : ''])).toEqual([
       ['amount', 'gone'], ['amount', 'added'],
     ])

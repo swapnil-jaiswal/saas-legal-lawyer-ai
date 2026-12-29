@@ -27,7 +27,7 @@ describe('final_word Hindi wording', () => {
   })
 
   it('says in two lines what it checks and what it does not, in English and Hindi', () => {
-    expect(translate('en', 'final_word.checks')).toBe('Checks: citations of law reports, dates and amounts written with figures or common number words. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.')
+    expect(translate('en', 'final_word.checks')).toBe('Checks: citations of law reports, dates and amounts written with figures or common number words. Figures without Rs. or ₹ are not checked, for example in a table. It does not check: case numbers, case names, quotations, names, sections, footnotes, headers, or anything else. Read the paper once more yourself.')
     expect(translate('hi', 'final_word.checks')).toMatch(/[\u0900-\u097F]/)
     expect(translate('hi', 'final_word.checks')).toContain('जाँचता है')
     expect(translate('hi', 'final_word.checks')).toContain('जाँचता नहीं')
@@ -51,5 +51,12 @@ describe('final_word Hindi for citations and the unread parts', () => {
   it('says in both languages that footnotes and the page header were not checked', () => {
     expect(translate('en', 'final_word.notes_unchecked')).toBe('The footnotes and the page header of this file were not checked.')
     expect(translate('hi', 'final_word.notes_unchecked')).toContain('फ़ुटनोट')
+  })
+})
+
+describe('the screen says plainly what is not checked', () => {
+  it('says figures without Rs. or ₹ are not checked, for example in a table, in English and Hindi', () => {
+    expect(translate('en', 'final_word.checks')).toContain('Figures without Rs. or ₹ are not checked, for example in a table.')
+    expect(translate('hi', 'final_word.checks')).toContain('बिना Rs. या ₹ वाले अंक नहीं जाँचे जाते, जैसे टेबल में।')
   })
 })

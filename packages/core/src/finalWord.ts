@@ -529,7 +529,7 @@ const extraDates = (masked: string, fold: { folded: string; map: number[] }): { 
   return found
 }
 // The sums written in Hindi number words ("पच्चीस हजार रुपये", "सवा लाख रुपये", "साढ़े तीन लाख रुपये"), by value.
-const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { start: number; end: number; value: number; written: string }[] => {
+const hindiSums = (masked: string, fold: { folded: string; map: number[] }, markedOnly = false): { start: number; end: number; value: number; written: string }[] => {
   const { folded, map } = fold
   const out: { start: number; end: number; value: number; written: string }[] = []
   // Only a line with a Devanagari letter can hold a Hindi number word.
@@ -613,7 +613,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { s
       && /^\s*$/.test(folded.slice(lastTok.end, after.start))
       && HINDI_MONEY.has(plainForReading(after.text))
     const endToken = moneyAfter ? last + 1 : last
-    if (!scale && !moneyAfter) continue
+    if (markedOnly ? !moneyAfter : (!scale && !moneyAfter)) continue
     const value = Math.round((total + current) * 100)
     if (!Number.isFinite(value) || value <= 0) continue
     const startFolded = first.start
@@ -628,7 +628,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { s
 // Figures that follow an amount with a rupee mark in one list ("Rs. 500 and 700", "Rs. 10,000 to 15,000"): every one
 // of them is an amount by value.
 const LIST_FIGURE = /^\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
-const MONEY_MARKED = /₹|[Rr]s\.?|(?<![\p{L}])INR|रु|रुपय|rupees?/u
+const MONEY_MARKED = /₹|(?<![\p{L}])(?:[Rr]s\.?|INR)(?![\p{L}])|रु|रूपय|रुपय|(?<![\p{L}])rupees?(?![\p{L}])/u
 const listedAmounts = (work: string, from: number): { start: number; end: number; value: number; written: string }[] => {
   const out: { start: number; end: number; value: number; written: string }[] = []
   let cursor = from
@@ -646,51 +646,8 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
   return out
 }
 
-const AMOUNT_HEADING = /^(?:(?:amount|amt)(?:\s*\(.*\))?|(?:rs|inr)\.?(?:\s*\(.*\))?|₹|रु\.?|राशि|धनराशि|रकम|रुपये|रुपए)\.?$/iu
-// In a table read one cell a line, a column whose heading names an amount makes every figure under it an amount.
-// The column is found from the heading row and the spacing of its value cells; a row moved gives no finding.
-const tableAmountCells = (lines: readonly ReadLine[]): Set<number> => {
-  const cells = new Set<number>()
-  // A long file's table is left to the value-by-value count, where a moved row gives no finding anyway.
-  if (lines.length > 5000) return cells
-  const valueLike = (line: ReadLine): boolean => /^[\d\u0966-\u096F][\d\u0966-\u096F,]*(?:\.[\d\u0966-\u096F]+)?(?:\s*\/-)?$/.test(line.display.trim())
-  const headingLike = (line: ReadLine): boolean => {
-    const text = line.display.trim()
-    if (text === '' || text.length > 30) return false
-    if (valueLike(line)) return false
-    if (/[.!?।]$/u.test(text) && !/(?:no|nos|sr|sl|rs|amt|qty)\.$/iu.test(text)) return false
-    if (findCitations(text).length > 0) return false
-    return statedDates(text).length === 0 && statedSums(text).length === 0
-  }
-  for (let head = 0; head < lines.length; head += 1) {
-    if (!AMOUNT_HEADING.test((lines[head] as ReadLine).display.trim())) continue
-    let start = head
-    while (start > 0 && headingLike(lines[start - 1] as ReadLine)) start -= 1
-    const column = head - start
-    let end = lines.length
-    for (let at = head + 1; at < lines.length && at < head + 300; at += 1) {
-      const line = lines[at] as ReadLine
-      if (line.display.trim() === '' || line.display.length > 80) { end = at; break }
-    }
-    const values: number[] = []
-    for (let at = head + 1; at < end; at += 1) if (valueLike(lines[at] as ReadLine)) values.push(at)
-    if (values.length === 0) continue
-    const gaps = values.slice(1).map((at, k) => at - (values[k] as number)).filter((gap) => gap > 0).sort((a, b) => a - b)
-    let width = gaps[Math.floor(gaps.length / 2)] ?? 0
-    if (width === 0) {
-      // One row only: the first width above the column that reaches the value cell with no remainder.
-      const reach = (values[0] as number) - start - column
-      for (let tryIt = column + 1; tryIt <= 12 && width === 0; tryIt += 1) if (reach % tryIt === 0) width = tryIt
-    }
-    if (width < 1 || width > 12) continue
-    for (let at = head + 1; at < end; at += 1) {
-      if ((at - start) % width === column && valueLike(lines[at] as ReadLine)) cells.add(at)
-    }
-  }
-  return cells
-}
-
-const readValues = (lines: ReadLine[]): Occurrence[] => {
+// `markedOnly` is the smaller check: a sum is compared only when a rupee mark or word stands at it.
+const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
   const found: Occurrence[] = []
   const cache = new Map<string, { kind: FinalWordValueKind; key: string; words: string; pos: number }[]>()
   const itemsOf = (source: string): { kind: FinalWordValueKind; key: string; words: string; pos: number }[] => {
@@ -736,10 +693,11 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
       seenDates.add(extra.key)
       items.push({ kind: 'date', key: extra.key, words: extra.written, pos: span.at })
     }
-    const hiSums = hindiSums(masked, folded)
+    const hiSums = hindiSums(masked, folded, markedOnly)
     const amountCursors = new Map<string, number>()
     const amountPlaced: { span: Span; written: string }[] = []
     for (const item of statedSums(masked)) {
+      if (markedOnly && !MONEY_MARKED.test(item.written)) continue
       const span = inLine(place(folded.folded, item.written, amountCursors))
       // A Hindi sum in number words that holds this span is the fuller reading, and is used instead.
       if (hiSums.some((sum) => span.at < sum.end && sum.start < span.end)) continue
@@ -794,7 +752,6 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
     }
     return items
   }
-  const amountCells = tableAmountCells(lines)
   lines.forEach((line, at) => {
     const text = line.display
     const key = line.norm
@@ -809,10 +766,6 @@ const readValues = (lines: ReadLine[]): Occurrence[] => {
     const signing = isSigningLineText(text)
     for (const item of items) {
       if (signing && item.kind === 'number') continue
-      if (amountCells.has(at) && item.kind === 'number' && /^\d+(?:\.\d+)?$/.test(item.key)) {
-        found.push({ kind: 'amount', key: String(Math.round(Number(item.key) * 100)), words: item.words, line: at, pos: item.pos, text, norm: key })
-        continue
-      }
       found.push({ kind: item.kind, key: item.key, words: item.words, line: at, pos: item.pos, text, norm: key })
     }
   })
@@ -1876,7 +1829,7 @@ export const checkFinalWord: CheckFinalWord = (draft, edited) => {
   const standing = standingLines(draftLines, editedLines)
   const findings: FinalWordFinding[] = [
     ...nameCodeFindings(editedLines, draftLines),
-    ...valueFindings(readValues(draftLines), readValues(editedLines), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS, standing),
+    ...valueFindings(readValues(draftLines, true), readValues(editedLines, true), new Set(draftNorms), new Set(editedNorms), REPORTED_KINDS, standing),
   ]
   return { findings, unlike: isUnlike(draftNorms, editedNorms), referencesChecked: true }
 }
