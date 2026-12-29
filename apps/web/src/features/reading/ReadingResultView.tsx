@@ -299,6 +299,8 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
     let observer: MutationObserver | null = null
     const move = (): boolean => {
       if (stopped) return true
+      // The arrival window can pass while the move waits; a result that waited that long is left where it is.
+      if (Date.now() - at > NEW_RESULT_WINDOW_MS) return true
       const heading = headingRef.current
       if (heading === null) {
         rememberAnnounced(key)
