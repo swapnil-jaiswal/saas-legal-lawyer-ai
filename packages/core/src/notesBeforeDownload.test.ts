@@ -494,6 +494,36 @@ describe('notesBeforeDownload: a party with no address', () => {
     const list = onPaper(paper).filter((one) => one.kind === 'party_address')
     expect(list.map((one) => one.itemId)).toEqual(['p-6'])
   })
+
+  it('reads one description with one rule: addresses, offices, and non-addresses, English and Hindi', () => {
+    // 40 lines: a place word, a UP district or a big city, an office gone through, and the many non-addresses.
+    const table: readonly (readonly [string, boolean])[] = [
+      ['Village Rampur', true], ['Mohalla Sarai', true], ['House No. 12', true], ['R/o Rampur', true],
+      ['resident of Rampur', true], ['District Sitapur', true], ['Tehsil Sadar', true],
+      ['P.O. Rampur', true], ['P.S. Kotwali', true], ['12 Gandhi Road', true], ['Lajpat Nagar', true],
+      ['Rajiv Colony', true], ['Shiv Vihar', true], ['PIN 201301', true], ['Sitapur', true], ['Jhansi', true],
+      ['Lucknow', true], ['Delhi', true], ['Mumbai', true], ['Bengaluru', true],
+      ['Through its Principal Secretary', true], ['THROUGH ITS SECRETARY', true],
+      ['through Principal Secretary, Basic Education, Civil Secretariat, Lucknow', true],
+      ['प्रमुख सचिव के माध्यम से', true], ['जरिये प्रमुख सचिव', true], ['मुख्य सचिव द्वारा', true],
+      ['निवासी रामपुर', true], ['ग्राम रामपुर', true], ['मोहल्ला सराय', true], ['जिला सीतापुर', true],
+      ['तहसील सदर', true], ['थाना कोतवाली', true], ['पोस्ट रामपुर', true],
+      ['Aged about 40 years, Advocate', false], ['Son of Ozra Quillfeather, Farmer', false],
+      ['Director, Finance', false], ['at present unemployed', false], ['Road contractor', false],
+      ['पुत्र ओज़रा, कृषक', false], ['Employee No. 456789', false],
+    ]
+    expect(table).toHaveLength(40)
+    for (const [description, holds] of table) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(!holds)
+    }
+  })
 })
 
 describe('notesBeforeDownload: leave it, until the text changes', () => {

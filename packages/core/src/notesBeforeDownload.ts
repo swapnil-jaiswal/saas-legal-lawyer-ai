@@ -613,15 +613,52 @@ const printsPartyAddresses = (document: DocumentId, template: CourtTemplateV1 | 
     /^\{\{\s*(?:parties|petitioners|respondents)\s*\}\}$/.test(raw.trim()))
 }
 
-// An office or the State described through its officer ("through Principal Secretary ...", "... द्वारा") or with the
-// place it stands at needs no separate address: the description already says how it is served and where it is.
-const DESCRIPTION_THROUGH = /\bthrough\b|द्वारा/u
-const DESCRIPTION_PLACE = /\b(?:at|near|village|vill\.?|district|distt\.?|tehsil|taluka|nagar|colony|enclave|chowk|ganj|bazar|bazaar|marg|road|secretariat|collectorate)\b|ग्राम|गाँव|गांव|जिला|तहसील|तालुका|नगर|मार्ग|रोड|कॉलोनी|चौक|बाज़ार|बाजार|सचिवालय|कलेक्ट्रेट/iu
-const DESCRIPTION_LOCALITY = /,\s*(?:\p{Lu}|[\u0900-\u097F])/u
-const DESCRIPTION_PIN = /\b[1-9]\d{5}\b/u
+// An office or the State described through its officer ("through ...", "THROUGH ITS ...", Hindi "के माध्यम से",
+// "जरिये", "... द्वारा") needs no separate address: the description already says how it is served and where it is.
+const DESCRIPTION_OFFICE = /\bthrough\b|(?<![\p{L}\p{M}])(?:के\s+माध्यम\s+से|माध्यम\s+से|जरिये|ज़रिये|जरिए|ज़रिए|द्वारा)(?![\p{L}\p{M}])/iu;
+// A place word, in English and in Hindi; Road, Street, Nagar, Colony and Vihar count only as part of a name ("Gandhi
+// Road", "Lajpat Nagar"), never as an occupation ("Road contractor").
+const PLACE_WORDS = [
+  'village', 'vill\\.', 'mohalla', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?', 'r\\s*/\\s*o\\.?',
+  'resident\\s+of', 'district', 'distt\\.?', 'tehsil', 'taluka', 'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?',
+  'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'जिला', 'तहसील', 'थाना', 'पोस्ट',
+].join('|');
+const DESCRIPTION_WORD = new RegExp(`(?<![\\p{L}\\p{M}])(?:${PLACE_WORDS})(?![\\p{L}\\p{M}])`, 'iu');
+const DESCRIPTION_NAMED_PLACE = new RegExp(
+  '(?:\\p{Lu}[\\p{L}\\p{M}\'.-]*\\s+)+(?:Road|Street|Nagar|Colony|Vihar)(?![\\p{L}\\p{M}])', 'u');
+// A known district of Uttar Pradesh or a big Indian city named as it is ("Sitapur", "Jhansi", "Delhi", "Mumbai").
+const KNOWN_PLACES = [
+  'Agra', 'Aligarh', 'Ambedkar Nagar', 'Amethi', 'Amroha', 'Auraiya', 'Ayodhya', 'Azamgarh', 'Baghpat',
+  'Bahraich', 'Ballia', 'Balrampur', 'Banda', 'Barabanki', 'Bareilly', 'Basti', 'Bhadohi', 'Bijnor', 'Budaun',
+  'Bulandshahr', 'Chandauli', 'Chitrakoot', 'Deoria', 'Etah', 'Etawah', 'Farrukhabad', 'Fatehpur', 'Firozabad',
+  'Gautam Buddha Nagar', 'Ghaziabad', 'Ghazipur', 'Gonda', 'Gorakhpur', 'Hamirpur', 'Hapur', 'Hardoi', 'Hathras',
+  'Jalaun', 'Jaunpur', 'Jhansi', 'Kannauj', 'Kanpur Dehat', 'Kanpur Nagar', 'Kanpur', 'Kasganj', 'Kaushambi',
+  'Kushinagar', 'Lakhimpur Kheri', 'Lalitpur', 'Lucknow', 'Maharajganj', 'Mahoba', 'Mainpuri', 'Mathura', 'Mau',
+  'Meerut', 'Mirzapur', 'Moradabad', 'Muzaffarnagar', 'Pilibhit', 'Pratapgarh', 'Prayagraj', 'Rae Bareli',
+  'Rampur', 'Saharanpur', 'Sambhal', 'Sant Kabir Nagar', 'Shahjahanpur', 'Shamli', 'Shravasti', 'Siddharthnagar',
+  'Sitapur', 'Sonbhadra', 'Sultanpur', 'Unnao', 'Varanasi', 'Allahabad', 'Faizabad', 'Badaun',
+  'New Delhi', 'Delhi', 'Mumbai', 'Kolkata', 'Chennai', 'Bengaluru', 'Bangalore', 'Hyderabad', 'Ahmedabad',
+  'Pune', 'Jaipur', 'Surat', 'Nagpur', 'Indore', 'Thane', 'Bhopal', 'Visakhapatnam', 'Patna', 'Vadodara',
+  'Ludhiana', 'Nashik', 'Faridabad', 'Rajkot', 'Srinagar', 'Aurangabad', 'Dhanbad', 'Amritsar', 'Navi Mumbai',
+  'Ranchi', 'Howrah', 'Coimbatore', 'Jabalpur', 'Gwalior', 'Vijayawada', 'Jodhpur', 'Madurai', 'Raipur', 'Kota',
+  'Chandigarh', 'Guwahati', 'Solapur', 'Gurgaon', 'Gurugram', 'Noida', 'Dehradun', 'Mysore', 'Mysuru', 'Kochi',
+  'Cochin', 'Thiruvananthapuram', 'Bhubaneswar', 'Panaji', 'Shimla', 'Jammu', 'Puducherry', 'Pondicherry',
+].sort((a, b) => b.length - a.length).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const DESCRIPTION_KNOWN = new RegExp(`(?<![\\p{L}\\p{M}])(?:${KNOWN_PLACES})(?![\\p{L}\\p{M}])`, 'iu');
+// A six-digit PIN code, but not a six-digit employee, account or phone number.
+const DESCRIPTION_PIN = /(?<![\p{L}\p{M}\p{N}])[1-9]\d{5}(?![\p{L}\p{M}\p{N}])/u;
+const IDENTIFIER_BEFORE = /(?:employee|emp\.?|no\.?|number|phone|mobile|mob\.?|account|a\/c|registration|enrolment|roll)\s*\.?\s*$/iu;
+const hasPin = (text: string): boolean => {
+  const pin = new RegExp(DESCRIPTION_PIN.source, 'gu');
+  for (const found of text.matchAll(pin)) {
+    const at = found.index ?? 0;
+    if (!IDENTIFIER_BEFORE.test(text.slice(Math.max(0, at - 30), at))) return true;
+  }
+  return false;
+};
 const descriptionNamesPlace = (description: string): boolean => description !== '' && (
-  DESCRIPTION_THROUGH.test(description) || DESCRIPTION_PLACE.test(description)
-  || DESCRIPTION_LOCALITY.test(description) || DESCRIPTION_PIN.test(description))
+  DESCRIPTION_OFFICE.test(description) || DESCRIPTION_WORD.test(description)
+  || DESCRIPTION_NAMED_PLACE.test(description) || DESCRIPTION_KNOWN.test(description) || hasPin(description));
 
 const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {
