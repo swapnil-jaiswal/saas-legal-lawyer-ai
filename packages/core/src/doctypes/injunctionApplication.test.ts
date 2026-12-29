@@ -174,7 +174,7 @@ describe('the injunction application definition', () => {
     for (const key of ['prima_facie_case', 'balance_of_convenience', 'irreparable_injury']) {
       expect(d.sections.find((s) => s.key === key)?.blocksWhenEmpty, key).toBe(true)
     }
-    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBeUndefined()
+    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBe(true)
     const urgency = d.sections.find((s) => s.key === 'urgency_and_ex_parte_relief')!
     expect(urgency.required).toBe(false)
     expect(urgency.printOnlyWithText).toBe(true)
@@ -671,9 +671,9 @@ describe('the forum and High Court leftovers', () => {
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
       notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
-      replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
-      rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
-      evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
+      replication: '2731bcd63ddc6c6f899b7983e51952be0cb7e612cd90faa3c7cc950b8bffd585',
+      rejoinder: '4042b69671ff9ecf48d31a5521677737f30de2f51154f2852be008bee92860c1',
+      evidence_affidavit: 'd81db32489c931b18c73e5a4499a2a1ce1ce1b2036aefb706e0f43ed16cc6e35',
       first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
       second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
       fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',

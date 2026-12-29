@@ -186,12 +186,13 @@ describe('filedUnder, the gate and the built document agree on empty text', () =
     const doc = build(m, ID)
     expect(headings(doc)).not.toContain('Urgency and ex parte relief')
     expect(texts(doc)).not.toContain(blank)
-    // Brief facts: the gate warns and still allows the file; the builder prints no heading and no paragraph.
+    // Brief facts is required too: the gate blocks with its heading named; the builder prints no heading or paragraph.
     const brief = injSections({ brief_facts: sec('brief_facts', [para('b1', blank)]) })
     const mb = injectMatter({}, brief)
     const gb = gateOf(mb, ID)
-    expect(gateItem(gb, 'sections_missing')?.status).toBe('warn')
-    expect(gb.canExport).toBe(true)
+    expect(gateItem(gb, 'sections_missing')?.status).toBe('block')
+    expect(gateItem(gb, 'sections_missing')?.detail).toContain('Brief facts')
+    expect(gb.canExport).toBe(false)
     const docb = build(mb, ID)
     expect(headings(docb)).not.toContain('Brief facts')
     expect(texts(docb)).not.toContain(blank)

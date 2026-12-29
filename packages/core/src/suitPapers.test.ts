@@ -144,6 +144,21 @@ describe('suit papers', () => {
     expect(item?.detail).toContain('Affidavit in support of the rejoinder')
   })
 
+  it('does not print a bare Brief facts heading for a whitespace-only brief and blocks the download', () => {
+    const ws: MatterBodyV1 = {
+      ...emptyMatter(), docTypeId: 'injunction_application', draftLanguage: 'en', parties: PARTIES, caseDetails: CASE,
+      docAnswers: { court: 'District Judge', suit_number: 'Original Suit No. 17 of 2031' },
+      sections: { ...sectionsFor(INJ_KEYS), brief_facts: sec('brief_facts', [para('brief_facts-1', '   ')]) },
+    } as MatterBodyV1
+    expect(headings(build(ws, 'injunction_application'))).not.toContain('Brief facts')
+    const g = gate(ws, 'injunction_application')
+    expect(g.canExport).toBe(false)
+    const item = g.items.find((one) => one.id === 'sections_missing')
+    expect(item?.status).toBe('block')
+    expect(item?.detail).toEqual(['Brief facts'])
+    expect(item?.detail).not.toContain('brief_facts')
+  })
+
   it('does not print a bare reply heading for a whitespace-only reply and blocks the download', () => {
     const ws = replication('en', { reply: sec('reply', [para('reply-1', '   ')]),
       verification: sec('verification', [para('verification-1', '   ')]) })
