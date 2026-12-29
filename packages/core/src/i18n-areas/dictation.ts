@@ -146,7 +146,8 @@ export const dictationWords: UiCatalogue = {
   // sent are kept, and this says plainly what happened and what to do.
   'dictation.error.mic_lost': {
     en: 'The microphone was lost. Check it, then press Dictate again.',
-    hi: 'माइक्रोफ़ोन छूट गया। उसे जाँचें, फिर बोलकर लिखें दबाएँ।',
+    // translator: check
+    hi: 'माइक्रोफ़ोन काम नहीं कर रहा। उसे जाँचें, फिर “बोलकर लिखें” दबाएँ।',
   },
 
   // A recording ended with nothing heard: no text and no failed part (Firefox for Android, a muted microphone).
