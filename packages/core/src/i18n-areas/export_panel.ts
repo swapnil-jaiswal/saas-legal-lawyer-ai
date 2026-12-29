@@ -318,6 +318,30 @@ export const exportPanelWords: UiCatalogue = {
     hi: '{sections} किसी पक्ष का नाम बदलने से पहले बने थे',
   },
   // translator: check
+  // The section 138 notice: a late notice (the typed notice date and its last day), dates that cannot be used, and
+  // the warning when the dates needed to check the notice time are not there.
+  'export_panel.verdict.cheque_late': {
+    en: 'The notice is out of time: it is dated {date}, after its last day {last_day}',
+    hi: 'माँग नोटिस समय के बाहर है: उसकी तिथि {date} है, जो उसके अंतिम दिन {last_day} के बाद है',
+  },
+  'export_panel.verdict.cheque_dates': {
+    en: 'The dates under section 138 cannot be right. {problem}',
+    hi: 'धारा 138 की तिथियाँ सही नहीं हो सकतीं। {problem}',
+  },
+  'export_panel.verdict.cheque_unchecked': {
+    en: 'The time of the notice could not be checked: the dates under section 138 are not enough.',
+    hi: 'माँग नोटिस का समय जाँचा नहीं जा सका: धारा 138 की तिथियाँ पर्याप्त नहीं हैं।',
+  },
+  // translator: check
+  // Blanks a case detail leaves for hand filling, folded under Ready and never making the paper Not ready.
+  'export_panel.verdict.blanks_one': { en: '1 blank to fill by hand', hi: 'हाथ से भरने के लिए 1 खाली स्थान' },
+  'export_panel.verdict.blanks_many': {
+    en: '{count} blanks to fill by hand',
+    hi: 'हाथ से भरने के लिए {count} खाली स्थान',
+  },
+  // translator: check
+  'export_panel.status.empty': { en: 'Nothing entered', hi: 'कुछ दर्ज नहीं' },
+  // translator: check
   // The deliberate button beside the open points, and the one question it asks before the file is made.
   'export_panel.download_anyway': { en: 'Download anyway', hi: 'फिर भी डाउनलोड करें' },
   'export_panel.download_anyway_ask': { en: 'Download anyway?', hi: 'फिर भी डाउनलोड करें?' },

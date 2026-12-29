@@ -621,6 +621,19 @@ const joinedWords = (t: T, items: readonly string[]): string =>
 
 export const openPointSentences = (t: T, points: readonly OpenPoint[]): { key: string; text: string }[] =>
   points.map((point) => {
+    if (point.kind === 'cheque') {
+      const cheque = point.cheque;
+      if (cheque === undefined) return { key: point.key, text: '' };
+      if (cheque.issue === 'late') {
+        return { key: point.key, text: t('export_panel.verdict.cheque_late',
+          { date: cheque.noticeDate, last_day: cheque.lastDay }) };
+      }
+      const problem = t(`cheque.problem.${cheque.problem.problem}`, {
+        field: t(`cheque.field.${cheque.problem.key}`),
+        than: cheque.problem.than === undefined ? '' : t(`cheque.field.${cheque.problem.than}`),
+      });
+      return { key: point.key, text: t('export_panel.verdict.cheque_dates', { problem }) };
+    }
     if (point.kind === 'facts') {
       const facts = point.facts ?? 0;
       const dates = point.dates ?? 0;
@@ -656,8 +669,11 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   unconfirmedFacts?: number;
   unconfirmedDates?: number;
   /** What still stands open: the verdict begins "Not ready" and names each point first, each a link. */
-  openPoints?: readonly OpenPoint[] }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
-  unapproved = [], onOpenSection, unconfirmedFacts = 0, unconfirmedDates = 0, openPoints = [] }) => {
+  openPoints?: readonly OpenPoint[]
+  /** The notice time could not be checked: a warning under the verdict, never a stop. */
+  noticeTimeWarning?: boolean }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
+  unapproved = [], onOpenSection, unconfirmedFacts = 0, unconfirmedDates = 0, openPoints = [],
+  noticeTimeWarning = false }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -714,7 +730,9 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
         const point = openPoints[index]!;
         const act = point.kind === 'facts'
           ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); }
-          : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); };
+          : point.kind === 'cheque'
+            ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'case'); }
+            : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); };
         return (
           <li key={one.key} style={lineStyle}>
             {act === undefined ? one.text
@@ -770,13 +788,19 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
       ))}
     </p>
   );
+  const noticeWarning = noticeTimeWarning ? (
+    <p className="check-verdict__notice-time callout callout--warn" style={lineStyle}>
+      {t('export_panel.verdict.cheque_unchecked')}
+    </p>
+  ) : null;
   if (ready) {
     return <>
       <p className={`check-verdict callout callout--${lacking === null && openList.length === 0 ? 'ok' : 'warn'}`}>{verdict}</p>
+      {noticeWarning}
       {openWarning}
       {missingWarning}
       {unapprovedWarning}
-    </>;
+    </>
   }
   const link = !ready && onChecks !== undefined;
   const countLine = link ? (
@@ -787,6 +811,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   return (
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
+      {noticeWarning}
       {missingWarning}
       {unapprovedWarning}
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
@@ -867,6 +892,8 @@ export const ExportChecks: FC<{
   unconfirmedDates?: number;
   /** What still stands open: named first under the verdict, each a link. */
   openPoints?: readonly OpenPoint[];
+  /** The notice time could not be checked: a warning under the verdict, never a stop. */
+  noticeTimeWarning?: boolean;
 }> = ({
   gate,
   gateText,
@@ -880,6 +907,7 @@ export const ExportChecks: FC<{
   unconfirmedFacts,
   unconfirmedDates,
   openPoints,
+  noticeTimeWarning,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -898,7 +926,8 @@ export const ExportChecks: FC<{
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
       {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair}
         unapproved={unapproved} onOpenSection={onOpenSection}
-        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints} />}
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints}
+        noticeTimeWarning={noticeTimeWarning} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (

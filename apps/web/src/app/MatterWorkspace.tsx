@@ -108,6 +108,7 @@ import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { ChequeDatesBox } from '../features/chequeDates/ChequeDatesBox';
 import { readChequeDatesSetting } from '../features/chequeDates/chequeDatesSetting';
 import { chequeDates } from '@arzi/core/cheque/rules';
+import { noticeTimeIssue } from '@arzi/core/cheque/noticeTime';
 import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
 import { partiesLineOf } from '../features/entry/partiesLine';
 import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
@@ -697,12 +698,13 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
 function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes,
-  unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates, openPoints }: { t: T;
+  unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates, openPoints, noticeTimeWarning }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
   onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[];
   unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void;
-  unconfirmedFacts?: number; unconfirmedDates?: number; openPoints?: readonly OpenPoint[] }) {
+  unconfirmedFacts?: number; unconfirmedDates?: number; openPoints?: readonly OpenPoint[];
+  noticeTimeWarning?: boolean }) {
   const lang = useUiLang();
   const openTexts = openPointSentences(t, openPoints ?? []).map((one) => one.text);
   return (
@@ -740,7 +742,8 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         </h2>
         <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair}
           unapproved={unapprovedSections} onOpenSection={onOpenSection}
-          unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints} />
+          unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints}
+          noticeTimeWarning={noticeTimeWarning} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -3342,7 +3345,19 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const unconfirmedDates = unconfirmedChronology(matter).length;
   // What still stands open before the download: a section out of date, a party renamed after a section was drafted,
   // or facts and dates not confirmed. The verdict begins "Not ready" and the button asks once before downloading.
-  const openPointsNow: readonly OpenPoint[] = openPoints(matter, definitionFor(document) ?? definition, knownParties);
+  const baseOpenPoints: readonly OpenPoint[] = openPoints(matter, definitionFor(document) ?? definition, knownParties);
+  // The notice under section 138, only with the dates switch on: a late notice or dates that cannot be right make it
+  // Not ready; not enough dates only warns that the time could not be checked. The time comes from the rules module.
+  const chequeNotice = chequeBoxOn ? noticeTimeIssue(matter.dateValues ?? {}, liveDay) : null;
+  const chequePoint: OpenPoint | null = chequeNotice?.kind === 'late'
+    ? { key: 'cheque_late', kind: 'cheque', sectionIds: [],
+      cheque: { issue: 'late', noticeDate: chequeNotice.noticeDate, lastDay: chequeNotice.lastDay } }
+    : chequeNotice?.kind === 'date_problem'
+      ? { key: 'cheque_dates', kind: 'cheque', sectionIds: [],
+        cheque: { issue: 'date_problem', problem: chequeNotice.problem } }
+      : null;
+  const openPointsNow: readonly OpenPoint[] = chequePoint === null ? baseOpenPoints : [...baseOpenPoints, chequePoint];
+  const noticeTimeWarning = chequeNotice?.kind === 'unchecked';
 
   // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
   // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
@@ -4272,6 +4287,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               unconfirmedFacts={unconfirmedFacts}
               unconfirmedDates={unconfirmedDates}
               openPoints={openPointsNow}
+              noticeTimeWarning={noticeTimeWarning}
               notesCount={openNotes.length}
               notes={notesPanel}
               fileTools={exportFileTools}
@@ -4287,7 +4303,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 unapprovedSections={unapprovedSections}
                 onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
                 unconfirmedFacts={unconfirmedFacts}
-                unconfirmedDates={unconfirmedDates} openPoints={openPointsNow} />
+                unconfirmedDates={unconfirmedDates} openPoints={openPointsNow}
+                noticeTimeWarning={noticeTimeWarning} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}

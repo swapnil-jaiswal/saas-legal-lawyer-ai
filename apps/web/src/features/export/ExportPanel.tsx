@@ -125,6 +125,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   unconfirmedDates?: number;
   /** What still stands open: the verdict begins "Not ready", names each point first, and the button asks once. */
   openPoints?: readonly OpenPoint[];
+  /** The notice time could not be checked: a warning under the verdict, never a stop. */
+  noticeTimeWarning?: boolean;
 }> = ({
   documentId,
   onDocument,
@@ -165,6 +167,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   unconfirmedFacts,
   unconfirmedDates,
   openPoints,
+  noticeTimeWarning,
 }: ExportPanelProps & {
   /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
   severalPapers?: boolean
@@ -191,6 +194,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   unconfirmedFacts?: number;
   unconfirmedDates?: number;
   openPoints?: readonly OpenPoint[];
+  noticeTimeWarning?: boolean;
 }) => {
   const ids = {
     document: useId(),
@@ -249,7 +253,8 @@ export const ExportPanel: FC<ExportPanelProps & {
           items to review, then the download. Everything else is in one fold, closed until asked for. */}
       <ExportVerdict gate={gate} notesCount={noteCount} onChecks={openChecks} gateText={gateText} onRepair={onRepair}
         unapproved={unapprovedSections} onOpenSection={onOpenSection}
-        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPointsList} />
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPointsList}
+        noticeTimeWarning={noticeTimeWarning} />
 
       {exportWarnings.length > 0 ? (
         <Fold
@@ -371,7 +376,7 @@ export const ExportPanel: FC<ExportPanelProps & {
           {t('export_panel.checks_heading')}
         </h2>
         <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
-          hideVerdict hideBlocked notesCount={noteCount} />
+          hideVerdict hideBlocked notesCount={noteCount} noticeTimeWarning={noticeTimeWarning} />
         {!gate.canExport ? (
           <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}

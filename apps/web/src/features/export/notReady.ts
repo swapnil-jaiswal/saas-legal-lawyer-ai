@@ -2,6 +2,7 @@
 // a party as the register no longer does, or facts and dates the advocate has not confirmed. Read here once, from the
 // draft itself, so the verdict and the button say the same points in the same order.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
+import type { ChequeDateProblem } from '@arzi/core/cheque/contract';
 import type { MatterBodyV1, Party, SectionId } from '@arzi/core/matter';
 import { factsLeftOut } from '@arzi/core/sections';
 import { unconfirmedChronology } from '@arzi/core/printedTexts';
@@ -13,12 +14,15 @@ export type RenamedSide = 'petitioner' | 'respondent' | 'party';
 export interface OpenPoint {
   /** Stable for the render: the same open point says the same thing across redraws. */
   key: string;
-  kind: 'out_of_date' | 'renamed' | 'facts';
+  kind: 'out_of_date' | 'renamed' | 'facts' | 'cheque';
   sectionIds: readonly SectionId[];
   facts?: number;
   dates?: number;
   side?: RenamedSide;
   why?: 'fact' | 'case';
+  /** Only on the section 138 notice: a late notice with its two dates, or a date that cannot be used. */
+  cheque?: { issue: 'late'; noticeDate: string; lastDay: string }
+    | { issue: 'date_problem'; problem: ChequeDateProblem };
 }
 
 const sideOf = (party: Party): 'petitioner' | 'respondent' | null => {
