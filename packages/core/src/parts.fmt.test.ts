@@ -182,7 +182,7 @@ describe('FM1 point 10: the declaration on an earlier petition follows the advoc
     }
   })
 
-  it('says "the petitioner" for a single petitioner, English only, and keeps "the petitioners" for two', () => {
+  it('says "the petitioner" for a single petitioner, in English and in a Hindi draft, and keeps "the petitioners" for two', () => {
     const single = matter({
       parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('p2', 'petitioner', 2, '   '),
         party('r1', 'respondent', 1, 'Invented First Respondent')],
@@ -198,7 +198,7 @@ describe('FM1 point 10: the declaration on an earlier petition follows the advoc
       caseDetails: { earlierPetition: 'none_filed' }, draftLanguage: 'hi',
     })
     expect(texts(run('earlier_proceedings', { m: hindi }).blocks)).toEqual([
-      "No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court."])
+      "No earlier petition on this cause has been filed by the petitioner in this Hon'ble Court or in any other court."])
   })
 })
 
