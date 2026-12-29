@@ -171,7 +171,8 @@ import { CaseMenuButton, CasePanel } from './caseHost/CasePanel';
 import type { HostPaper } from './caseHost/contract';
 import { UNREAD_CASE, type OpenCaseHost } from './caseHost/useCaseHost';
 import { readMatter } from './matterBody';
-import { useDrafting } from './useDrafting';
+import { STOP_WAITING_AFTER_MS, useDrafting } from './useDrafting';
+import { messageIn } from '@arzi/core/messages';
 import { createKeptInstructionStore } from '../storage/keptInstructions';
 import { safeStorage } from '../auth/safeStorage';
 import { useAuthorities } from './useAuthorities';
@@ -1034,10 +1035,36 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       retryable: true };
   }, []);
 
+  // A lookup or a citation check whose answer never comes is given up after the same wait as a section: only that
+  // request is aborted, what arrives later is dropped, and the screen says the service took too long. Nothing is sent
+  // again by itself.
+  const within = useCallback(async <T,>(send: (own: typeof fetch) => Promise<CallResult<T>>): Promise<CallResult<T>> => {
+    const own = new AbortController();
+    const close = (): void => { own.abort(); };
+    signal.addEventListener('abort', close);
+    if (signal.aborted) close();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<CallResult<T>>((resolve) => {
+      timer = setTimeout(() => {
+        own.abort();
+        resolve({ ok: false, status: 0, code: 'upstream_timeout', retryable: true,
+          message: messageIn(langRef.current, 'upstream_timeout') });
+      }, STOP_WAITING_AFTER_MS);
+    });
+    try {
+      return await Promise.race([send((input, init) => fetchImpl(input, { ...init, signal: own.signal })), late]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', close);
+    }
+  }, [fetchImpl, signal]);
+
   const model = useMemo(() => {
-    const inner = createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
-    return { call: (body: Parameters<typeof inner.call>[0]) => ifCurrent(body, () => inner.call(body)) };
-  }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
+    const inner = (own: typeof fetch) =>
+      createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: own });
+    return { call: (body: Parameters<ModelClient['call']>[0]) =>
+      ifCurrent(body, () => within((own) => inner(own).call(body))) };
+  }, [relayBaseUrl, within, binding, ifCurrent]);
 
   // The drafting calls have an abort of their own, so "Stop waiting" stops that request and no other. The signal is
   // made before the call is held for the register, so a call stopped meanwhile never goes out.
@@ -1055,18 +1082,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const abortDrafting = useCallback((): void => { draftingAbort.current?.abort(); }, []);
 
   const ik = useMemo(() => {
-    const inner = createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
+    const inner = (own: typeof fetch) =>
+      createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: own });
+    type Ik = ReturnType<typeof inner>;
     const wrap = <T,>(call: () => Promise<T>): Promise<T> => call().then((result) => {
       onRelayCallRef.current();
       return result;
     });
     return {
-      search: (body: Parameters<typeof inner.search>[0]) => ifCurrent(body, () => inner.search(body)),
-      meta: (body: Parameters<typeof inner.meta>[0]) => wrap(() => inner.meta(body)),
-      doc: (body: Parameters<typeof inner.doc>[0]) => wrap(() => inner.doc(body)),
-      fragment: (body: Parameters<typeof inner.fragment>[0]) => ifCurrent(body, () => inner.fragment(body)),
+      search: (body: Parameters<Ik['search']>[0]) => ifCurrent(body, () => within((own) => inner(own).search(body))),
+      meta: (body: Parameters<Ik['meta']>[0]) => wrap(() => within((own) => inner(own).meta(body))),
+      doc: (body: Parameters<Ik['doc']>[0]) => wrap(() => within((own) => inner(own).doc(body))),
+      fragment: (body: Parameters<Ik['fragment']>[0]) => ifCurrent(body, () => within((own) => inner(own).fragment(body))),
     };
-  }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
+  }, [relayBaseUrl, within, binding, ifCurrent]);
 
   const draftingCore = useMemo(() => ({
     buildMaskMapFromParties, maskDeep, unmaskDeep, findUnmasked, buildSectionRequest,
