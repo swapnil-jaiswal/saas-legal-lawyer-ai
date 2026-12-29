@@ -478,7 +478,12 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
       }
       const statement = t.parts.noEarlierPetition;
-      if (choice === 'none_filed') return done(block(spec, statement === undefined ? [] : lines(statement)));
+      if (choice === 'none_filed') {
+        return done(block(spec, [
+          ...(statement === undefined ? [] : lines(statement)),
+          ...answers('earlier_proceedings', spec.align),
+        ]));
+      }
       return done([]);
     }
 
