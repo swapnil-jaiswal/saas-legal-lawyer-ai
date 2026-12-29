@@ -52,18 +52,18 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
-import { MAX_REVISIONS, revisionInForce } from '@arzi/core/sections';
+import { capRevisions, revisionInForce } from '@arzi/core/sections';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
 
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
- * screen is still held, and each section that changed gained at least one new revision and nothing else: with k
- * revisions pushed out, the stored list begins with the screen's list from place k on, unchanged and in order,
- * followed only by new ones, and k is at least 1 only when the stored section is at the cap (MAX_REVISIONS). The
- * revision in force on screen is one of the words here too, so it must still be stored. A section rewritten in place
- * (the oldest included, while it is in force) is therefore another version, never "only drafted".
+ * screen is still held, and each section that changed holds exactly what adding its new revisions (those not on
+ * screen) to the screen's list gives, one after the other, the way appendRevision adds them: each one is capped by
+ * capRevisions with the revision in force beside it, which is the screen's revision in force for the first and the
+ * revision just added for each one after. The order is never described by hand, so a revision the cap keeps in force
+ * while it drops its neighbour counts as drafted too. Any other list is another version, never "only drafted".
  * Nothing was taken from what an answer asked for here was made from, and the rule that adds a late answer
  * still weighs it against these words.
  */
@@ -79,24 +79,31 @@ const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
   return changed.every((id) => {
     const onScreen = sectionOf(screen, id);
     const saved = sectionOf(stored, id);
-    const before = (onScreen?.revisions ?? []).map((revision) => sortedJson(revision));
-    const after = (saved?.revisions ?? []).map((revision) => sortedJson(revision));
-    // The revision in force on screen (the words the advocate is typing in) must still be stored.
-    const inForce = revisionInForce(onScreen);
-    if (inForce !== null && !after.includes(sortedJson(inForce))) return false;
-    // k revisions pushed out: the stored list starts with the screen's list from place k on, unchanged and in
-    // order, and everything after that prefix is new. Lost revisions are allowed only at the cap, k >= 1 only there.
-    for (let k = 0; k <= before.length; k += 1) {
-      if (k > 0 && after.length !== MAX_REVISIONS) continue;
-      const shared = before.slice(k);
-      if (after.length <= shared.length) continue;
-      if (!shared.every((key, index) => after[index] === key)) continue;
-      if (after.slice(shared.length).some((key) => before.includes(key))) continue;
-      return true;
+    if (saved === undefined) return false;
+    const before = onScreen?.revisions ?? [];
+    const known = new Set(before.map((revision) => sortedJson(revision)));
+    const added = saved.revisions.filter((revision) => !known.has(sortedJson(revision)));
+    if (added.length === 0) return false;
+    let revisions = [...before];
+    let held = revisionInForce(onScreen);
+    for (const revision of added) {
+      revisions = capRevisions([...revisions, revision], held);
+      held = revision;
     }
-    return false;
+    return sortedJson(revisions) === sortedJson(saved.revisions);
   });
 };
+
+/**
+ * True when a body a late answer made reopens a section that stands approved: an approval is the advocate's word,
+ * so an answer made from the version before it never turns that section back to drafted. A section the answer does
+ * not touch keeps its approval, so an answer to another section is applied beside it.
+ */
+const reopensApproved = (before: MatterBodyV1, after: MatterBodyV1): boolean =>
+  (Object.keys(before.sections) as (keyof MatterBodyV1['sections'])[]).some((id) => {
+    const held = before.sections[id];
+    return held?.status === 'approved' && sortedJson(after.sections[id] ?? null) !== sortedJson(held);
+  });
 
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
@@ -866,7 +873,13 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     Promise<'here' | 'copy' | 'gone'> => {
     for (let tries = 0; tries < MAX_ROUNDS; tries += 1) {
       if (line === lineRef.current && !unreadableRef.current) {
-        editWith(change);
+        // A body an answer made from the version before the other tab's approval never reopens the approved
+        // section: that answer belongs nowhere ('gone'). An answer to another section leaves the approval as it
+        // stands, so it is applied beside it.
+        const current = matterRef.current;
+        const next = change(current);
+        if (next !== current && reopensApproved(current, next)) return 'gone';
+        if (next !== current) edit(next);
         return 'here';
       }
       const copyId = linesRef.current.get(line);
@@ -880,8 +893,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const body = bodyOf(change(matterOf(copy.body)));
+        const before = matterOf(copy.body);
+        const body = bodyOf(change(before));
         if (sameBody(body, copy.body)) return 'copy';
+        if (reopensApproved(before, matterOf(body))) return 'gone';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
           wroteRef.current.set(copyId, next);
@@ -894,7 +909,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       }
     }
     return 'gone';
-  }, [store, deviceId, now, editWith]);
+  }, [store, deviceId, now, edit]);
 
   return { matter, saving, pending, notice, conflictCopyId, copyUnsaved, unreadable, edit, editWith, flush, dropPending,
     reload, dismissNotice, currentLine, editLine, recordId, savedRecord, movedToCopy };

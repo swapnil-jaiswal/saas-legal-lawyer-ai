@@ -209,4 +209,63 @@ describe('a second tab drafting a section whose revisions are at the cap', () =>
     });
     expect(await lateWhere(t, approved)).toBe('gone');
   });
+
+  it('keeps the late answer when the oldest revision in force stayed and the next one went at the cap', async () => {
+    const t = await tabsOn(factsWith(20, 1));
+    expect(await lateWhere(t, draftOne('new one'))).toBe('here');
+  });
+
+  it('keeps the late answer when the second revision in force stayed and the next one went at the cap', async () => {
+    const t = await tabsOn(factsWith(19, 2));
+    expect(await lateWhere(t, draftTwo('new one', 'new two'))).toBe('here');
+  });
+
+  it('keeps the late answer when the second revision in force went once the other tab had moved on', async () => {
+    const t = await tabsOn(factsWith(19, 2));
+    const draftThree = (first: string, second: string, third: string) => (m: MatterBodyV1): MatterBodyV1 =>
+      draftOne(third)(draftTwo(first, second)(m));
+    expect(await lateWhere(t, draftThree('new one', 'new two', 'new three'))).toBe('here');
+  });
+
+  const approve = (m: MatterBodyV1): MatterBodyV1 => ({
+    ...m, sections: { ...m.sections, facts: { ...m.sections['facts']!, status: 'approved' } },
+  });
+  const draftThenApprove = (text: string) => (m: MatterBodyV1): MatterBodyV1 => approve(draftOne(text)(m));
+  const oneDraftsThenApproves = async (t: Awaited<ReturnType<typeof tabsOn>>) => {
+    await act(async () => {
+      await t.one.result.current.editLine(t.one.result.current.currentLine(), draftThenApprove('first text'));
+    });
+    await act(async () => { await t.one.result.current.flush(); });
+    await act(async () => { await t.two.result.current.reload(); });
+  };
+
+  it('writes the late answer to that section nowhere when the other tab drafted it and then approved it', async () => {
+    const t = await tabsOn(start);
+    const line = t.two.result.current.currentLine();
+    await oneDraftsThenApproves(t);
+    let where = '';
+    await act(async () => { where = await t.two.result.current.editLine(line, draftOne('late answer')); });
+    await act(async () => { await t.two.result.current.flush(); });
+    expect(where).toBe('gone');
+    const held = matterOf((await t.store.get('d1'))!.body).sections['facts']!;
+    expect(held.status).toBe('approved');
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toEqual(['first text']);
+  });
+
+  it('keeps the approval and the late answer when the other tab drafted and approved one section and the answer is for another', async () => {
+    const t = await tabsOn(start);
+    const line = t.two.result.current.currentLine();
+    await oneDraftsThenApproves(t);
+    const draftGrounds = (m: MatterBodyV1): MatterBodyV1 => appendRevision(m, 'grounds',
+      [{ id: 'late-grounds-p', text: 'late grounds', factIds: [], basis: null }],
+      { instruction: null, model: 'invented-model', promptVersion: '1', at: NOW });
+    let where = '';
+    await act(async () => { where = await t.two.result.current.editLine(line, draftGrounds); });
+    await act(async () => { await t.two.result.current.flush(); });
+    expect(where).toBe('here');
+    const saved = matterOf((await t.store.get('d1'))!.body);
+    expect(saved.sections['facts']?.status).toBe('approved');
+    expect(saved.sections['facts']?.revisions.map((r) => r.paragraphs[0]!.text)).toEqual(['first text']);
+    expect(saved.sections['grounds']?.revisions.map((r) => r.paragraphs[0]!.text)).toEqual(['late grounds']);
+  });
 });
