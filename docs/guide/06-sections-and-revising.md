@@ -21,7 +21,7 @@ On a laptop the stage opens as "Reading view": the petition on paper, the sectio
 
 Press "Draft this section". The section is drafted from the matter, the template and the answers you gave. Keep the draft open until the answer arrives. You can look at other screens meanwhile. If you try to close the draft, open another one or close the browser tab, the app asks first; if you leave, the answer is lost. The app asks the same while the facts are being read. Signing out does not ask: it stops the draft at once.
 
-The words come back masked on the way out and are put back in your browser on the way in. Nothing of the section is sent with a real name in it.
+The words come back masked on the way out and are put back in your browser on the way in. Nothing of the section is sent with a name from the register in it.
 
 ## Revising a section
 
@@ -45,7 +45,7 @@ A change to a fact marks the sections that lean on it as stale. The app does not
 
 A section is drafted by a service outside your browser and every request is shown before it goes.
 
-Press a button that drafts or revises and the app first shows "What will be sent" with one line under it: "Party names are masked. Nothing is sent until you press Confirm and send.".
+Press a button that drafts or revises and the app first shows "What will be sent" with one line under it: "Party names from the register are masked. Nothing is sent until you press Confirm and send.".
 
 The body is shown as it is. Press "Confirm and send" to send it, or "Cancel" to drop it. If the matter changed while the preview sat there, the app says so and offers "Make the preview again".
 
