@@ -90,14 +90,24 @@ const sentenceSpans = (text: string): SentenceSpan[] => {
   }
   return spans;
 };
-const targetAt = (spans: readonly SentenceSpan[], offset: number): string => {
+// True when the phrase opens the text or a sentence, so an English replacement starts with a capital.
+const atSentenceStart = (full: string, offset: number): boolean => {
+  const raw = full.slice(0, offset);
+  const before = raw.replace(/[\s"'(\[]+$/u, '');
+  if (before === '') return true;
+  // A full stop with no space after it ("para. {{para:v1}}") is an abbreviation, not the end of a sentence.
+  return before !== raw && /[.!?।]["')\]]*$/u.test(before);
+};
+const targetAt = (spans: readonly SentenceSpan[], offset: number, full: string): string => {
   const span = spans.find((one) => offset >= one.from && offset < one.to);
-  return span?.hindi === true ? 'सत्यापन' : 'the verification';
+  if (span?.hindi === true) return 'सत्यापन';
+  return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
 };
 export const rewriteVerificationRefs = (text: string, isVerification: (id: string) => boolean): VerificationRefRewrite => {
   let out = text.replace(
     /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
-    (whole: string, id: string) => (isVerification(id) ? 'the verification' : whole));
+    (whole: string, id: string, offset: number, full: string) => (isVerification(id)
+      ? (atSentenceStart(full, offset) ? 'The verification' : 'the verification') : whole));
   out = out.replace(
     /(?<![\p{L}\p{M}])(?:(?:इस|उक्त|कथित)\s+)?(सत्यापन)\s+(?:(?:के|का|की)\s+)?(?:अनुच्छेद|पैरा(?:-?वार)?|पैराग्राफ)\s+\{\{para:([A-Za-z0-9_-]+)\}\}/gu,
     (whole: string, word: string, id: string) => (isVerification(id) ? word : whole));
@@ -108,20 +118,20 @@ export const rewriteVerificationRefs = (text: string, isVerification: (id: strin
     const spans = sentenceSpans(out);
     out = out.replace(
       /(?:(?:the\s+said\s+|the\s+|said\s+))?\{\{para:([A-Za-z0-9_-]+)\}\}\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
-      (whole: string, id: string, offset: number) => {
+      (whole: string, id: string, offset: number, full: string) => {
         if (!isVerification(id)) return whole;
         if (!unusual.includes(id)) unusual.push(id);
-        return targetAt(spans, offset);
+        return targetAt(spans, offset, full);
       });
   }
   // "the mark" with its own determiner directly before it: the determiner is taken too, so no word is doubled.
   {
     const spans = sentenceSpans(out);
     out = out.replace(/(?<![\p{L}\p{M}])(?:the\s+said\s+|the\s+|said\s+)\{\{para:([A-Za-z0-9_-]+)\}\}/giu,
-      (whole: string, id: string, offset: number) => {
+      (whole: string, id: string, offset: number, full: string) => {
         if (!isVerification(id)) return whole;
         if (!unusual.includes(id)) unusual.push(id);
-        return targetAt(spans, offset);
+        return targetAt(spans, offset, full);
       });
   }
   // Any other mark of the verification, even one typed against the word before it: the mark alone is replaced.
@@ -131,7 +141,7 @@ export const rewriteVerificationRefs = (text: string, isVerification: (id: strin
       if (!isVerification(id)) return whole;
       if (!unusual.includes(id)) unusual.push(id);
       const before = full[offset - 1] ?? '';
-      const target = targetAt(spans, offset);
+      const target = targetAt(spans, offset, full);
       return /[\p{L}\p{M}.,;:!?]/u.test(before) ? ` ${target}` : target;
     });
   }

@@ -143,6 +143,19 @@ describe('a reference to the verification paragraph of an old draft', () => {
     expect(gate(m).blockedBy).not.toContain('refs_missing')
   })
 
+  it('starts the sentence with a capital when the whole phrase opens it', () => {
+    for (const reply of ['Paragraph {{para:v1}} of the verification says so.',
+      'Para {{para:v1}} of the verification says so.']) {
+      const m = matter(reply)
+      const text = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
+      expect(text, reply).toContain('The verification says so.')
+      expect(text, reply).not.toContain('the verification says so.')
+    }
+    const middle = matter('As sworn in paragraph {{para:v1}} of the verification says so.')
+    expect(textsOf(build(middle, 'counter_affidavit'), 'para_wise_reply').join('\n'))
+      .toContain('As sworn in the verification says so.')
+  })
+
   it('replaces every mark in a mixed text, never half leaving one as typed', () => {
     const m = matter('As sworn in paragraph {{para:v1}} of the verification and see paragraph {{para:v1}} above.')
     const built = textsOf(build(m, 'counter_affidavit'), 'para_wise_reply').join('\n')
