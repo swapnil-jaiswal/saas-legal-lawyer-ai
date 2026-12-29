@@ -6,6 +6,7 @@ import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { paragraphLabels } from './paragraphLabels'
 import { printedTexts } from './printedTexts'
+import { annexureReferences } from './annexures'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { emptyMatter } from './matterOps'
 import type { CourtTemplateV1 } from './courtFormat'
@@ -54,6 +55,21 @@ describe('printed paragraph places carry the printed number', () => {
     const texts = printedTexts(m, 'stay', template())
     expect(texts.find((one) => one.itemId === 'a3')?.place)
       .toBe('Affidavit in support of the stay application, paragraph 2')
+  })
+
+  it('names a petition place by its printed position when no template is given', () => {
+    const m: MatterBodyV1 = { ...matter({
+      facts: sec('facts', [para('f1', 'First fact.'), para('f2', 'The order marked Annexure A is challenged.')]),
+      grounds: sec('grounds', [para('g1', 'Ground one.')]),
+    }), docTypeId: 'petition', annexures: [
+      { id: 'a', label: 'A', description: 'Invented document', date: null, attached: true, scanned: false },
+    ] }
+    const texts = printedTexts(m, 'petition', null)
+    expect(texts.find((one) => one.itemId === 'f1')?.place).toBe('Facts, paragraph 1')
+    expect(texts.find((one) => one.itemId === 'f2')?.place).toBe('Facts, paragraph 2')
+    expect(texts.find((one) => one.itemId === 'g1')?.place).toBe('Grounds, paragraph 1')
+    expect(annexureReferences(m, (n) => `Annexure ${String.fromCharCode(64 + n)}`))
+      .toEqual([{ label: 'Annexure A', place: 'Facts, paragraph 2', sectionId: 'facts', paragraphId: 'f2' }])
   })
 
   it('keeps no number for a paragraph with no label', () => {
