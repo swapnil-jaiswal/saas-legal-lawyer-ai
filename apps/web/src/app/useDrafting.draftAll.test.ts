@@ -175,7 +175,7 @@ describe('useDrafting: Draft all', () => {
     const asked: string[] = [];
     const gate: DraftingOptions['nameGate'] = {
       names: () => ({ choices: null, leaves: {} }),
-      ask: (open, retry) => { for (const row of open as { word: string }[]) asked.push(row.word); return true; },
+      ask: (open, _retry) => { for (const row of open as { word: string }[]) asked.push(row.word); return true; },
     };
     const t = setup({ matter: linkedMatter(), core, people, gate });
     act(() => { draftAllActions.start(); });
@@ -234,6 +234,23 @@ describe('useDrafting: Draft all', () => {
     expect(revisionInForce(t.current().sections.facts)).not.toBeNull();
     expect(t.runSectionFn).toHaveBeenCalledTimes(2);
     expect(getDraftAll().canGoOn).toBe(true);
+  });
+
+  it('offers the next section after a section is drafted in a run, without sending or approving it', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(getDraftAll().next).toEqual({ sectionId: 'grounds', title: 'Grounds' });
+    let opened = false;
+    act(() => { opened = draftAllActions.previewSection('grounds'); });
+    expect(opened).toBe(true);
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+    expect(t.current().sections.facts?.status).not.toBe('approved');
   });
 
   it('keeps words the advocate types during the run', async () => {

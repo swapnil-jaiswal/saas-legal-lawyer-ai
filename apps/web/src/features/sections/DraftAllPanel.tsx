@@ -49,6 +49,11 @@ export const DraftAllPanel = () => {
         {view.canGoOn && !running ? (
           <button type="button" onClick={() => draftAllActions.goOn()}>{t('sections.draft_all.go_on')}</button>
         ) : null}
+        {view.next !== null && !running ? (
+          <button type="button" onClick={() => draftAllActions.previewSection(view.next!.sectionId)}>
+            {t('sections.draft_all.next_section', { section: view.next.title })}
+          </button>
+        ) : null}
         {!running ? (
           <button type="button" onClick={() => draftAllActions.cancel()}>{t('sections.cancel')}</button>
         ) : null}

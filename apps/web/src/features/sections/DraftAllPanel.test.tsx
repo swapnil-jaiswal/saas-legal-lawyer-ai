@@ -6,7 +6,8 @@ import { draftAllActions, resetDraftAllStore, setDraftAll, IDLE_DRAFT_ALL } from
 
 vi.mock('../../app/draftAllStore', async (original) => {
   const mod = await original<typeof import('../../app/draftAllStore')>();
-  return { ...mod, draftAllActions: { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn() } };
+  return { ...mod, draftAllActions: { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
+    previewSection: vi.fn(() => true) } };
 });
 
 afterEach(() => { cleanup(); resetDraftAllStore(); });
@@ -43,5 +44,15 @@ describe('DraftAllPanel', () => {
     expect(draftAllActions.goOn).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(draftAllActions.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the next section after one was drafted and only opens its preview', async () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'stopped', total: 2, done: 1, canGoOn: true,
+      next: { sectionId: 'grounds', title: 'Grounds' } });
+    render(<DraftAllPanel />);
+    await userEvent.click(screen.getByRole('button', { name: 'Draft next section: Grounds' }));
+    expect(draftAllActions.previewSection).toHaveBeenCalledWith('grounds');
+    expect(draftAllActions.confirm).not.toHaveBeenCalled();
+    expect(draftAllActions.start).not.toHaveBeenCalled();
   });
 });

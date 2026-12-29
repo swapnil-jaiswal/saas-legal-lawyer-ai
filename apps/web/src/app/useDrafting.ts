@@ -1029,9 +1029,14 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const batchStop = useRef(false);
   const publishBatch = useCallback((b: BatchState): void => {
     batchRef.current = b;
+    const nextId = b.phase === 'stopped' && b.done > 0
+      ? b.order.find((id) => !b.sent.has(id) && revisionInForce(latest.current.sections[id]) === null) ?? null
+      : null;
+    const nextItem = nextId === null ? null : b.items.find((item) => item.sectionId === nextId);
+    const next = nextId === null ? null : { sectionId: nextId, title: nextItem?.title ?? nextId };
     const view: DraftAllView = {
       phase: b.phase, items: b.items, current: b.current, done: b.done, total: b.total, message: b.message,
-      canGoOn: b.canGoOn, canStop: b.phase === 'running',
+      canGoOn: b.canGoOn, canStop: b.phase === 'running', next,
     };
     setDraftAll(view);
   }, []);

@@ -13,6 +13,11 @@ export interface DraftAllItem {
 
 export type DraftAllPhase = 'idle' | 'preview' | 'running' | 'paused' | 'stopped' | 'done';
 
+export interface DraftAllNext {
+  sectionId: ModelSectionId;
+  title: string;
+}
+
 export interface DraftAllView {
   phase: DraftAllPhase;
   items: readonly DraftAllItem[];
@@ -25,10 +30,13 @@ export interface DraftAllView {
   /** True when a stopped or failed run can be resumed from where it stopped. */
   canGoOn: boolean;
   canStop: boolean;
+  /** The next section to draft after a section was drafted in the run, else null. It is only offered, never sent. */
+  next: DraftAllNext | null;
 }
 
 export const IDLE_DRAFT_ALL: DraftAllView = {
   phase: 'idle', items: [], current: null, done: 0, total: 0, message: null, canGoOn: false, canStop: false,
+  next: null,
 };
 
 type Listener = () => void;

@@ -249,6 +249,10 @@ export const sectionsWords: UiCatalogue = {
     en: 'A name question or a new name came up. Answer it before going on.',
     hi: 'नाम का प्रश्न या नया नाम आया है। आगे बढ़ने से पहले उसका उत्तर दें।',
   },
+  'sections.draft_all.next_section': {
+    en: 'Draft next section: {section}',
+    hi: 'अगला खंड तैयार करें: {section}',
+  },
   'sections.draft_all.done': { en: 'All the chosen sections are drafted.', hi: 'चुने हुए सभी खंड तैयार हो गए।' },
   'sections.draft_all.none': {
     en: 'Every section already has words.',
