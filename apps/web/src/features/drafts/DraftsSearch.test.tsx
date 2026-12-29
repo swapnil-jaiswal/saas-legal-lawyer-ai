@@ -108,6 +108,22 @@ describe('DraftsSearch', () => {
     expect(filtersButton(0)).toBeInTheDocument()
   })
 
+  it('finds an old draft by the court in its body when its meta has no court', async () => {
+    const old = record({ id: 'old', title: 'Invented old petition', docType: 'petition' },
+      body({ caseDetails: { court: 'Invented Waqf Tribunal' } }))
+    const fake = fakeStore([old, draftA, draftB, draftC, ...spares])
+    render(
+      <DraftsSearch drafts={[...fake.rows.values()].map((r) => r.meta)} today="2026-12-13" store={fake.store}
+        onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} t={t} />,
+    )
+    await waitFor(() => expect(titles()).toHaveLength(9))
+    search('waqf tribunal')
+    expect(titles()).toEqual(['Invented old petition'])
+    // A meta court is still found, and the body court does not hide it.
+    search('high court')
+    expect(titles()).toEqual(['Invented writ A'])
+  })
+
   it('finds a draft by a party name, a case number and a diary note, which only its stored body holds', async () => {
     renderList()
     await waitFor(() => expect(titles()).toHaveLength(8))

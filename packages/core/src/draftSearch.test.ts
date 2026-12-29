@@ -98,7 +98,7 @@ describe('bodySearchFields', () => {
         { id: 'p1', name: 'Zorvan Quillfeather', aliases: ['Z. Quillfeather'] },
         { id: 'p2', name: 'Mirel Tandakar', aliases: [] },
       ],
-      caseDetails: { caseNumber: '1024 of 2023' },
+      caseDetails: { caseNumber: '1024 of 2023', court: 'Invented Waqf Tribunal' },
       diary: [
         { id: 'e1', hearingDate: '2026-04-02', orderNote: 'matter adjourned', nextDate: null,
           courtOrJudge: 'Invented Bench', toDo: 'bring the order', createdAt: '2026-04-02T10:00:00.000Z',
@@ -108,6 +108,7 @@ describe('bodySearchFields', () => {
     const fields = bodySearchFields(body)
     expect(fields.parties).toEqual(['Zorvan Quillfeather', 'Z. Quillfeather', 'Mirel Tandakar'])
     expect(fields.caseNumber).toBe('1024 of 2023')
+    expect(fields.court).toBe('Invented Waqf Tribunal')
     expect(fields.diaryNotes).toEqual(['matter adjourned', 'Invented Bench', 'bring the order'])
   })
 
@@ -129,6 +130,7 @@ describe('bodySearchFields', () => {
       const fields = bodySearchFields(damaged)
       expect(fields.parties).toEqual([])
       expect(fields.caseNumber).toBe('')
+      expect(fields.court).toBe('')
       expect(fields.diaryNotes).toEqual([])
     }
   })
