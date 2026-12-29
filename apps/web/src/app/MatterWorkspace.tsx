@@ -430,7 +430,7 @@ const SAVE_ROOM_TIME = '2000-01-01T17:28:00Z';
 
 /**
  * The header of an open draft (decisions 10, F-B, A-29): "‹ Drafts" above its title, its type and court in small words,
- * the quiet saved words and the "More" menu that holds the draft's own actions (Delete). On a
+ * the quiet saved words and the "More" panel that holds the draft's own actions (Delete). On a
  * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
  * stylesheet.
  */
@@ -513,7 +513,9 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
     if (!open || wide) return undefined;
     return pushSheetEntry(() => closeMenuRef.current());
   }, [open, wide]);
-  // A press outside the menu closes it. Escape closes it and puts the focus back on its button.
+  // A press outside the panel closes it. Escape inside the panel closes it and puts the focus back on More; an
+  // Escape inside the delete question is the question's own (App.tsx) and closes only the question, so the second
+  // press then closes the panel.
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (event: MouseEvent): void => {
@@ -525,8 +527,9 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
   }, [open, closeMenu]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape' || !open) return;
-    // Only a press inside the menu (its button or the panel) closes it: the stage strip and the rest of the header
-    // sit inside this header too now, and an Escape there belongs to that place (a delete question stays asked).
+    // Only a press inside the panel (its button or the panel's body) closes it: the stage strip and the rest of the
+    // header sit inside this header too now, and an Escape there belongs to that place (a delete question stays
+    // asked).
     const inside = menuRef.current !== null && event.target instanceof Node && menuRef.current.contains(event.target);
     if (!inside) return;
     event.preventDefault();
@@ -563,15 +566,18 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
             <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
           </span>
           <div ref={menuRef} className="draft-header__more" style={{ position: 'relative', minWidth: 0 }}>
-            <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
+            {/* A plain disclosure of buttons, not a menu: it holds plain buttons and the delete question group, so
+                it says aria-expanded and aria-controls and carries no aria-haspopup or menu roles. */}
+            <button type="button" ref={buttonRef} aria-expanded={open} aria-controls={menuId}
               onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
               {t('polish_shell.more')}
             </button>
             {open ? (
-              // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
-              // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
-              // outside and a press on the menu button close it, and the owner hears of every close.
-              // A button that opens something on the page itself is marked, and closes the menu that would cover it.
+              // The panel stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
+              // inside it, and the answer "Keep it" must be in sight and take the focus. Escape closes the delete
+              // question first if it is asked, then the panel; a press outside and a press on More close it too,
+              // and the owner hears of every close.
+              // A button that opens something on the page itself is marked, and closes the panel that would cover it.
               <div id={menuId} className="draft-header__menu" style={draftMenuStyle}
                 onClick={(event) => {
                   if (event.target instanceof Element && event.target.closest('[data-closes-menu]') !== null) closeMenu();

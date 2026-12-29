@@ -243,6 +243,29 @@ describe('the delete question', () => {
     expect(screen.queryByText(question())).toBeNull();
   });
 
+  it('closes only the question on the first Escape, then the More panel on the second, giving the focus back each time', async () => {
+    renderApp();
+    await openDraft();
+    const more = await screen.findByRole('button', { name: 'More' });
+    expect(more).not.toHaveAttribute('aria-haspopup');
+    await openQuestion();
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById(more.getAttribute('aria-controls')!)).not.toBeNull();
+
+    // First press: the question closes, the panel stays open and the focus goes back on "Delete this draft".
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Keep it' }), { key: 'Escape' });
+    expect(screen.queryByText(question())).toBeNull();
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    const deleteAgain = screen.getByRole('button', { name: 'Delete this draft' });
+    await waitFor(() => expect(deleteAgain).toHaveFocus());
+
+    // Second press: the panel closes and the focus goes back on More.
+    fireEvent.keyDown(deleteAgain, { key: 'Escape' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Delete this draft' })).toBeNull();
+    expect(more).toHaveFocus();
+  });
+
   it('returns the focus to "Delete this draft" when the store refuses the delete', async () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
     renderApp({ fake });
