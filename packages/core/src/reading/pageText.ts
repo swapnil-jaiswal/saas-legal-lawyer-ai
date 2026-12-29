@@ -155,9 +155,35 @@ function splitAtGutter(lines: Line[], gutter: number, pageWidth: number):
   return { left, right, spanning }
 }
 
-/** Lines of one block as text. A hyphen at a line end before a lower case letter is one word broken in two. */
+// Words legal English writes with a hyphen: a line that ends at that hyphen has not broken a word, and the hyphen
+// stays. A closed list on purpose: each pair is certain, and any other line-end hyphen is joined as before.
+const WRITTEN_HYPHENS: readonly (readonly [string, string])[] = [
+  ['cross', 'examin|objection|appeal'],
+  ['non', '(?:bailable|cognizable|compliance|joinder|appearance|payment|compoundable)(?![\\p{L}])'],
+  ['self', '(?:acquired|help|defence|evident|explanatory|contained|incrimination|attested|employed)(?![\\p{L}])'],
+  ['co', '(?:accused|owners?|sharers?|operative|defendants?|convicts?)(?![\\p{L}])'],
+  ['ex', '(?:parte|gratia|officio)(?![\\p{L}])'],
+  ['sub', '(?:sections?|rules?|clauses?|inspector|registrar)(?![\\p{L}])'],
+  ['[\\p{L}]-in', '(?:law|chief)(?![\\p{L}])'],
+  ['[\\p{L}]', 'in-(?:law|chief)(?![\\p{L}])'],
+  ['vis-[a\u00e0]', 'vis(?![\\p{L}])'],
+]
+const WRITTEN_BREAK = new RegExp(WRITTEN_HYPHENS
+  .map(([before, after]) => {
+    // A short first half must be a whole word: the end of a longer word ('pro-duced') is not 'co' or 'ex'.
+    const whole = before.startsWith('[') ? '' : '(?<![\\p{L}])'
+    const first = before.replace(/^([a-z])/, (c) => `[${c}${c.toUpperCase()}]`)
+    return `(?<=${whole}${first}-)\\n(?=${after})`
+  })
+  .join('|'), 'gu')
+
+/**
+ * Lines of one block as text. A hyphen at a line end before a lower case letter is one word broken in two, save in a
+ * word that is written with that hyphen ('cross-examination', 'sister-in-law'): there only the line end goes.
+ */
 function blockText(lines: readonly Line[]): string {
-  return lines.map(lineText).filter((part) => part !== '').join('\n').replace(/-\n(?=\p{Ll})/gu, '')
+  return lines.map(lineText).filter((part) => part !== '').join('\n')
+    .replace(WRITTEN_BREAK, '').replace(/-\n(?=\p{Ll})/gu, '')
 }
 
 export const orderPageText: OrderPageTextFn = (items) => {
