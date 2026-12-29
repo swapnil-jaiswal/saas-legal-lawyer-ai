@@ -12,7 +12,8 @@ import { V1_DEFINITIONS } from './doctypes/v1'
 import { docAnswerLines } from './docAnswers'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
-import { hasVisibleText, showsText } from './visibleText'
+import { hasVisibleText } from './visibleText'
+import { showsText } from './printedText'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20

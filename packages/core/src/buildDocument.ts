@@ -23,7 +23,8 @@ import { BLANK_DETAIL } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderRequired } from './filedUnder';
-import { hasVisibleText, showsText } from './visibleText';
+import { hasVisibleText } from './visibleText';
+import { showsText } from './printedText';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';

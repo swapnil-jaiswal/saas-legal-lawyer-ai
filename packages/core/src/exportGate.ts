@@ -29,7 +29,8 @@ import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
-import { hasVisibleText, showsText } from './visibleText';
+import { hasVisibleText } from './visibleText';
+import { showsText } from './printedText';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 
 // The order the panel shows and the order blockedBy is reported in.
