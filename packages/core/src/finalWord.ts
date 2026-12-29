@@ -34,7 +34,7 @@ const isSigningChunk = (text: string): boolean => {
 }
 // The label of a side as the court format prints it, behind an ellipsis on a line of its own ("…Petitioner(s)"): the
 // ellipsis leads to the label and is no place to fill.
-const SIDE_LEADER = /^(?:…|\.{3})\s*(?:petitioner|respondent|proforma respondent|appellant|applicant|opposite party|persons? to be added|याचिकाकर्ता|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)\s*(?:\((?:s|es|ies|गण)\))?$/iu
+const SIDE_LEADER = /^(?:…|\.{3})\s*(?:petitioner|respondent|proforma respondent|appellant|plaintiff|defendant|complainant|accused|informant|applicant|opposite party|persons? to be added|याचिकाकर्ता|प्रार्थी|वादी|परिवादी|अभियुक्त|प्रतिवादी|प्रपत्र प्रतिवादी|अपीलार्थी|आवेदक|प्रत्यर्थी|जोड़े जाने वाले व्यक्ति|जोड़ा जाने वाला व्यक्ति)\s*(?:\((?:s|es|ies|गण)\))?$/iu
 const DOT_LEADER_TAIL = /^\s*[0-9\u0966-\u096F]+[A-Z]?(?:\s*(?:-|–|to|से)\s*[0-9\u0966-\u096F]+[A-Z]?)?\s*$/iu
 // A paragraph reference with its number, list or range. Longer words come first so "paragraphs" is not cut.
 const REFERENCE = /(?<![\p{L}\p{M}])(?:paragraphs?|paras?|पैराग्राफ|पैरा|प्रस्तर)(?![\p{L}\p{M}])\.?\s*(?:(?:nos?\.?|numbers?|संख्या|सं\.?|क्रमांक)\s*)?[0-9\u0966-\u096F]+(?:\s*(?:,|&|-|–|(?<=\s)(?:and|to|और|एवं|तथा|व|से)(?=\s))\s*[0-9\u0966-\u096F]+)*/giu
@@ -65,7 +65,19 @@ const ANNEXURE_BEFORE = /\bannexure\b\s*[-:]?\s*(?!at\b|in\b|on\b|from\b|under\b
 const ABOVE_PAPER_EN = /\b(?:judgment|judgement|order|ruling|decree|award|report|decision)\b[^.;]{0,30}\b(?:cited|referred\s+to|mentioned|quoted|discussed|relied\s+on)\b[^.;]{0,15}\b(?:above|aforesaid|aforementioned)\b/i
 const ABOVE_PAPER_HI = /(?:(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s+(?:उल्लिखित|वर्णित|उद्धृत|कथित|लिखित)?\s*(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट|दस्तावेज़|दस्तावेज|शपथपत्र|याचिका|जवाब|नोटिस)|(?:निर्णय|आदेश|फैसले|फैसला|रिपोर्ट|शिकायत|पंचाट)[^।;]{0,25}(?:ऊपर|उपर्युक्त|पूर्वोक्त)\s*(?:उल्लिखित|वर्णित|उद्धृत|कथित))/u
 // The kind of paper the draft itself is, from its unnumbered title or headings; null when the text does not say.
+// A reply names the paper it answers in its cause title ("WRIT PETITION NO. 5 OF 2030") before its own title, so a short
+// line that is a reply's title settles the kind first.
+const REPLY_TITLES: [RegExp, string][] = [
+  [/^(?:(?:short|supplementary)\s+)?counter[\s-]+affidavit\b|^प्रति\s?-?\s?शपथ\s?-?पत्र(?![\p{L}\p{M}])/iu, 'counter_affidavit'],
+  [/^rejoinder\b|^प्रत्युत्तर(?![\p{L}\p{M}])/iu, 'rejoinder'],
+  [/^written\s+statement\b|^लिखित\s+कथन(?![\p{L}\p{M}])/iu, 'written_statement'],
+]
+const REPLY_KINDS = new Set(['counter_affidavit', 'rejoinder', 'written_statement', 'reply', 'replication'])
 const draftKindOf = (lines: ReadLine[]): string | null => {
+  const heads = lines.slice(0, 40).map((line) => line.display.trim()).filter((text) => text.length <= 70 && !TYPED.test(text))
+  for (const text of heads) {
+    for (const [title, kind] of REPLY_TITLES) if (title.test(text)) return kind
+  }
   for (const line of lines) {
     const text = line.display.trim()
     if (text === '' || TYPED.test(text)) continue
@@ -308,7 +320,8 @@ const isSigningLineText = (line: string): boolean => {
 const FILLED_SIGNING_LINES = [
   /^place\s*:\s*.+?\s+date\s*:\s*$/iu,
   /^dated\s*:\s*\S+$/iu,
-  /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[0-9\u0966-\u096F]{4})?$/iu,
+  /^dated\s*:\s*(?:day\s+of\s+)?[a-z]+,?\s+[0-9]{4}\.?$/iu,
+  /^verified\s+at\s+.+?\s+on\s+this\s+day\s+of(?:\s+[a-z]+,?)?(?:\s+[0-9\u0966-\u096F]{4})?\s*\.?$/iu,
   /^(?:\S+\s+){0,3}में\s+दिनांक\s+को\s+सत्यापित\s+किया\s+गया$/u,
 ]
 const isFilledSigningLine = (line: string): boolean => {
@@ -531,17 +544,36 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
 // An ellipsis of three dots is a blank unless it stands inside a quotation or behind a speech verb.
 const quoteCount = (text: string, open = false): number => {
   // A paragraph that opens with a quote mark inside an open quotation does not open a second one.
-  const plain = (open ? text.replace(/^\s*(?:“|"(?=[\p{L}\p{N}]))/u, '') : text).replace(/(?<=[\p{L}\p{N}])['’](?=[\p{L}\p{N}])/gu, '')
+  const plain = open ? text.replace(/^\s*(?:“|"(?=[\p{L}\p{N}]))/u, '') : text
   let count = 0
-  for (const mark of plain.matchAll(/["“”'‘’]/gu)) {
+  for (const mark of plain.matchAll(/["“”]/gu)) {
     const at = mark.index ?? 0
-    // An inch or foot mark behind a figure ("6\"", "12 \" thick", "5' 6\"") is no quotation mark. Inside a quotation the mark closes it,
-    // and a mark with a word right behind it opens one: 'Section 5 "reads ..."'.
-    if ((mark[0] === '"' || mark[0] === "'") && ((open ? 1 : 0) + count) % 2 === 0 && /[0-9\u0966-\u096F]\s*$/u.test(plain.slice(Math.max(0, at - 8), at))
+    // An inch mark behind a figure ("6\"", "12 \" thick", "5' 6\"") is no quotation mark. Inside a quotation the mark
+    // closes it, and a mark with a word right behind it opens one: 'Section 5 "reads ..."'.
+    if (mark[0] === '"' && ((open ? 1 : 0) + count) % 2 === 0 && /[0-9\u0966-\u096F]\s*$/u.test(plain.slice(Math.max(0, at - 8), at))
       && !/^[\p{L}\p{N}.…]/u.test(plain.slice(at + 1))) continue
     count += 1
   }
   return count
+}
+
+// Single marks are read inside one line only, and only as a pair: one that opens before a word and one that closes after
+// it. An apostrophe ("the petitioners' land", "in the summer of '29") opens nothing.
+const inSingleQuotes = (line: string, at: number): boolean => {
+  let opened = -1
+  for (const mark of line.matchAll(/['‘’]/gu)) {
+    const place = mark.index ?? 0
+    const before = line.slice(0, place)
+    const after = line.slice(place + 1)
+    if (opened === -1) {
+      if (place > at) return false
+      if (/(?:^|[\s(\[,:;"“-])$/u.test(before) && /^[\p{L}\p{N}.…]/u.test(after) && !/^\d\d(?!\d)/.test(after)) opened = place
+    } else if (/[^\s]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after)) {
+      if (opened < at && at < place) return true
+      opened = -1
+    }
+  }
+  return false
 }
 
 const leavesQuoteOpen = (line: string, open: boolean): boolean =>
@@ -561,7 +593,7 @@ const isQuotedEllipsis = (line: string, at: number, end: number, openAtStart = f
   if (!/^(?:\.(?:\s*\.){2,}|…)$/u.test(hit)) return false
   const before = line.slice(0, at)
   const quotes = (openAtStart ? 1 : 0) + quoteCount(before, openAtStart)
-  if (quotes % 2 === 1) return true
+  if (quotes % 2 === 1 || inSingleQuotes(line, at)) return true
   const window = line.slice(Math.max(0, at - 40), at)
   return /\b(?:said|says|stated|states|observed|observes|noted|notes|held|holds|read|reads|remarked|replied|asked)\b\s*,?\s*(?::|["“”])[^.;]{0,20}$/iu.test(window)
 }
@@ -666,6 +698,10 @@ const sentenceFlags = (scan: LineScan, bounds: Span): SentenceFlags => {
 
 // A pointing word standing right after the paragraph number points back to this paper's own paragraph.
 const IMMEDIATE_POINTING = /^\s*(?:as\s+)?(?:above|aforesaid|aforementioned|herein|hereunder|heretofore)\b|^\s*(?:ऊपर|उपर्युक्त|पूर्वोक्त)/iu
+// A reply answers the other side's paragraphs one by one: "in reply to para 20", "the contents of para 25 are denied",
+// "पैरा 12 के कथन". Those numbers are the other paper's.
+const ANSWERED_BEFORE = /\b(?:(?:in\s+)?(?:reply|response|answer)\s+to|(?:contents?|averments?|allegations?|statements?|submissions?|facts?)\s+(?:(?:made|stated|contained|mentioned|set\s+out)\s+)?(?:of|in|under))\s+(?:the\s+)?$/iu
+const ANSWERED_AFTER = /^\s*(?:के|में)\s+(?:\S+\s+){0,2}?(?:कथन|कथनों|तथ्य|अभिकथन)(?![\p{L}\p{M}])/iu
 // The key of a Hindi paper named before the reference, or null when it is this paper's own kind.
 const hiBeforeOther = (before: string, draftKind: string | null): string | null => {
   const hit = BEFORE_JUDGMENT.exec(before)
@@ -687,6 +723,8 @@ const standingOf = (scan: LineScan, at: number, end: number, draftKind: string |
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
   if (!ownBefore && (hiBeforeOther(before, draftKind) !== null || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
   if (flags.ownSentence) return 'own'
+  if (!ownBefore && !flags.ownPointing && draftKind !== null && REPLY_KINDS.has(draftKind)
+    && !/^\s+of\s/iu.test(after) && (ANSWERED_BEFORE.test(before) || ANSWERED_AFTER.test(after))) return 'other'
   const citations = scan.citations
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)
   const closest = prior[prior.length - 1]

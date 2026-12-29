@@ -47,3 +47,26 @@ describe('a verification line with its town', () => {
     expect(blanks(numbered, longer)).toEqual([numbered, longer])
   })
 })
+
+describe('an apostrophe', () => {
+  it.each([
+    "4. The petitioners' land was sold on ... to the respondent.",
+    '4. The respondents’ counsel received the notice dated ........ at Mirpur.',
+    "4. In the summer of '29 the rent was paid on ... by the tenant.",
+    "4. यह कि प्रार्थीगण' की भूमि दिनांक ........ को बेची गई।",
+  ])('hides no blank behind it: %s', (line) => {
+    expect(blanks(line)).toEqual([line])
+  })
+  it('opens no quotation for the lines below', () => {
+    expect(blanks("4. The petitioners' land was sold.", LATER, 'That the receipt dated … is annexed.')).toHaveLength(2)
+  })
+  it('leaves an ellipsis inside a pair of single marks silent', () => {
+    expect(blanks("4. The clerk wrote 'the fee ... was paid' on it.", '5. The clerk wrote ‘the petitioner’s fee … was paid’ on it.')).toEqual([])
+  })
+})
+
+describe('labels and dates that are no blank to fill', () => {
+  it.each(['...Plaintiff', '…Defendant', '...वादी', '...Complainant', '...Accused', '...परिवादी', 'Verified at Mirpur on this ___ day of March 2030.', 'Dated: ____ March 2030'])('%s', (line) => {
+    expect(blanks(line)).toEqual([])
+  })
+})
