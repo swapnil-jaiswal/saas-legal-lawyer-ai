@@ -51,6 +51,16 @@ const RESPONDENT_ROLES: PartyRole[] = ['respondent', 'proforma_respondent']
 // The prayer sections a paper may print: the petition's prayer first, then the interim and the other applications' prayers.
 const PRAYER_SECTIONS: SectionId[] = ['prayer', 'application_prayer', 'injunction_prayer', 'interim_prayer']
 const INTERIM_PRAYER: SectionId = 'interim_prayer'
+// The application papers whose own prayer is an application section rather than a prayer section: a petition's stay
+// application and the applications filed in a pending case. Their relief is never the petition's prayer.
+const APPLICATION_PRAYER_SECTION: Readonly<Record<string, SectionId>> = {
+  stay: 'stay_application',
+  misc_application: 'application',
+  condonation_application: 'application',
+  early_hearing_application: 'application',
+  amendment_application: 'application',
+  substitution_application: 'application',
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : [])
@@ -286,7 +296,11 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const openDocument = (textOf(input.document) || docType) as DocumentId
   const openSections = sectionsOf(openDocument)
   const openPrayers = PRAYER_SECTIONS.filter((id) => openSections.includes(id))
-  const prayerHeld = openPrayers.length > 0 ? openPrayers : PRAYER_SECTIONS
+  // An application paper's relief is its own application section, never a petition prayer held in the same draft.
+  const ownApplicationPrayer = APPLICATION_PRAYER_SECTION[openDocument]
+  const prayerHeld = ownApplicationPrayer !== undefined
+    ? [ownApplicationPrayer]
+    : openPrayers.length > 0 ? openPrayers : PRAYER_SECTIONS
   const prayerRead = prayerHeld.map(sectionRead).find((read) => read.text !== '')
   const interimRead = sectionRead(INTERIM_PRAYER)
   // A paragraph number and a citation stand in the prayer as the paper prints them, never as their raw marks.
