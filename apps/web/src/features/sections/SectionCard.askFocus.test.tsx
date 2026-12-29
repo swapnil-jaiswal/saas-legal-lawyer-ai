@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import type { SectionsScreenProps } from '../../contract';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { SectionsScreen } from './SectionsScreen';
+import type { SectionsScreenInstructionProps } from './SectionsScreen';
 
 const spec: SectionSpec = { id: 'grounds', document: 'petition', title: 'Grounds', source: 'model',
   requiresFacts: false, contextFrom: [] };
@@ -17,7 +18,7 @@ const grounds: SectionDraft = { sectionId: 'grounds', status: 'drafted', current
       editedBy: 'advocate', editedAt: at }] }] };
 
 function setup(instruction = '') {
-  const props: SectionsScreenProps = { catalogue: [spec], document: 'petition', onDocument: vi.fn(),
+  const props: SectionsScreenProps & SectionsScreenInstructionProps = { catalogue: [spec], document: 'petition', onDocument: vi.fn(),
     sections: { grounds }, labels: new Map([['g1', '1']]), render: (t) => t, baseParagraphs: () => [],
     busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
     onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(),
