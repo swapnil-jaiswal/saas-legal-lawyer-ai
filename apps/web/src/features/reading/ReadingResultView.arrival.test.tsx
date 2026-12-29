@@ -129,4 +129,16 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     expect(document.activeElement).toBe(heading())
   })
 
+  it('keeps the announced set bounded so an old record does not stay remembered forever', () => {
+    const first = record()
+    const view = render(<ReadingResultView {...props(first)} />)
+    view.unmount()
+    for (let i = 0; i < 64; i++) {
+      const later = render(<ReadingResultView {...props(record())} />)
+      later.unmount()
+    }
+    scrolled.length = 0
+    render(<ReadingResultView {...props(first)} />)
+    expect(scrolled).toContain(heading())
+  })
 })

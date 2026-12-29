@@ -149,7 +149,16 @@ const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
 // under the same record (a follow-up answer or a Go on result) is a new arrival, and nothing moves while an input, a
 // textarea or an editable box has the focus (the advocate is typing somewhere).
 const NEW_RESULT_WINDOW_MS = 30_000
+const ANNOUNCED_LIMIT = 64
 const announced = new Set<string>()
+const rememberAnnounced = (key: string): void => {
+  announced.add(key)
+  while (announced.size > ANNOUNCED_LIMIT) {
+    const oldest = announced.values().next().value
+    if (oldest === undefined) break
+    announced.delete(oldest)
+  }
+}
 const typingNow = (): boolean => {
   const active = document.activeElement
   if (!(active instanceof HTMLElement)) return false
@@ -280,17 +289,17 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
       if (stopped) return true
       const heading = headingRef.current
       if (heading === null) {
-        announced.add(key)
+        rememberAnnounced(key)
         return true
       }
       if (typingNow()) {
-        announced.add(key)
+        rememberAnnounced(key)
         return true
       }
       // A result that arrives while its step pane is hidden is not focusable and cannot be scrolled to; the move
       // waits until the heading is shown, so the result is not lost.
       if (heading.closest('[hidden]') !== null) return false
-      announced.add(key)
+      rememberAnnounced(key)
       if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' })
       heading.focus()
       // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
