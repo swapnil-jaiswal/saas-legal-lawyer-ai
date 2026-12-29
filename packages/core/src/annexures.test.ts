@@ -950,8 +950,8 @@ describe('a list, a Hindi mark and another paper\'s annexure in the check', () =
   })
   it.each([
     'Annexure 7 of the written statement',
-    'annexure A-3 to the reply',
-    'प्रत्युत्तर का अनुलग्नक 4',
+    'Annexure Nos. 4 and 5 of the written statement',
+    'Annexure 7 to the said replies',
   ])('gives no report for another paper\'s annexure: %j', (text) => {
     expect(checked(text)).toEqual([])
   })
