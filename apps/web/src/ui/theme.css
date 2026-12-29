@@ -614,6 +614,47 @@ a {
   }
 }
 
+/* Below 1024 px only the stage stepper stays in view: the header is sticky with its top lifted above the viewport by
+   its own height less the 48 px strip, so the title row flows away and only the strip with its own ground remains.
+   Panels (z-index 4) and side sheets (z-index 30) stay above it. Screen only; print keeps its static header. */
+@media screen and (max-width: 1023.98px) {
+  html .draft-header {
+    position: sticky;
+    top: calc(48px + env(safe-area-inset-top, 0px) - var(--draft-header-h, 0px));
+    z-index: 3;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  /* A tall title row (or a short window) still flows with the page on a laptop; below 1024 px only the 48 px stage
+     strip stays pinned, so the offset header above it keeps the title row unpinned here too. */
+  html[data-draft-header-tall] .draft-header {
+    position: sticky;
+  }
+
+  /* A focused control in the title row itself (Back, More, dictation) flows the header back into the page so the
+     keyboard can bring it on screen; the stage tabs stay pinned. */
+  html:has(.draft-header :is(button, a[href], input, select, textarea):focus:not(.stage-stepper *)) .draft-header {
+    position: static;
+  }
+
+  /* A programmatic scroll (a click target, scrollIntoView) to a control in the title row goes to the top of the page
+     where that control is in flow, since the offset sticky header is fixed above the viewport. The stage tabs keep
+     their normal scroll target. */
+  .draft-header :is(button, a[href], input, select, textarea) {
+    scroll-margin-top: 10000px;
+  }
+
+  .draft-header .stage-stepper :is(button, a[href], input, select, textarea) {
+    scroll-margin-top: 0;
+  }
+
+  /* A field scrolled to by focus clears the 48 px strip and its safe area, with 12 px over. */
+  html:has(.draft-header) {
+    scroll-padding-top: calc(48px + env(safe-area-inset-top, 0px) + 12px);
+  }
+}
+
 /* The line that says a draft is only a first draft: quieter than the screen above it, printed with the sheet. */
 .first-draft-note {
   margin: 16px 0 0;

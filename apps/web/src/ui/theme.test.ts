@@ -91,6 +91,24 @@ describe('theme and global styles', () => {
     expect(print).toMatch(/\.stage-stepper,\s*\.draft-header__menu\s*\{\s*display:\s*none;/);
   });
 
+  it('pins only the 48 px stage strip below 1024 px, screen only, under panels and with room for a focused field', async () => {
+    const theme = await readCss('./theme.css');
+    const stepperCss = await readCss('../app/workspace/stageStepper.css');
+    const block = atBlockBodies(theme, 'screen and (max-width: 1023.98px)')[0] ?? '';
+    expect(block).toMatch(/\.draft-header\s*\{[^}]*position:\s*sticky;/);
+    expect(block).toMatch(/top:\s*calc\(\s*48px \+ env\(safe-area-inset-top, 0px\) - var\(--draft-header-h, 0px\)\s*\);/);
+    expect(block).toMatch(/z-index:\s*3;/);
+    expect(block).toMatch(/html:has\(\.draft-header\)\s*\{[^}]*scroll-padding-top:\s*calc\(48px \+ env\(safe-area-inset-top, 0px\) \+ 12px\);/);
+    expect(block).toMatch(/scroll-margin-top:\s*10000px;/);
+    // The tall header still flows with the page (the existing tall rule wins) and print still hides the strip.
+    expect(theme).toMatch(/html\[data-draft-header-tall\] \.draft-header\s*\{\s*position:\s*static;/);
+    expect(theme).not.toMatch(/@media\s*\{\s*[\s\S]*max-width: 1023\.98px/);
+    const strip = stepperCss.slice(stepperCss.indexOf('@media screen and (max-width: 1023.98px)'));
+    expect(strip).not.toBe('');
+    expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*height:\s*48px;/);
+    expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*background:\s*var\(--card\);/);
+  });
+
   it('covers every transition with prefers-reduced-motion', async () => {
     const theme = await readCss('./theme.css');
     const stepperCss = await readCss('../app/workspace/stageStepper.css');
