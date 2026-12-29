@@ -649,9 +649,15 @@ const storedUiLang = (): UiLang => {
  */
 function StagePanel({ id, shown, children, foot }: { id: Stage; shown: boolean; children: ReactNode;
   foot?: ReactNode }) {
+  // While the panel is hidden the children keep the element of the last time it was shown: React bails out of the
+  // unchanged element, so a letter typed in another stage does not draw this stage's paper or cards again. On the
+  // render it is shown the newest element is used at once, so the stage is right the moment it appears; its state,
+  // open boxes, focus and unsaved words stay because it was never unmounted.
+  const kept = useRef<{ children: ReactNode; foot?: ReactNode }>({ children, foot });
+  if (shown) kept.current = { children, foot };
   return (
     <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={!shown}>
-      {children}{foot}
+      {kept.current.children}{kept.current.foot}
     </div>
   );
 }
