@@ -76,10 +76,12 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };
 
-// The five general applications have only the two sides an application in a pending case names: the party who
-// files it (stored as petitioner, shown as Applicant) and the other side (stored as respondent, shown as Opposite
-// party). The other papers keep every role choice.
-const APPLICANT_ROLES = PARTY_ROLES.filter((role) => role.value === 'petitioner' || role.value === 'respondent');
+// The five general applications name the two sides an application in a pending case has — the one who files it
+// (stored as petitioner, shown as Applicant) and the other side (stored as respondent, shown as Opposite party) —
+// and the deponent beside them. The deponent is not a side: the two sides stay the only side choices. The other
+// papers keep every role choice.
+const APPLICANT_ROLES = PARTY_ROLES.filter((role) =>
+  role.value === 'petitioner' || role.value === 'respondent' || role.value === 'deponent');
 
 const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
   { field: 'age', labelKey: 'parties.register.age' },
@@ -289,9 +291,9 @@ export const PartySheet = ({ paper, open, party, roleChosen, onPatch, onClose, m
   if (party === null) return null;
   const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
   const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
-  // An older draft can hold a role the paper no longer offers (proforma respondent, deponent, other person on the
-  // five applications). That role is never shown as the first side: the select asks for a role and the stored
-  // role stays as it is until the advocate picks one.
+  // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
+  // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
+  // as it is until the advocate picks one. A stored deponent on an application is offered and stays chosen.
   const roleOffered = shownRoles.some((role) => role.value === party.role);
   const needsRoleChoice = !chosen || !roleOffered;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
