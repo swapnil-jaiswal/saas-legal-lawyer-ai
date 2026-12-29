@@ -128,6 +128,33 @@ describe('PageSetsSettings', () => {
     expect(next.sets.find((s) => s.id === 'set-b')?.values).toEqual({ topMm: 20 })
   })
 
+  it('shows a stored margin of 5 mm in a set with no range alarm', () => {
+    const oneSet: PageSetLibrary = { kind: 'arzi-page-sets', version: 1, defaults: {},
+      sets: [{ id: 'set-a', name: 'Invented Bench', values: { topMm: 5 }, updatedAt: T1 }] };
+    render(<PageSetsSettings {...base} library={oneSet} />);
+    fireEvent.click(screen.getByRole('button', { name: '[pages_sets.edit]' }));
+    const top = screen.getByLabelText('[pages_form.top]') as HTMLInputElement;
+    expect(top.value).toBe('5');
+    expect(top).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('accepts 5 mm and 80 mm in a set without a range alarm', () => {
+    const onChange = vi.fn();
+    render(<PageSetsSettings {...base} onChange={onChange} />);
+    const card = screen.getByRole('region', { name: 'Invented Bench' });
+    fireEvent.click(within(card).getByRole('button', { name: '[pages_sets.edit]' }));
+    const top = within(card).getByLabelText('[pages_form.top]') as HTMLInputElement;
+    fireEvent.change(top, { target: { value: '5' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((onChange.mock.calls.at(-1)![0] as PageSetLibrary).sets.find((s) => s.id === 'set-a')?.values)
+      .toEqual({ topMm: 5 });
+    fireEvent.change(top, { target: { value: '80' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((onChange.mock.calls.at(-1)![0] as PageSetLibrary).sets.find((s) => s.id === 'set-a')?.values)
+      .toEqual({ topMm: 80 });
+  });
+
   it('chooses the default set of each document type', () => {
     const onChange = vi.fn()
     render(<PageSetsSettings {...base} onChange={onChange} />)

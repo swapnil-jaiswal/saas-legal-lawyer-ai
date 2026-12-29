@@ -23,7 +23,7 @@ const DOC_FAMILIES: readonly DocFamily[] = ['petition', 'application', 'notice',
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const SOURCES: readonly Source[] = ['code', 'model']
 // The kinds of answer a question takes; an omitted kind means 'text'.
-const QUESTION_KINDS: readonly DocQuestionKind[] = ['text', 'yes_no']
+const QUESTION_KINDS: readonly DocQuestionKind[] = ['text', 'yes_no', 'court']
 const INTERVIEW_KEYS: readonly InterviewKey[] = ['territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay',
   'earlier_proceedings', 'necessary_parties', 'urgency', 'deponent_authority', 'filed_under', 'appeal_late']
 // Ranges from export.ts, written out here because only types cross the contract boundary.

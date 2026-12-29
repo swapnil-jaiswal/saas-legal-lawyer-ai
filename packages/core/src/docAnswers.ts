@@ -2,6 +2,7 @@
 import type { DocQuestion, DocTitleVariant, DocTypeDefinition } from './doctype';
 import { catalogueHindi, hindiTitleVariant } from './hindiPrint';
 import { translate } from './i18n';
+import { suitCourtAnswerText } from './civilCourts';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
@@ -62,7 +63,7 @@ export const docAnswerScreenLine = (definition: DocTypeDefinition | null,
   const question = definition.questions.find((one) => one.label === line.question);
   if (question === undefined) return line;
   const label = docQuestionScreenLabel(definition, question, language);
-  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: line.answer };
+  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: suitCourtAnswerText(line.answer) };
   const answerKey = line.answer === 'Yes' ? 'doctype.answer.yes'
     : line.answer === 'No' ? 'doctype.answer.no' : null;
   if (answerKey === null) return { question: label, answer: line.answer };
@@ -90,7 +91,7 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   for (const question of definition.questions ?? []) {
     const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
-    const answer = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value.trim();
+    const answer = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : suitCourtAnswerText(value).trim();
     if (answer !== '') lines.push({ question: question.label, answer });
   }
   return lines;
@@ -107,7 +108,7 @@ export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAn
   interview: readonly { key: string; answer: string }[] = []): string[] => {
   const out = interview.map((entry) => entry.answer).filter((answer) => answer.trim() !== '');
   for (const question of definition.questions ?? []) {
-    if ((question.kind ?? 'text') !== 'text') continue;
+    if (question.kind === 'yes_no') continue;
     const value = docAnswerOf(answers, question.key);
     if (typeof value === 'string' && value.trim() !== '') out.push(value);
   }

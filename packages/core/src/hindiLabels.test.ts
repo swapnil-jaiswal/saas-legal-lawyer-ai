@@ -296,11 +296,11 @@ describe('Hindi buildDocument', () => {
   const EXPECTED_PARTY_LABELS: Readonly<Record<string, readonly string[]>> = {
     petition: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
     stay: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)'],
-    misc_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    condonation_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    early_hearing_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    amendment_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    substitution_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
+    misc_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    condonation_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    early_hearing_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    amendment_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
+    substitution_application: ['…आवेदक(गण)', '…प्रत्यर्थी(गण)'],
     interim_relief_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
@@ -349,7 +349,7 @@ describe('Hindi buildDocument', () => {
     const englishSideLabels = new Set([
       'Petitioner', 'Respondent', 'Proforma respondent', '…Petitioner', '…Respondent', '…Proforma Respondent',
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
-      '…Applicant(s)', '…Opposite party', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
+      '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
     const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
@@ -378,12 +378,12 @@ describe('Hindi buildDocument', () => {
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: '370f5d3d4318d55c7ca8e1e4d685a98b578d273ab182e082d046f8ac5c3b5a84',
-      condonation_application: 'fa3f1f9cb2863231d11242e249c7daee364d0afda410b6d923b3daefd2ae71e0',
-      early_hearing_application: '0098039572daaa246314c5d1407b1b6bfb39c11ffff1068c86dc2c9f7068adb3',
-      amendment_application: 'a05613592363a3cd0bdd7e2d3ad0e7439b5d6aa329d9de768f465134e6305d91',
-      substitution_application: '29fa88028d3849abea81a0f8d69214bc449bd833db387ef51992034d6d94d0ea',
-      interim_relief_application: 'dbca149457111a030589e0f1da2e56ba2270f80fac340bd885b0e121ff197a46',
+      misc_application: '541fe73586e116a9f8ad8ba3180c467911d84633cb25eebe78c54201916afc04',
+      condonation_application: '38df63bc902ceb812cc81599716f86a040c216973b09b65480c01518b50d93e2',
+      early_hearing_application: 'b07f32bfbc37962a997ffe625316ccc4475e26251938ed5df104a9778beb8dc5',
+      amendment_application: '46c69959f0619e729f34dcc9a6be7b9193370af7810042898ae34bedbc8683a5',
+      substitution_application: '58d1338f36cd508cf244d383de87d4d18dc9639b7ad7eb59b3d7b2068d7139a0',
+      interim_relief_application: 'd9d074095c1b3efe88fdc745bfd343328e69de8ff1c76441d38d0e7bd4dff9b0',
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',

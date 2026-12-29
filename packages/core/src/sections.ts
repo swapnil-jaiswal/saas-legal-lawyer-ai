@@ -2,7 +2,7 @@
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
 import type {
-  Basis, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+  Basis, DocumentId, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
 } from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
@@ -276,6 +276,11 @@ const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): numbe
   return -1
 }
 
+// The grounds of a new writ petition are numbered (i), (ii), (iii); a draft begun before that rule keeps its letters
+// so no reference it already holds prints a wrong label. Other documents and sections are not touched.
+export const petitionGroundsRoman = (m: MatterBodyV1, document: DocumentId, sectionId: string): boolean =>
+  document === 'petition' && sectionId === 'grounds' && m.groundsNumbering === 'roman'
+
 // Numbering groups for one document, taken from the template alone. Sections the template does not number, or
 // that have no draft yet, take no part.
 export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate) => {
@@ -283,8 +288,9 @@ export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate
   const byGroup = new Map<string, NumberingGroup>()
   for (const spec of SECTION_CATALOGUE) {
     if (spec.document !== doc) continue
-    const rule = template.numbering[spec.id]
-    if (!rule) continue
+    const found = template.numbering[spec.id]
+    if (!found) continue
+    const rule = petitionGroundsRoman(m, doc, spec.id) ? { ...found, style: 'lower_roman' } : found
     const rev = currentRevision(m, spec.id)
     if (!rev || rev.paragraphs.length === 0) continue
     const all = rev.paragraphs.map((p) => ({ id: p.id, text: p.text }))

@@ -77,7 +77,18 @@ describe('the two applications', () => {
     ])
   })
   it.each(IDS)('%s holds no period, rule number or case name', (id) => {
-    const text = JSON.stringify(byId(id))
+    const d = byId(id)
+    // The impleadment suggests the lawyer-prescribed provision with the rule number left blank; it is the only
+    // provision-shaped text in the two definitions, and the stay vacation suggests none.
+    const filedUnder = d.questions.find((q) => q.key === 'filed_under')
+    expect(filedUnder?.defaultAnswer).toBe(id === 'other_party_application'
+      ? 'Order I Rule __ of the Code of Civil Procedure, 1908' : undefined)
+    const withoutDefault = { ...d, questions: d.questions.map((q) => {
+      if (q.key !== 'filed_under' || q.defaultAnswer === undefined) return q
+      const { defaultAnswer: _omitted, ...rest } = q
+      return rest
+    }) }
+    const text = JSON.stringify(withoutDefault)
     expect(text).not.toMatch(/\b(days?|weeks?|months?|years?)\b/i)
     expect(text).not.toMatch(/\b(Order|Rule|Article|Section) [IVX\d]/)
     expect(text).not.toMatch(/@|\bv\.\s|\bAIR\b|\bSCC\b/)

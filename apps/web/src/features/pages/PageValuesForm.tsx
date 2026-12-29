@@ -2,13 +2,13 @@
 // Decisions: packages/core/src/pageFormat.ts. Every word comes through `t` (catalogue area pages_form). A field whose
 // text cannot be used shows the reason from checkPageValues beside it and is not sent; an emptied field means "the
 // standard value" and its key is left out.
-import { useId, useState } from 'react';
+import { createContext, useContext, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import type { PageNumberPlace } from '@arzi/core/courtFormat';
 import { PAGE_LIMITS, SAFE_FONTS } from '@arzi/core/pageFormat';
 import type { BodyAlignment, PageProblem, PageValueKey, PageValues } from '@arzi/core/pageFormat';
-import { parseMarginText } from '@arzi/core/margins';
+import { marginRangeProblem, mmToInches, parseMarginText } from '@arzi/core/margins';
 import { checkPageValues, standardPageValues } from '@arzi/core/pageSettings';
 import type { PageValuesFormProps } from '../../contractPages';
 
@@ -83,11 +83,17 @@ interface LocalText {
   paper: { width: string; height: string } | null;
   /** The box the advocate is typing in. Its text is never replaced until the box is left. */
   editing: NumberFieldName | 'font' | 'paper' | null;
+  /** The margin box whose last text was refused for lying outside 0.25 to 3 inches: its reason stays beside it. */
+  rangeNote: NumberFieldName | null;
   /** What the number box being typed in held before the typing began. */
   before?: number | undefined;
   /** The paper that stood before the typing in the custom size boxes began. */
   beforePaper?: PageValues['paper'] | undefined;
 }
+
+// True only where the typed margins are kept in DraftMeta's inch margin store (0.25 to 3 inches). Elsewhere, page sets
+// and a draft's body page settings, the page values checker's 0 to 80 mm applies and no margin-store range is named.
+export const MarginRangeContext = createContext(false);
 
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
 const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
@@ -104,9 +110,11 @@ const pairFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 120px' };
 export const PageValuesForm = ({ t, legend, values, standard, paperSize, keepStandardValues, onChange, onReset }:
 PageValuesFormProps) => {
   const id = useId();
+  const marginRange = useContext(MarginRangeContext);
   const standardValues = standardPageValues(standard, paperSize);
   const snapshot = JSON.stringify(values);
-  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null }));
+  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null,
+    rangeNote: null }));
   if (local.snapshot !== snapshot) {
     const { editing } = local;
     setLocal({
@@ -115,6 +123,7 @@ PageValuesFormProps) => {
       otherFont: editing === 'font' ? local.otherFont : null,
       paper: editing === 'paper' ? local.paper : null,
       editing,
+      rangeNote: null,
       before: local.before,
       beforePaper: local.beforePaper,
     });
@@ -153,11 +162,21 @@ PageValuesFormProps) => {
       ?? null;
   };
 
+  // A margin is kept in inches by the margin store and only 0.25 to 3 inches is usable there, though the page values
+  // checker allows 0 to 80 mm: a typed side the store would refuse is named beside the field here too.
+  const marginOutOfRange = (field: NumberFieldName, mm: number): boolean =>
+    marginRange
+    && (field === 'topMm' || field === 'bottomMm' || field === 'leftMm' || field === 'rightMm')
+    && marginRangeProblem(mmToInches(mm)) !== null;
+
   const numberField = (field: { field: NumberFieldName; label: string }, style = fieldStyle) => {
     const raw = local.numbers[field.field] ?? (values[field.field] === undefined ? '' : String(values[field.field]));
     const typed = raw.trim() === '';
     const number = typed ? null : numberOf(raw);
     const problem = typed ? null : number === null ? notANumber(field.field) : problemOf(field.field, withValue(values, field.field, number));
+    const rangeBad = problem === null && !typed && number !== null && marginOutOfRange(field.field, number);
+    const showRange = rangeBad || local.rangeNote === field.field;
+    const bad = problem !== null || showRange;
     const fieldId = `${id}-${field.field}`;
     const problemId = `${fieldId}-problem`;
     return (
@@ -170,13 +189,15 @@ PageValuesFormProps) => {
           inputMode="decimal"
           value={raw}
           placeholder={String(standardValues[field.field])}
-          aria-invalid={problem !== null}
-          aria-describedby={problem === null ? undefined : problemId}
+          aria-invalid={bad}
+          aria-describedby={bad ? problemId : undefined}
           onChange={(event) => {
             const nextText = event.target.value;
             const before = local.editing === field.field ? local.before : values[field.field];
+            // An emptied field stores the standard value: a later refused entry goes back to that, not the old value.
+            const nextBefore = nextText.trim() === '' ? standardValues[field.field] : before;
             setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText }, editing: field.field,
-              before }));
+              before: nextBefore, rangeNote: prev.rangeNote === field.field ? null : prev.rangeNote }));
             if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
             const next = numberOf(nextText);
             // Nor must a text that turns out to be no number ("13" of "13cm"); "13." may still become one.
@@ -189,13 +210,28 @@ PageValuesFormProps) => {
               if (values[field.field] !== before) send({ [field.field]: before });
               return;
             }
+            // Outside 0.25 to 3 inches: not sent, and the reason is shown beside the field. Its first valid digits
+            // must not stay in force ("8" of "80"): the earlier value goes back, as with a page-limit problem.
+            if (marginOutOfRange(field.field, next)) {
+              if (values[field.field] !== before) send({ [field.field]: before });
+              return;
+            }
             send({ [field.field]: next });
           }}
-          onBlur={() => leave(problem === null)}
+          onBlur={() => {
+            if (rangeBad) {
+              setLocal((prev) => ({ ...prev, rangeNote: field.field }));
+              leave(true);
+            } else {
+              leave(problem === null);
+            }
+          }}
         />
-        {problem === null ? null : (
-          <p id={problemId} role="alert" style={problemStyle}>{t(problem.messageKey, problem.params)}</p>
-        )}
+        {bad ? (
+          <p id={problemId} role="alert" style={problemStyle}>
+            {problem === null ? t('export_panel.margin_range') : t(problem.messageKey, problem.params)}
+          </p>
+        ) : null}
       </div>
     );
   };
@@ -441,7 +477,7 @@ PageValuesFormProps) => {
       <button
         type="button"
         onClick={() => {
-          setLocal({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null });
+          setLocal({ snapshot, numbers: {}, otherFont: null, paper: null, editing: null, rangeNote: null });
           onReset();
         }}
         style={{ boxSizing: 'border-box', width: '100%', padding: '10px 12px', fontSize: 16, cursor: 'pointer' }}

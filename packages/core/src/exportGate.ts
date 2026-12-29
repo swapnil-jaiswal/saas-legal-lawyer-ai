@@ -38,7 +38,7 @@ import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
-  'format_unconfirmed', 'import_pending',
+  'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -47,6 +47,29 @@ const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'regi
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
 const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraphPrints(paragraph);
+// The section 138 notice must demand exactly the cheque amount: compare the figures when both are typed.
+const amountNumber = (raw: unknown): number | null => {
+  if (typeof raw !== 'string') return null
+  const cleaned = raw.trim().replace(/^(?:rs\.?|inr)\s*/i, '').replace(/^₹\s*/, '')
+  const match = /^([0-9]+(?:\s*,\s*[0-9]+)*(?:\.[0-9]+)?)\s*\/?(?![0-9,])/.exec(cleaned)
+  if (match === null) return null
+  const digits = match[1]
+  if (digits === undefined) return null
+  const number = Number(digits.replace(/[,\s]/g, ''))
+  return Number.isFinite(number) ? number : null
+};
+const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 'block' => {
+  if (document !== 'notice_ni_138') return 'pass'
+  const chequeRaw = docAnswerOf(m.docAnswers, 'cheque_amount')
+  const demandRaw = docAnswerOf(m.docAnswers, 'demand_amount')
+  const chequeAmount = amountNumber(chequeRaw)
+  const demandAmount = amountNumber(demandRaw)
+  if (chequeAmount !== null && demandAmount !== null) return chequeAmount !== demandAmount ? 'block' : 'pass'
+  const typed = (raw: unknown): boolean => typeof raw === 'string' && raw.trim() !== ''
+  // When at least one typed amount could not be read as a figure, the two cannot be compared or do not both parse:
+  // warn rather than pass silently whenever both questions were answered.
+  return typed(chequeRaw) && typed(demandRaw) ? 'warn' : 'pass'
+};
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
@@ -716,6 +739,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
+    // The notice demands exactly the cheque amount, with interest or costs stated apart; a different figure blocks.
+    cheque_demand_amount: { status: chequeDemand(input.matter, document), detail: [] },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the
@@ -739,8 +764,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // held back until it is read.
     register_unread: { status: register?.unread === true ? 'block' : 'pass', detail: [] },
   };
-  const reported = register === undefined
-    ? ITEM_ORDER.filter((id) => !REGISTER_ITEMS.includes(id)) : ITEM_ORDER;
+  const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138' && id === 'cheque_demand_amount')
+    && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)

@@ -58,7 +58,7 @@ export type DocAnswersRow =
 export interface DocAnswersTable { rows: readonly DocAnswersRow[] }
 
 /** The kind of answer a question takes: free text (the default when kind is omitted) or yes or no. */
-export type DocQuestionKind = 'text' | 'yes_no'
+export type DocQuestionKind = 'text' | 'yes_no' | 'court'
 /** interviewKey: the v1 interview question this reuses, or null for a question of this type only. */
 export interface DocQuestion {
   key: string

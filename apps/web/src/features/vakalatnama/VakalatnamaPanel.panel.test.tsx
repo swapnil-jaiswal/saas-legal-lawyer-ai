@@ -202,3 +202,34 @@ it('has a Hindi and an English line for every vakalatnama word, each under the v
   }
   expect(translate('en', 'vakalatnama.open')).toBe('Vakalatnama');
 });
+
+it('keeps the screen Hindi side words for a plain petition in the tick list', () => {
+  const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
+  const petition: MatterBodyV1 = { ...matter, docTypeId: 'petition' };
+  clients.mockReturnValue([
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ]);
+  render(
+    <UiLangProvider value="hi">
+      <VakalatnamaPanel t={hi} matter={petition} core={core} onFields={onFields} save={save} onClose={onClose} />
+    </UiLangProvider>,
+  );
+  expect(screen.getByText('(याचिकाकर्ता)')).toBeTruthy();
+  expect(screen.getByText('(प्रत्यर्थी)')).toBeTruthy();
+  expect(screen.queryByText('(प्रतिवादी)')).toBeNull();
+});
+
+it('shows a replication petitioner in Hindi, never the English side word, in the tick list', () => {
+  const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
+  const replication: MatterBodyV1 = { ...matter, docTypeId: 'replication' };
+  render(
+    <UiLangProvider value="hi">
+      <VakalatnamaPanel t={hi} matter={replication} core={core} onFields={onFields} save={save} onClose={onClose} />
+    </UiLangProvider>,
+  );
+  expect(screen.getByText('(याचिकाकर्ता)')).toBeTruthy();
+  expect(screen.getByText('(प्रत्यर्थी)')).toBeTruthy();
+  expect(screen.queryByText('(Plaintiff)')).toBeNull();
+  expect(screen.queryByText('(Defendant)')).toBeNull();
+});

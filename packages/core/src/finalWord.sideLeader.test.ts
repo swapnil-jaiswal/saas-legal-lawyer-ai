@@ -7,11 +7,13 @@ const blanks = (text: string): string[] => checkFinalWord(text, text).findings.f
 describe('the ellipsis before the label of a side is no blank', () => {
   it('says nothing about the labels the paper itself prints, in English and in Hindi', () => {
     for (const label of ['…Petitioner(s)', '…Petitioner', '...Respondent(s)', '…Proforma Respondent(s)', '…Appellant(s)',
-      '…Applicant(s)', '…Opposite party', '…Persons to be added', '…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)',
+      '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', '…Persons to be added', '…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)', '…प्रपत्र प्रतिवादी(गण)',
       '…अपीलार्थी(गण)', '…आवेदक(गण)', '…प्रत्यर्थी', '…जोड़े जाने वाले व्यक्ति']) {
       expect(blanks(`1. Invented Ram\n${label}\nVERSUS`), label).toEqual([])
     }
   })
+
+  it.todo('accepts the count plural …Opposite parties once the other laptop changes SIDE_LEADER');
 
   it('still reports a place left open before any other words, or before a label with more on the line', () => {
     for (const line of ['… rupees is due from the respondent', 'The petitioner paid …', '…Petitioner is aged … years',

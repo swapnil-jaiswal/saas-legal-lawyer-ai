@@ -20,6 +20,8 @@ const copyOf = (party: Party): Party => {
   if (party.age !== undefined) out.age = party.age
   if (party.parentage !== undefined) out.parentage = party.parentage
   if (party.address !== undefined) out.address = party.address
+  if (party.signingAs !== undefined) out.signingAs = party.signingAs
+  if (party.signingFor !== undefined) out.signingFor = party.signingFor
   if (party.roleChosen === false) out.roleChosen = false
   if (party.hidden === true) out.hidden = true
   return out

@@ -73,17 +73,29 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
   const prefix = useId();
   const lang = useUiLang();
 
-  // The role in the document's own word (appellant, plaintiff) where it differs from the petition's, else the screen's.
+  // The role in the document's own word (appellant, plaintiff) where the paper names its own sides, else the screen's.
+  // The paper is read from the same definition the cause title reads. Whether the paper has its own sides is decided
+  // for the paper, not one word at a time: an appeal's Respondent is spelled like the petition's, yet the appeal
+  // paper prints its own Hindi word for it.
+  const definition = definitionFor(matter.docTypeId ?? 'petition');
+  const namedSide = (role: Party['role']) => definition?.parties.find((side) => side.role === role)?.label;
+  const namedPetitioner = namedSide('petitioner');
+  const namedRespondent = namedSide('respondent');
+  const ownSides = namedPetitioner !== undefined && namedRespondent !== undefined
+    && !(sameEnglishLabel(namedPetitioner, 'Petitioner') && sameEnglishLabel(namedRespondent, 'Respondent'));
   const roleWord = (role: Party['role']): string | null => {
     const key = ROLE_KEY[role];
     if (key === undefined) return null;
-    const named = definitionFor(matter.docTypeId ?? 'petition')?.parties.find((side) => side.role === role)?.label;
+    const named = namedSide(role);
     const usual = role === 'petitioner' ? 'Petitioner' : role === 'respondent' ? 'Respondent' : null;
-    if (named === undefined || usual === null || sameEnglishLabel(named, usual)) return t(key);
-    // The document's own word, lowercased as in the English screen; in Hindi the type's own word prints only where
-    // a Hindi word exists, else the screen's role word (never English on a Hindi screen).
-    const own = named.replace(/^[\s.\u2026]+/, '').toLowerCase();
-    return lang === 'hi' ? (hindiPartyLabel(named) ?? t(key)) : own;
+    if (named === undefined || usual === null || !ownSides) return t(key);
+    if (lang === 'hi') {
+      const ownHindi = hindiPartyLabel(named);
+      // Never an English side word on a Hindi screen: the paper's own Hindi word, as the Hindi cause title prints it,
+      // when the catalogue has one, else the screen's own Hindi role word.
+      return ownHindi ?? t(key);
+    }
+    return named.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
   };
 
   const fields = core.read(matter);

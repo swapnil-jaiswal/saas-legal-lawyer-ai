@@ -27,6 +27,10 @@ export interface DraftMeta {
   // types existed holds neither and is a version 1 petition, so it validates, merges, syncs and backs up as before.
   docType?: string;             // a DocTypeId; absent means the version 1 petition
   court?: string;               // the court as the drafts list shows it; absent means not known
+  // A new writ petition numbers its grounds (i), (ii), (iii). Kept beside the body so the choice travels with the
+  // draft even while its body is still empty; the body's own copy is written only beside typed words. Absent on a
+  // draft begun before that rule, which keeps its letters.
+  groundsNumbering?: 'letters' | 'roman';
   nextDateFrom?: NextDateFrom;  // who set nextDate: 'diary' (the case diary fills it and keeps it current) or 'advocate'
   // (the advocate typed it). A draft stored by another build may hold another word, or none: both are read as the
   // advocate's own and are never an error, so a hand-edited backup opens and saves as before (caseDiaryTracker

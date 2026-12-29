@@ -63,6 +63,7 @@ import { DRAFT_FILING_KEY } from '@arzi/core/pdfJoinFormat';
 import { LEFT_NOTES_KEY } from '@arzi/core/notesBeforeDownload';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
+import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import { planRefusedSave } from './autosavePlan';
 import { STOP_WAITING_AFTER_MS } from './useDrafting';
 
@@ -127,6 +128,11 @@ const versionsShown = new Map<string, DraftRecord['meta']['versions']>();
 export const shownVersions = (draftId: string): DraftRecord['meta']['versions'] | undefined => versionsShown.get(draftId);
 
 let answerLineSeq = 0;
+
+/** A new petition carries its roman grounds rule beside the body until typed words let it move into the body. */
+const withStoredGroundsRule = (matter: MatterBodyV1, meta: DraftRecord['meta']): MatterBodyV1 =>
+  meta.groundsNumbering === 'roman' && matter.groundsNumbering !== 'roman' && bodyHasTypedWords(matter)
+    ? { ...matter, groundsNumbering: 'roman' } : matter;
 
 /**
  * True when the stored sections differ from the ones on screen only by text drafted beside them: every question on
@@ -291,6 +297,7 @@ export const BODY_CHANGE = {
   annexureNumberUsed: 'setting',
   caseDetails: 'setting', // court and file particulars: no request carries them
   docTypeId: 'answer', dateValues: 'answer', // withDateFacts adds typed dates to the prompt matter
+  groundsNumbering: 'setting', // how the grounds of the petition print; no request carries it
   draftLanguage: 'answer', draftNumerals: 'answer', // the request's language, and Hindi date facts
   fieldValues: 'setting', // printed particulars of an appeal or vakalatnama
   docAnswers: 'answer', // docAnswerLines puts them in the request
@@ -387,7 +394,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
-  const [matter, setMatterState] = useState<MatterBodyV1>(() => (opened.ok ? opened.matter : emptyMatter()));
+  const [matter, setMatterState] = useState<MatterBodyV1>(() =>
+    (opened.ok ? withStoredGroundsRule(opened.matter, initial.meta) : emptyMatter()));
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
@@ -471,7 +479,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const adopt = useCallback((record: DraftRecord, ownSave: boolean): void => {
     baseRef.current = record;
     noteShown(record);
-    const next = matterOf(record.body);
+    const next = withStoredGroundsRule(matterOf(record.body), record.meta);
     matterRef.current = next;
     setMatter(next);
     // The fields the app patches beside the body belong to this editor's own saves. A record taken up from another
@@ -489,8 +497,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
    * questions are judged by onlyDrafted, and every other field moves the line as before.
    */
   const takeOther = useCallback((record: DraftRecord): void => {
-    if (!sameBody(answerWords(record.body), answerWords(bodyOf(matterRef.current)))
-      || !onlyDrafted(matterRef.current, matterOf(record.body))) lineRef.current = `${lineRef.current}+`;
+    const stored = withStoredGroundsRule(matterOf(record.body), record.meta);
+    if (!sameBody(answerWords(bodyOf(stored)), answerWords(bodyOf(matterRef.current)))
+      || !onlyDrafted(matterRef.current, stored)) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);
   }, [adopt]);
 
@@ -869,9 +878,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (unreadableRef.current) return;
     droppedRef.current = false;
     lostReportedRef.current = false;
-    matterRef.current = next;
+    const ruled = withStoredGroundsRule(next, baseRef.current.meta);
+    matterRef.current = ruled;
     genRef.current += 1;
-    setMatter(next);
+    setMatter(ruled);
     pendingRef.current = true;
     setPending(true);
     schedule();
@@ -1051,7 +1061,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const body = bodyOf(change(matterOf(copy.body)));
+        const body = bodyOf(withStoredGroundsRule(change(matterOf(copy.body)), copy.meta));
         if (sameBody(body, copy.body)) return 'copy';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {

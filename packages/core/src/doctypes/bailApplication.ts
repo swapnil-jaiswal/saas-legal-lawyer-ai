@@ -52,7 +52,8 @@ const BAIL_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'proclaimed', label: 'Was the applicant declared a proclaimed offender? Give the details', interviewKey: null },
   { key: 'co_accused_bail', label: 'Has any co-accused been given bail? Give the court, case number and date', interviewKey: null },
   { key: 'grounds_for_bail', label: 'Why should bail be granted?', interviewKey: null },
-  { key: 'affidavit_by', label: 'Who swears the affidavit, and how is this person related to the applicant?', interviewKey: null },
+  { key: 'affidavit_by', label: 'Who swears the affidavit, and how is this person related to the applicant?', interviewKey: null,
+    guidance: 'If the applicant is in custody, the affidavit is sworn by an authorised representative.' },
 ]
 
 // The headings the Supreme Court recommended for the disclosure in every bail application in February 2026,

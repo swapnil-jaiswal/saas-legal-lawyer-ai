@@ -10,7 +10,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, S
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
-import { affidavitVerificationClauseOf, revisionInForce } from './sections';
+import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -525,6 +525,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // marks the template asks for, such as "1." or "(a)".
   const printedLabel = (sectionId: SectionId, label: string | undefined): string | null => {
     if (label === undefined) return null;
+    // A new writ petition's grounds print in parentheses; a draft begun before that rule keeps the template marks.
+    if (petitionGroundsRoman(m, i.document, sectionId)) return `(${label})`;
     const rule = t.numbering[sectionId];
     return rule === undefined ? label : `${rule.prefix}${label}${rule.suffix}`;
   };
@@ -533,7 +535,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
       let text = referenced(p.text, p.id);
-      if (!hasVisibleText(text)) continue;
+      if (!showsText(text)) continue;
       // The opening words of a pleading are a lead-in line above paragraph 1, not part of it. An old draft whose first
       // paragraph begins with them prints right without the stored text being changed: the line is set above the
       // paragraph, unnumbered, and keeps with it.
@@ -929,11 +931,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const appealParticularsSection = (): DocSection | null => {
     const view = appealParticularsView(definition.id, m.fieldValues)
     if (view.lines.length === 0) return null
-    const blocks: DocBlock[] = view.lines.map((line) => ({
+    const labelOf = (row: { key: string; label: string }): string => {
+      const label = hindiDraft ? (catalogueHindi(`doctype.field.${row.key}`) ?? row.label) : row.label
+      return applyNumeralScript(label, numerals)
+    }
+    const blocks: DocBlock[] = view.rows.filter((row) => row.value !== '').map((row) => ({
       kind: 'paragraph',
       id: i.newId(),
       label: null,
-      runs: [runFor(referencesOf(line.text).text, null, null)],
+      runs: [runFor(referencesOf(`${labelOf(row)}: ${row.value}`).text, null, null)],
       align: t.body.alignment,
       keepWithNext: false,
       bookmark: null,
@@ -955,7 +961,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     const section = slotSection(slot);
     if (section !== null) body.push(section);
-    if (slot.kind === 'part' && slot.part === 'memo_of_parties' && section !== null) {
+    if (slot.kind === 'part' && slot.part === 'memo_of_parties') {
       const particulars = appealParticularsSection();
       if (particulars !== null) body.push(particulars);
     }

@@ -149,8 +149,8 @@ export const sameEnglishLabel = (a: string, b: string): boolean => {
 
 /**
  * The Hindi form of one English party label, or null when the catalogue holds no exact word for it. The leading
- * ellipsis and the bracketed plural of the court format are kept, with '(s)' written as '(गण)' so the label of a
- * side still follows the number of parties.
+ * ellipsis and the bracketed plural of the court format are kept, with '(s)' or '(ies)' written as '(गण)' so the
+ * label of a side still follows the number of parties.
  */
 export const hindiPartyLabel = (englishLabel: string): string | null => {
   const label = englishLabel.trim();
@@ -162,7 +162,7 @@ export const hindiPartyLabel = (englishLabel: string): string | null => {
   const wordHindi = hindiWordForEnglish(word);
   if (wordHindi === null) return null;
   const bracket = plural === null ? ''
-    : /^\(\s*(?:s|es)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
+    : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');
   return `${lead}${wordHindi}${bracket}`;
 };
 
