@@ -77,7 +77,7 @@ const CITATION_REMOVED_ALL = /\[\s*citation\s+removed\s*\]/gi;
 // The kinds of placeholder a text holds. Each one prints as something the advocate did not write: a citation the app
 // took out, or a mark the export cannot settle, which prints as the blank line meant for a pen. A run of underscores
 // is not here: that is a blank line the advocate typed for their own pen, and it prints as it stands.
-export type PlaceholderKind = 'citation_removed' | 'marker';
+export type PlaceholderKind = 'citation_removed' | 'marker' | 'unknown_placeholder';
 
 export interface LeftoverOptions {
   /** True when the builder resolves paragraph and citation markers in this text. False for a heading it prints raw. */

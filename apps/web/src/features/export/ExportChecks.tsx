@@ -128,6 +128,7 @@ const VERIFICATION_NUMBERS_WORD: Readonly<Record<string, string>> = {
 const PLACEHOLDER_KEY: readonly (readonly [string, string])[] = [
   [`: ${PLACEHOLDER_TEXT.citation_removed}`, 'export_panel.detail.citation_removed'],
   [`: ${PLACEHOLDER_TEXT.marker}`, 'export_panel.detail.marker_left'],
+  [`: ${PLACEHOLDER_TEXT.unknown_placeholder}`, 'export_panel.detail.unknown_placeholder'],
 ];
 
 /** The subject of each written answer of the interview, as its catalogue key ends. */

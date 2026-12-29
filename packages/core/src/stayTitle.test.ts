@@ -224,6 +224,22 @@ describe('stay title override: laying the lines over the template', () => {
     expect(body.indexOf('UNDER Section 22 of the Invented Act')).toBeGreaterThan(body.indexOf('C.M. Application No. Zq-App-7'))
   })
 
+  it('keeps the template stay title and the UNDER line when every override line is blank', () => {
+    const t = tpl()
+    for (const stored of [[''], []]) {
+      const m = withStayTitleOverride(matter({ docTypeId: 'stay',
+        docAnswers: { filed_under: 'Section 22 of the Invented Act' },
+        caseDetails: { court: 'Invented Court', caseNumber: 'Invented Case 9', applicationNumber: 'Zq-App-7' } }), stored)
+      const applied = applyStayTitleOverride(t, readStayTitleOverride(m))
+      let n = 0
+      const ctx: PartContext = { matter: m, template: applied, labels: new Map(), values: VALUES,
+        underLine: 'UNDER Section 22 of the Invented Act' }
+      const body = lines(buildPart('stay_title', ctx, () => `id-${++n}`).blocks)
+      expect(body, JSON.stringify(stored)).toContain('UNDER Section 22 of the Invented Act')
+      expect(body.some((line) => line.includes('Invented Court')), JSON.stringify(stored)).toBe(true)
+    }
+  })
+
   it('caps stored lines at the documented limits', () => {
     const long = 'x'.repeat(400)
     const many = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`)

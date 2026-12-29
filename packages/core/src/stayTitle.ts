@@ -20,6 +20,7 @@
 import { TEMPLATE_PLACEHOLDERS } from './courtFormat'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
+import { hasVisibleText } from './visibleText'
 
 export const STAY_TITLE_OVERRIDE_KEY = 'stayTitle' as const
 export const STAY_TITLE_KIND = 'arzi-stay-title' as const
@@ -107,9 +108,12 @@ export const defaultStayTitleLines = (template: CourtTemplateV1): readonly strin
 export const sameStayTitleLines = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((line, index) => line === b[index])
 
+/** True when the lines hold a visible line of their own; an all-blank override is no override of the title. */
+export const stayTitleHasBody = (lines: readonly string[]): boolean => lines.some((line) => hasVisibleText(line))
+
 /** The template with the draft's lines laid over the stay title part, or the template itself when there is none. */
 export const applyStayTitleOverride = (template: CourtTemplateV1, override: StayTitleOverride | null): CourtTemplateV1 => {
-  if (override === null) return template
+  if (override === null || !stayTitleHasBody(override.lines)) return template
   const copy = structuredClone(template)
   copy.parts.stayTitle = { ...copy.parts.stayTitle, lines: [...override.lines] }
   return copy
