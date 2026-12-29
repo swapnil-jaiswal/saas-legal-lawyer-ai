@@ -1,0 +1,101 @@
+// A reading result that has just arrived is brought into view and its heading takes the focus. A result already on the
+// draft, a re-render of it, and a result that arrives while the advocate is typing somewhere else leave the view and
+// the focus alone. Invented text only.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import type { ReadingRecord, ReadingResult } from '@arzi/core/reading/contract'
+import type { ReadingResultViewProps } from '../../contractReading'
+import { ReadingResultView } from './ReadingResultView'
+
+const t = (key: string, params?: Readonly<Record<string, string | number>>) =>
+  params === undefined ? key : `${key} ${JSON.stringify(params)}`
+const summary: ReadingResult = { task: 'summary', question: null, lookedAt: null, unread: [], points: [], notFound: [] }
+const answer: ReadingResult = { ...summary, task: 'followup', question: 'What did the order say about rent?' }
+const OLD_TIME = '2026-01-02T03:04:05.000Z'
+let made = 0
+const nextId = (): string => `1a1a1a1a-2222-4333-8444-${String(++made).padStart(12, '0')}`
+const record = (o: Partial<ReadingRecord> = {}): ReadingRecord => ({
+  id: nextId(), name: 'order.pdf', createdAt: new Date().toISOString(), docHidden: [],
+  followUps: { used: 0, limit: 15 }, results: [summary], ...o,
+})
+const props = (r: ReadingRecord, o: Partial<ReadingResultViewProps> = {}): ReadingResultViewProps => ({
+  t, record: r, warnAt: 3, busy: false, onAsk: vi.fn(), onCopy: vi.fn(), onDownload: vi.fn(), ...o,
+})
+const heading = (): HTMLElement => screen.getByRole('heading', { level: 2, name: 'reading_result.heading' })
+
+const scrolled: Element[] = []
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this) }) as unknown as
+    Element['scrollIntoView']
+})
+beforeEach(() => { scrolled.length = 0 })
+afterEach(() => { cleanup() })
+
+describe('ReadingResultView: a new reading result is brought into view', () => {
+  it('scrolls to and focuses the heading of a result that just arrived', () => {
+    render(<ReadingResultView {...props(record())} />)
+    const h = heading()
+    expect(document.activeElement).toBe(h)
+    expect(scrolled).toContain(h)
+    expect(h.tabIndex).toBe(-1)
+  })
+
+  it('leaves the focus and the view alone while an input has focus', () => {
+    render(<input aria-label="other field" />)
+    const field = screen.getByLabelText('other field')
+    field.focus()
+    render(<ReadingResultView {...props(record())} />)
+    expect(document.activeElement).toBe(field)
+    expect(scrolled).toEqual([])
+  })
+
+  it('leaves the focus and the view alone while a textarea has focus', () => {
+    render(<textarea aria-label="other box" />)
+    const box = screen.getByLabelText('other box')
+    box.focus()
+    render(<ReadingResultView {...props(record())} />)
+    expect(document.activeElement).toBe(box)
+    expect(scrolled).toEqual([])
+  })
+
+  it('leaves the focus and the view alone while an editable box has focus', () => {
+    render(<div contentEditable aria-label="other note" />)
+    const note = screen.getByLabelText('other note')
+    note.focus()
+    render(<ReadingResultView {...props(record())} />)
+    expect(document.activeElement).toBe(note)
+    expect(scrolled).toEqual([])
+  })
+
+  it('does not move for a result that was already on the draft', () => {
+    render(<ReadingResultView {...props(record({ createdAt: OLD_TIME }))} />)
+    expect(document.activeElement).not.toBe(heading())
+    expect(scrolled).toEqual([])
+  })
+
+  it('does not move again when the same result renders again', () => {
+    const r = record()
+    const { rerender, unmount } = render(<ReadingResultView {...props(r)} />)
+    expect(document.activeElement).toBe(heading())
+    expect(scrolled).toHaveLength(1)
+    heading().blur()
+    rerender(<ReadingResultView {...props(r, { busy: true })} />)
+    expect(scrolled).toHaveLength(1)
+    expect(document.activeElement).not.toBe(heading())
+    unmount()
+    render(<ReadingResultView {...props({ ...r })} />)
+    expect(scrolled).toHaveLength(1)
+    expect(document.activeElement).not.toBe(heading())
+  })
+
+  it('does not move when a follow-up answer arrives while the reader types a follow-up', async () => {
+    const r = record()
+    const { rerender } = render(<ReadingResultView {...props(r)} />)
+    scrolled.length = 0
+    const box = screen.getByLabelText('reading_result.question')
+    box.focus()
+    rerender(<ReadingResultView {...props({ ...r, results: [summary, answer] })} />)
+    expect(document.activeElement).toBe(box)
+    expect(scrolled).toEqual([])
+  })
+})
