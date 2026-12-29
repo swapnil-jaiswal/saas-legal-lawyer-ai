@@ -6,6 +6,7 @@ import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS, REQUIRED_DATE_KINDS, requiredDateKind } from './doctypes'
 import { UI_CATALOGUE } from './i18n'
 import { buildCaseDocument } from './buildDocument'
+import { emptyMatter } from './matterOps'
 import { paragraphLabels } from './paragraphLabels'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
@@ -111,6 +112,29 @@ const builtLines = (definition: DocTypeDefinition, matter: MatterBodyV1): string
     : [block.runs.map((run) => run.text).join('')]
   return doc.sections.flatMap((one) => one.blocks.flatMap(textOf))
 }
+
+const noticeLines = (docTypeId: string, dateValues: Record<string, string>, lang: 'en' | 'hi',
+  caseDate = ''): string[] => {
+  const t = template()
+  let n = 0
+  const matter: MatterBodyV1 = {
+    ...emptyMatter(), docTypeId, dateValues, draftLanguage: lang,
+    ...(caseDate === '' ? {} : { caseDetails: { date: caseDate } }),
+  }
+  const doc: CaseDocument = buildCaseDocument({
+    matter, document: docTypeId, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'Invented notice', labels: paragraphLabels(matter, docTypeId, t.numbering),
+    values: { advocateName: 'Adv. Zorvan', advocateEnrolment: 'ENR-1', place: 'Lucknow', date: null, caseNumber: null,
+      deponent: null },
+    now: AT, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  const textOf = (block: DocBlock): string[] => block.kind === 'pageBreak' ? []
+    : block.kind === 'table' ? []
+    : [block.runs.map((run) => run.text).join('')]
+  return doc.sections.flatMap((one) => one.blocks.flatMap(textOf))
+}
+const dateLines = (lines: readonly string[]): string[] =>
+  lines.filter((line) => /^(?:Date|Dated|दिनांक)\s*:/.test(line.trim()))
 
 const requiredDates = ALL_DEFINITIONS.flatMap((definition) => definition.dateFields
   .filter((field) => field.required)
@@ -258,4 +282,12 @@ describe('exportGate: required dates', () => {
     expect(niGate.canExport).toBe(false)
     expect(builtLines(ni, niMatter).some((line) => line.includes('Dated: ________'))).toBe(true)
   })
+
+  it.each([['en', 'Dated: ________'], ['hi', 'दिनांक: ________']] as const)(
+    'prints one hand-fill date line for a notice with no notice date, in %s', (lang, expected) => {
+      const lines = noticeLines('notice_tpa_106', {}, lang)
+      expect(dateLines(lines)).toEqual([expected])
+      const typed = noticeLines('notice_tpa_106', {}, lang, '2030-01-10')
+      expect(dateLines(typed).filter((line) => /_{2,}\s*$/.test(line))).toEqual([expected])
+    })
 })
