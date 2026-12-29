@@ -3367,7 +3367,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           {t('new_paper.open')}
         </button>
         <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => {
-          deleteSeenRef.current = openRecord.meta.versions === undefined ? null : { ...openRecord.meta.versions };
+          // The list's row is what the last read or sync showed; the opened record can be older after a refused delete.
+          const shown = rows.find((meta) => meta.id === openRecord.meta.id)?.versions ?? openRecord.meta.versions;
+          deleteSeenRef.current = shown === undefined ? null : { ...shown };
           setDeleteAsking(true);
         }}>
           {t('drafts.delete_this')}

@@ -48,7 +48,6 @@ const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
 const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was before. Try again.';
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
-const DRAFT_CHANGED_ELSEWHERE = 'This draft was changed on another device. Nothing was deleted; look at the version, then delete again.';
 const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab or on another device. Your change was not saved.';
 const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 const INVALID_DATE = translate('en', 'date.not_a_date');
@@ -745,7 +744,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         if (held === null || held.meta.deleted) {
           await reload();
           if (accountRef.current?.generation !== current.generation) return undefined;
-          setNotice(DRAFT_CHANGED_ELSEWHERE);
+          setNotice(DRAFT_CHANGED);
           return undefined;
         }
       }
@@ -763,7 +762,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         // The draft changed after the confirmation opened (or the list was read): show the newer one and ask again.
         await reload();
         if (accountRef.current?.generation !== current.generation) return undefined;
-        setNotice(seenAtOpen !== undefined ? DRAFT_CHANGED_ELSEWHERE : DRAFT_CHANGED);
+        setNotice(DRAFT_CHANGED);
         return undefined;
       }
 

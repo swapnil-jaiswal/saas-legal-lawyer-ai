@@ -11,7 +11,7 @@ import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
 
 const TITLE = 'Invented bail plea';
-const CHANGED = 'This draft was changed on another device. Nothing was deleted; look at the version, then delete again.';
+const CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
 
 const approvals = () =>
   createApprovalStore({ getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
