@@ -108,8 +108,8 @@ describe('markForParties', () => {
     const address = [{ ...moved[0]!, address: 'Invented Lane' }];
     const next = markForParties(marked, redrafted, { ...redrafted, parties: address });
     expect(next.left.sections.facts?.status).toBe('approved');
-    // And moved back, the new text is the wrong one.
-    expect(markForParties(next, next.left, { ...next.left, parties: before }).left.sections.facts?.status).toBe('stale');
+    // Moved back, the name is right again by the register the sheet opened with.
+    expect(markForParties(next, next.left, { ...next.left, parties: before }).left.sections.facts?.status).toBe('approved');
   });
 
   it('marks a section typed by hand', () => {

@@ -4,7 +4,9 @@
 // snapshot plus the new part. Copying it back would drop everything the advocate typed while the call ran. These
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
-import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
+import { saysAny, wrongNames } from './partyNames';
+import type { Party, ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
@@ -221,7 +223,8 @@ const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocType
  * same dates weighed here. Left out, the matter's own type is used, as before.
  */
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
-  sectionId: ModelSectionId, reason: string, docType?: DocTypeId, passageText?: PassageText): MatterBodyV1 | null => {
+  sectionId: ModelSectionId, reason: string, docType?: DocTypeId, passageText?: PassageText,
+  opened: readonly Party[] = []): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
   const incoming = adding !== null && adding.kind === 'section'
     ? adding.draft.revisions[adding.draft.revisions.length - 1]
@@ -249,11 +252,15 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   const rev = highestRev(existing) + 1;
   const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
     || inputsMoved(sent, current, docType, sectionId, passageText);
+  // The text may say a name changed while it was drafted, or one the draft was opened with that facts still hold. A
+  // side changed before the request is in the request, so the opening register is read for names alone.
+  const named = saysAny(incoming.paragraphs,
+    [...wrongNames(sent.parties, current.parties), ...wrongNames(opened, current.parties, false)]);
   const draft: SectionDraft = {
     sectionId,
-    status: stale ? 'stale' : 'drafted',
+    status: named || stale ? 'stale' : 'drafted',
     currentRev: rev,
-    staleBecause: stale ? reason : null,
+    staleBecause: named ? PARTY_NAME_REASON : stale ? reason : null,
     revisions: capRevisions([...(existing?.revisions ?? []), { ...incoming, rev }], inForce),
   };
   return {
