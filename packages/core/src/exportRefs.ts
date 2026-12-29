@@ -93,7 +93,7 @@ const sentenceSpans = (text: string): SentenceSpan[] => {
 // True when the phrase opens the text or a sentence, so an English replacement starts with a capital.
 const atSentenceStart = (full: string, offset: number): boolean => {
   const raw = full.slice(0, offset);
-  const before = raw.replace(/[\s"'(\[]+$/u, '');
+  const before = raw.replace(/[\s"'([]+$/u, '');
   if (before === '') return true;
   // A full stop with no space after it ("para. {{para:v1}}") is an abbreviation, not the end of a sentence.
   return before !== raw && /[.!?।]["')\]]*$/u.test(before);
@@ -109,7 +109,7 @@ export const rewriteVerificationRefs = (text: string, isVerification: (id: strin
   let out = text.replace(
     /(?<![\p{L}\p{M}-])(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+\{\{para:[A-Za-z0-9_-]+\}\}(?:\s*(?:,\s*(?:and\s+|&\s+)?|and\s+|&\s+)(?:(?:(?:a|an|the)\s+)?(?:said\s+)?(?:(?:sub|counter)[-\s]?)?(?:paragraphs?|paras?)\.?\s+)?\{\{para:[A-Za-z0-9_-]+\}\})+\s+of\s+(?:this|the(?:\s+(?:said|above|same))?)\s+verification(?![\p{L}\p{M}])/giu,
     (whole: string, offset: number, full: string) => {
-      const ids = [...whole.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1]);
+      const ids = [...whole.matchAll(/\{\{para:([A-Za-z0-9_-]+)\}\}/g)].map((one) => one[1] ?? '');
       if (!ids.every(isVerification)) return whole;
       return atSentenceStart(full, offset) ? 'The verification' : 'the verification';
     });
