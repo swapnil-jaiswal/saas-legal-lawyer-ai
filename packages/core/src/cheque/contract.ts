@@ -17,8 +17,9 @@ export interface ChequeDateSettings {
   withoutInformationDate: 'return_memo' | 'ask'
 }
 
-// Question 2 (which day is receipt when a notice is refused or comes back unclaimed) has no default on purpose:
-// the screen asks the advocate to type the day they rely on, and no day is worked out for them.
+// Unclaimed notice: the 15 days start on the day it came back (notice_return_date). Refused notice: the 15 days are
+// waited out from the day it came back, and the last day for the complaint is counted from the refusal
+// (notice_refusal_date).
 export const CHEQUE_DATE_SETTINGS: ChequeDateSettings = {
   countInformationDay: false,
   noticeMustBe: 'sent',
@@ -32,12 +33,17 @@ export const CHEQUE_DATE_SETTINGS: ChequeDateSettings = {
  * Pay: proviso (c). Complaint: s.142(1)(b), one month from the day the cause of action arises.
  */
 export const NEW_VALIDITY_FROM: IsoDate = '2012-04-01'
-export const CHEQUE_PERIODS = { presentMonths: 3, presentMonthsBefore: 6, noticeDays: 30, payDays: 15, complaintMonths: 1 } as const
+// The complaint last day is the earlier of 30 days and one calendar month from the cause of action. No day is added
+// for a court vacation.
+export const CHEQUE_PERIODS = { presentMonths: 3, presentMonthsBefore: 6, noticeDays: 30, payDays: 15,
+  complaintDays: 30, complaintMonths: 1 } as const
 
 /** The keys in matter.dateValues. The first four are the notice's own date fields; the last two belong to this box. */
 export type ChequeDateKey = 'cheque_date' | 'presentation_date' | 'return_memo_date' | 'notice_date'
-  | 'bank_information_date' | 'notice_received_date'
+  | 'bank_information_date' | 'notice_received_date' | 'notice_return_date' | 'notice_refusal_date'
 export const CHEQUE_BOX_KEYS = ['bank_information_date', 'notice_received_date'] as const satisfies readonly ChequeDateKey[]
+/** The two keys for a notice that came back unclaimed or was refused. */
+export const CHEQUE_RETURN_KEYS = ['notice_return_date', 'notice_refusal_date'] as const satisfies readonly ChequeDateKey[]
 
 /** The typed values as the matter holds them: any string, or nothing. Spaces around a date are ignored. */
 export type ChequeDateValues = Readonly<Record<string, string>>
@@ -123,6 +129,10 @@ export type ChequeWarning =
   | 'information_before_memo'
   /** The notice is dated later than today and after its last day. */
   | 'notice_planned_late'
+  /** A refused notice leaves no day left to file the complaint. */
+  | 'notice_refusal_no_day'
+  /** A refused notice leaves only a few days (three or fewer) to file the complaint. */
+  | 'notice_refusal_few_days'
 
 export interface ChequeDatesView {
   steps: readonly ChequeStep[]
