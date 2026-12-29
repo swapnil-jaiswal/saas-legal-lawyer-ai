@@ -39,4 +39,20 @@ describe('the admin page files', () => {
       expect(text).toContain('Cache-Control: no-store');
     }
   });
+
+  // The main site may be framed by itself only, and it sets no Cross-Origin-Opener-Policy: Google sign-in opens its own
+  // window and must keep working. The admin blocks keep their own 'none' frame policy, which the browser enforces beside
+  // the site-wide one that Pages joins onto /admin.
+  it('public/_headers frames the main site only by itself, with no opener policy, and keeps /admin unframed', () => {
+    const headers = read('../../public/_headers');
+    const blocks = headers.split(/\r?\n\r?\n/);
+    const site = blocks.find((part) => part.trim().split(/\r?\n/)[0]?.trim() === '/*');
+    expect(site, 'no block for /*').toBeDefined();
+    const lines = (site ?? '').trim().split(/\r?\n/).map((line) => line.trim());
+    expect(lines).toEqual(['/*', "Content-Security-Policy: frame-ancestors 'self'", 'X-Content-Type-Options: nosniff']);
+    for (const path of ['/admin', '/admin.html', '/admin/']) {
+      const block = blocks.find((part) => part.trim().split(/\r?\n/)[0]?.trim() === path) ?? '';
+      expect(block).toContain("frame-ancestors 'none'");
+    }
+  });
 });
