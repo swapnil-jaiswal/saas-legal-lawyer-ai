@@ -212,13 +212,14 @@ export const relayFaultWords: UiCatalogue = {
   },
 
   // Indian Kanoon: its monthly searches, its setup, the search words and an answer that could not be used.
+  // The relay's only Indian Kanoon cap is the month's (ledger.ts claimIk), so the words say the month, not the day.
   'relay_fault.ik.cap.happened': {
-    en: 'Your research searches for today are used up.',
-    hi: 'आज की आपकी खोजें पूरी हो गई हैं।',
+    en: 'You have used all the research searches your account allows this month.',
+    hi: 'इस महीने के लिए आपके खाते की सारी खोजें पूरी हो गई हैं।',
   },
   'relay_fault.ik.cap.now': {
-    en: 'Wait until tomorrow, or ask the person who runs the app about the limit.',
-    hi: 'कल तक इंतज़ार करें, या ऐप चलाने वाले से सीमा के बारे में पूछें।',
+    en: 'Wait for the month to begin again, or ask the person who runs the app to raise the limit.',
+    hi: 'अगले महीने की शुरुआत का इंतज़ार करें, या ऐप चलाने वाले से सीमा बढ़ाने को कहें।',
   },
   'relay_fault.ik.not_configured.happened': {
     en: 'Indian Kanoon is not connected for your account, so no search was made.',
