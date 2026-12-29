@@ -1,6 +1,6 @@
 // Admin requests-for-more: a successful Refresh clears an old failed-read message, so the stale error does not stay.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminOverviewResponse } from '@arzi/core/apiAdmin';
 import type { AdminErrorsResponse } from '@arzi/core/apiAdminLater';
@@ -32,6 +32,40 @@ const makeClient = (): AdminClient => ({
 });
 
 describe('AdminApp: requests for more error after Refresh', () => {
+  it('a slow Refresh answer does not erase a newer renewal error', async () => {
+    const ASKER = 'advocate@example.com';
+    const ROW = { email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts' };
+    const SPEND = {
+      month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [], unreadable: { emails: [], split: false },
+      notSplitMicroUsd: 0, days: [], periods: [],
+    };
+    let resolveRefresh: (value: AdminCall<{ rows: typeof ROW[] }>) => void = () => undefined;
+    const slow = new Promise<AdminCall<{ rows: typeof ROW[] }>>((done) => { resolveRefresh = done; });
+    const moreRequests = vi.fn()
+      .mockReturnValueOnce(ok({ rows: [ROW] }))
+      .mockReturnValueOnce(slow);
+    const later: AdminLaterClient = {
+      refusals: vi.fn(), errors: vi.fn(() => ok(ERRORS)), setOverride: vi.fn(), announce: vi.fn(),
+      moreRequests, renewPeriod: vi.fn(() => Promise.resolve({ ok: false as const, kind: 'refused' as const, status: 500, code: 'internal' })),
+    } as AdminLaterClient;
+    (later as unknown as { spend: unknown }).spend = vi.fn(() => ok(SPEND));
+    render(<AdminApp client={makeClient()} now={NOW_FN} onSignOut={vi.fn()} laterClient={later} />);
+    expect(await screen.findByRole('heading', { name: 'Requests for more (1)' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(moreRequests).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button', { name: `Renew for ${ASKER}` }));
+    const dialog = screen.getByRole('dialog', { name: `Confirm renew for ${ASKER}` });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yes, renew' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change did not go through. Try again.');
+
+    await act(async () => {
+      resolveRefresh({ ok: true as const, value: { rows: [ROW] } });
+      await slow;
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The change did not go through. Try again.');
+  });
+
   it('clears a failed list read once a later Refresh reads the list successfully', async () => {
     let good = false;
     const moreRequests = vi.fn(async (): Promise<AdminCall<{ rows: never[] }>> => (
