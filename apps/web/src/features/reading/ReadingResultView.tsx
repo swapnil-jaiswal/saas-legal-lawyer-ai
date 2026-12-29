@@ -275,13 +275,15 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   const unread = first === undefined ? [] : unreadOf(first)
   const remaining = remainingOf(record.followUps)
   const asked = question.trim()
-  // A question typed in the follow-up box and not sent is unsaved words: leaving the draft or Reloading must not
-  // drop it unseen. It is kept nowhere until it is sent, so Save changes is not offered and Discard clears the box.
-  useReportUnsaved('question:reading', asked === '' ? null : {
+  // A question typed in the follow-up box and not sent is unsaved words: Reloading must not drop it unseen. It is
+  // kept nowhere until it is sent, so Save changes is not offered and Discard clears the box. Only the Reload of the
+  // new-version line asks about it (reloadOnly), and it is reported under this reading's own id.
+  useReportUnsaved(`question:reading:${record.id}`, asked === '' ? null : {
     save: () => false,
     discard: () => setQuestion(''),
     label: t('reading_result.follow_up'),
     blocked: t('stagesix_unsaved.question_unsent'),
+    reloadOnly: true,
   })
   const askDisabled = busy || remaining <= 0 || asked === '' || pendingAsk !== null
   const downloadResult = first

@@ -31,6 +31,14 @@ vi.mock('./MatterWorkspace', async () => {
     unsaved.useReportUnsaved('paragraph:facts:p7', typed ? entry : null, 'Facts, paragraph 7');
     return null;
   };
+  const ReadingTyped = ({ typed }: { typed: boolean }) => {
+    unsaved.useReportUnsaved('question:reading:doc-1', typed ? {
+      save: () => false, discard: () => undefined,
+      label: 'Ask a follow-up question', blocked: 'A question typed in the reading box is not saved until it is sent.',
+      reloadOnly: true,
+    } : null);
+    return null;
+  };
   type P = {
     draftId: string;
     unsavedGuardRef?: React.RefObject<never>;
@@ -42,6 +50,7 @@ vi.mock('./MatterWorkspace', async () => {
       const [typed, setTyped] = React.useState(false);
       const [due, setDue] = React.useState(false);
       const [reading, setReading] = React.useState(false);
+      const [readingTyped, setReadingTyped] = React.useState(false);
       const [dictating, setDictating] = React.useState(false);
       const dictatingRef = React.useRef(false);
       dictatingRef.current = dictating;
@@ -73,9 +82,10 @@ vi.mock('./MatterWorkspace', async () => {
         React.createElement('button', { type: 'button', onClick: () => setTyped((v) => !v) }, 'Typed words'),
         React.createElement('button', { type: 'button', onClick: () => setDue((v) => !v) }, 'Answer on its way'),
         React.createElement('button', { type: 'button', onClick: () => setReading((v) => !v) }, 'Reading on its way'),
+        React.createElement('button', { type: 'button', onClick: () => setReadingTyped((v) => !v) }, 'Typed reading question'),
         React.createElement('button', { type: 'button', onClick: () => setDictating((v) => !v) }, 'Dictation waiting'),
         React.createElement(unsaved.UnsavedEditsContext.Provider, { value: edits },
-          React.createElement(Editor, { typed }), choice));
+          React.createElement(Editor, { typed }), React.createElement(ReadingTyped, { typed: readingTyped }), choice));
     },
   };
 });
@@ -283,6 +293,62 @@ describe('the new-version line', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload anyway' }));
     await pass(0);
     expect(reload).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it('a typed question in a document reading holds the line, but leaving for the Drafts list does not ask about it', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    fireEvent.click(screen.getByRole('button', { name: 'Typed reading question' }));
+    await pass(60_000);
+    await pass(10_000);
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Typed reading question' }));
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Typed reading question' }));
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+    await pass(0);
+    expect(screen.queryByRole('group', { name: 'You have an unfinished edit.' })).toBeNull();
+    expect(await screen.findByRole('button', { name: TITLE })).toBeTruthy();
+  }, 30_000);
+
+  it('the typed new draft question is announced, focused on Stay, and Stay gives the focus back to Reload', async () => {
+    spy.served = NEW;
+    renderApp(true);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));
+    const title = await screen.findByRole('textbox', { name: 'Case title' });
+    await pass(60_000);
+    await pass(5_000);
+    expect(line()).not.toBeNull();
+    fireEvent.change(title, { target: { value: 'Invented typed title' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    const stay = screen.getByRole('button', { name: 'Stay here' });
+    expect(stay).toHaveFocus();
+    await pass(100);
+    expect(document.getElementById('app-announcer')?.textContent).toBe(TYPED_TITLE);
+    fireEvent.click(stay);
+    await pass(0);
+    expect(screen.queryByRole('group', { name: TYPED_TITLE })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reload' })).toHaveFocus();
+  }, 30_000);
+
+  it('Reload asks about a typed question in a document reading before reloading', async () => {
+    spy.served = NEW;
+    renderApp();
+    await openDraft();
+    await pass(60_000);
+    await pass(5_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Typed reading question' }));
+    const reload = fakeLocation();
+    spy.flush = vi.fn(async () => true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await pass(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByText('A question typed in the reading box is not saved until it is sent.')).toBeTruthy();
   }, 30_000);
 
   it('Reload saves the open draft first, then reloads once', async () => {
