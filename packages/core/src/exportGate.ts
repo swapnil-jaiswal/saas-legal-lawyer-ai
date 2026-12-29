@@ -34,6 +34,7 @@ import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
+import { requiredDateKind } from './doctypes';
 import { chequeDemand } from './amountWords';
 
 // The order the panel shows and the order blockedBy is reported in.
@@ -465,12 +466,9 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
 }
 
 // A required date the document type asks for that holds nothing or something that is no date: the same test the date
-// screen uses (dateFields.ts). A date the paper cannot be filed without blocks the download, with the field's own label
-// in the detail; a date that is only useful warns instead and never stops the file. The keys are type and field key.
-const USEFUL_ONLY_DATES: ReadonlySet<string> = new Set([
-  'replication.reply_served_date', 'rejoinder.reply_served_date',
-  'counter_affidavit.filing_date', 'writ_rejoinder_affidavit.filing_date',
-])
+// screen uses (dateFields.ts). Its kind comes from the one table beside the definitions: a fact date stops the
+// download, with the field's own label in the detail; a paper date only warns and never stops the file. When both
+// are missing the item blocks and names every missing field, so nothing vanishes.
 export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition | null):
   { status: 'pass' | 'warn' | 'block'; detail: string[] } {
   if (definition === null) return { status: 'pass', detail: [] }
@@ -480,12 +478,12 @@ export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition 
     return value === '' || !isIsoDate(value)
   })
   const blocking = missing
-    .filter((field) => !USEFUL_ONLY_DATES.has(`${definition.id}.${field.key}`))
+    .filter((field) => requiredDateKind(definition.id, field.key) === 'fact')
     .map((field) => field.label)
   const advisory = missing
-    .filter((field) => USEFUL_ONLY_DATES.has(`${definition.id}.${field.key}`))
+    .filter((field) => requiredDateKind(definition.id, field.key) === 'paper')
     .map((field) => field.label)
-  if (blocking.length > 0) return { status: 'block', detail: blocking }
+  if (blocking.length > 0) return { status: 'block', detail: [...blocking, ...advisory] }
   if (advisory.length > 0) return { status: 'warn', detail: advisory }
   return { status: 'pass', detail: [] }
 }

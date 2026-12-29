@@ -1,15 +1,26 @@
-// The dates a document type marks required are part of what the gate reads: an empty date that the paper cannot be
-// filed without blocks the download, with a line naming the field; a date that is only useful warns instead.
+// The dates a document type marks required are part of what the gate reads: a fact date that the paper cannot be
+// filed without blocks the download, with a line naming the field; a date the paper makes itself only warns and the
+// Word file prints a line to fill in by hand. Every type with dateFields is read in English and in Hindi.
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
-import { ALL_DEFINITIONS } from './doctypes'
-import type { AnnexureReport, ExportGateInput, ExportGateItem, ExportGateItemId } from './export'
+import { ALL_DEFINITIONS, REQUIRED_DATE_KINDS, requiredDateKind } from './doctypes'
+import { UI_CATALOGUE } from './i18n'
+import { buildCaseDocument } from './buildDocument'
+import { paragraphLabels } from './paragraphLabels'
+import { buildPart } from './parts'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { languageSettingsFor } from './draftLanguage'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import { buildDocxParts } from '../../../apps/web/src/export/docxXml'
+import type { AnnexureReport, ExportGateInput, ExportGateItem, ExportGateItemId, PartValues } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { DocTypeDefinition } from './doctype'
+import type { CaseDocument, DocBlock } from './document'
 import type { MatterBodyV1, Paragraph, SectionDraft } from './matter'
 
 const AT = '2099-01-01T00:00:00Z'
-const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const para = (id: string): Paragraph => ({ id, text: `Invented text of ${id}.`, factIds: [], basis: 'records' })
 const section = (sectionId: string, id: string): SectionDraft => ({
   sectionId, status: 'approved', currentRev: 1, staleBecause: null,
@@ -18,7 +29,8 @@ const section = (sectionId: string, id: string): SectionDraft => ({
 
 // Every question the definition marks required is answered, the typed particulars are filled, the impugned order is
 // ticked and attached, and every section holds text: the only thing this file changes is a date.
-const completeMatter = (definition: DocTypeDefinition, dateValues: Record<string, string>): MatterBodyV1 => {
+const completeMatter = (definition: DocTypeDefinition, dateValues: Record<string, string>,
+  lang: 'en' | 'hi' = 'en'): MatterBodyV1 => {
   const sections: MatterBodyV1['sections'] = {}
   for (const one of definition.sections) sections[one.key as keyof MatterBodyV1['sections']] = section(one.key, `${one.key}-1`)
   const docAnswers: Record<string, string | boolean> = {}
@@ -35,6 +47,7 @@ const completeMatter = (definition: DocTypeDefinition, dateValues: Record<string
   ]
   return {
     kind: 'matter', version: 1, entryMode: 'full_form', docTypeId: definition.id,
+    draftLanguage: lang,
     impugnedOrder: { text: 'Invented impugned order text.', date: '2026-01-01', authority: 'Invented Authority', reference: 'INV-1' },
     bareFacts: 'Invented bare facts.', reliefSought: 'Invented relief.', stay: { sought: false, interimRelief: '' },
     parties: [
@@ -57,28 +70,83 @@ const reportOf = (matter: MatterBodyV1): AnnexureReport => ({
   complete: true,
 })
 
-const gateOf = (definition: DocTypeDefinition, dateValues: Record<string, string>) => {
-  const matter = completeMatter(definition, dateValues)
+const gateOfMatter = (matter: MatterBodyV1, document: string) => {
   const input: ExportGateInput = {
-    matter, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-    annexures: reportOf(matter), importPending: false, defects: [], documentId: definition.id,
+    matter, template: template(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+    annexures: reportOf(matter), importPending: false, defects: [], documentId: document,
   }
   return exportGate(input)
 }
+const gateOf = (definition: DocTypeDefinition, dateValues: Record<string, string>) =>
+  gateOfMatter(completeMatter(definition, dateValues), definition.id)
 const item = (gate: ReturnType<typeof exportGate>, id: ExportGateItemId): ExportGateItem | undefined =>
   gate.items.find((one) => one.id === id)
 
-// The dates that are only useful: the paper is filed without them, so they warn rather than stop the download.
-const USEFUL_ONLY: ReadonlySet<string> = new Set([
-  'replication.reply_served_date', 'rejoinder.reply_served_date',
-  'counter_affidavit.filing_date', 'writ_rejoinder_affidavit.filing_date',
-])
+const VALUES: PartValues = {
+  advocateName: 'Adv. Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', place: 'Lucknow',
+  date: '2030-01-10', caseNumber: 'Writ Petition No. 7 of 2031', deponent: 'Mirel Tandakar',
+}
+const buildWordText = (definition: DocTypeDefinition, matter: MatterBodyV1): string => {
+  const t = template()
+  let n = 0
+  const doc = buildCaseDocument({
+    matter, document: definition.id, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'Invented filing', labels: paragraphLabels(matter, definition.id, t.numbering), values: VALUES,
+    now: AT, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  const parts = buildDocxParts(doc, t, languageSettingsFor(matter))
+  const xml = parts.get('word/document.xml') ?? ''
+  return [...xml.matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)].map((match) => match[1] ?? '').join('')
+}
+const builtLines = (definition: DocTypeDefinition, matter: MatterBodyV1): string[] => {
+  const t = template()
+  let n = 0
+  const doc: CaseDocument = buildCaseDocument({
+    matter, document: definition.id, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+    title: 'Invented filing', labels: paragraphLabels(matter, definition.id, t.numbering), values: VALUES,
+    now: AT, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  const textOf = (block: DocBlock): string[] => block.kind === 'pageBreak' ? []
+    : block.kind === 'table' ? []
+    : [block.runs.map((run) => run.text).join('')]
+  return doc.sections.flatMap((one) => one.blocks.flatMap(textOf))
+}
 
 const requiredDates = ALL_DEFINITIONS.flatMap((definition) => definition.dateFields
   .filter((field) => field.required)
   .map((field) => ({ definition, field })))
+const withDateFields = ALL_DEFINITIONS.filter((definition) => definition.dateFields.length > 0)
+const paperField = (definition: DocTypeDefinition) => definition.dateFields
+  .find((field) => field.required && requiredDateKind(definition.id, field.key) === 'paper')
 
 describe('exportGate: required dates', () => {
+  it('names every required date field in the one kind table next to the definitions', () => {
+    const withRequired = ALL_DEFINITIONS.filter((definition) => definition.dateFields.some((field) => field.required))
+    expect([...Object.keys(REQUIRED_DATE_KINDS)].sort()).toEqual(withRequired.map((definition) => definition.id).sort())
+    for (const definition of withRequired) {
+      const table = REQUIRED_DATE_KINDS[definition.id] ?? {}
+      const keys = definition.dateFields.filter((field) => field.required).map((field) => field.key).sort()
+      expect(Object.keys(table).sort(), definition.id).toEqual(keys)
+      for (const key of keys) {
+        expect(['fact', 'paper'], `${definition.id}.${key}`).toContain(table[key])
+      }
+    }
+    expect(requiredDateKind('notice_tpa_106', 'notice_date')).toBe('paper')
+    expect(requiredDateKind('notice_ni_138', 'notice_date')).toBe('paper')
+    expect(requiredDateKind('notice_ni_138', 'cheque_date')).toBe('fact')
+    expect(requiredDateKind('notice_ni_138', 'return_memo_date')).toBe('fact')
+    expect(requiredDateKind('writ_rejoinder_affidavit', 'filing_date')).toBe('fact')
+    expect(requiredDateKind('interim_order_application', 'interim_order_date')).toBe('fact')
+  })
+
+  it('names every required date field in the advocate words, in English and in Hindi', () => {
+    for (const { definition, field } of requiredDates) {
+      const words = UI_CATALOGUE[`doctype.date.${field.key}`]
+      expect(words?.en, `${definition.id}.${field.key}`).toBe(field.label)
+      expect(words?.hi, `${definition.id}.${field.key}`).toBeTruthy()
+    }
+  })
+
   it('passes every paper when all its required dates are filled', () => {
     for (const { definition } of requiredDates) {
       const values = Object.fromEntries(definition.dateFields.map((field) => [field.key, '2026-02-02']))
@@ -86,9 +154,9 @@ describe('exportGate: required dates', () => {
     }
   })
 
-  it('blocks a paper that cannot be filed without its required date, naming that date', () => {
+  it('blocks every fact date left empty and names it', () => {
     for (const { definition, field } of requiredDates) {
-      if (USEFUL_ONLY.has(`${definition.id}.${field.key}`)) continue
+      if (requiredDateKind(definition.id, field.key) !== 'fact') continue
       const values = Object.fromEntries(definition.dateFields
         .filter((one) => one.key !== field.key).map((one) => [one.key, '2026-02-02']))
       const gate = gateOf(definition, values)
@@ -100,9 +168,9 @@ describe('exportGate: required dates', () => {
     }
   })
 
-  it('only warns for a date that is useful, and the paper still downloads', () => {
+  it('only warns for every paper date left empty, and the paper still downloads', () => {
     for (const { definition, field } of requiredDates) {
-      if (!USEFUL_ONLY.has(`${definition.id}.${field.key}`)) continue
+      if (requiredDateKind(definition.id, field.key) !== 'paper') continue
       const values = Object.fromEntries(definition.dateFields
         .filter((one) => one.key !== field.key).map((one) => [one.key, '2026-02-02']))
       const gate = gateOf(definition, values)
@@ -114,18 +182,80 @@ describe('exportGate: required dates', () => {
     }
   })
 
-  it('gives an old draft with no date values the same clear line, not a silent block', () => {
+  it('reads every type with dateFields in the gate and the Word text, in English and in Hindi', () => {
+    for (const definition of withDateFields) {
+      const filled = Object.fromEntries(definition.dateFields.map((field) => [field.key, '2026-02-02']))
+      for (const lang of ['en', 'hi'] as const) {
+        const complete = completeMatter(definition, filled, lang)
+        expect(item(gateOfMatter(complete, definition.id), 'required_date_missing')?.status,
+          `${definition.id} ${lang} filled`).toBe('pass')
+        const completeText = buildWordText(definition, complete)
+        expect(completeText, `${definition.id} ${lang} text kept`).toContain('Invented text of')
+
+        const paper = paperField(definition)
+        if (paper !== undefined) {
+          const missing = { ...filled }
+          delete missing[paper.key]
+          const matter = completeMatter(definition, missing, lang)
+          const gate = gateOfMatter(matter, definition.id)
+          expect(item(gate, 'required_date_missing'), `${definition.id} ${lang} paper`).toEqual({
+            id: 'required_date_missing', status: 'warn', detail: [paper.label],
+          })
+          expect(gate.canExport, `${definition.id} ${lang} paper`).toBe(true)
+          const word = buildWordText(definition, matter)
+          expect(word, `${definition.id} ${lang} date line`).toContain(lang === 'hi' ? 'दिनांक: ________' : 'Dated: ________')
+          expect(word, `${definition.id} ${lang} text kept`).toContain('Invented text of')
+        } else {
+          const fact = definition.dateFields.find((field) => field.required)
+          if (fact === undefined) continue
+          const missing = { ...filled }
+          delete missing[fact.key]
+          const matter = completeMatter(definition, missing, lang)
+          const gate = gateOfMatter(matter, definition.id)
+          expect(item(gate, 'required_date_missing')?.status, `${definition.id} ${lang} fact`).toBe('block')
+          expect(gate.canExport, `${definition.id} ${lang} fact`).toBe(false)
+          const lines = builtLines(definition, matter)
+          expect(lines.some((line) => line.includes('Invented text of')), `${definition.id} ${lang} text kept`).toBe(true)
+          expect(lines.some((line) => line.includes('Dated: ________') || line.includes('दिनांक: ________')),
+            `${definition.id} ${lang} no blank date line for a fact date`).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('gives an old draft with no date values the same treatment, with the message and nothing lost', () => {
     const first = ALL_DEFINITIONS.find((one) => one.id === 'first_appeal')
-    if (first === undefined) throw new Error('first_appeal is missing')
-    const matter = completeMatter(first, {})
-    delete (matter as { dateValues?: unknown }).dateValues
-    const gate = exportGate({
-      matter, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-      annexures: reportOf(matter), importPending: false, defects: [], documentId: 'first_appeal',
-    })
-    expect(item(gate, 'required_date_missing')).toEqual({
+    const tpa = ALL_DEFINITIONS.find((one) => one.id === 'notice_tpa_106')
+    const ni = ALL_DEFINITIONS.find((one) => one.id === 'notice_ni_138')
+    if (first === undefined || tpa === undefined || ni === undefined) throw new Error('a required type is missing')
+    const oldMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
+      const matter = completeMatter(definition, {})
+      delete (matter as { dateValues?: unknown }).dateValues
+      return matter
+    }
+    const firstMatter = oldMatter(first)
+    const firstGate = gateOfMatter(firstMatter, 'first_appeal')
+    expect(item(firstGate, 'required_date_missing')).toEqual({
       id: 'required_date_missing', status: 'block', detail: ['Date of the decree'],
     })
-    expect(gate.canExport).toBe(false)
+    expect(firstGate.canExport).toBe(false)
+    expect(builtLines(first, firstMatter).some((line) => line.includes('Invented text of'))).toBe(true)
+
+    const tpaMatter = oldMatter(tpa)
+    const tpaGate = gateOfMatter(tpaMatter, 'notice_tpa_106')
+    expect(item(tpaGate, 'required_date_missing')).toEqual({
+      id: 'required_date_missing', status: 'warn', detail: ['Date of the notice'],
+    })
+    expect(tpaGate.canExport).toBe(true)
+    expect(builtLines(tpa, tpaMatter).some((line) => line.includes('Dated: ________'))).toBe(true)
+    expect(buildWordText(tpa, tpaMatter)).toContain('Invented text of')
+
+    const niMatter = oldMatter(ni)
+    const niGate = gateOfMatter(niMatter, 'notice_ni_138')
+    const niItem = item(niGate, 'required_date_missing')
+    expect(niItem?.status).toBe('block')
+    expect(niItem?.detail).toEqual(expect.arrayContaining(['Date on the cheque', 'Date of the return memo']))
+    expect(niGate.canExport).toBe(false)
+    expect(builtLines(ni, niMatter).some((line) => line.includes('Dated: ________'))).toBe(true)
   })
 })

@@ -29,6 +29,7 @@ const sec = (sectionId: SectionId, text: string): SectionDraft => ({
 // Every section written in its own invented words, in the draft's language.
 const filled = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...emptyMatter(), docTypeId: DOC, docAnswers: { reply_being_answered: 'Invented counter affidavit.' },
+  dateValues: { filing_date: '2026-02-02' },
   sections: Object.fromEntries(SECTIONS.map((key) => [key, sec(key, `Invented ${key} text.`)])),
   ...over,
 })
