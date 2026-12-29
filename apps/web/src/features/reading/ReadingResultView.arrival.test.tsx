@@ -109,4 +109,24 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     expect(document.activeElement).toBe(box)
     expect(scrolled).toEqual([])
   })
+
+  it('moves to a result that replaces a stopped result under the same record id', () => {
+    const r = record({ createdAt: new Date(Date.now() - 5000).toISOString() })
+    const { rerender } = render(<ReadingResultView {...props(r)} />)
+    scrolled.length = 0
+    rerender(<ReadingResultView {...props({ ...r, createdAt: new Date().toISOString(),
+      results: [{ ...summary, task: 'summary' }] })} />)
+    expect(scrolled).toContain(heading())
+    expect(document.activeElement).toBe(heading())
+  })
+
+  it('moves to a follow-up answer that arrives while no input has focus', () => {
+    const r = record()
+    const { rerender } = render(<ReadingResultView {...props(r)} />)
+    scrolled.length = 0
+    rerender(<ReadingResultView {...props({ ...r, results: [summary, answer] })} />)
+    expect(scrolled).toContain(heading())
+    expect(document.activeElement).toBe(heading())
+  })
+
 })
