@@ -24,6 +24,7 @@ export const design6RWords: UiCatalogue = {
   'stagesix_brief.overview.sections_drafted': { en: '{done} of {total} sections drafted', hi: '{total} में से {done} खंड तैयार' },
   'stagesix_brief.overview.continue': { en: 'Continue: {target}', hi: 'आगे बढ़ें: {target}' },
   'stagesix_brief.overview.empty_order': { en: 'Give the order and the facts.', hi: 'आदेश और तथ्य दीजिए।' },
+  'stagesix_brief.overview.empty_document': { en: 'Give the document and the facts.', hi: 'दस्तावेज़ और तथ्य दीजिए।' },
   'stagesix_brief.overview.empty_work': { en: 'Arzi drafts each section; you correct it.', hi: 'Arzi हर खंड तैयार करता है; आप सुधारते हैं।' },
   'stagesix_brief.overview.empty_download': { en: 'Download the Word file.', hi: 'Word फ़ाइल डाउनलोड करें।' },
 }
