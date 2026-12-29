@@ -55,6 +55,14 @@ const build = (m: MatterBodyV1, document = 'petition', hindiLines?: boolean): Ca
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
 const allText = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
+// Every printed line of a built paper, with the column labels of every table too.
+const docText = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b) => {
+  if (b.kind === 'table') {
+    return [...b.columns.map((c) => c.label),
+      ...b.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')))];
+  }
+  return texts([b]);
+}))
 
 describe('hindiFixedLine', () => {
   it('is off unless the draft is Hindi and the switch is exactly on', () => {
@@ -144,5 +152,41 @@ describe('built paper with the switch on', () => {
     expect(on).not.toBe(off)
     expect(allText(build(matter('hi'), 'petition'))).toContain('VERSUS')
     expect(allText(build(matter('hi'), 'petition'))).not.toContain('बनाम')
+  })
+})
+
+describe('the index and the printed titles, switch off', () => {
+  it('prints the five reuse words in Hindi and keeps the eleven new words English', () => {
+    const off = { language: 'hi' as const, hindiLines: false }
+    expect(hindiFixedLine('INDEX', off)).toBe('अनुक्रमणिका')
+    expect(hindiFixedLine('Annexure', off)).toBe('अनुलग्नक')
+    expect(hindiFixedLine('Date', off)).toBe('दिनांक')
+    expect(hindiFixedLine('Event', off)).toBe('घटना')
+    expect(hindiFixedLine('Application for temporary injunction', off)).toBe('अस्थायी निषेधाज्ञा आवेदन')
+    for (const line of ['Sl. No.', 'Particulars', 'Page No.', 'MEMO OF PARTIES', 'Annexure No. 1',
+      'Application for substitution and for setting aside abatement', 'Application for impleadment',
+      'Application to vacate the interim order', 'Bail application', 'Application for anticipatory bail',
+      'Rejoinder affidavit']) {
+      expect(hindiFixedLine(line, off), line).toBe(line)
+    }
+  })
+
+  it('builds a Hindi petition with only the reused words changed from the base', () => {
+    const m = matter('hi', {
+      chronology: [{ id: 'c1', dateText: '2030-01-10', event: 'काल्पनिक घटना', annexureId: 'a1' }],
+      annexures: [{ id: 'a1', label: 'Annexure No. 1', description: 'काल्पनिक दस्तावेज़', date: null,
+        attached: true, scanned: false }],
+    } as Partial<MatterBodyV1>)
+    const all = docText(build(m, 'petition'))
+    expect(all).toContain('अनुक्रमणिका')
+    expect(all).not.toContain('INDEX')
+    expect(all).toContain('Sl. No.')
+    expect(all).toContain('Particulars')
+    expect(all).toContain('Page No.')
+    expect(all).toContain('MEMO OF PARTIES')
+    expect(all).toContain('Annexure No. 1')
+    expect(all).toContain('दिनांक')
+    expect(all).toContain('घटना')
+    expect(all).toContain('अनुलग्नक')
   })
 })
