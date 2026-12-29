@@ -36,7 +36,7 @@ import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { chequeDemand } from './amountWords';
-import { noticeOpening } from './noticeParties';
+import { NOTICE_FILL, noticeDateLine, noticeOpening } from './noticeParties';
 import { printLanguageOf } from './hindiPrint';
 
 // The order the panel shows and the order blockedBy is reported in.
@@ -474,8 +474,13 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
 export function requiredDateGaps(m: MatterBodyV1, definition: DocTypeDefinition | null):
   { status: 'pass' | 'warn' | 'block'; detail: string[] } {
   if (definition === null) return { status: 'pass', detail: [] }
+  // A notice prints one date line at its head; when that line prints a blank the date is missing whatever the
+  // stored value looks like, so the check reads the printed head line itself.
+  const headLineBlank = (key: string): boolean => definition.family === 'notice' && key === 'notice_date'
+    && noticeDateLine(m, definition, printLanguageOf(m) === 'hi').includes(NOTICE_FILL)
   const missing = definition.dateFields.filter((field) => {
     if (!field.required) return false
+    if (headLineBlank(field.key)) return true
     const value = (m.dateValues?.[field.key] ?? '').trim()
     return value === '' || !isIsoDate(value)
   })
