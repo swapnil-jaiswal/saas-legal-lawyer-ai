@@ -759,6 +759,10 @@ const hiBeforeOther = (before: string, draftKind: string | null): string | null 
   return hit[1] ?? null
 }
 
+// A named case before the reference ("In Ram Prasad v. Mohan, para 17", "Ram Prasad v. Mohan (supra), para 17"):
+// the paragraph named there is that judgment's, not this paper's.
+const NAMED_CASE_BEFORE = /[\p{L}][\p{L}\p{M}.']*(?:\s+[\p{L}][\p{L}\p{M}.']*){0,4}\s+(?:v\.?|vs\.?|versus)\s+[\p{L}][\p{L}\p{M}.']*(?:\s+[\p{L}][\p{L}\p{M}.']*){0,5}\s*(?:\(\s*supra\s*\))?,?\s*$/iu
+
 // Whether a paragraph reference belongs to this paper ('own'), to a cited judgment or another paper ('other'),
 // or the sentence leaves it open ('open').
 const standingOf = (scan: LineScan, at: number, end: number, draftKind: string | null = null): 'own' | 'other' | 'open' => {
@@ -771,6 +775,7 @@ const standingOf = (scan: LineScan, at: number, end: number, draftKind: string |
   const ownBefore = OWN_PAPER.test(before) || OWN_PAPER_EN.test(before)
   if (!ownBefore && (hiBeforeOther(before, draftKind) !== null || beforeOtherPaperKeyEn(before, safe.slice(bounds.at, at), draftKind, after))) return 'other'
   if (!ownBefore && isAnswered(safe, at, end, draftKind)) return 'other'
+  if (!ownBefore && NAMED_CASE_BEFORE.test(before)) return 'other'
   if (flags.ownSentence) return 'own'
   const citations = scan.citations
   const prior = citations.filter((cite) => cite.start >= bounds.at && cite.end <= at)

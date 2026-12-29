@@ -1,0 +1,14 @@
+// A paragraph named inside a case name ("X v. Y, para 17") is the named judgment's, not this paper's. Invented names only.
+import { describe, expect, it } from 'vitest'
+import { checkFinalWord } from './finalWord'
+
+const draft = ['1. The shop was sealed.', '2. The deed was signed.', '3. The fee was paid.', '4. The owner was heard.'].join('\n')
+const refs = (line: string): string[] => checkFinalWord(draft, draft.replace('4. The owner was heard.', line))
+  .findings.filter((one) => one.kind === 'reference').map((one) => one.words)
+
+describe('a paragraph of a named judgment', () => {
+  it('is not this paper paragraph, with or without supra', () => {
+    expect(refs('4. In Ram Prasad v. Mohan, para 17, this Court held that the notice was bad.')).toEqual([])
+    expect(refs('4. As held in Ram Prasad v. Mohan (supra), para 17, notice by post is good.')).toEqual([])
+  })
+})
