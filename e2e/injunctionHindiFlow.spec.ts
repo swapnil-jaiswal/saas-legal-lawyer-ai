@@ -194,7 +194,7 @@ const draftSectionHi = async (page: Page, section: { title: string; basis: boole
   const title = sectionHi(section.title);
   const card = page.getByRole('region', { name: title, exact: true });
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: hi('stagesix_paper.draft_section'), exact: true }).click();
+  await card.getByRole('button', { name: `${hi('stagesix_paper.draft_section')} ${title}`, exact: true }).click();
   const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
   await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
@@ -437,7 +437,8 @@ test('the Hindi send preview shows the question box labels while the request kee
   await openSectionCardsHi(page);
   const card = page.getByRole('region', { name: sectionHi('Brief facts'), exact: true });
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: hi('stagesix_paper.draft_section'), exact: true }).click();
+  await card.getByRole('button', { name: `${hi('stagesix_paper.draft_section')} ${sectionHi('Brief facts')}`, exact: true })
+    .click();
   const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
   await expect(preview).toBeVisible();
   const shown = await preview.innerText();
