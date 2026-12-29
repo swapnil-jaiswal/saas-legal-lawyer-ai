@@ -331,7 +331,7 @@ export const PAGES: readonly PageSpec[] = [
       'Usage is not available yet.',
       'Draft limit reached for this month. New drafts wait until next month.',
       'Summary and review limit reached for this month.',
-      'Your research searches for today are used up. Try again tomorrow.',
+      'You have used all the research searches your account allows this month.',
     ],
     examples: [{ quote: '3 of 20 drafts used, 17 left', why: 'a filled-in example of the line the meter builds from three counts' }],
   },
