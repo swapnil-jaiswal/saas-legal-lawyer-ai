@@ -234,6 +234,32 @@ const countOf = (text: string, re: RegExp): number => (text.match(re) ?? []).len
  * ';', '{', '¼' and '½' inside words, capitals in the middle of a word and stray k and f. A page is flagged only when
  * that pattern is the rule and not the exception, so English with semicolons, citations and numbers stays read.
  */
+// English legal abbreviations and unit forms that old font Hindi must not read as capitals typed in a word. A closed
+// list: each entry is compared as a whole token after the edge punctuation is gone, and a listed token says nothing
+// either way (it is left out of the score and out of the count the score is divided by).
+const ENGLISH_ABBREVIATIONS: ReadonlySet<string> = new Set([
+  // Statutes and reports
+  'Cr.P.C.', 'C.P.C.', 'I.P.C.', 'CrPC', 'CPC', 'IPC', 'INV', 'AIR', 'SCC', 'SLP(C)', 'W.P.(C)', 'C.C.', 'C.M.P.',
+  'I.A.', 'O.A.', 'T.A.', 'K.P.', 'P.F.', 's.', 'ss.', 'r.', 'rr.', 'O.', 'No.', 'NO', 'Exs.', 'Grs.',
+  // Officers, parties and evidence
+  'PWs', 'DWs', 'FIRs', 'LRs', 'Ors.', 'Anr.', 'IO', 'SHO', 'CJM', 'ASJ', 'PO', 'AO', 'TO', 'PF', 'POs', 'AOs', 'TOs',
+  'PFs', 'SOs', 'HODs', 'JEs', 'AEs', 'DEOs', 'UDCs', 'LDCs', 'KWs', 'KFs', 'FIs', 'FKs', 'MOs', 'PSUs', 'LLPs',
+  // Departments, instruments and units
+  'w.e.f.', 'u/s', 'i.e.', 'DoPT', 'MoU', 'MoEF', 'GoI', 'DoT', 'PoA', 'SoS', 'NoC', 'SOPs', 'NHAI', 'kWh', 'LLB',
+  'PhD', 'LtCol',
+])
+
+// Edge punctuation goes in any order: 'Cr.P.C.;' is 'Cr.P.C' as much as 'Cr.P.C.' is, so a listed form matches both.
+const stripEdges = (raw: string): string => {
+  let token = raw
+  for (;;) {
+    const next = token.replace(/^[.,:!?"'([]+/, '').replace(/[,.:!?"')\];]+$/, '')
+    if (next === token) return token
+    token = next
+  }
+}
+const LISTED: ReadonlySet<string> = new Set([...ENGLISH_ABBREVIATIONS].map(stripEdges))
+
 export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   if (typeof text !== 'string' || text === '') return false
   // Unicode Hindi is readable. A little of it beside a page of Latin letters (a stamp, a page number) says nothing
@@ -243,26 +269,21 @@ export const looksLikeLegacyHindi: LooksLikeLegacyHindiFn = (text) => {
   for (const raw of text.split(/\s+/)) {
     if (raw === '') continue
     // English punctuation at the edges goes; ';' at the end of a word is an English semicolon, not a typed य
-    const token = raw.replace(/^[.,:!?"'([]+/, '').replace(/[,.:!?"')\]]+$/, '').replace(/;+$/, '')
+    const token = stripEdges(raw)
     if (!/[A-Za-z]/.test(token)) continue          // numbers, dates and dots say nothing either way
+    if (LISTED.has(token)) continue                 // a listed English abbreviation says nothing either way
     tokens.push(token)
   }
+  // Too few other tokens left to judge: as at cd074a75 for that small rest, false for none.
   if (tokens.length < 5) return false
   let score = 0
   for (const token of tokens) {
     const hasLower = /[a-z]/.test(token)
-    // English writes its abbreviations with capitals inside a word: dotted forms (Cr.P.C.), an acronym with a plural s
-    // (PWs, FIRs) or a mixed-capital name (DoPT, MoU, kWh). Those capitals are not the old font's mark, and a token
-    // that carries ';', '¼', '½' or braces is already marked as the old font by them.
-    const marked = /[;¼½{}]/.test(token)
-    const capitals = countOf(token, /[A-Z]/g)
-    const abbreviation = !marked && (token.includes('.') || /^[A-Z]{2,}(?:s|es)?$/.test(token)
-      || (capitals >= 2 && /^[A-Za-z]+$/.test(token)))
     for (let i = 0; i < token.length; i++) {
       const c = token.charAt(i)
       if (c === '¼' || c === '½' || c === '{' || c === '}') score += 3
       else if (c === ';') score += 3                 // only kept inside a word; edges were stripped
-      else if (c >= 'A' && c <= 'Z' && i > 0 && hasLower && !abbreviation) score += 2
+      else if (c >= 'A' && c <= 'Z' && i > 0 && hasLower) score += 2
       else if (c === 'k' || c === 'f') score += 0.5
     }
   }
