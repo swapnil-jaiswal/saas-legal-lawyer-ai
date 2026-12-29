@@ -63,6 +63,44 @@ describe('buildDocRequest: the dates the advocate entered (part B finding 1)', (
     expect(json).toContain('Date of the return memo: 17 November 2026.');
   });
 
+  it.each(['en', 'hi'] as const)('carries the demand, exact amount, cheque particulars and dates as facts in the request sent (%s)', (lang) => {
+    const m = matter({
+      draftLanguage: lang,
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'ra', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      dateValues: {
+        cheque_date: '2026-10-01', presentation_date: '2026-10-20', return_memo_date: '2026-10-22',
+        notice_date: '2026-11-10', bank_information_date: '2026-10-22', notice_received_date: '2026-11-14',
+      },
+      docAnswers: {
+        cheque_particulars: 'Invented cheque number 000123 of Invented Bank drawn by Zorvan Quillfeather',
+        cheque_amount: 'Rs. 1,50,000', demand_amount: 'Rs. 1,50,000',
+      },
+    });
+    const request = build(m, 'notice_ni_138', 'notice_body');
+    const ids = request.matter.facts.map((fact) => fact.id);
+    expect(ids).toEqual(expect.arrayContaining(['answer:cheque_amount', 'answer:demand_amount', 'answer:cheque_particulars',
+      'date:cheque_date', 'date:presentation_date', 'date:return_memo_date', 'date:notice_date',
+      'date:bank_information_date', 'date:notice_received_date']));
+    const json = sent(request);
+    for (const expected of ['Rs. 1,50,000', 'Invented cheque number 000123 of Invented Bank', '2026-10-01', '2026-10-20',
+      '2026-10-22', '2026-11-10', '2026-11-14']) {
+      expect(json, expected).not.toContain(expected);
+    }
+    const facts = request.matter.facts.map((fact) => fact.text).join('\n');
+    expect(facts).toContain('Invented cheque number 000123 of Invented Bank');
+    expect(facts).toContain('Rs. 1,50,000');
+    expect(facts).toMatch(lang === 'hi' ? /1 अक्टूबर 2026/ : /1 October 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /20 अक्टूबर 2026/ : /20 October 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /22 अक्टूबर 2026/ : /22 October 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /10 नवंबर 2026/ : /10 November 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /14 नवंबर 2026/ : /14 November 2026/);
+    expect(json).not.toContain('Zorvan Quillfeather');
+    expect(json).toContain('[[PARTY_1]]');
+  });
+
   it('adds no fact for a date that was not entered, and stores none in the matter', () => {
     const m = matter({ dateValues: { cheque_date: '' } });
     expect(build(m).matter.facts.map((f) => f.id)).toEqual(['f1']);
