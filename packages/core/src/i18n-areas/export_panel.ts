@@ -54,6 +54,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
+  'export_panel.check.party_name_changed': { en: 'Party names in the text', hi: 'पाठ में पक्षकारों के नाम' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
   'export_panel.check.verification_numbers': { en: 'Verification paragraph numbers', hi: 'सत्यापन के अनुच्छेद नंबर' },
@@ -108,6 +109,7 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Sections to open and choose a basis in',
     hi: 'जिन खंडों को खोलकर आधार चुनना है',
   },
+  'export_panel.places.party_name_changed': { en: 'Sections to correct', hi: 'जिन खंडों को सुधारना है' },
   'export_panel.places.sections_missing': { en: 'Sections still to write', hi: 'जिन खंडों को अभी लिखना है' },
   'export_panel.places.required_answer_missing': {
     en: 'Questions still to answer',
