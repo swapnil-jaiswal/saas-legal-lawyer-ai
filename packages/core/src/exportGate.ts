@@ -504,6 +504,7 @@ function exParteReasonGaps(m: MatterBodyV1, definition: DocTypeDefinition | null
 export const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
   citation_removed: 'a citation was taken out here. Write the sentence without it, or add the judgment.',
   marker: 'a placeholder is still in the text here. Write the words out, or remove it.',
+  unknown_placeholder: 'this placeholder is not one the page fills, so it prints as a blank line. Write the words out, or use a placeholder the page fills.',
 };
 
 // Places where the page would carry a placeholder the advocate did not write: a citation the app took out, or a marker
@@ -512,7 +513,9 @@ function placeholderPlaces(printed: readonly PrintedText[]): string[] {
   const lines: string[] = [];
   for (const one of printed) {
     const options = one.refsResolved === false ? { refsSettled: false } : undefined;
-    for (const kind of readings(one.text).flatMap((text) => leftoverPlaceholders(text, options))) {
+    const kinds = readings(one.text).flatMap((text) => leftoverPlaceholders(text, options));
+    if (one.unfilledPlaceholder === true && !kinds.includes('unknown_placeholder')) kinds.push('unknown_placeholder');
+    for (const kind of kinds) {
       const line = `${one.place}: ${PLACEHOLDER_TEXT[kind]}`;
       if (!lines.includes(line)) lines.push(line);
     }

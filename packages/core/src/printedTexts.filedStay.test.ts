@@ -1,6 +1,6 @@
 // Review fix-sol item 2: the printed-text checks read the Filed under provision and the editable stay title.
 import { describe, expect, it } from 'vitest'
-import { exportGate } from './exportGate'
+import { exportGate, PLACEHOLDER_TEXT } from './exportGate'
 import { printedTexts } from './printedTexts'
 import { withStayTitleOverride } from './stayTitle'
 import { COURT_TEMPLATE_DATA } from './templateData'
@@ -41,6 +41,16 @@ describe('the Filed under provision is a printed text', () => {
     expect(item(gate(marker, 'notice_tpa_106'), 'placeholder_left')?.status).toBe('block')
   })
 
+  it('keeps the default stay title and the filed provision readable when the override is blank', () => {
+    for (const stored of [[''], []]) {
+      const m = withStayTitleOverride(matter({ docTypeId: 'stay',
+        docAnswers: { filed_under: 'Section 22 of the Invented Act' } }), stored)
+      const texts = printedTexts(m, 'stay', tpl())
+      expect(texts.map((one) => one.text)).toContain('Section 22 of the Invented Act')
+      expect(texts.some((one) => one.section === 'Stay title' && one.text.trim() !== ''), JSON.stringify(stored)).toBe(true)
+    }
+  })
+
   it('reads a filled stay provision and never an empty one or one in a petition', () => {
     const filled = matter({ docTypeId: 'stay', docAnswers: { filed_under: 'Section 22 of the Invented Act' } })
     expect(printedTexts(filled, 'stay', tpl()).map((one) => one.text)).toContain('Section 22 of the Invented Act')
@@ -67,6 +77,20 @@ describe('the editable stay title is a printed text', () => {
 
     const known = withStayTitleOverride(matter({ docTypeId: 'stay' }), ['{{court}}', '{{parties}}'])
     expect(item(gate(known, 'stay'), 'placeholder_left')?.status).toBe('pass')
+  })
+
+  it('prints a malformed stay title token as a blank and blocks once with a fresh reason', () => {
+    for (const input of ['x {{Court}} y', 'x {{ court name }} y', 'x {{court1}} y', 'x {{ COURT }} y',
+      '{{}}', '{{ }}']) {
+      const m = withStayTitleOverride(matter({ docTypeId: 'stay' }), [input])
+      const line = printedTexts(m, 'stay', tpl()).find((one) => one.section === 'Stay title')
+      expect(line?.text, input).toBe(input.replace(/\{\{[^{}]*\}\}/, '__________'))
+      const g = gate(m, 'stay')
+      const blocked = item(g, 'placeholder_left')
+      expect(blocked?.status, input).toBe('block')
+      expect(blocked?.detail, input).toEqual([`Stay title, line 1: ${PLACEHOLDER_TEXT.unknown_placeholder}`])
+      expect(g.canExport, input).toBe(false)
+    }
   })
 })
 

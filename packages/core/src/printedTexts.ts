@@ -21,7 +21,8 @@ import { appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
-import { readStayTitleOverride } from './stayTitle';
+import { readStayTitleOverride, stayTitleHasBody } from './stayTitle';
+import { BLANK_DETAIL } from './parts';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
@@ -98,7 +99,8 @@ export const DETAIL_LABELS: readonly { field: keyof NonNullable<MatterBodyV1['ca
 // refsResolved false marks a place the builder prints without resolving paragraph or citation markers (a heading it
 // writes as it stands), so a marker there is reported as a leftover instead of being taken for a settled one.
 export interface PrintedText { readonly place: string; readonly section: string; readonly text: string;
-  readonly sectionId: string; readonly itemId: string; readonly checked: boolean; readonly refsResolved?: boolean }
+  readonly sectionId: string; readonly itemId: string; readonly checked: boolean; readonly refsResolved?: boolean
+  readonly unfilledPlaceholder?: boolean }
 
 // The field of the matter each column of a table prints. One record for every reader: the writer builds its cells from
 // it and the gate reads exactly the fields it names, so a column a template leaves out is neither printed nor checked.
@@ -357,12 +359,18 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // stands, including an unknown placeholder, which the builder does not fill.
   if (holdsPart('stay_title')) {
     const knownPlaceholder = new RegExp(`\\{\\{\\s*(?:${TEMPLATE_PLACEHOLDERS.map((token) => token.slice(2, -2)).join('|')})\\s*\\}\\}`, 'g');
-    const lines = readStayTitleOverride(m)?.lines ?? template?.parts?.stayTitle.lines ?? [];
+    const override = readStayTitleOverride(m);
+    const lines = override !== null && stayTitleHasBody(override.lines) ? override.lines
+      : template?.parts?.stayTitle.lines ?? [];
     lines.forEach((line, at) => {
-      const text = line.replace(knownPlaceholder, ' ').trim();
+      const withoutKnown = line.replace(knownPlaceholder, ' ');
+      const unknownTokens = withoutKnown.match(/\{\{[^{}]*\}\}/g) ?? [];
+      const hasMalformed = unknownTokens.some((token) => !/^\{\{\s*[a-z_]+\s*\}\}$/.test(token));
+      const text = (hasMalformed ? withoutKnown.replace(/\{\{[^{}]*\}\}/g, BLANK_DETAIL) : withoutKnown).trim();
       if (!hasVisibleText(text)) return;
       out.push({ place: `Stay title, line ${String(at + 1)}`, section: 'Stay title', text,
-        sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false });
+        sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false,
+        ...(hasMalformed ? { unfilledPlaceholder: true } : {}) });
     });
   }
 
@@ -519,7 +527,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
   // Only a block the builder really prints contributes its heading: a block with no printed body leaves its heading
   // out. Every block here is printed through the builder's part route, which resolves references in its text.
-  const stayTitleLines = readStayTitleOverride(m)?.lines ?? parts?.stayTitle?.lines ?? [];
+  const overrideStayLines = readStayTitleOverride(m)?.lines;
+  const stayTitleLines = overrideStayLines !== undefined && stayTitleHasBody(overrideStayLines) ? overrideStayLines
+    : parts?.stayTitle?.lines ?? [];
   const stayTitlePrints = holdsPart('stay_title') && linesHaveBody(stayTitleLines);
   const verificationHeadingPrints = printsVerification && verificationPrintsHere();
   const earlierSlot = holds('earlier_proceedings');

@@ -32,7 +32,8 @@ const PLACEHOLDER = /\{\{\s*([^{}]*?)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
-const STAY_LABEL = /^\s*(?:(?:civil\s+misc\.?|c\.?\s*m\.?(?:\s*a\.?)?)(?:\s+(?:stay\s+)?applications?)?|(?:stay\s+)?applications?)(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
+// Only a whole stay/application label is dropped: a bare prefix stays on a number that is not that label.
+const STAY_LABEL = /^\s*(?:(?:civil\s+misc\.?|c\.?\s*m\.?)\s+(?:stay\s+)?applications?|c\.?\s*m\.?\s*a\.?|stay\s+applications?)(?:\s+(?:nos?\.?|number))?(?=\s|$)\s*/i;
 // The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
 // Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
 // second wording and no word is invented here.
@@ -514,10 +515,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
           placed = true;
         }
       }
-      if (body.length === 0) return done([]);
       if (!placed && ctx.underLine !== undefined) {
         body.splice(Math.min(1, body.length), 0, paragraph(ctx.underLine, 'center'));
       }
+      if (body.length === 0) return done([]);
       return done([...head, ...body]);
     }
 
