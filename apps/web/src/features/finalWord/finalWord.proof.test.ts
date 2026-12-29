@@ -42,6 +42,19 @@ const BASE: Body = {
     '18. The fee of 500 रूपये was paid on 12.03.2030.',
     '19. The hearing was on 5th, 7th and 9th March 2030.',
     '20. The advance of पौने दो लाख रुपये was kept.',
+    '21. The receipt says Rs. 5,00,000/- (in words Rupees Five Lakh).',
+    '22. The bond is for Rupees Five Lakh only.',
+    '23. The draught is RS. 5,00,000 in all.',
+    '24. The clerk kept 25,000/- in the box.',
+    '25. The first instalment of Rs. 50,000 was paid on 14.03.2030.',
+    '26. The second instalment of Rs. 60,000 was paid on 15.03.2030.',
+    'Dated: ________',
+    'Verified at Meerpur on this ____ day of April, 2030.',
+    'The rent of Rs. 10,000 to 15,000 was usual.',
+    'The blank leaves Rs. 500, two copies.',
+    'The blank leaves Rs. 500 and two books.',
+    'Party A and Party B signed.',
+    '12. 03. 2030',
   ],
   table: [
     ['Item', 'Amount', 'Remarks', 'Date'],
@@ -73,6 +86,10 @@ const withLines = (edit: (lines: string[]) => string[]): Edit => (body) => ({ ..
 const withTail = (edit: (lines: string[]) => string[]): Edit => (body) => ({ ...body, tail: edit(body.tail) })
 const withTable = (edit: (rows: string[][]) => string[][]): Edit => (body) => ({ ...body, table: edit(body.table) })
 const rep = (from: string, to: string): Edit => withLines((lines) => lines.map((line) => line.replace(from, to)))
+const lineRep = (at: number, from: string, to: string): Edit =>
+  withLines((lines) => lines.map((line, i) => (i === at ? line.replace(from, to) : line)))
+const bothInstalments = (mark: string): Edit =>
+  withLines((lines) => lines.map((line) => (/^2[56]\. The (first|second) instalment/.test(line) ? `${line} ${mark}` : line)))
 const tailRep = (from: string, to: string): Edit => withTail((lines) => lines.map((line) => line.replace(from, to)))
 const replaceLine = (at: number, ...next: string[]): Edit => withLines((lines) => [...lines.slice(0, at), ...next, ...lines.slice(at + 1)])
 const swapLines = (a: number, b: number): Edit => withLines((lines) => {
@@ -176,6 +193,8 @@ const ORDINARY: [string, Edit][] = [
   ['Place: Meerpur added after the table', withTail((lines) => [...lines, 'Place: Meerpur'])],
   ['the table heading retyped', setCell(0, 1, 'Fee Amount')],
   ['a closing Hindi line added', withTail((lines) => [...lines, 'समाप्त।'])],
+  ['Rs. added to a sum with /-', lineRep(24, '25,000/-', 'Rs. 25,000/-')],
+  ['Rs. added to RS.', lineRep(23, 'RS. 5,00,000', 'Rs. RS. 5,00,000')],
 ]
 
 const codeEdit = (code: string): Edit => withLines((lines) => [...lines, `21. The record mentions ${code}.`])
@@ -202,14 +221,18 @@ const CHANGES: [string, Edit, 'citation' | 'date' | 'amount' | 'namecode'][] = [
     .map(([to, name, from]): [string, Edit, 'amount'] => [`a lost number in a paragraph: ${name}`, lostEdit(from, to), 'amount']),
   ...Array.from({ length: 8 }, (_, at): [string, Edit, 'citation'] =>
     [`a citation: ${at + 1}`, rep('9055', String(9056 + at)), 'citation']),
+  ['a sum: words only', lineRep(22, 'Five Lakh', 'Six Lakh'), 'amount'],
+  ['a sum: capitals RS.', lineRep(23, 'RS. 5,00,000', 'RS. 6,00,000'), 'amount'],
+  ['a sum: closed by /-', lineRep(24, '25,000/-', '26,000/-'), 'amount'],
+  ['a sum: words beside digits', lineRep(21, 'Five Lakh', 'Six Lakh'), 'amount'],
 ]
 
 const PROMISED = ['citation', 'date', 'amount', 'namecode']
 
 describe('the proof table through real .docx files', () => {
-  it('has sixty ordinary edits and forty real changes of the promised kinds', () => {
-    expect(ORDINARY).toHaveLength(60)
-    expect(CHANGES).toHaveLength(40)
+  it('has sixty-two ordinary edits and forty-four real changes of the promised kinds', () => {
+    expect(ORDINARY).toHaveLength(62)
+    expect(CHANGES).toHaveLength(44)
     expect(new Set(CHANGES.map((one) => one[2]))).toEqual(new Set(PROMISED))
   })
   it('gives no finding for any of the sixty ordinary edits', async () => {
