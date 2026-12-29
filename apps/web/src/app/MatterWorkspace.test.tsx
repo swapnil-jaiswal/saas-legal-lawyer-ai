@@ -1037,6 +1037,14 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     });
     await settle();
   };
+  const openPagePanel = () => {
+    const button = screen.getByRole('button', { name: 'Page settings of this draft' });
+    if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
+  };
+  const pageMargins = async (): Promise<string> => {
+    const xml = await documentXml(saved[0]!.blob);
+    return /<w:pgMar[^/]*\/>/.exec(xml)?.[0] ?? '';
+  };
   const blobBytes = (b: Blob): Promise<Uint8Array> => new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(new Uint8Array(r.result as ArrayBuffer));
@@ -1174,7 +1182,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('the page settings panel reads the margins kept in DraftMeta as this draft own values', async () => {
     await open(exportable(), { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
     await goTab('Check and download');
-    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    openPagePanel();
     expect(screen.queryByText('This draft prints with the standard values.')).toBeNull();
     expect(screen.getByText('This draft prints with the standard values and the changes made here.')).toBeInTheDocument();
     expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
@@ -1184,7 +1192,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     const { rows } = await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
     await goTab('Check and download');
-    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    openPagePanel();
     const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
     fireEvent.change(top, { target: { value: '50.8' } });
     fireEvent.blur(top);
@@ -1202,20 +1210,27 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     const { rows } = await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
     await goTab('Check and download');
-    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    openPagePanel();
     fireEvent.click(screen.getByRole('button', { name: 'Back to the standard values' }));
     await settle();
     expect(screen.getByText('This draft prints with the standard values.')).toBeInTheDocument();
     expect(screen.queryByText('This draft prints with the standard values and the changes made here.')).toBeNull();
     expect(rows.get('d1')?.meta.marginsByDoc?.petition).toBeUndefined();
     expect((rows.get('d1')?.body as Record<string, unknown>).pageSettings).toBeUndefined();
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    const pgMar = await pageMargins();
+    expect(pgMar).toContain(`w:top="${twips(38.1)}"`);
+    expect(pgMar).toContain(`w:bottom="${twips(25.4)}"`);
+    expect(pgMar).toContain(`w:left="${twips(44.45)}"`);
+    expect(pgMar).toContain(`w:right="${twips(12.7)}"`);
   });
 
   it('editing the petition margin in the panel keeps the stay application on its own values', async () => {
     const { rows } = await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
     await goTab('Check and download');
-    fireEvent.click(screen.getByRole('button', { name: 'Page settings of this draft' }));
+    openPagePanel();
     const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
     fireEvent.change(top, { target: { value: '50.8' } });
     fireEvent.blur(top);
@@ -1231,6 +1246,51 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(stayTop.value).toBe('');
     expect(stayTop.placeholder).toBe('38.1');
     expect(rows.get('d1')?.meta.marginsByDoc?.stay).toBeUndefined();
+  });
+
+  it('clearing a margin field sets that side to the standard value in the panel, DraftMeta and exported file', async () => {
+    const { rows } = await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1.5, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    openPagePanel();
+    const bottom = screen.getByLabelText('Bottom margin (mm)') as HTMLInputElement;
+    expect(bottom.value).toBe('38.1');
+    fireEvent.change(bottom, { target: { value: '' } });
+    fireEvent.blur(bottom);
+    await settle();
+    expect((screen.getByLabelText('Bottom margin (mm)') as HTMLInputElement).value).toBe('25.4');
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition?.bottomIn).toBe(1);
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    expect(await pageMargins()).toContain(`w:bottom="${twips(25.4)}"`);
+  });
+
+  it('a typed margin outside 0.25 to 3 in keeps the previous valid DraftMeta override', async () => {
+    const { rows } = await open(exportable(),
+      { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    openPagePanel();
+    const top = screen.getByLabelText('Top margin (mm)') as HTMLInputElement;
+    fireEvent.change(top, { target: { value: '80' } });
+    fireEvent.blur(top);
+    await settle();
+    expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
+    expect(rows.get('d1')?.meta.marginsByDoc?.petition).toEqual({
+      topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1,
+    });
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    const pgMar = await pageMargins();
+    expect(pgMar).toContain(`w:top="${twips(30.48)}"`);
+    expect(pgMar).toContain(`w:left="${twips(25.4)}"`);
+  });
+
+  it('the page settings panel opens by default when the draft own margins are in DraftMeta', async () => {
+    await open(exportable(), { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
+    await goTab('Check and download');
+    const button = screen.getByRole('button', { name: 'Page settings of this draft' });
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
   });
 
   // Review n21 (M3): a stored margin outside 0.25 to 3 in is named on the petition/stay export screen too, as it is
