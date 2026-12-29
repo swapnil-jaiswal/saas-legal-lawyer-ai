@@ -1,7 +1,8 @@
 // One basis for the whole draft (piece d-one-basis). A paragraph with no stated basis of its own reads the draft's
 // choice; a paragraph that states one always keeps it. Pure and small: setOneBasis writes only the top-level field and
 // never touches a paragraph, so every stored basis stays exactly as the advocate chose it.
-import type { Basis, MatterBodyV1, Paragraph, SectionId } from './matter'
+import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import { BASIS_STALE_REASON, withReason } from './staleReasons'
 
 /** The section id the existing onSetBasis callback carries the draft-wide choice through, with no paragraph id. */
 export const ONE_BASIS_SECTION = '__one_basis__' as SectionId
@@ -10,14 +11,40 @@ export const ONE_BASIS_SECTION = '__one_basis__' as SectionId
 export const basisOf = (m: Pick<MatterBodyV1, 'oneBasis'>, p: Pick<Paragraph, 'basis'>): Basis | null =>
   p.basis ?? m.oneBasis ?? null
 
+// A section approved while it leaned on the draft-wide choice waits for approval again when that choice changes: its
+// paragraphs without a stored basis read a different basis now.
+const lapseInherited = (sections: Partial<Record<SectionId, SectionDraft>>,
+  changed: (section: SectionDraft) => boolean): Partial<Record<SectionId, SectionDraft>> => {
+  const out: Partial<Record<SectionId, SectionDraft>> = {}
+  for (const [key, section] of Object.entries(sections)) {
+    if (section === undefined) continue
+    if (section.status === 'approved' && changed(section)) {
+      out[key as SectionId] = withReason(section, BASIS_STALE_REASON)
+    } else out[key as SectionId] = section
+  }
+  return out
+}
+
+const inheritsDraftBasis = (section: SectionDraft): boolean => {
+  let revision: SectionDraft['revisions'][number] | undefined
+  for (let index = section.revisions.length - 1; index >= 0; index -= 1) {
+    const one = section.revisions[index]
+    if (one !== undefined && one.rev === section.currentRev) { revision = one; break }
+  }
+  return revision !== undefined && revision.paragraphs.some((p) => p.basis === null && p.text.trim() !== '')
+}
+
 /** The matter with its draft-wide basis set, or with the key removed when cleared back to no choice. */
 export const setOneBasis = (m: MatterBodyV1, basis: Basis | null): MatterBodyV1 => {
-  if (basis === null) {
-    if (m.oneBasis === undefined) return m
-    const { oneBasis: _removed, ...rest } = m
-    return rest
-  }
-  return { ...m, oneBasis: basis }
+  const current = m.oneBasis ?? null
+  if (current === basis) return m
+  const next = basis === null
+    ? (() => {
+      const { oneBasis: _removed, ...rest } = m
+      return rest
+    })()
+    : { ...m, oneBasis: basis }
+  return { ...next, sections: lapseInherited(next.sections, inheritsDraftBasis) }
 }
 
 // The draft-wide choice shown beside the cards and the paper, which receive only the sections map. The workspace
