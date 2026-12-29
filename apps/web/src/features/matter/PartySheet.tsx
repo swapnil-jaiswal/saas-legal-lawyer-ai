@@ -56,8 +56,9 @@ const printedSideWord = (definition: DocTypeDefinition,
   if (role === 'other_person') return definition.parties.find((side) => side.role === 'other_person')?.label;
   const cause = causeSideLabelsFor(definition);
   if (cause !== undefined) return role === 'petitioner' ? cause.petitioner : cause.respondent;
-  // A type with its own cause-title questions (a suit's injunction) or a notice prints its definition's labels.
-  if (definition.causeTitleQuestions !== undefined || definition.family === 'notice') {
+  // A type with its own cause-title questions (a suit's injunction), a pleading or a notice names its own sides.
+  if (definition.causeTitleQuestions !== undefined || definition.family === 'notice'
+    || definition.family === 'pleading') {
     return definition.parties.find((side) => side.role === role)?.label;
   }
   return undefined;
