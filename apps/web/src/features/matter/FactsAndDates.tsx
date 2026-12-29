@@ -246,8 +246,59 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     onChange({ chronology: [...chronology, entry] });
   };
 
+  // One press confirms every row still open. A row is left out when it is doubtful (a model row with no word it could
+  // show, or a date whose written and chosen days differ) or in conflict (a contradiction marks it), and the count of
+  // rows left is named beside the button. The whole press is undone in one press: only the rows it confirmed go back.
+  const heldFact = (fact: Fact): boolean =>
+    marksFor('facts', fact.id).length > 0 || (fact.quote === null && fact.source !== 'advocate');
+  const heldDate = (entry: ChronologyEntry): boolean =>
+    marksFor('list_of_dates', entry.id).length > 0 || entry.proposedBy === 'model' || dateDiffers(entry);
+  const openFacts = facts.filter((fact) => fact.status === 'proposed');
+  const openDates = chronology.filter((entry) => entry.status === 'proposed');
+  const bulkFactIds = openFacts.filter((fact) => !heldFact(fact)).map((fact) => fact.id);
+  const bulkDateIds = openDates.filter((entry) => !heldDate(entry)).map((entry) => entry.id);
+  const bulkCount = bulkFactIds.length + bulkDateIds.length;
+  const leftOut = openFacts.length + openDates.length - bulkCount;
+  const [bulkDone, setBulkDone] = useState<{ facts: string[]; dates: string[]; count: number } | null>(null);
+  const confirmAll = (): void => {
+    setBulkDone({ facts: bulkFactIds, dates: bulkDateIds, count: bulkCount });
+    onChange({
+      facts: facts.map((fact) => (bulkFactIds.includes(fact.id) ? { ...fact, status: 'confirmed' } : fact)),
+      chronology: chronology.map((entry) => (bulkDateIds.includes(entry.id) ? { ...entry, status: 'confirmed' } : entry)),
+    });
+  };
+  const undoConfirmAll = (): void => {
+    if (bulkDone === null) return;
+    onChange({
+      facts: facts.map((fact) => (bulkDone.facts.includes(fact.id) ? { ...fact, status: 'proposed' } : fact)),
+      chronology: chronology.map((entry) => (bulkDone.dates.includes(entry.id) ? { ...entry, status: 'proposed' } : entry)),
+    });
+    setBulkDone(null);
+  };
+
   return (
     <div className="card entry-flush-phone" style={{ ...stack, padding: 16 }}>
+      {bulkCount > 0 ? (
+        <div style={buttons}>
+          <button type="button" style={actionButton} onClick={confirmAll}>
+            <Icon name="check" size={16} />
+            {t(bulkCount === 1 ? 'facts.confirm_all_one' : 'facts.confirm_all_many', { count: String(bulkCount) })}
+          </button>
+          {leftOut > 0 ? (
+            <span className="muted">
+              {t(leftOut === 1 ? 'facts.confirm_all_left_one' : 'facts.confirm_all_left_many', { count: String(leftOut) })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {bulkDone !== null && bulkDone.count > 0 ? (
+        <div style={buttons}>
+          <span role="status">
+            {t(bulkDone.count === 1 ? 'facts.confirm_all_done_one' : 'facts.confirm_all_done_many', { count: String(bulkDone.count) })}
+          </span>
+          <button type="button" style={actionButton} onClick={undoConfirmAll}>{t('facts.undo')}</button>
+        </div>
+      ) : null}
       <section aria-labelledby={factsLabelId}>
         <h3 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={factsLabelId}>
           <Icon name="calendar-days" size={18} />

@@ -69,6 +69,15 @@ export const factsWords: UiCatalogue = {
   'facts.date_deleted': { en: 'The date was deleted.', hi: 'तिथि हटा दी गई।' },
   'facts.undo_delete': { en: 'Undo delete', hi: 'हटाना वापस लें' },
   // translator: check
+  // One press confirms every open fact and date; a doubtful or marked row is left out and counted.
+  'facts.confirm_all_one': { en: 'Confirm all 1', hi: 'सभी 1 पुष्ट करें' },
+  'facts.confirm_all_many': { en: 'Confirm all {count}', hi: 'सभी {count} पुष्ट करें' },
+  'facts.confirm_all_left_one': { en: '1 left out: doubtful or in conflict', hi: '1 छोड़ा गया: संदिग्ध या टकराव में' },
+  'facts.confirm_all_left_many': { en: '{count} left out: doubtful or in conflict', hi: '{count} छोड़े गए: संदिग्ध या टकराव में' },
+  'facts.confirm_all_done_one': { en: '1 confirmed', hi: '1 पुष्ट हुआ' },
+  'facts.confirm_all_done_many': { en: '{count} confirmed', hi: '{count} पुष्ट हुए' },
+  'facts.undo': { en: 'Undo', hi: 'वापस लें' },
+  // translator: check
   'facts.date_differs': {
     en: 'The date as written and the date chosen are different days.',
     hi: 'जैसी लिखी तिथि और चुनी गई तिथि अलग-अलग दिन हैं।',
