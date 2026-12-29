@@ -646,7 +646,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }, mark
 const LIST_FIGURE = /^\s*(,|&|-|–|\band\b|\bor\b|\bto\b|और|से|व|एवं|तथा)\s*([0-9\u0966-\u096F][0-9\u0966-\u096F,]*(?:\.[0-9\u0966-\u096F]+)?)(\s*\/-)?/
 // A "to" range closes at its last figure ("Rs. 10,000 to 15,000 in cash"); "to 2 witnesses" is no range.
 const RANGE_TAIL = /^\s*(?:$|[.,;:!?।)\]}]|\s*(?:only|in|per|each|for|as|towards|by|at|of|and|or|rupees?|rs\.?|रुपये|रूपये|रुपए|रूपए|रुपया|रूपया|रु|₹|was|were|is|are|be|been|being|had|has|have|will|would|shall|should|can|could|may|might|must|do|does|did|remains?|stand(?:s|ing)?|stood|lies?|lay|says?|said|goes|go|went|become|becomes|became|दिया|दिए|दी|देना|है|हैं|था|थी|थे|को|का|की|के|में|से|पर|तक|कुल|मात्र|केवल)(?![\p{L}]))/iu
-const MONEY_MARKED = /₹|\/-(?=\s|$|[)\].,;:])|(?<![\p{L}])(?:rs\.?|inr)(?![\p{L}])|रु|रूपय|रुपय|(?<![\p{L}])rupees?(?![\p{L}])/iu
+const MONEY_MARKED = /₹|\/-(?=\s|$|[)\].,;:])|(?<![\p{L}])(?:rs\.?|inr|paise|paisa)(?![\p{L}])|रु|रूपय|रुपय|(?<![\p{L}])rupees?(?![\p{L}])/iu
 const listedAmounts = (work: string, from: number): { start: number; end: number; value: number; written: string }[] => {
   const out: { start: number; end: number; value: number; written: string }[] = []
   let cursor = from
@@ -678,6 +678,40 @@ const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or
   + '(?=\\s+(?!(?:hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|only|and|or|more|odd|each|per)(?![\\p{L}]))[\\p{L}])', 'giu')
 const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
   source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
+
+// A sum in paise written in words or figures ("fifty paise", "60 paise"), by its value in paise.
+const PAISE_UNITS: Readonly<Record<string, number>> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+}
+const PAISE_PHRASE = /(?<![\p{L}\p{N}])(\d+(?:\.\d+)?|(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen))\s*(?:paise|paisa)(?![\p{L}])/giu
+const englishPaise = (masked: string, fold: { folded: string; map: number[] }): { start: number; end: number; value: number; written: string }[] => {
+  const out: { start: number; end: number; value: number; written: string }[] = []
+  if (!/pai[sc]e/i.test(fold.folded)) return out
+  for (const hit of fold.folded.matchAll(PAISE_PHRASE)) {
+    const raw = (hit[1] ?? '').toLowerCase()
+    let value = 0
+    if (/^\d/.test(raw)) {
+      value = Number(raw.replace(/,/g, ''))
+    } else {
+      let bad = false
+      for (const part of raw.split(/[\s-]+/)) {
+        const unit = PAISE_UNITS[part]
+        if (unit === undefined) { bad = true; break }
+        value += unit
+      }
+      if (bad) continue
+    }
+    if (!Number.isFinite(value) || value <= 0) continue
+    const at = hit.index ?? 0
+    const start = fold.map[at] ?? masked.length
+    const endIndex = at + hit[0].length
+    const end = endIndex >= fold.folded.length ? masked.length : fold.map[endIndex] ?? masked.length
+    out.push({ start, end, value: Math.round(value), written: masked.slice(start, end).trim() })
+  }
+  return out
+}
 
 // `markedOnly` is the smaller check: a sum is compared only when a rupee mark or word stands at it.
 const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
@@ -728,9 +762,10 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
       items.push({ kind: 'date', key: extra.key, words: extra.written, pos: span.at })
     }
     const hiSums = hindiSums(masked, folded, markedOnly)
+    const paiseSums = englishPaise(masked, folded)
     const amountCursors = new Map<string, number>()
     const amountPlaced: { span: Span; written: string }[] = []
-    const sumText = blankCountsAfterSum(masked)
+    const sumText = blankCountsAfterSum(blankSpans(masked, paiseSums.map((one) => ({ at: one.start, end: one.end }))))
     for (const item of statedSums(sumText)) {
       if (markedOnly && !MONEY_MARKED.test(item.written)) continue
       const span = inLine(place(folded.folded, item.written, amountCursors))
@@ -744,6 +779,12 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
     }
     // Hindi sums in number words, and further figures of an amount list ("Rs. 500 and 700"), which grounding does not read.
     const overlaps = (at: number, end: number): boolean => stated.some((one) => at < one.end && one.at < end)
+    for (const sum of paiseSums) {
+      if (markedOnly && !MONEY_MARKED.test(sum.written)) continue
+      if (overlaps(sum.start, sum.end)) continue
+      stated.push({ at: sum.start, end: sum.end })
+      items.push({ kind: 'amount', key: String(sum.value), words: sum.written, pos: sum.start })
+    }
     for (const sum of hiSums) {
       if (overlaps(sum.start, sum.end)) continue
       const span = { at: sum.start, end: sum.end }

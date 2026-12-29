@@ -83,3 +83,12 @@ describe('6. a filled blank of the draft gives no alarm', () => {
     expect(lite(draft, edited)).toEqual([])
   })
 })
+
+describe('7. paise after a sum', () => {
+  it('lists fifty paise changed to sixty paise', () => {
+    expect(kinds('Rs. 500 and fifty paise', 'Rs. 500 and sixty paise'))
+      .toEqual(['amount:gone:fifty paise', 'amount:added:sixty paise'])
+    expect(lite('Rs. 500 and fifty paise', 'Rs. 500 and sixty paise'))
+      .toEqual(['amount:gone:fifty paise', 'amount:added:sixty paise'])
+  })
+})
