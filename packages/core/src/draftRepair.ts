@@ -37,7 +37,7 @@ const isDamagedMargins = (value: unknown): boolean => validateMarginOverride(val
 
 // Fields the app fills in by itself, and the grounds choice beside them: a string under one of these is not the
 // advocate's typed words. Used only to tell whether a body holds real words beside its grounds flag.
-const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids|groundsNumbering|applicationSides)$|(Id|Ids|At)$/
+const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids|groundsNumbering|applicationSides|oneBasis)$|(Id|Ids|At)$/
 const APP_TREE = /^(caseLink|caseRegister|links|link|pageSettings)$/
 
 /** True when the body holds any typed words apart from the app's own fields, the grounds flag included. */
