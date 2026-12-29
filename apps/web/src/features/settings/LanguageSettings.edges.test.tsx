@@ -62,20 +62,27 @@ describe('DocTypePicker as the choice changes', () => {
     { id: 'condonation_application', title: 'Condonation of delay', confirmed: false, family: 'application' },
   ];
 
-  it('takes the badge away again when a confirmed type is chosen back', () => {
+  it('keeps the unconfirmed line once above the list while the list holds an unconfirmed type, whichever type is chosen', () => {
     const { rerender } = render(
       <DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />,
     );
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('[doctype.unconfirmed]');
     rerender(<DocTypePicker t={t} choices={choices} value="petition" onChange={() => undefined} />);
+    // The list still holds the unconfirmed type, so the line stays once above it.
+    expect(screen.getAllByText('[doctype.unconfirmed]')).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent('[doctype.unconfirmed]');
+    // Once every choice is confirmed, the line is gone.
+    rerender(<DocTypePicker t={t} choices={choices.filter((choice) => choice.confirmed)} value="petition" onChange={() => undefined} />);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('shows nothing for a value that is not in the list, and keeps the order it was given', () => {
+  it('shows an empty choice for a value not in the list and lists the papers under their headings', () => {
     render(<DocTypePicker t={t} choices={[...choices].reverse()} value="stay" onChange={() => undefined} />);
-    expect(screen.queryByRole('status')).toBeNull();
+    // The list holds an unconfirmed type, so the line is shown once above it.
+    expect(screen.getAllByText('[doctype.unconfirmed]')).toHaveLength(1);
     const options = screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
-    expect(options).toEqual(['condonation_application', 'petition']);
+    // Grouped order: Petitions and suits first, then Applications.
+    expect(options).toEqual(['petition', 'condonation_application']);
     expect(screen.getByLabelText('[doctype.label]')).toHaveValue('');
   });
 });
