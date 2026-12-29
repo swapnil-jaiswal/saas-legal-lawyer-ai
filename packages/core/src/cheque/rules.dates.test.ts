@@ -104,3 +104,13 @@ describe('a refused notice', () => {
     expect(chequeDates(values, TODAY).warnings).toEqual([])
   })
 })
+
+describe('a refusal after the return date', () => {
+  it('counts the complaint last day from the earlier return date', () => {
+    // Returned 28 January 2026: leave out 28 January, 15 days end 12 February, cause of action 13 February.
+    // 30 days is 15 March and one calendar month is 13 March, so the last day is 13 March 2026.
+    // Refused 10 February: its own count gives 26 March, which must not replace the earlier last day.
+    const values = { notice_return_date: '2026-01-28', notice_refusal_date: '2026-02-10' }
+    expect(step(values, 'complaint_by', '2026-03-01').day).toBe('2026-03-13')
+  })
+})
