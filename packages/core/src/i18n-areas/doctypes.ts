@@ -9,6 +9,32 @@ export const doctypeWords: UiCatalogue = {
   'doctype.suggestions.heading': { en: 'Suggested for this draft', hi: 'इस मसौदे के लिए सुझाव' },
   'doctype.suggestions.follow_up': { en: 'Follow-up document: {title}', hi: 'अनुवर्ती दस्तावेज़: {title}' },
   'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया अनुलग्नक: {description}' },
+  // The headings of the document type list. A heading with no paper of its family in the list is left out.
+  'doctype.group.writ_and_applications': {
+    en: 'Writ petition and its applications',
+    // translator: check
+    hi: 'रिट याचिका और उसके आवेदन',
+  },
+  'doctype.group.affidavits_and_replies': {
+    en: 'Affidavits and replies',
+    // translator: check
+    hi: 'शपथपत्र और उत्तर',
+  },
+  'doctype.group.appeals': {
+    en: 'Appeals',
+    // translator: check
+    hi: 'अपीलें',
+  },
+  'doctype.group.suits': {
+    en: 'Suits',
+    // translator: check
+    hi: 'वाद',
+  },
+  'doctype.group.notices': {
+    en: 'Notices',
+    // translator: check
+    hi: 'नोटिसें',
+  },
   // The names of the document types, one per definition in packages/core/src/doctypes/.
   'doctype.title.petition': { en: 'Writ petition', hi: 'रिट याचिका (Writ petition)' },
   'doctype.title.stay': { en: 'Stay application', hi: 'स्थगन आवेदन (Stay application)' },

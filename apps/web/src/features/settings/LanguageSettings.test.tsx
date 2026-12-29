@@ -124,13 +124,14 @@ describe('DocTypePicker', () => {
     expect(within(select).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['petition', 'condonation_application'])
   })
 
-  it('marks an unconfirmed type in its option text and beside the select when chosen', () => {
+  it('marks an unconfirmed type once beside the select when chosen, not on every option', () => {
     const { rerender } = render(<DocTypePicker t={t} choices={choices} value="petition" onChange={() => undefined} />)
-    expect(screen.getByRole('option', { name: 'Condonation of delay [doctype.unconfirmed]' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Condonation of delay' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Writ petition' })).toBeInTheDocument()
     expect(screen.queryByRole('status')).toBeNull()
     rerender(<DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />)
     expect(screen.getByRole('status')).toHaveTextContent('[doctype.unconfirmed]')
+    expect(screen.getAllByText('[doctype.unconfirmed]')).toHaveLength(1)
   })
 
   it('reports the chosen id', () => {
