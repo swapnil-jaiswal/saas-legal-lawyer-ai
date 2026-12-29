@@ -373,6 +373,28 @@ describe('SentContent', () => {
       name: 'संदर्भ के लिए अन्य खंड: रिट याचिका का पैरा-वार उत्तर' })).toBeInTheDocument();
   });
 
+  it('names the reply of a replication and of a rejoinder in each paper’s own words', () => {
+    const body = (docType: string, sectionId: string, context: string): string => JSON.stringify({
+      docType, sectionId,
+      current: { paragraphs: [{ text: 'Invented paragraph.' }] },
+      context: [{ sectionId: context, paragraphs: [{ text: 'Invented context paragraph.' }] }],
+    });
+    const replication = render(<SentContent json={body('replication', 'reply', 'verification')} />);
+    expect(screen.getByText('Reply to the written statement')).toBeInTheDocument();
+    expect(screen.queryByText('Reply to the replication')).toBeNull();
+    replication.unmount();
+    const verification = render(<SentContent json={body('replication', 'verification', 'reply')} />);
+    expect(screen.getByRole('heading', { level: 3,
+      name: 'Other section, for context: Reply to the written statement' })).toBeInTheDocument();
+    verification.unmount();
+    const rejoinder = render(<SentContent json={body('rejoinder', 'reply', 'rejoinder_affidavit')} />);
+    expect(screen.getByText('Reply to the replication')).toBeInTheDocument();
+    rejoinder.unmount();
+    renderHindi(<SentContent json={body('replication', 'reply', 'verification')} />);
+    expect(screen.getByText('लिखित कथन का उत्तर')).toBeInTheDocument();
+    expect(screen.queryByText('प्रत्युत्तर का उत्तर')).toBeNull();
+  });
+
   it('reads the new headings in Hindi', () => {
     const json = JSON.stringify({ matter: { reliefSought: 'quash', stay: { sought: true, interimRelief: 'stay' } },
       extra: 'more' });
