@@ -10,7 +10,6 @@ import { paragraphLabels } from './paragraphLabels';
 import { revisionInForce } from './sections';
 import { asRead, asciiDigits } from './printedTexts';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
-import { hasVisibleText } from './visibleText';
 import { paragraphPrints } from './paragraphPrints';
 
 const PRELIMINARY = 'preliminary';
