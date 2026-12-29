@@ -239,17 +239,29 @@ describe('a second tab drafting a section whose revisions are at the cap', () =>
     await act(async () => { await t.two.result.current.reload(); });
   };
 
-  it('writes the late answer to that section nowhere when the other tab drafted it and then approved it', async () => {
+  it('keeps both texts and asks for a new approval when the late answer is for the section the other tab approved', async () => {
     const t = await tabsOn(start);
     const line = t.two.result.current.currentLine();
     await oneDraftsThenApproves(t);
     let where = '';
     await act(async () => { where = await t.two.result.current.editLine(line, draftOne('late answer')); });
     await act(async () => { await t.two.result.current.flush(); });
-    expect(where).toBe('gone');
+    expect(where).toBe('here');
     const held = matterOf((await t.store.get('d1'))!.body).sections['facts']!;
-    expect(held.status).toBe('approved');
-    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toEqual(['first text']);
+    expect(held.status).toBe('drafted');
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toEqual(['first text', 'late answer']);
+  });
+
+  it('keeps the answer when a section approved here is drafted again', async () => {
+    const t = await tabsOn(start);
+    await oneDraftsThenApproves(t);
+    const line = t.one.result.current.currentLine();
+    let where = '';
+    await act(async () => { where = await t.one.result.current.editLine(line, draftOne('second text')); });
+    await act(async () => { await t.one.result.current.flush(); });
+    expect(where).toBe('here');
+    const held = matterOf((await t.store.get('d1'))!.body).sections['facts']!;
+    expect(held.revisions.map((r) => r.paragraphs[0]!.text)).toEqual(['first text', 'second text']);
   });
 
   it('keeps the approval and the late answer when the other tab drafted and approved one section and the answer is for another', async () => {

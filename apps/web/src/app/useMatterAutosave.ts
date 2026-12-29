@@ -94,17 +94,6 @@ const onlyDrafted = (screen: MatterBodyV1, stored: MatterBodyV1): boolean => {
   });
 };
 
-/**
- * True when a body a late answer made reopens a section that stands approved: an approval is the advocate's word,
- * so an answer made from the version before it never turns that section back to drafted. A section the answer does
- * not touch keeps its approval, so an answer to another section is applied beside it.
- */
-const reopensApproved = (before: MatterBodyV1, after: MatterBodyV1): boolean =>
-  (Object.keys(before.sections) as (keyof MatterBodyV1['sections'])[]).some((id) => {
-    const held = before.sections[id];
-    return held?.status === 'approved' && sortedJson(after.sections[id] ?? null) !== sortedJson(held);
-  });
-
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
 const RETRY_MS = 2000;
@@ -873,13 +862,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     Promise<'here' | 'copy' | 'gone'> => {
     for (let tries = 0; tries < MAX_ROUNDS; tries += 1) {
       if (line === lineRef.current && !unreadableRef.current) {
-        // A body an answer made from the version before the other tab's approval never reopens the approved
-        // section: that answer belongs nowhere ('gone'). An answer to another section leaves the approval as it
-        // stands, so it is applied beside it.
-        const current = matterRef.current;
-        const next = change(current);
-        if (next !== current && reopensApproved(current, next)) return 'gone';
-        if (next !== current) edit(next);
+        editWith(change);
         return 'here';
       }
       const copyId = linesRef.current.get(line);
@@ -893,10 +876,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const before = matterOf(copy.body);
-        const body = bodyOf(change(before));
+        const body = bodyOf(change(matterOf(copy.body)));
         if (sameBody(body, copy.body)) return 'copy';
-        if (reopensApproved(before, matterOf(body))) return 'gone';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
           wroteRef.current.set(copyId, next);
@@ -909,7 +890,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       }
     }
     return 'gone';
-  }, [store, deviceId, now, edit]);
+  }, [store, deviceId, now, editWith]);
 
   return { matter, saving, pending, notice, conflictCopyId, copyUnsaved, unreadable, edit, editWith, flush, dropPending,
     reload, dismissNotice, currentLine, editLine, recordId, savedRecord, movedToCopy };
