@@ -31,7 +31,7 @@ describe("the other side's annexures in a reply", () => {
     ['replication', 'Annexure No. 5 to the written statement is denied.'],
     ['rejoinder', 'Annexure No. 5 to the replication is denied.'],
     ['counter_affidavit', 'रिट याचिका के Annexure No. 5 की अंतर्वस्तु अस्वीकार है।'],
-    ['writ_rejoinder_affidavit', 'प्रति शपथपत्र के Annexure No. 5 की अंतर्वस्तु अस्वीकार है।'],
+    ['writ_rejoinder_affidavit', 'जवाबी शपथपत्र के Annexure No. 5 की अंतर्वस्तु अस्वीकार है।'],
     ['replication', 'लिखित कथन का Annexure No. 5 अस्वीकार है।'],
   ]
   it.each(theirs)('%s: "%s" is not this paper\'s', (type, text) => {
@@ -51,10 +51,20 @@ describe("the other side's annexures in a reply", () => {
     ['replication', 'A copy is annexed as Annexure No. 5 to the plaint.'],
     ['counter_affidavit', 'इस रिट याचिका के Annexure No. 5 को देखें।'],
     ['counter_affidavit', 'रिट याचिका के उत्तर में Annexure No. 5 संलग्न है।'],
+    // "प्रति" is a copy here, not the counter affidavit; and what stands "as Annexure No. 5" is filed with this paper.
+    ['writ_rejoinder_affidavit', 'आदेश की सत्य प्रति शपथपत्र के Annexure No. 5 के रूप में संलग्न है।'],
+    ['writ_rejoinder_affidavit', 'आदेश की छायाप्रति शपथ पत्र के Annexure No. 5 पर है।'],
+    ['rejoinder', 'आदेश प्रत्युत्तर के Annexure No. 5 के रूप में संलग्न है।'],
+    ['counter_affidavit', 'आदेश याचिका के Annexure No. 5 के रूप में संलग्न है।'],
+    ['counter_affidavit', 'Annexure No. 5 to the petition for vacating the stay is filed.'],
     ['petition', 'A true copy is annexed as Annexure No. 5 to the writ petition.'],
   ]
   it.each(own)('%s: "%s" is still read', (type, text) => {
     expect(named(type, text)).toEqual(['Annexure No. 5'])
+  })
+
+  it('reads a whole list the same way', () => {
+    expect(named('counter_affidavit', 'आदेश याचिका के Annexure No. 4 and 5 के रूप में संलग्न हैं।')).toContain('Annexure No. 4')
   })
 
   it('keeps an own number named beside the other side\'s', () => {

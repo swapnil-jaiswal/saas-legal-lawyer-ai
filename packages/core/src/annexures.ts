@@ -418,12 +418,14 @@ const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
 // A reply names the annexures of the paper it answers ("Annexure No. 5 to the writ petition" in a counter affidavit).
 // Those are the other side's: they are not on this list and they take no number from it. Only a numbered annexure
 // followed at once by "to" or "of" and that paper is read so; "this writ petition" and every other wording still count.
-// The second word is the paper as Hindi writes it, before the mark: "रिट याचिका के Annexure No. 5".
-const ANSWERED_PAPER: Readonly<Record<string, readonly [string, string]>> = {
+// "The petition for vacating the stay" is another paper. The second word is the paper as Hindi writes it, before the
+// mark: "रिट याचिका के Annexure No. 5". A paper whose Hindi name also reads as this one's own words has none: "सत्य प्रति
+// शपथपत्र के Annexure No. 3 के रूप में" is a true copy annexed here, not the counter affidavit (प्रति शपथपत्र).
+const ANSWERED_PAPER: Readonly<Record<string, readonly [string, string | null]>> = {
   counter_affidavit: [String.raw`(?:writ\s+)?petition`, 'याचिका'],
-  writ_rejoinder_affidavit: [String.raw`counter[\s-]+affidavit`, String.raw`(?:प्रति|जवाबी)[\s-]*शपथ[\s-]*पत्र`],
+  writ_rejoinder_affidavit: [String.raw`counter[\s-]+affidavit`, String.raw`जवाबी[\s-]*शपथ[\s-]*पत्र`],
   replication: [String.raw`written\s+statement`, String.raw`लिखित\s+कथन`],
-  rejoinder: ['replication', 'प्रत्युत्तर'],
+  rejoinder: ['replication', null],
 }
 const ANNEXURE_NUMBER = String.raw`(?:[A-Z]{1,3}[-/ ]?)?[0-9\u0966-\u096F]{1,4}`
 const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceText) => ReferenceText) => {
@@ -431,9 +433,11 @@ const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceT
   if (paper === undefined) return (reference) => reference
   const mark = String.raw`(?<![\p{L}\p{N}])(?:annexures?|annex\.)[\s.:\-\u2013]*(?:(?:nos?|numbers?)[\s.:\-\u2013]*)?`
     + `${ANNEXURE_NUMBER}(?:\\s*(?:,|and|&)\\s*${ANNEXURE_NUMBER})*`
-  const after = mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?` + paper[0] + String.raw`(?![\p{L}\p{N}])`
-  const before = String.raw`(?<!(?:इस|इसी|प्रस्तुत|वर्तमान)\s+(?:रिट\s+)?)` + paper[1] + String.raw`\s+(?:के|का|की)\s+` + mark
-  const theirs = new RegExp(`${after}|${before}`, 'giu')
+  const after = mark + String.raw`\s+(?:to|of)\s+the\s+(?:(?:said|aforesaid|aforementioned)\s+)?` + paper[0] + String.raw`(?![\p{L}\p{N}])(?!\s+(?:for|under)\s)`
+  const before = paper[1] === null ? null : String.raw`(?<!(?:इस|इसी|प्रस्तुत|वर्तमान)\s+(?:रिट\s+)?)` + paper[1]
+    + String.raw`\s+(?:के|का|की)\s+` + mark
+    + String.raw`(?![0-9\u0966-\u096F])(?!\s*(?:,|and|&)\s*` + ANNEXURE_NUMBER + String.raw`)(?!\s+के\s+रूप\s+में)`
+  const theirs = new RegExp(before === null ? after : `${after}|${before}`, 'giu')
   return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })
 }
 
