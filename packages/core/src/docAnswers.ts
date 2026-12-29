@@ -87,7 +87,7 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
 const PROVISION_BLANK = new RegExp([
   '_{2,}',
   '(^|[^\\p{L}\\p{N}_])_(?=$|[^\\p{L}\\p{N}_])',
-  '\\.{4,}',
+  '(?<![\\p{N}])\\.{4,}',
   '(?<![\\p{L}\\p{N}])(?:Rule|Section|Order|Article|नियम|धारा|आदेश)(?![\\p{L}\\p{N}])\\s*(?:\\.{3}|…)',
   '\\[\\s*(?:_+\\s*)*\\]',
 ].join('|'), 'u')
