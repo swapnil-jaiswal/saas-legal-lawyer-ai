@@ -11,22 +11,28 @@ const choices = [
 ];
 
 describe('DocTypePicker in both languages', () => {
-  it('shows the Hindi name of every type in Hindi, with one unconfirmed line below the list', () => {
+  it('shows the Hindi name of every type in Hindi, with one unconfirmed line above the list', () => {
     const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
     render(<DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />);
     expect(screen.getByRole('option', { name: translate('hi', 'doctype.title.petition') })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: translate('hi', 'doctype.title.condonation_application') }))
       .toBeInTheDocument();
     expect(screen.getAllByText(translate('hi', 'doctype.unconfirmed'))).toHaveLength(1);
-    expect(screen.getByRole('status')).toHaveTextContent(translate('hi', 'doctype.unconfirmed'));
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(translate('hi', 'doctype.unconfirmed'));
+    const select = screen.getByLabelText(translate('hi', 'doctype.label'), { selector: 'select' });
+    expect(status.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('leaves the English option text plain, with the unconfirmed line once', () => {
+  it('leaves the English option text plain, with the unconfirmed line once above the list', () => {
     const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('en', key, params);
     render(<DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />);
     expect(screen.getByRole('option', { name: 'Writ petition' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Condonation of delay' })).toBeInTheDocument();
     expect(screen.getAllByText('Not yet confirmed')).toHaveLength(1);
+    const status = screen.getByRole('status');
+    const select = screen.getByLabelText('Document type', { selector: 'select' });
+    expect(status.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('groups the papers under the five headings in order, in both languages', () => {
