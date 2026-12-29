@@ -2542,6 +2542,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
     lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
     draftWithoutJudgments,
+    openQuestions: groupQuestions(matter.questions.filter((question) => question.status === 'open')).length,
   });
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
   // A step handed by the Continue card opens its place and takes the focus, once per nonce (gf77 point 1).
@@ -2994,12 +2995,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     if (step.place === 'revise_grounds') { reviseGrounds(String(step.params.title ?? '')); return; }
     goNext(step);
   }, [reviseGrounds, goNext, setStage]);
-  // Draft without judgments: remembered for this draft; goes on to the section that was next.
+  // The quiet second choice of the next-step line: draft without judgments, or open the optional questions.
   const onNextAlt = useCallback((step: NextStep): void => {
+    if (step.alt === 'questions') {
+      goNext({ ...step, alt: undefined, place: 'questions', stage: 'brief', focus: 'questions' });
+      return;
+    }
     setDraftWithoutJudgments(true);
     const name = nextState.sections.nextName;
     if (name === null) return;
-    goNext({ ...step, place: 'section', focus: name, key: 'next_step.section', params: { name } });
+    goNext({ ...step, alt: undefined, place: 'section', focus: name, key: 'next_step.section', params: { name } });
   }, [goNext, nextState.sections.nextName]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
@@ -3351,11 +3356,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [briefDone, draftDone, authoritiesDone]);
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
-  // The overview's own next-step button is gone (gf77 point 3): only the quiet questions shortcut stays.
-  const onOpenQuestions = useCallback((): void => {
-    setStep('questions');
-    requestReveal('head');
-  }, [requestReveal]);
   // One question asked for several sections is one card in the panel, so it counts once.
   const openQuestionCount = groupQuestions(matter.questions.filter((question) => question.status === 'open')).length
     + matterContradictions.length;
@@ -3395,8 +3395,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           empty={emptyDraft}
           factsExist={matter.facts.length > 0}
           continueTo={{ kind: 'step', step: 'order' }}
-          openQuestions={openQuestionCount}
-          onQuestions={onOpenQuestions}
         />
       ),
     },

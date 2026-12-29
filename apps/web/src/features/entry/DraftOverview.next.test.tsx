@@ -1,8 +1,7 @@
-// The Overview's main next step is Draft once the needed steps are done; open questions stand as a smaller
-// second choice beside it, never as the main next step.
-import { describe, expect, it, vi } from 'vitest';
+// The Overview has no next-step button of its own: the one next step (and the quiet questions choice) lives in
+// the header's next line, so no second hint says the same on the same screen.
+import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { DraftOverview } from './DraftOverview';
 
 const base = {
@@ -12,20 +11,13 @@ const base = {
 };
 
 describe('DraftOverview after all facts are confirmed', () => {
-  it('has no Continue button of its own and offers open questions as a quiet second choice', async () => {
-    const onQuestions = vi.fn();
-    render(<DraftOverview {...base} openQuestions={2} onQuestions={onQuestions} />);
-    // The one next step is the header's next line now (gf77 point 3): the overview carries no Continue button.
-    expect(screen.queryByRole('button', { name: /Continue: / })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Next: Draft' })).not.toBeInTheDocument();
-    const questions = screen.getByRole('button', { name: 'Questions about the case' });
-    expect(questions).not.toHaveClass('btn-primary');
-    await userEvent.click(questions);
-    expect(onQuestions).toHaveBeenCalledTimes(1);
+  it('has no Continue, Next or Questions button of its own', () => {
+    render(<DraftOverview {...base} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('offers no second choice when no question is open', () => {
-    render(<DraftOverview {...base} openQuestions={0} onQuestions={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Questions about the case' })).not.toBeInTheDocument();
+  it('still says when facts wait to be checked', () => {
+    render(<DraftOverview {...base} continueTo={{ kind: 'step', step: 'facts' }} />);
+    expect(screen.getByText('Facts drafted · Awaiting review')).toBeInTheDocument();
   });
 });

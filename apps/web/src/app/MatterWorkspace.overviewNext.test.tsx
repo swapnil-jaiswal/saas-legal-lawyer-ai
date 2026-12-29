@@ -68,9 +68,15 @@ describe('The one next step, with no annexure and no hearing', () => {
   });
 
   it('offers the next section to draft once every needed step is done', async () => {
-    const button = await nextLineButton(ready('confirmed'));
-    expect(button.textContent).toMatch(/^Next: draft the /);
+    const button = await nextLineButton({ ...ready('confirmed'), sections: { facts: { ...factsSection, status: 'approved' as const } } });
+    // A section that takes authorities asks for judgments first; either way it names the next section.
+    expect(button.textContent).toMatch(/^Next: (draft the|add the judgments you rely on, then draft the)/);
     expect(button.textContent).not.toMatch(/Annexures|Hearing diary/);
+  });
+
+  it('offers to read and approve a drafted section before the next one', async () => {
+    const button = await nextLineButton({ ...ready('confirmed'), sections: { facts: factsSection } });
+    expect(button.textContent).toBe('Next: read and approve Facts');
   });
 
   it('does not say facts were drafted when the draft holds none', async () => {

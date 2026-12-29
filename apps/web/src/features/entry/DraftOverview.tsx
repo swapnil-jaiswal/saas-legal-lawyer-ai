@@ -22,9 +22,6 @@ export interface DraftOverviewProps {
   /** True when the draft already holds at least one fact; absent means it may (keeps older callers). */
   factsExist?: boolean;
   continueTo: ContinueTarget;
-  /** Open questions waiting in the draft now; when any are open, a smaller second choice offers them. */
-  openQuestions?: number;
-  onQuestions?(): void;
 }
 
 // The cause title shows in the header alone (final polish); `title` stays a prop so callers need not change.
@@ -38,8 +35,6 @@ export function DraftOverview({
   empty,
   factsExist = true,
   continueTo,
-  openQuestions = 0,
-  onQuestions,
 }: DraftOverviewProps) {
   const t = useT();
   // The date reads in words in the interface language; a value that is not a real date shows no line, as DateWords does.
@@ -73,11 +68,6 @@ export function DraftOverview({
           </p>
         </>
       )}
-      <div className="draft-overview__actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        {openQuestions > 0 && onQuestions !== undefined && continueTo.kind === 'stage' ? (
-          <button type="button" onClick={onQuestions}>{t('stagesix_brief.step.questions')}</button>
-        ) : null}
-      </div>
     </div>
   );
 }

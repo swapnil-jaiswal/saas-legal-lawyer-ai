@@ -11,6 +11,7 @@ export const nextStepWords: UiCatalogue = {
   'next_step.dates_one': { en: 'Next: check {n} date', hi: 'आगे: {n} तिथि जाँचें' }, // translator: check
   'next_step.dates_many': { en: 'Next: check {n} dates', hi: 'आगे: {n} तिथियाँ जाँचें' }, // translator: check
   'next_step.review': { en: 'Next: look again at {name}', hi: 'आगे: {name} फिर देखें' }, // translator: check
+  'next_step.read_approve': { en: 'Next: read and approve {name}', hi: 'आगे: {name} पढ़कर स्वीकृत करें' }, // translator: check
   'next_step.questions_one': { en: 'Next: answer {n} question that stops the paper', hi: 'आगे: कागज़ रोकने वाला {n} प्रश्न हल करें' }, // translator: check
   'next_step.questions_many': { en: 'Next: answer {n} questions that stop the paper', hi: 'आगे: कागज़ रोकने वाले {n} प्रश्न हल करें' }, // translator: check
   'next_step.section': { en: 'Next: draft the {name}', hi: 'आगे: {name} तैयार करें' }, // translator: check

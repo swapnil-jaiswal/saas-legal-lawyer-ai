@@ -27,6 +27,10 @@ export interface NextState {
   sections: { total: number; drafted: number; nextName: string | null };
   /** Drafted sections named again because an earlier fact changed after drafting. */
   sectionsToReview: string[];
+  /** Drafted sections not yet read and approved, the last drafted first. */
+  sectionsAwaiting?: string[];
+  /** Open optional questions of this draft: never the main step, only the quiet second choice. */
+  openQuestions?: number;
   /** Paragraph numbers in the draft whose basis is not chosen yet (as written, e.g. "6", "8"). */
   basisParagraphs: string[];
   /** Things that stop the download (export gate blocking faults). */
@@ -56,8 +60,8 @@ export interface NextStep {
   /** The i18n key of the line, and its parameters. */
   key: string;
   params: Record<string, string | number>;
-  /** A second, quieter choice beside the main button: draft the section without judgments. */
-  alt?: 'draft_without_judgments';
+  /** A second, quieter choice beside the main button: draft without judgments, or the open optional questions. */
+  alt?: 'draft_without_judgments' | 'questions';
 }
 
 const listOf = (items: readonly string[]): string =>
@@ -65,7 +69,7 @@ const listOf = (items: readonly string[]): string =>
     : items.length === 2 ? `${items[0]} and ${items[1]}`
       : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
-export function nextStep(state: NextState): NextStep {
+function nextStepCore(state: NextState): NextStep {
   if (state.petitioners < 1) {
     return { place: 'parties', stage: 'brief', focus: 'petitioner', count: 1,
       key: 'next_step.petitioner', params: {} };
@@ -88,15 +92,28 @@ export function nextStep(state: NextState): NextStep {
     return { place: 'dates', stage: 'brief', focus: 'dates', count: n,
       key: n === 1 ? 'next_step.dates_one' : 'next_step.dates_many', params: { n } };
   }
+  if (state.stoppingQuestions > 0) {
+    const n = state.stoppingQuestions;
+    return { place: 'questions', stage: 'brief', focus: 'questions', count: n,
+      key: n === 1 ? 'next_step.questions_one' : 'next_step.questions_many', params: { n } };
+  }
   if (state.sectionsToReview.length > 0) {
     const name = state.sectionsToReview[0] ?? '';
     return { place: 'review', stage: 'draft', focus: name, count: state.sectionsToReview.length,
       key: 'next_step.review', params: { name } };
   }
-  if (state.stoppingQuestions > 0) {
-    const n = state.stoppingQuestions;
-    return { place: 'questions', stage: 'brief', focus: 'questions', count: n,
-      key: n === 1 ? 'next_step.questions_one' : 'next_step.questions_many', params: { n } };
+  // A drafted section that has not been read and approved yet: read and approve it before moving on.
+  const awaiting = state.sectionsAwaiting ?? [];
+  if (awaiting.length > 0) {
+    const name = awaiting[0] ?? '';
+    return { place: 'review', stage: 'draft', focus: name, count: awaiting.length,
+      key: 'next_step.read_approve', params: { name } };
+  }
+  if (state.basisParagraphs.length > 0) {
+    const n = state.basisParagraphs.length;
+    const paras = listOf(state.basisParagraphs);
+    return { place: 'basis', stage: 'draft', focus: paras, count: n,
+      key: n === 1 ? 'next_step.basis_one' : 'next_step.basis_many', params: { paras } };
   }
   if (state.sections.drafted < state.sections.total && state.sections.nextName !== null) {
     const name = state.sections.nextName;
@@ -124,12 +141,6 @@ export function nextStep(state: NextState): NextStep {
     return { place: 'revise_grounds', stage: 'draft', focus: 'Grounds', count: 1,
       key: 'next_step.revise_grounds', params: { title, authorityId } };
   }
-  if (state.basisParagraphs.length > 0) {
-    const n = state.basisParagraphs.length;
-    const paras = listOf(state.basisParagraphs);
-    return { place: 'basis', stage: 'draft', focus: paras, count: n,
-      key: n === 1 ? 'next_step.basis_one' : 'next_step.basis_many', params: { paras } };
-  }
   if (state.downloadBlockers > 0) {
     const n = state.downloadBlockers;
     return { place: 'download', stage: 'check', focus: 'download', count: n,
@@ -142,6 +153,15 @@ export function nextStep(state: NextState): NextStep {
   const date = state.lastDownloaded;
   return { place: 'done', stage: 'check', focus: 'done', count: 0,
     key: date === null ? 'next_step.nothing' : 'next_step.nothing_last', params: date === null ? {} : { date } };
+}
+
+/** The one line: the first step in its order, with the quiet second choice for open optional questions. */
+export function nextStep(state: NextState): NextStep {
+  const step = nextStepCore(state);
+  if (step.alt === undefined && step.place !== 'done' && (state.openQuestions ?? 0) > 0) {
+    return { ...step, alt: 'questions' };
+  }
+  return step;
 }
 
 /** The small answer a saved draft carries so the start screen knows its next step without reading the whole draft:

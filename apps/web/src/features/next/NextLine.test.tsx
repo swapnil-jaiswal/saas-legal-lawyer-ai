@@ -35,6 +35,20 @@ describe('NextLine', () => {
     expect(screen.getByRole('button').textContent).toContain('Grounds');
   });
 
+  it('offers the open optional questions as a quiet second choice, never as the main step', () => {
+    const onGo = vi.fn();
+    const onAlt = vi.fn();
+    const state: NextState = { ...base, datesUnconfirmed: 0, stoppingQuestions: 0, openQuestions: 2 };
+    render(<NextLine state={state} t={t} onGo={onGo} onAlt={onAlt} />);
+    const main = screen.getByRole('button', { name: 'Next: download the Word file' });
+    expect(main).toHaveClass('next-line__go');
+    const quiet = screen.getByRole('button', { name: 'Questions about the case' });
+    expect(quiet).toHaveClass('next-line__alt');
+    fireEvent.click(quiet);
+    expect(onAlt).toHaveBeenCalledWith(nextStep(state));
+    expect(onGo).not.toHaveBeenCalled();
+  });
+
   it('offers no button once nothing is left to do', () => {
     const state: NextState = { ...base, datesUnconfirmed: 0, stoppingQuestions: 0, downloaded: true,
       lastDownloaded: '5 Dec 1984' };

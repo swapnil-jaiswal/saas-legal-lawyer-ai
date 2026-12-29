@@ -28,6 +28,11 @@ export function NextLine({ state, t, onGo, onAlt }: NextLineProps) {
           {t('next_step.draft_without_judgments')}
         </button>
       ) : null}
+      {step.alt === 'questions' && onAlt !== undefined ? (
+        <button type="button" className="next-line__alt" onClick={() => onAlt(step)}>
+          {t('stagesix_brief.step.questions')}
+        </button>
+      ) : null}
     </div>
   );
 }

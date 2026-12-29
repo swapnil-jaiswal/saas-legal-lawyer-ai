@@ -19,6 +19,8 @@ export interface NextStateInputs {
   lastDownloaded: string | null;
   /** The advocate chose "Draft without judgments" for this draft: remembered for it. */
   draftWithoutJudgments?: boolean;
+  /** Open optional questions of this draft: they come through the one line as its quiet second choice only. */
+  openQuestions?: number;
 }
 
 const docKindOf = (docType: string, definition: DocTypeDefinition | null): NextDocKind => {
@@ -38,7 +40,7 @@ const sectionDrafted = (matter: MatterBodyV1, key: string): boolean => {
 
 /** The next-line state from a matter as it stands. Open questions are never counted (point 7). */
 export function buildNextState({ docType, matter, definition, blockingCount, lastDownloaded,
-  draftWithoutJudgments }: NextStateInputs): NextState {
+  draftWithoutJudgments, openQuestions }: NextStateInputs): NextState {
   const named = (role: 'petitioner' | 'respondent'): number => matter.parties
     .filter((party) => party.role === role && party.roleChosen !== false && party.name.trim() !== '').length;
   const sectionsList = definition === null
@@ -54,6 +56,14 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
       return draft?.status === 'stale';
     })
     .map((section) => section.title);
+  // Drafted sections not yet read and approved, the last drafted first (open review of the last section).
+  const sectionsAwaiting = sectionsList
+    .filter((section) => {
+      const draft = (matter.sections as Record<string, { status?: string } | undefined>)[section.key];
+      return sectionDrafted(matter, section.key) && draft?.status !== 'approved';
+    })
+    .map((section) => section.title)
+    .reverse();
   const basisParagraphs: string[] = [];
   if (definition !== null) {
     for (const section of definition.sections) {
@@ -83,6 +93,8 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     stoppingQuestions: requiredQuestionGaps(matter, definition).length,
     sections: { total: sectionsList.length, drafted, nextName: undrafted?.title ?? null },
     sectionsToReview,
+    sectionsAwaiting,
+    openQuestions: openQuestions ?? 0,
     basisParagraphs,
     downloadBlockers: blockingCount,
     downloaded: lastDownloaded !== null,
