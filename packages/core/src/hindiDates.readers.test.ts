@@ -85,6 +85,25 @@ describe('Hindi dates: the reported inputs', () => {
     expect(noSuchDate('दि. 31 फ़रवरी 2026')).toBe(true)
   })
 
+  it('reads the Hindi abbreviation sign ॰ as the दि. lead-in', () => {
+    expect(readWrittenDate('दि॰ 12 अप्रैल 2021')).toBe('2021-04-12')
+    expect(readWrittenDate('दि॰ 12.04.2021')).toBe('2021-04-12')
+    expect(noSuchDate('दि॰ 31 फ़रवरी 2026')).toBe(true)
+  })
+
+  it('reads month-first dates the same way in the hearing sheet as everywhere else', () => {
+    expect(rowDay(row('October-13-2026'))).toBeNull()
+    expect(rowDay(row('अक्टूबर-13-2026'))).toBeNull()
+    expect(rowDay(row('October 13 2026'))).toBe('2026-10-13')
+  })
+
+  it('does not read a polite हाँ नहीं as yes', () => {
+    for (const answer of ['जी हाँ नहीं', 'जी हाँ, नहीं']) {
+      expect(isAppealLate('fafo', appealMatter(answer)), answer).toBe(false)
+      expect(suggestedApplicationsFor('fafo', appealMatter(answer)), answer).toEqual([])
+    }
+  })
+
   it('reads the precomposed फ़ in a Hindi month', () => {
     expect(holdsWrittenDate('दिनांक १३ \u095Eरवरी २०२६ को।', '2026-02-13' as IsoDate)).toBe(true)
     expect(noSuchDate('31 \u095Eरवरी 2026')).toBe(true)
@@ -95,5 +114,7 @@ describe('Hindi dates: the reported inputs', () => {
     expect(holdsWrittenDate('दिनांक १३ अक्टूबर २०२६ ई. को।', '2026-10-13' as IsoDate)).toBe(true)
     expect(noSuchDate('31 फ़रवरी 2026 ई.')).toBe(true)
     expect(noSuchDate('31 फ़रवरी सन् 2026')).toBe(true)
+    expect(noSuchDate('31 फ़रवरी 2026 ईसवी')).toBe(true)
+    expect(noSuchDate('31 फ़रवरी 2026 ई०')).toBe(true)
   })
 })
