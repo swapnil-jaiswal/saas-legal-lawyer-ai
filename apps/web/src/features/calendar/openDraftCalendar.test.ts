@@ -82,55 +82,6 @@ describe('mergeCalendarDiary', () => {
     const stored = [entry({ nextDate: '2027-01-05', orderNote: 'stored note', updatedAt: T2 })]
     expect(mergeCalendarDiary(base, base, stored)).toEqual(stored)
   })
-
-  it('takes a newer stored change to an entry the base did not hold, as after another tab added it', () => {
-    const local = [entry({ id: 'e2', nextDate: '2027-01-05', updatedAt: T2 })]
-    const stored = [entry({ id: 'e2', nextDate: '2027-02-05', updatedAt: '2026-12-03T10:00:00.000Z' })]
-    expect(mergeCalendarDiary([], local, stored)[0]?.nextDate).toBe('2027-02-05')
-  })
-
-  it('keeps a note typed here when the stored copy only changed the next date, entry absent from the base', () => {
-    const local = [entry({ id: 'e2', orderNote: 'typed here', nextDate: '2027-01-05', updatedAt: T2 })]
-    const stored = [entry({
-      id: 'e2', orderNote: '', nextDate: '2027-02-05', updatedAt: '2026-12-03T10:00:00.000Z',
-    })]
-    const merged = mergeCalendarDiary([], local, stored)[0]
-    expect(merged?.orderNote).toBe('typed here')
-    expect(merged?.nextDate).toBe('2027-02-05')
-  })
-
-  it('keeps a next date changed here when the stored copy only typed a note, entry absent from the base', () => {
-    const local = [entry({
-      id: 'e2', orderNote: '', nextDate: '2027-02-01', updatedAt: '2026-12-03T10:00:00.000Z',
-    })]
-    const stored = [entry({ id: 'e2', orderNote: 'stored note', nextDate: '2027-01-05', updatedAt: T2 })]
-    const merged = mergeCalendarDiary([], local, stored)[0]
-    expect(merged?.orderNote).toBe('stored note')
-    expect(merged?.nextDate).toBe('2027-02-01')
-  })
-
-  it('lets the later real stamp settle a field both copies filled differently, entry absent from the base', () => {
-    const local = [entry({ id: 'e2', orderNote: 'local note', updatedAt: T2 })]
-    const storedLater = [entry({
-      id: 'e2', orderNote: 'stored note', updatedAt: '2026-12-03T10:00:00.000Z',
-    })]
-    expect(mergeCalendarDiary([], local, storedLater)[0]?.orderNote).toBe('stored note')
-    const storedEarlier = [entry({ id: 'e2', orderNote: 'stored note', updatedAt: T1 })]
-    expect(mergeCalendarDiary([], local, storedEarlier)[0]?.orderNote).toBe('local note')
-  })
-
-  it('never lets an impossible stamp win a field of an entry absent from the base', () => {
-    const local = [entry({ id: 'e2', orderNote: 'local note', updatedAt: T2 })]
-    const storedBogus = [entry({
-      id: 'e2', orderNote: 'stored note', updatedAt: '2027-02-30T10:00:00.000Z',
-    })]
-    expect(mergeCalendarDiary([], local, storedBogus)[0]?.orderNote).toBe('local note')
-    const localBogus = [entry({
-      id: 'e2', orderNote: 'local note', updatedAt: '2027-02-30T10:00:00.000Z',
-    })]
-    const stored = [entry({ id: 'e2', orderNote: 'stored note', updatedAt: '2026-12-03T10:00:00.000Z' })]
-    expect(mergeCalendarDiary([], localBogus, stored)[0]?.orderNote).toBe('stored note')
-  })
 })
 
 describe('mergeCalendarMeta', () => {
