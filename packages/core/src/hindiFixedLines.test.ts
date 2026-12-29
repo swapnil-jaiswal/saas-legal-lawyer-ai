@@ -75,7 +75,7 @@ describe('hindiFixedLine', () => {
     const opening = 'I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:'
     // Decision: one opening wording for every deponent, with no gender and no slash form.
     expect(hindiFixedLine(opening, on))
-      .toBe('मुझ शपथकर्ता {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, का शपथपूर्वक कथन निम्नलिखित है:')
+      .toBe('मेरे, शपथकर्ता {{deponent}}, आयु लगभग {{deponent_age}} वर्ष, {{deponent_parentage}}, निवासी {{deponent_address}}, द्वारा निम्नलिखित शपथपूर्वक कथन किया जाता है:')
     expect(hindiFixedLine(opening, on)).not.toMatch(/करता|करती|\{g:/)
     const none = 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.'
     expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toContain('याची द्वारा')
@@ -107,7 +107,7 @@ describe('built paper with the switch on', () => {
     expect(all).toContain('बनाम')
     expect(all.some((line) => line.startsWith('स्थान:'))).toBe(true)
     expect(all.some((line) => line.startsWith('दिनांक:'))).toBe(true)
-    expect(all.some((line) => line.includes('मुझ शपथकर्ता') && line.includes('का शपथपूर्वक कथन निम्नलिखित है:'))).toBe(true)
+    expect(all.some((line) => line.includes('मेरे, शपथकर्ता') && line.includes('द्वारा निम्नलिखित शपथपूर्वक कथन किया जाता है:'))).toBe(true)
     expect(all.some((line) => line.includes('करता/करती') || line.includes('करता हूँ') || line.includes('करती हूँ'))).toBe(false)
     expect(all.some((line) => line.includes('मेरा,'))).toBe(false)
     expect(all.some((line) => line.startsWith('अतः माननीय न्यायालय से सविनय प्रार्थना है कि'))).toBe(true)
