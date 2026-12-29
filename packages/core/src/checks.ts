@@ -13,6 +13,7 @@ import { CITE_MARKER_SOURCE } from './citations';
 import { normalizeForQuote, sentenceSpanForMarker } from './quotation';
 import { sentenceEndsAt } from './sentences';
 import { addedQuotations } from './addedQuotations';
+import type { AddedQuotationScan } from './addedQuotations';
 import type { QuotationComparison } from './quotation';
 
 const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
@@ -1145,12 +1146,13 @@ export const evaluateQuotations = (
 
 /** The added-mark quotation check, used only where the old check found no quotation at all (the result would be
  *  'not applicable'): a quotation found word for word in the passage is exact, anything else is the existing
- *  doubt. It is never a difference and never a stop, and it is not called when the old check has any result. */
+ *  doubt. An angle-bracket pair is read only when its words are found word for word in the passage; otherwise it is
+ *  silent. It is never a difference and never a stop, and it is not called when the old check has any result. */
 export const evaluateAddedQuotations = (
   paragraphText: string, markerStart: number, passageText: string | null,
-  compare: (quote: string, source: string) => QuotationComparison,
+  compare: (quote: string, source: string) => QuotationComparison, scan?: AddedQuotationScan,
 ): QuotationVerdict => {
-  const added = addedQuotations(paragraphText, markerStart)
+  const added = addedQuotations(paragraphText, markerStart, scan)
   if (added.length === 0) return { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
   if (passageText !== null) {
     for (const quote of added) {
@@ -1159,7 +1161,9 @@ export const evaluateAddedQuotations = (
       }
     }
   }
-  const failed: DraftQuotation[] = added.map((quote) => ({
+  const doubtful = added.filter((quote) => !quote.angle)
+  if (doubtful.length === 0) return { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  const failed: DraftQuotation[] = doubtful.map((quote) => ({
     text: quote.text, inner: quote.inner, start: quote.start, end: quote.end, words: quote.words,
     single: false, unclosed: false,
   }))

@@ -45,6 +45,8 @@ import type {
 } from '@arzi/core/citations';
 import { citationKey, findCitations, parseIndianKanoonUrl, resolveAuthorities, stripUnlisted } from '@arzi/core/citations';
 import { manualAuthorityIds, manualCitationCover } from '@arzi/core/exportGate';
+import { scanAddedQuotations } from '@arzi/core/addedQuotations';
+import type { AddedQuotationScan } from '@arzi/core/addedQuotations';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
   evaluateAddedQuotations, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
@@ -748,6 +750,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         quoteIndexes.set(paragraphId, built);
         return built;
       };
+      const addedScans = new Map<string, AddedQuotationScan>();
+      const addedScanFor = (paragraphId: string, text: string): AddedQuotationScan => {
+        const known = addedScans.get(paragraphId);
+        if (known !== undefined) return known;
+        const built = scanAddedQuotations(text);
+        addedScans.set(paragraphId, built);
+        return built;
+      };
       const storedFindings = readQuotationFindings(matter);
       // Every occurrence is hashed at once: one round of work, and the round is the generation.
       const worked = await Promise.all(occurrences.map(async (occurrence) => {
@@ -809,7 +819,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         } else if (passageAtHand && candidates.length === 0 && loose.length === 0) {
           // The old check found no quotation for this citation: only then are added marks read, and an added
           // quotation can be exact or a doubt, never a difference and never a stop.
-          const verdict = evaluateAddedQuotations(paragraph.text, occurrence.start, passage, core.compareQuotation);
+          const verdict = evaluateAddedQuotations(paragraph.text, occurrence.start, passage, core.compareQuotation,
+            addedScanFor(paragraph.id, paragraph.text));
           quotation = verdict.quotation;
           firstDifferenceAt = verdict.firstDifferenceAt;
           doubt = verdict.doubt;
