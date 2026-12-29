@@ -78,12 +78,24 @@ describe('the missing case details of the Export tab', () => {
     expect(screen.getByText(words('export_panel.detail.role_not_printed_one', 'hi', { count: '1' }))).toBeInTheDocument()
   })
 
-  it('leaves a place that is not a case detail exactly as it was reported', () => {
-    // A citation's place is not a field of the form: the Hindi screen shows it as the check wrote it, which is data.
-    const gate = gateOf([item('citations', 'block', ['Case details, counsel for', 'List of dates, row 3'])])
-    renderHindi(<ExportChecks gate={gate} gateText={gateText} />)
-    expect(screen.getByText('Case details, counsel for')).toBeInTheDocument()
-    expect(screen.getByText('List of dates, row 3')).toBeInTheDocument()
+  it('reads the place of a check line in Hindi through the catalogue', () => {
+    const detail = ['Case details, counsel for', 'List of dates, row 3', 'Facts, paragraph 1', 'Section heading, facts'];
+    renderHindi(<ExportChecks gate={gateOf([item('citations', 'block', detail)])} gateText={gateText} />);
+    expect(screen.getByText(words('export_panel.place.case_details', 'hi',
+      { detail: words('parties.case.counsel_for', 'hi') }))).toBeInTheDocument();
+    expect(screen.getByText(words('export_panel.place.list_dates_row', 'hi', { n: '3' }))).toBeInTheDocument();
+    expect(screen.getByText(words('export_panel.place.paragraph', 'hi',
+      { section: words('sections.title.facts', 'hi'), n: '1' }))).toBeInTheDocument();
+    expect(screen.getByText(words('export_panel.place.section_heading', 'hi',
+      { section: words('sections.title.facts', 'hi') }))).toBeInTheDocument();
+  })
+
+  it('keeps the place of a check line exactly as reported on the English screen', () => {
+    const detail = ['Case details, counsel for', 'List of dates, row 3', 'Facts, paragraph 1', 'Section heading, facts'];
+    render(<ExportChecks gate={gateOf([item('citations', 'block', detail)])} gateText={gateText} />);
+    for (const line of detail) expect(screen.getByText(line)).toBeInTheDocument();
+    expect(UI_CATALOGUE['export_panel.place.facts_row']?.en).toBe('Facts, row {n}');
+    expect(UI_CATALOGUE['export_panel.place.paragraph']?.en).toBe('{section}, paragraph {n}');
   })
 
   it('keeps a short list of empty case details open, with no fold to press', () => {
@@ -164,10 +176,13 @@ describe('the places where a placeholder is still in the text', () => {
     renderHindi(<ExportChecks gate={gateOf([item('placeholder_left', 'block', detail)])} gateText={gateText} />)
     const list = screen.getByRole('list', { name: words('export_panel.places.placeholder_left', 'hi') })
     const shown = within(list).getAllByRole('listitem').map((row) => row.textContent ?? '')
+    const prefix = `${words('export_panel.place.paragraph', 'hi',
+      { section: words('sections.title.facts', 'hi'), n: '1' })}: `
     for (const row of shown) {
-      expect(row.startsWith('Facts, paragraph 1: ')).toBe(true)
-      expect(row.slice('Facts, paragraph 1: '.length)).not.toMatch(/[A-Za-z]/)
+      expect(row.startsWith(prefix)).toBe(true)
+      expect(row.slice(prefix.length)).not.toMatch(/[A-Za-z]/)
     }
+    expect(shown[0]).not.toContain('Facts, paragraph 1')
     expect(new Set(shown).size).toBe(2)
   })
 
