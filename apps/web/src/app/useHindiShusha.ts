@@ -261,7 +261,10 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
           // The base no longer matches both sides of one run ending at the caret: keep the text as is
           // and take it as the new base.
           baseOf.current.set(field, text)
-          if (wrotePending) writeField(field, text, at, false)
+          if (wrotePending) {
+            undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: text, afterCaret: at, baseBefore: base })
+            writeField(field, text, at, false)
+          }
           return
         }
         const step = shushaCommit(text, workBase, at, { final, insert })
@@ -280,7 +283,10 @@ export const useHindiShusha = (store: HindiShushaStore): HindiShushaTyping => {
             baseOf.current.set(field, without)
             heldOf.current.set(field, { start: run.start, base: without, value: text })
           }
-          if (wrotePending) writeField(field, text, at, false)
+          if (wrotePending) {
+            undoOf.current.set(field, { before: sourceText, caretBefore: caret, after: text, afterCaret: at, baseBefore: base })
+            writeField(field, text, at, false)
+          }
           return
         }
         let place = Math.min(Math.max(Number.isFinite(step.caret) ? Math.trunc(step.caret) : text.length, 0), step.text.length)
