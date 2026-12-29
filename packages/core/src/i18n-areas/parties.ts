@@ -87,7 +87,13 @@ export const partiesWords: UiCatalogue = {
   'parties.register.address': { en: 'Address', hi: 'पता' },
   'parties.register.particulars_hint': {
     en: 'Description and address print under the party\'s name in the memo of parties, where the paper has one. Age, parentage and address print in the deponent\'s affidavit line.',
-    hi: 'काग़ज़ में पक्षकारों का ज्ञापन हो तो विवरण और पता वहाँ पक्षकार के नाम के नीचे छपते हैं। आयु, पिता या पति का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं।',
+    hi: 'काग़ज़ में पक्षकारों का ज्ञापन हो तो विवरण और पता वहाँ पक्षकार के नाम के नीचे छपते हैं। आयु, माता-पिता का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं।',
+  },
+  // The same hint while the new papers are switched on: the vakalatnama prints parentage and address too. Say it
+  // only then, since the paper is not offered while the switch is off.
+  'parties.register.particulars_hint_new_papers': {
+    en: 'Description and address print under the party\'s name in the memo of parties, where the paper has one. Age, parentage and address print in the deponent\'s affidavit line. Parentage and address also print in the vakalatnama.',
+    hi: 'काग़ज़ में पक्षकारों का ज्ञापन हो तो विवरण और पता वहाँ पक्षकार के नाम के नीचे छपते हैं। आयु, माता-पिता का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं। माता-पिता का नाम और पता वकालतनामे में भी छपते हैं।',
   },
   'parties.case.place': { en: 'Place', hi: 'स्थान' },
   'parties.case.place_hint': { en: 'The place written above the signature.', hi: 'हस्ताक्षर के ऊपर लिखा गया स्थान।' },

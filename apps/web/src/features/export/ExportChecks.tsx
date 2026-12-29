@@ -114,8 +114,15 @@ const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whos
 /** A named party still without a role: the gate names the party, the screen speaks its own words around it. */
 const PARTY_ROLE_REPAIR = /^Choose a role for (.+)$/;
 
-/** One line of the counter affidavit's paragraph-number warning: a part name and its present numbers. */
-const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the writ petition): (.+)$/;
+/** One line of the counter affidavit's or rejoinder's paragraph-number warning: a part name and its present numbers. */
+const VERIFICATION_NUMBERS = /^(Preliminary submissions|Para-wise reply to the writ petition|Reply to the preliminary submissions|Para-wise reply to the counter affidavit): (.+)$/;
+/** The catalogue key of each part name the paragraph-number warning carries. */
+const VERIFICATION_NUMBERS_WORD: Readonly<Record<string, string>> = {
+  'Preliminary submissions': 'export_panel.detail.preliminary_numbers',
+  'Para-wise reply to the writ petition': 'export_panel.detail.parawise_numbers',
+  'Reply to the preliminary submissions': 'export_panel.detail.rejoinder_preliminary_numbers',
+  'Para-wise reply to the counter affidavit': 'export_panel.detail.rejoinder_parawise_numbers',
+};
 
 /** The catalogue key of each sentence the placeholder check writes after the place. */
 const PLACEHOLDER_KEY: readonly (readonly [string, string])[] = [
@@ -151,9 +158,7 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   const numbers = VERIFICATION_NUMBERS.exec(label);
   if (numbers !== null) {
     const raw = numbers[2] === 'none' ? t('export_panel.detail.no_numbers') : (numbers[2] ?? '');
-    return t(numbers[1] === 'Preliminary submissions'
-      ? 'export_panel.detail.preliminary_numbers' : 'export_panel.detail.parawise_numbers',
-    { numbers: raw });
+    return t(VERIFICATION_NUMBERS_WORD[numbers[1] ?? ''] ?? 'export_panel.detail.parawise_numbers', { numbers: raw });
   }
   const key = DETAIL_WORD.get(label);
   if (key !== undefined) return t(key);

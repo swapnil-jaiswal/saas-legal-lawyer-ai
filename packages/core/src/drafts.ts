@@ -366,7 +366,7 @@ const collisionEntry = (a: DraftRecord, b: DraftRecord): string => {
 }
 
 const withVector = (record: DraftRecord, versions: Record<DeviceId, number>): DraftRecord => ({
-  schemaVersion: record.schemaVersion,
+  ...record,
   meta: { ...record.meta, versions, revision: sumVector(versions) },
   body: cloneJson(record.body),
 })
@@ -386,7 +386,7 @@ const conflictCopyOf = (loser: DraftRecord, now: IsoDateTime, newId: () => strin
     // ignores the field and still opens the copy by its title.
     conflictOf: loser.meta.id,
   }
-  return { schemaVersion: 1, meta, body: cloneJson(loser.body) }
+  return { ...loser, schemaVersion: 1, meta, body: cloneJson(loser.body) }
 }
 
 export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResult => {
