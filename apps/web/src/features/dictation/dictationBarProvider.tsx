@@ -843,8 +843,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (dict.state === 'paused') return 'paused'
     if (dict.state === 'error') return 'error'
     // A recording that heard nothing at all keeps the bar up with its error line instead of going back to idle
-    // without a word; Dictate starts a new recording as usual and clears it.
-    if (dict.noSpeech) return 'error'
+    // without a word; Dictate starts a new recording as usual and clears it. A lost microphone does the same.
+    if (dict.noSpeech || dict.micLost) return 'error'
     return 'idle'
   })()
   phaseRef.current = phase
@@ -1399,6 +1399,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
       setErrorWord('dictation.error.unsupported')
     } else if (dict.state === 'error' && dict.failedCount === 0) {
       setErrorWord('dictation.error.unavailable')
+    } else if (dict.micLost && dict.failedCount === 0) {
+      // The microphone track ended or the device went away: say so plainly, with the words already sent kept.
+      setErrorWord('dictation.error.mic_lost')
     } else if (dict.noSpeech && dict.failedCount === 0 && text.trim() === '') {
       setErrorWord('dictation.error.no_speech')
     }
