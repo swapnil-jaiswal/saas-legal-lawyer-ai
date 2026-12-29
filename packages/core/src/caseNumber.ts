@@ -1,8 +1,9 @@
 // One rule for the case number a paper shows: the number typed in Case details wins, else a type that asks for its
 // own suit number prints that answer, else an application filed in a pending case (the type asks main_case) prints the
-// pending case named in that answer. A long answer prints only the case number when it can be read with certainty,
-// else the answer as typed; nothing is invented. A paper that asks neither prints its typed case number as before.
-// The case-number reader below is shared with the calendar file reference, so every reader parts an answer alike.
+// pending case named in that answer, the advocate's own words trimmed, never a shortened version. An answer with no
+// digit holds no number at all and prints nothing, so the blank stays blank and the gate names it. A paper that asks
+// neither prints its typed case number as before. The case-number reader below is shared with the calendar file
+// reference, where a number is parted from a cause title so a lock screen names no party.
 import type { MatterBodyV1 } from './matter';
 import { ALL_DEFINITIONS } from './doctypes';
 import { hasVisibleText } from './visibleText';
@@ -219,8 +220,8 @@ const textOf = (value: unknown): string => (typeof value === 'string' ? value.tr
 /**
  * The case number this paper shows, in one place for the hearing sheet, the Word file, the printed-text checks and
  * the calendar reference. The typed Case details number wins; a type whose own cause-title questions ask the suit
- * number prints that answer; an application filed in a pending case prints the case named in its main_case answer,
- * parted to the number itself when that can be read with certainty, else the answer as typed. A paper that asks
+ * number prints that answer; an application filed in a pending case prints the whole main_case answer, trimmed, as
+ * the advocate wrote it. An answer with no digit holds no number at all and prints as a blank. A paper that asks
  * neither prints its typed number as before. Empty string when there is nothing to print.
  */
 export const caseNumberFor = (matter: unknown, document?: string): string => {
@@ -236,9 +237,8 @@ export const caseNumberFor = (matter: unknown, document?: string): string => {
   if (hasVisibleText(typed)) return typed
   if (definition === null || !definition.questions.some((one) => one.key === 'main_case')) return ''
   const answer = textOf(answers.main_case)
-  if (!hasVisibleText(answer)) return ''
-  const part = caseNumberOf(answer)
-  return part !== null ? part : answer
+  if (!hasVisibleText(answer) || !/[0-9\u0966-\u096F]/u.test(answer)) return ''
+  return answer
 }
 
 /**

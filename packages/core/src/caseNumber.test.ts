@@ -55,20 +55,21 @@ describe('the pending case answer reaches the paper', () => {
     }
   })
 
-  it('prints only the case number of a long answer when it can be read with certainty', () => {
-    expect(caseNumberOf('W.P. 123 of 2031 pending before the High Court')).toBe('W.P. 123 of 2031')
+  it('prints the answer as typed, whole and trimmed, never a shortened version', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
-      docAnswers: { main_case: 'W.P. 123 of 2031 pending before the High Court' } }
+      docAnswers: { main_case: '  W.P. 123 of 2031 pending before the High Court  ' } }
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe('W.P. 123 of 2031 pending before the High Court')
     const text = documentText(build(m, 'interim_relief_application'))
-    expect(text).toContain('W.P. 123 of 2031')
-    expect(text).not.toContain('pending before the High Court')
+    expect(text).toContain('W.P. 123 of 2031 pending before the High Court')
   })
 
-  it('prints the answer as typed when no case number can be read with certainty', () => {
+  it('prints a blank when the answer holds no digit at all, and the gate names the number missing', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'other_party_application',
       docAnswers: { main_case: 'Pending before the High Court' } }
+    expect(caseNumberFor(m, 'other_party_application')).toBe('')
     const text = documentText(build(m, 'other_party_application'))
-    expect(text).toContain('Pending before the High Court')
+    expect(text).toContain('__________')
+    expect(text).not.toContain('Pending before the High Court')
   })
 
   it('lets a number typed in Case details win', () => {
@@ -102,10 +103,10 @@ describe('the pending case answer reaches the paper', () => {
     ]
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application', parties,
       docAnswers: { main_case: 'Asha Verma v. Bhanu Rao, W.P. 123/2031' } }
-    expect(caseNumberFor(m, 'interim_relief_application')).toBe('W.P. 123/2031')
-    const named: MatterBodyV1 = { ...m, docAnswers: { main_case: 'Writ Petition of Asha Verma' } }
-    expect(caseNumberFor(named, 'interim_relief_application')).toBe('Writ Petition of Asha Verma')
-    expect(documentText(build(named, 'interim_relief_application'))).toContain('Writ Petition of Asha Verma')
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe('Asha Verma v. Bhanu Rao, W.P. 123/2031')
+    const named: MatterBodyV1 = { ...m, docAnswers: { main_case: 'Writ Petition No. 45 of 2030 of Asha Verma' } }
+    expect(caseNumberFor(named, 'interim_relief_application')).toBe('Writ Petition No. 45 of 2030 of Asha Verma')
+    expect(documentText(build(named, 'interim_relief_application'))).toContain('Writ Petition No. 45 of 2030 of Asha Verma')
   })
 })
 
@@ -134,13 +135,28 @@ describe('a kind must stand directly before its number', () => {
 })
 
 describe('the same rule reaches the sheet, the checks and the missing-details warning', () => {
-  it('the hearing sheet parts a long main_case answer the same way', () => {
+  it('the hearing sheet prints the whole main_case answer', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
       docAnswers: { main_case: 'W.P. 123 of 2031 pending before the High Court' } }
     const sheet = hearingSheet({ matter: m, title: 'Invented', nextDate: null, orderNote: '', courtName: 'High Court',
       labelOf: (n) => `Annexure ${n}`, chosen: null })
-    expect(sheet.caseNumber).toBe('W.P. 123 of 2031')
+    expect(sheet.caseNumber).toBe('W.P. 123 of 2031 pending before the High Court')
     expect(sheet.missing).not.toContain('case_number')
+  })
+
+  it('the gate names the case number missing when the answer holds no digit', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: 'Not yet numbered' } }
+    const input: ExportGateInput = { matter: m, template: template(), unconfirmed: [], documentId: 'interim_relief_application',
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+      importPending: false, defects: [] }
+    const gaps = exportGate(input).items.find((i) => i.id === 'details_missing')?.detail ?? []
+    expect(gaps).toContain('case number')
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe('')
+    const sheet = hearingSheet({ matter: m, title: 'Invented', nextDate: null, orderNote: '', courtName: 'High Court',
+      labelOf: (n) => `Annexure ${n}`, chosen: null })
+    expect(sheet.missing).toContain('case_number')
+    expect(documentText(build(m, 'interim_relief_application'))).not.toContain('Not yet numbered')
   })
 
   it('the gate does not name the case number missing when main_case is answered', () => {
@@ -161,6 +177,80 @@ describe('the same rule reaches the sheet, the checks and the missing-details wa
     const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'other_party_application',
       docAnswers: { main_case: 'W.P. 123 of 2031 pending before the High Court' } }
     const printed = printedTexts(m, 'other_party_application', template())
-    expect(printed.some((one) => one.itemId === 'caseNumber' && one.text === 'W.P. 123 of 2031')).toBe(true)
+    expect(printed.some((one) => one.itemId === 'caseNumber'
+      && one.text === 'W.P. 123 of 2031 pending before the High Court')).toBe(true)
+  })
+})
+
+// The paper prints the advocate's own words of the pending case answer, whole and trimmed. Twenty forms an Opus
+// review named and twenty more in English and Hindi, through the Word texts, the hearing sheet, the printed-text
+// checks and the gate. Invented data only.
+const PENDING_CASE_FORMS = [
+  'Title Suit No. 45 of 2029',
+  'Money Suit No. 12 of 2028',
+  'Partition Suit No. 7 of 2029',
+  'Eviction Petition No. 3 of 2027',
+  'Hindu Marriage Petition No. 18 of 2026',
+  'H.M.A. Petition No. 22 of 2026',
+  'POCSO Case No. 5 of 2028',
+  'NDPS Case No. 9 of 2027',
+  'W.P. Nos. 45/2029 & 46/2029',
+  'Writ Petition No. 45/2029 and 46/2029',
+  'W.P. 45/2029 in the Court of the Chief Judicial Magistrate, Sampurnagar',
+  'Title Suit No. 45 of 2029 in the Court of the Civil Judge, Sampurnagar',
+  'Crl. Misc. Bail Application No. 5/2026',
+  'C.S. (COMM) No. 123/2026',
+  'S.L.P. (Civil) No. 1234 of 2026',
+  'Writ Petition (Civil) No. 52 of 2026',
+  'Original Suit No. 17 of 2031',
+  'Main Case No. 8 of 2029 in the Court of the District Judge, Sampurnagar',
+  'Contempt Petition No. 4 of 2028',
+  'W.P. No. 52 of 2026, Asha Verma v. Bhanu Rao',
+  'मूल वाद संख्या ४५/२०२९',
+  'विविध वाद संख्या १२/२०२८',
+  'दीवानी वाद संख्या १७/२०३१',
+  'फौजदारी मुकदमा संख्या २२/२०२७',
+  'रिट याचिका संख्या ५२/२०२६',
+  'रिट बंदी प्रत्यक्षीकरण याचिका संख्या ५२/२०२६',
+  'रिट याचिका क्रमांक ५२ वर्ष २०२६',
+  'आपराधिक अपील संख्या १५/२०२६',
+  'सिविल अपील संख्या ७/२०२९',
+  'मोटर दुर्घटना दावा संख्या ९/२०२६',
+  'उपभोक्ता शिकायत संख्या १४/२०२६',
+  'श्रम न्यायालय मामला संख्या ३/२०२७',
+  'पारिवारिक न्यायालय मामला संख्या २१/२०२८',
+  'राजस्व वाद संख्या ६/२०२६',
+  'अवमानना याचिका संख्या ४/२०२८',
+  'निष्पादन अर्जी संख्या ११/२०२७',
+  'मूल वाद संख्या ४५/२०२९ स्थित न्यायालय श्रीमान सिविल न्यायाधीश, संपूर्णनगर',
+  'मुकदमा संख्या ३३/२०२६',
+  'अर्जी संख्या १९/२०२६',
+  'दीवानी वाद संख्या १२/२०२६',
+]
+
+describe('the pending case answer prints whole in every paper that shows the case number', () => {
+  const gateGaps = (m: MatterBodyV1): string[] => {
+    const input: ExportGateInput = { matter: m, template: template(), unconfirmed: [], documentId: 'interim_relief_application',
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+      importPending: false, defects: [] }
+    return exportGate(input).items.find((i) => i.id === 'details_missing')?.detail ?? []
+  }
+
+  it('has forty forms, twenty in English and twenty in Hindi', () => {
+    expect(PENDING_CASE_FORMS).toHaveLength(40)
+  })
+
+  it.each(PENDING_CASE_FORMS)('prints the answer whole in the Word texts, sheet, checks and gate: %s', (answer) => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'interim_relief_application',
+      docAnswers: { main_case: answer } }
+    expect(caseNumberFor(m, 'interim_relief_application')).toBe(answer)
+    expect(documentText(build(m, 'interim_relief_application'))).toContain(answer)
+    expect(printedTexts(m, 'interim_relief_application', template())
+      .some((one) => one.itemId === 'caseNumber' && one.text === answer)).toBe(true)
+    const sheet = hearingSheet({ matter: m, title: 'Invented', nextDate: null, orderNote: '', courtName: 'High Court',
+      labelOf: (n) => `Annexure ${n}`, chosen: null })
+    expect(sheet.caseNumber).toBe(answer)
+    expect(sheet.missing).not.toContain('case_number')
+    expect(gateGaps(m)).not.toContain('case number')
   })
 })
