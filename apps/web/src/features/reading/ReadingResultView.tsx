@@ -147,7 +147,8 @@ const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
 // A reading result that has just arrived is brought into view once, with the focus on its heading, so the advocate
 // lands on the result after Confirm and send. A result already on the draft is never scrolled to again, a new result
 // under the same record (a follow-up answer or a Go on result) is a new arrival, and nothing moves while an input, a
-// textarea or an editable box has the focus (the advocate is typing somewhere).
+// textarea or an editable box has the focus (the advocate is typing somewhere): the move then waits and is remembered
+// only once it has happened.
 const NEW_RESULT_WINDOW_MS = 30_000
 const ANNOUNCED_LIMIT = 64
 const announced = new Set<string>()
@@ -292,10 +293,9 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
         rememberAnnounced(key)
         return true
       }
-      if (typingNow()) {
-        rememberAnnounced(key)
-        return true
-      }
+      // Nothing moves while the advocate is typing somewhere, and the arrival stays pending: it is remembered only
+      // once the move has happened, so a retry that fires while an input has focus does not use it up.
+      if (typingNow()) return false
       // A result that arrives while its step pane is hidden is not focusable and cannot be scrolled to; the move
       // waits until the heading is shown, so the result is not lost.
       if (heading.closest('[hidden]') !== null) return false
