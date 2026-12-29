@@ -17,7 +17,7 @@ import type { CourtTemplateId } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
-import { readNewPapersSetting, readReadyPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
+import { readNewPapersSetting, readReadyPapersSetting, readTryPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
@@ -273,8 +273,9 @@ const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const
 // a draft of it opens either way.
 const NEW_PAPERS_ON = readNewPapersSetting().enabled;
 const READY_PAPERS = readReadyPapersSetting().enabled;
+const TRY_PAPERS = readTryPapersSetting().enabled;
 const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.filter(
-  (one) => one.trial !== true || NEW_PAPERS_ON || READY_PAPERS.has(one.id),
+  (one) => one.trial !== true || NEW_PAPERS_ON || READY_PAPERS.has(one.id) || TRY_PAPERS.has(one.id),
 ).map((definition) => ({
   id: definition.id,
   title: definition.title,
