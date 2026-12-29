@@ -43,7 +43,9 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
   messageKey: 'imported' | 'imported_old_font' | 'pdf_attached_not_read' | 'unreadable' | 'unsupported' | 'empty';
   // A partly read PDF: the 1-based page numbers that gave no readable text, in page order. Absent when every page
   // gave text and for every other kind of import, so an old result still fits.
-  noTextPages?: readonly number[] }
+  noTextPages?: readonly number[]
+  // A Word file whose footnotes or endnotes hold words: they are not brought in, and the panel says so.
+  footnotesLeft?: boolean }
 // Async because the browser's DecompressionStream is async. Returns null when the entry is absent or unreadable.
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 

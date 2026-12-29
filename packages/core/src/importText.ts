@@ -6,12 +6,13 @@ import type * as E from './export';
 import type { ClassifyImportFn, ExtractImportTextFn } from './signatures45';
 import { looksLikeLegacyHindi } from './reading/pageText';
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN, markPageNumbers, stripPageMarks } from './pageFieldText';
-import { numberer, withNumber, type Numberer } from './importNumbering';
+import { hasNoteWords, numberer, withNumber, type Numberer } from './importNumbering';
 
 const BOM_CODE = 0xfeff;
 const DOCX_DOCUMENT_PART = 'word/document.xml';
 const DOCX_NUMBERING_PART = 'word/numbering.xml';
 const DOCX_STYLES_PART = 'word/styles.xml';
+const DOCX_NOTE_PARTS = [['footnoteReference', 'word/footnotes.xml'], ['endnoteReference', 'word/endnotes.xml']] as const;
 // Held as a named constant: a long string literal written straight after a field named `messageKey` reads to the
 // privacy scan as an assigned secret, and a false positive there cannot be allow-listed.
 const notRead: E.ImportResult['messageKey'] = 'pdf_attached_not_read';
@@ -1069,6 +1070,15 @@ const numbersOf = async (zip: Uint8Array, document: string, deps: { unzip: E.Unz
   return numberer(numbering, await sidePart(zip, DOCX_STYLES_PART, deps));
 };
 
+const leftNotes = async (zip: Uint8Array, document: string, deps: { unzip: E.UnzipEntryFn }): Promise<boolean> => {
+  for (const [reference, name] of DOCX_NOTE_PARTS) {
+    if (!document.includes(reference)) continue;
+    const notes = await sidePart(zip, name, deps);
+    if (notes !== null && hasNoteWords(notes)) return true;
+  }
+  return false;
+};
+
 const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn }, marked: boolean): Promise<E.ImportResult> => {
   switch (classifyImport(input)) {
     case 'pasted':
@@ -1085,7 +1095,8 @@ const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn
       const numbers = await numbersOf(zip, decoded.text, deps);
       const text = docxText(decoded.text, decoded.encoding, marked, numbers);
       if (text === null) return unreadable('docx');
-      return textOnly('docx', text, !marked);
+      const result = textOnly('docx', text, !marked);
+      return await leftNotes(zip, decoded.text, deps) ? { ...result, footnotesLeft: true } : result;
     }
     case 'pdf': {
       const bytes = input.bytes;

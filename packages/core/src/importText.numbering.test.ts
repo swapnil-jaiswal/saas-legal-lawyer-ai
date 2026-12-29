@@ -1,4 +1,4 @@
-// Word's automatic paragraph numbers. Invented words only.
+// Word's automatic paragraph numbers, and the note that footnotes were left out. Invented words only.
 import { describe, expect, it } from 'vitest';
 import { extractImportText } from './importText';
 
@@ -45,5 +45,17 @@ describe('numbers Word puts before paragraphs', () => {
       `<a ${'x'.repeat(2_000_000)}>`, NUMBERING.replace('</w:numbering>', '')]) {
       expect((await read(p('one', [1, 0]), { 'word/numbering.xml': numbering })).text).toBe('one');
     }
+  });
+});
+
+describe('footnotes left out', () => {
+  const body = '<w:p><w:r><w:t>Held</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>';
+  const notes = (words: string) => `<w:footnotes ${W}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:t>x</w:t></w:r></w:p>`
+    + `</w:footnote><w:footnote w:id="1"><w:p><w:r><w:t>${words}</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+
+  it('says so only when a note of the writer holds words', async () => {
+    expect((await read(body, { 'word/footnotes.xml': notes('See the register') })).footnotesLeft).toBe(true);
+    expect((await read(body, { 'word/footnotes.xml': notes(' ') })).footnotesLeft).toBeUndefined();
+    expect((await read(body)).footnotesLeft).toBeUndefined();
   });
 });

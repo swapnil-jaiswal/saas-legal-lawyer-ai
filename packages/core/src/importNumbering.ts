@@ -1,5 +1,6 @@
 // The numbers Word puts before paragraphs by itself. They are not in the text of word/document.xml: they are counted
 // from word/numbering.xml and word/styles.xml. Anything this reader is not sure of gives no number, never a guess.
+// Also: whether a footnote or endnote part holds words, so the import can say that they were left out.
 
 /** A part above this size is not looked at. Word's own numbering and styles parts are far smaller. */
 const MAX_PART_CHARS = 4 * 1024 * 1024;
@@ -11,6 +12,7 @@ type Attributes = Readonly<Record<string, string>>;
 interface Visitor {
   open(local: string, attributes: Attributes, path: readonly string[]): void
   close?(local: string): void
+  text?(chunk: string, path: readonly string[]): void
 }
 
 const ATTRIBUTE = /(?:^|\s)([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -23,8 +25,8 @@ const decode = (value: string): string => value.replace(/&(#x[0-9A-Fa-f]{1,6}|#[
 
 // One pass over the tags, in the order they stand. Elements and attributes are told by their local names, and the
 // old branch (mc:Fallback) is skipped. False for a part that is too large or whose tags do not nest.
-const walk = (xml: string, visitor: Visitor): boolean => {
-  if (xml.length > MAX_PART_CHARS) return false;
+const walk = (xml: string, visitor: Visitor, limit = MAX_PART_CHARS): boolean => {
+  if (xml.length > limit) return false;
   const names: string[] = [];
   const path: string[] = [];
   let skipped = 0;
@@ -33,6 +35,7 @@ const walk = (xml: string, visitor: Visitor): boolean => {
   for (;;) {
     const lt = xml.indexOf('<', at);
     if (lt < 0) break;
+    if (skipped === 0 && lt > at) visitor.text?.(xml.slice(at, lt), path);
     if (xml.startsWith('<!--', lt) || xml.startsWith('<?', lt)) {
       const mark = xml[lt + 1] === '?' ? '?>' : '-->';
       const end = xml.indexOf(mark, lt + 2);
@@ -299,4 +302,17 @@ export const withNumber = (label: string, text: string): string => {
   const core = label.trim().replace(/^[([{]+|[)\]}.:\-–—।]+$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const typed = core !== '' && new RegExp(`^\\s*[([{]?\\s*${core}(?:\\s*[)\\]}:।]|\\s*[.\\-–—](?![\\p{L}\\p{N}])|\\t)`, 'iu').test(text);
   return typed || text.startsWith(label.trim() + ' ') ? text : label + text;
+};
+
+/** True when a footnote or endnote part holds a note of the writer's own with words in it. */
+export const hasNoteWords = (xml: string): boolean => {
+  let own = false;
+  let found = false;
+  walk(xml, {
+    open: (local, a) => {
+      if (local === 'footnote' || local === 'endnote') own = a['type'] === undefined || a['type'] === 'normal';
+    },
+    text: (chunk, path) => { if (own && path[path.length - 1] === 't' && chunk.trim() !== '') found = true; },
+  }, Number.POSITIVE_INFINITY);   // long notes are ordinary, and the unzip already limits the size of a part
+  return found;
 };
