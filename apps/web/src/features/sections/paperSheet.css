@@ -603,8 +603,15 @@
 
   /* A reading result open in the Brief step prints alone inside its own step or fold: whatever stands beside it there
      (the step's boxes, headings, the Back and Continue row) is left out, and so is the follow-up question box inside
-     it. Another Brief fold stays: a tablet stacks every fold open, and its own words still print. */
-  :is(main, main *):has(.reading-result:not([hidden] *)) > :not(:has(.reading-result:not([hidden] *)), .reading-result, .fold, [role='alert']) {
+     it. Another Brief fold stays: a tablet stacks every fold open, and its own words still print. An alert still
+     prints, even inside a plain wrapper div. */
+  :is(main, main *):has(.reading-result:not([hidden] *)) > :not(:has(.reading-result:not([hidden] *)), .reading-result, .fold, [role='alert'], :has([role='alert'])) {
+    display: none !important;
+  }
+
+  /* Of a wrapper kept for the alert inside it, the alert alone prints: no button, note or panel beside it. */
+  :is(main, main *):has(.reading-result:not([hidden] *)) > :has([role='alert']):not(:has(.reading-result:not([hidden] *)), .reading-result, .fold)
+    :not([role='alert'], [role='alert'] *, :has([role='alert'])) {
     display: none !important;
   }
 

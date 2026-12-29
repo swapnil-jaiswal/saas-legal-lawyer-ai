@@ -163,6 +163,88 @@ test('printing the reading result of an uploaded paper leaves out the tabs and i
   }
 });
 
+// The browser's own words these page functions use; the tests are typed without the browser's library.
+interface Drawn { parentElement: Drawn | null; tagName: string; className: unknown }
+declare const getComputedStyle: (el: unknown) => { display: string; visibility: string };
+
+/** Every ancestor of `el` (itself included) whose computed style takes it off the page. */
+const hiddenChain = (el: unknown): { display: string; off: string[] } => {
+  const off: string[] = [];
+  for (let n = el as Drawn | null; n !== null; n = n.parentElement) {
+    const style = getComputedStyle(n);
+    if (style.display === 'none' || style.visibility === 'hidden') {
+      const cls = String(n.className).trim() === '' ? '' : `.${String(n.className).trim().split(/\s+/).join('.')}`;
+      off.push(`${n.tagName.toLowerCase()}${cls}`);
+    }
+  }
+  return { display: getComputedStyle(el).display, off };
+};
+
+test('printing the reading result of an uploaded paper prints a relay fault alert beside it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 375, height: 860 });
+  await fakeWorld(page);
+  await serveReading(page);
+  // The newest route wins: a section draft fails with a timeout, so RelayFaultNotice is drawn inside a plain div.
+  await page.route('**/v1/model', async (route) => {
+    const req = route.request();
+    const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+    const headers = {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Content-Type': 'application/json',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    return route.fulfill({
+      status: 504, headers,
+      body: JSON.stringify({ error: { code: 'upstream_timeout', message: 'Owner: provider timed out', retryable: true } }),
+    });
+  });
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented reading alert print');
+  // One party, so the name map has a name to hide and the section request can be built.
+  await openStep(page, 'Parties');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
+  await readOrder(page);
+  const points = page.getByRole('region', { name: 'Points' });
+  await expect(points).toBeVisible();
+  // Switch to Draft and fail a section draft, so the fault notice shows while the reading result stays in the Brief step.
+  await openTab(page, 'Draft');
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) await editSections.click();
+  await page.getByRole('button', { name: 'Draft this section', disabled: false }).first().click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  const notice = page.locator('[role="alert"]').filter({ hasText: 'The service took too long to answer' });
+  await expect(notice).toBeVisible();
+  // Back to the Brief step, where the reading result is on screen beside the alert's plain wrapper div.
+  await openTab(page, 'Entry');
+  await openStep(page, 'The order and the facts');
+  await expect(points).toBeVisible();
+  for (const width of [375, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(points).toBeVisible();
+    const print = await notice.evaluate(hiddenChain);
+    expect(print.display).not.toBe('none');
+    expect(print.off).toEqual([]);
+    await expect(notice).toBeVisible();
+    const box = await notice.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThan(0);
+    const printed = await page.evaluate<string>('document.body.innerText');
+    expect(printed).toContain('The service took too long to answer');
+    expect(printed).toContain('A suit for rent was filed.');
+    expect(printed).not.toContain('Bare facts');
+    await page.emulateMedia({ media: 'screen' });
+  }
+});
+
 test('printing a reading result on a tablet keeps the words of another open Brief fold', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 768, height: 860 });
