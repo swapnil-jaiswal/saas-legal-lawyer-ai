@@ -19,6 +19,8 @@ import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from 
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { isIsoDate } from './drafts';
+import { dateInWords } from './dateWords';
 import { BLANK_DETAIL } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
@@ -394,6 +396,22 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
 /** The subject words with a typed leading Subject: or विषय: dropped, so the printed label is the only one. */
 const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
 export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
+
+/** The line a notice prints for one date the advocate entered: the field's own label and the date in words, in the
+ * draft's language. A value that is not a real calendar date prints nothing. */
+export const noticeDateLineFor = (label: string, date: string, m: MatterBodyV1): string | null => {
+  const words = dateInWords(date, printLanguageOf(m));
+  return words === null ? null : `${label}: ${words}`;
+};
+
+/** The date lines a notice prints under its opening heading, in the order the definition lists its date fields. */
+export const noticeDateLines = (m: MatterBodyV1, definition: DocTypeDefinition): string[] =>
+  definition.family !== 'notice' ? [] : definition.dateFields.flatMap((field) => {
+    const value = (m.dateValues?.[field.key] ?? '').trim();
+    if (!isIsoDate(value)) return [];
+    const line = noticeDateLineFor(field.label, value, m);
+    return line === null ? [] : [line];
+  });
 
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
@@ -1044,7 +1062,23 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return sections.map((section, index) => (index === 0 ? { ...first, blocks } : section));
   };
 
-  const placedBody = filedUnderSection(body).map(withStartBookmark);
+  // The dates the advocate entered for the notice print as plain lines under its opening heading: the notice is
+  // dated by the lawyer's own answer, never by the signature date or a computed period.
+  const noticeDatesSection = (sections: readonly DocSection[]): DocSection[] => {
+    const lines = noticeDateLines(m, definition);
+    const first = sections[0];
+    if (lines.length === 0 || first === undefined) return [...sections];
+    const added: DocBlock[] = lines.map((text) => ({
+      kind: 'paragraph', id: i.newId(), label: null, runs: [runFor(text, null, null)], align: t.body.alignment,
+      keepWithNext: false, bookmark: null,
+    }));
+    const blocks = [...first.blocks];
+    const headingAt = blocks.findIndex((block) => block.kind === 'heading');
+    blocks.splice(headingAt < 0 ? 0 : headingAt + 1, 0, ...added);
+    return sections.map((section, index) => (index === 0 ? { ...first, blocks } : section));
+  };
+
+  const placedBody = filedUnderSection(noticeDatesSection(body)).map(withStartBookmark);
   const index = indexSection(placedBody);
   const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
   // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places
