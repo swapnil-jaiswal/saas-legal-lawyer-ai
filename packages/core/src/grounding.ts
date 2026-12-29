@@ -190,11 +190,22 @@ const monthWord = (name: string, hasYear: boolean, provenByDay: boolean): boolea
   return hasYear || provenByDay || /^[A-Z]/.test(name)
 }
 
-// A dotted triple after a clause, paragraph, rule or the like is a number, not a date: 'clause 3.2.11'.
+// A dotted triple or a slash list after a clause, paragraph, rule, section or the like is a number, not a date:
+// 'clause 3.2.11', 'Sections 65/66/67'. The plural forms and the Hindi words stand before such lists too.
 const REFERENCE_BEFORE =
-  /(?:\b(?:sub-?clause|clause|para|paragraph|rule|section|sec|order|item|article|schedule|annexure|version|nos?|no)\.?\s*)$/i
+  /(?:\b(?:sub-?clauses?|clauses?|paras?|paragraphs?|rules?|sections?|secs?|orders?|items?|articles?|schedules?|annexures?|versions?|nos?|no|u\/s)\.?\s*|(?:धाराओं|धाराएँ|धाराएं|धारा|अनुच्छेद|नियम)\.?\s*)$/i
 const isReferenceNumber = (text: string, at: number): boolean =>
   REFERENCE_BEFORE.test(text.slice(Math.max(0, at - 40), at))
+// A slash list after one of these words is no date even with a four-digit year in it ('Orders 15/03/2031').
+const SLASH_LIST_BEFORE = /(?:\b(?:sections?|secs?|u\/s|articles?|rules?|orders?)\.?\s*|(?:धाराओं|धाराएँ|धाराएं|धारा|अनुच्छेद|नियम)\.?\s*)$/i
+// A run of numbers joined by slashes longer than a date's three ('65/66/67/72/79') is a list, not a date.
+const isSlashList = (text: string, from: number, to: number): boolean => {
+  let start = from
+  let end = to
+  while (start > 0 && /[\d/]/.test(text[start - 1] ?? '')) start -= 1
+  while (end < text.length && /[\d/]/.test(text[end] ?? '')) end += 1
+  return text.slice(start, end).split('/').length > 3
+}
 
 const MONTH = `(${MONTH_PATTERN})`
 
@@ -293,13 +304,17 @@ const DATE_SOURCES: readonly DateSource[] = [
   { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{3}|\d{2})(?!\d)/g,
     read: (m, text) => {
       const rawYear = m[3] ?? ''
+      const slash = m[0].includes('/')
+      if (isSlashList(text, m.index, m.index + m[0].length)) return undefined
+      const before = text.slice(Math.max(0, m.index - 40), m.index)
+      const reference = isReferenceNumber(text, m.index)
+      if (slash ? (rawYear.length === 4 ? SLASH_LIST_BEFORE.test(before) : reference)
+        : reference && rawYear.length !== 4) return undefined
       if (rawYear.length === 3) {
-        if (isReferenceNumber(text, m.index)) return undefined
         if (!malformedYearDigits(rawYear, '', text.slice(m.index + m[0].length))) return undefined
         const half = CALENDAR(Number(m[1]), Number(m[2]), null) ?? CALENDAR(Number(m[2]), Number(m[1]), null)
         return half === null ? undefined : { half }
       }
-      if (rawYear.length !== 4 && isReferenceNumber(text, m.index)) return undefined
       const year = fullYear(rawYear)
       return CALENDAR(Number(m[1]), Number(m[2]), year) ?? CALENDAR(Number(m[2]), Number(m[1]), year)
     } },
