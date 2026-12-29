@@ -60,7 +60,7 @@ describe('AnnexureList in Hindi', () => {
 
   it('says in Hindi that the Word index and the joined PDF follow the saved filing order', () => {
     renderHindi(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} filingOrder />);
-    expect(screen.getByText('वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़ पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।')).toBeInTheDocument();
+    expect(screen.getByText('वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़, पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।')).toBeInTheDocument();
     expect(allowed()).toEqual([]);
   });
 
