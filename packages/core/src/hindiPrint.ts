@@ -98,6 +98,8 @@ const PRINT_TITLE_VARIANTS: Readonly<Record<string, string>> = {
   // translator: check
   'doctype.title_variant.substitution_application.setting_aside_abatement.yes':
     'प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन',
+  // translator: check
+  'doctype.title_variant.criminal_application.before_arrest.yes': 'अग्रिम ज़मानत हेतु आवेदन',
 };
 
 /** The Hindi catalogue title of a document type, or null when the catalogue holds none for print. */

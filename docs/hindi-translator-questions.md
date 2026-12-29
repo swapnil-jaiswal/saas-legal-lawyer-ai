@@ -49,7 +49,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Application for impleadment | Impleadment application document title heading | पक्षकार बनाए जाने हेतु आवेदन — printed on a Hindi paper, translator: check | |  |
 | Application to vacate the interim order | Stay vacation application document title heading | अंतरिम आदेश निरस्त करने हेतु आवेदन — printed on a Hindi paper, translator: check | |  |
 | Bail application | Bail application document title heading | ज़मानत आवेदन — printed on a Hindi paper, translator: check | |  |
-| Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | |  |
+| Application for anticipatory bail | Bail application document title, when the before-arrest answer is Yes | अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), screen text with English in brackets | | अग्रिम ज़मानत हेतु आवेदन — printed on a Hindi paper, translator: check |
 | Para-wise reply to the writ petition | Counter affidavit section heading | रिट याचिका का पैरा-वार उत्तर (two screen keys hold the same wording) — choose पैरा-वार उत्तर or अनुच्छेद-वार उत्तर | | रिट याचिका का पैरा-वार उत्तर |
 | Rejoinder affidavit | Rejoinder affidavit document title, printed under the cause title | प्रत्युत्तर शपथपत्र — printed on a Hindi paper, translator: check | |  |
 | Reply to the preliminary submissions | Rejoinder affidavit section heading | प्रारंभिक प्रस्तुतियों का उत्तर: no confirmed word yet | | प्रारंभिक प्रस्तुतियों का उत्तर |

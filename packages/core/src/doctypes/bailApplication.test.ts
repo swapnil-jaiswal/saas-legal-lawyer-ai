@@ -146,8 +146,8 @@ describe('the titles of the bail application', () => {
     expect(translate('hi', `doctype.title.${ID}`)).toMatch(/[\u0900-\u097F]/)
     expect(translate('hi', `doctype.short.${ID}`)).toMatch(/[\u0900-\u097F]/)
     expect(translate('hi', `doctype.title_variant.${ID}.before_arrest.yes`)).toMatch(/[\u0900-\u097F]/)
-    // A bracketed Hindi word is not printed until a translator confirms it, so a Hindi draft prints the English titles.
-    expect(documentTitleFor(d, { before_arrest: true }, 'hi')).toBe('Application for anticipatory bail')
+    // The screen word carries English in brackets, so the print table holds the plain Devanagari title variant.
+    expect(documentTitleFor(d, { before_arrest: true }, 'hi')).toBe('अग्रिम ज़मानत हेतु आवेदन')
     expect(documentTitleFor(d, { before_arrest: false }, 'hi')).toBe('Bail application')
   })
 
@@ -309,7 +309,8 @@ describe('the export gate of the bail application', () => {
 })
 
 describe('the printed title of the bail application', () => {
-  it.each([['en', true], ['hi', true], ['en', false]] as const)('stands above the table in the %s draft, before arrest %s', (lang, before) => {
+  it.each([['en', true, 'Application for anticipatory bail'], ['hi', true, 'अग्रिम ज़मानत हेतु आवेदन'],
+    ['en', false, 'Bail application']] as const)('stands above the table in the %s draft, before arrest %s', (lang, before, expected) => {
     let n = 0
     const m = filled()
     const doc = buildCaseDocument({
@@ -325,7 +326,7 @@ describe('the printed title of the bail application', () => {
     const table = doc.sections.findIndex((s) => s.blocks.some((b) => b.kind === 'table'))
     const title = doc.sections[table - 1]?.blocks[0]
     expect(title?.kind === 'heading' ? title.runs.map((r) => r.text).join('') : null)
-      .toBe(before ? 'Application for anticipatory bail' : 'Bail application')
+      .toBe(expected)
   })
 
   it.each([['en', true], ['en', false]] as const)('records the title the bail file really prints, in the %s draft before arrest %s', (lang, before) => {
@@ -337,7 +338,8 @@ describe('the printed title of the bail application', () => {
     expect(printed.some((one) => one.text === 'Bail application' && before)).toBe(false)
   })
 
-  it.each([['en', 'Application'], ['hi', 'आवेदन']] as const)('names the paper once: the body heading stays the section title in a %s draft', (lang, heading) => {
+  it.each([['en', 'Application', 'Application for anticipatory bail'],
+    ['hi', 'आवेदन', 'अग्रिम ज़मानत हेतु आवेदन']] as const)('names the paper once: the body heading stays the section title in a %s draft', (lang, heading, title) => {
     let n = 0
     const m = filled()
     const doc = buildCaseDocument({
@@ -354,6 +356,6 @@ describe('the printed title of the bail application', () => {
     const head = body?.blocks.find((b) => b.kind === 'heading')
     expect(head?.kind === 'heading' ? head.runs.map((r) => r.text).join('') : null).toBe(heading)
     const headings = doc.sections.flatMap((s) => s.blocks.flatMap((b) => (b.kind === 'heading' ? [b.runs.map((r) => r.text).join('')] : [])))
-    expect(headings.filter((text) => text === 'Application for anticipatory bail')).toHaveLength(1)
+    expect(headings.filter((text) => text === title)).toHaveLength(1)
   })
 })
