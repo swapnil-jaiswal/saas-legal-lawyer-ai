@@ -34,11 +34,12 @@ import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
+import { hasDemand } from './noticeDemand';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'party_role_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed',
-  'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
+  'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -58,17 +59,31 @@ const amountNumber = (raw: unknown): number | null => {
   const number = Number(digits.replace(/[,\s]/g, ''))
   return Number.isFinite(number) ? number : null
 };
-const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 'block' => {
-  if (document !== 'notice_ni_138') return 'pass'
+const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn' | 'block'; detail: readonly string[] } => {
+  if (document !== 'notice_ni_138') return { status: 'pass', detail: [] }
   const chequeRaw = docAnswerOf(m.docAnswers, 'cheque_amount')
   const demandRaw = docAnswerOf(m.docAnswers, 'demand_amount')
   const chequeAmount = amountNumber(chequeRaw)
   const demandAmount = amountNumber(demandRaw)
-  if (chequeAmount !== null && demandAmount !== null) return chequeAmount !== demandAmount ? 'block' : 'pass'
+  if (chequeAmount !== null && demandAmount !== null) {
+    return chequeAmount !== demandAmount ? { status: 'block', detail: [] } : { status: 'pass', detail: [] }
+  }
+  // The demand paragraph may name another sum than the answer does: read its own figure too.
+  const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? []
+  let other: string | null = null
+  for (const text of paragraphs) {
+    if (!hasDemand([text])) continue
+    const match = /\b(?:rs\.?|inr)\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)|₹\s*([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)/i.exec(text)
+    const figure = match === null ? null : (match[1] ?? match[2] ?? null)
+    if (figure === null || chequeAmount === null) continue
+    const parsed = amountNumber(figure)
+    if (parsed !== null && parsed !== chequeAmount) other = figure
+  }
+  if (other !== null) return { status: 'warn', detail: [String(chequeRaw), other] }
   const typed = (raw: unknown): boolean => typeof raw === 'string' && raw.trim() !== ''
   // When at least one typed amount could not be read as a figure, the two cannot be compared or do not both parse:
   // warn rather than pass silently whenever both questions were answered.
-  return typed(chequeRaw) && typed(demandRaw) ? 'warn' : 'pass'
+  return typed(chequeRaw) && typed(demandRaw) ? { status: 'warn', detail: [] } : { status: 'pass', detail: [] }
 };
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
@@ -740,7 +755,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice demands exactly the cheque amount, with interest or costs stated apart; a different figure blocks.
-    cheque_demand_amount: { status: chequeDemand(input.matter, document), detail: [] },
+    cheque_demand_missing: { status: document === 'notice_ni_138'
+      && !hasDemand((revisionInForce(input.matter.sections.notice_body)?.paragraphs ?? []).map((p) => p.text))
+      ? 'block' : 'pass', detail: [] },
+    cheque_demand_amount: { status: chequeDemand(input.matter, document).status, detail: chequeDemand(input.matter, document).detail },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the
@@ -764,7 +782,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // held back until it is read.
     register_unread: { status: register?.unread === true ? 'block' : 'pass', detail: [] },
   };
-  const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138' && id === 'cheque_demand_amount')
+  const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138'
+    && (id === 'cheque_demand_amount' || id === 'cheque_demand_missing'))
     && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   const items: ExportGateItem[] = reported.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);

@@ -283,6 +283,10 @@ export const useExport = (o: ExportOptions): ExportState => {
       if (open > 0) return t(open === 1 ? 'workspace.export.citation_question_one' : 'workspace.export.citation_question_many',
         { count: open });
     }
+    if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 2) {
+      return t('export_panel.message.cheque_demand_other', { cheque: String(item.detail[0] ?? ''),
+        other: String(item.detail[1] ?? '') });
+    }
     return message(id);
   }, [gate, message, t, importWaiting, matter.questions]);
 

@@ -100,6 +100,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   checklist?: ReactNode
   /** A repair link on a blocked check calls back with the workspace tab that fixes it. */
   onRepair?(target: string): void
+  /** The section 138 notice has no demand paragraph: the workspace adds it to the body. */
+  onAddDemand?(): void
   /** The notes open before the download, counted in the verdict line. */
   notesCount?: number
   /** The notes panel, drawn directly under the verdict line. */
@@ -139,6 +141,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   selfChecked,
   checklist,
   onRepair,
+  onAddDemand,
   notesCount,
   notes,
   fileTools,
@@ -205,7 +208,7 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* Fable 2 = Astra 6: the screen opens with the verdict, then the notes, the document picker, then the one
           filled Download with its file name, the PDF and page settings links, and one quiet backup line after the
           download. The verdict names the checks card it links to when a check blocks the file. */}
-      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} />
+      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} onAddDemand={onAddDemand} />
       {/* On a phone, while anything blocks the file, the notes card folds behind its count: the red panel and the way
           to fix it stand first, and the optional notes stay one tap away. On a laptop the notes stay in sight, headed
           with the same count of optional items as the phone's fold (final design check, item 3). */}
@@ -320,7 +323,7 @@ export const ExportPanel: FC<ExportPanelProps & {
             {t('export_panel.checks_heading')}
           </h2>
           <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
-            hideVerdict notesCount={notesCount} />
+            onAddDemand={onAddDemand} hideVerdict notesCount={notesCount} />
           {!gate.canExport ? (
             <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
           ) : null}

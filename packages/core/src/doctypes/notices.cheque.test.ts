@@ -21,7 +21,7 @@ const notice = (docAnswers: Record<string, string | boolean>): MatterBodyV1 => (
       paragraphs: [{ id: 'ns-1', text: 'Invented subject.', factIds: [], basis: null }] }] },
     notice_body: { sectionId: 'notice_body', status: 'approved', currentRev: 1, staleBecause: null, revisions: [{
       rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
-      paragraphs: [{ id: 'nb-1', text: 'Invented body.', factIds: [], basis: null }] }] },
+      paragraphs: [{ id: 'nb-1', text: 'You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice.', factIds: [], basis: null }] }] },
   } as never,
 })
 const gate = (m: MatterBodyV1) => exportGate({

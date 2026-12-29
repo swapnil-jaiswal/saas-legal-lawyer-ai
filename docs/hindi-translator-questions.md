@@ -110,6 +110,14 @@ uses none of them.
   `doctype.field.court_fee`, `doctype.field.valuation`, `doctype.field.other_proceedings` and
   `doctype.field.maintainability` in `packages/core/src/i18n-areas/doctypes.ts`.
 
+## Demand for payment within 15 days (section 138 notice)
+
+- `packages/core/src/noticeDemand.ts`, `demandParagraph` (Hindi): the app-added paragraph in a Hindi section 138
+  notice, "आपसे एतद्द्वारा अपेक्षा की जाती है कि ... इस नोटिस की प्राप्ति के 15 दिन के भीतर अदा करें ... धारा 138 ...".
+  `packages/core/src/i18n-areas/export_panel.ts` `export_panel.action.add_demand` and
+  `export_panel.message.cheque_demand_other`; `packages/core/src/i18n-areas/workspace.ts`
+  `workspace.msg.demand_added`; `packages/core/src/messagesHi.ts` `cheque_demand_missing`.
+
 ## Known issue not changed here: Hindi send preview
 
 In a Hindi send preview the question labels of document-type answers still print in English:

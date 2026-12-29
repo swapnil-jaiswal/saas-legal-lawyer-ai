@@ -1108,7 +1108,7 @@ describe('exportGate: the dates the advocate has not confirmed', () => {
 describe('exportGate: the dates the document type asks for', () => {
   const notice = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     ...matter({ notice_subject: section('notice_subject', [para('ns-1', null)]),
-      notice_body: section('notice_body', [para('nb-1', null)]) }),
+      notice_body: section('notice_body', [{ ...para('nb-1', null), text: 'You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice.' }]) }),
     docTypeId: 'notice_ni_138',
     // Decision (p2-filed-under): every notice requires the provision it is issued under; the gate blocks without it.
     interview: [{ key: 'filed_under', answer: 'Section 138 of the Negotiable Instruments Act',

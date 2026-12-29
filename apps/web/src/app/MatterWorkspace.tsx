@@ -41,6 +41,7 @@ import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
+import { demandParagraph, hasDemand } from '@arzi/core/noticeDemand';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
@@ -692,10 +693,10 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, marginError, marginNotes }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void; marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -730,7 +731,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} onAddDemand={onAddDemand} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -2736,6 +2737,24 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     return kept;
   }, [autosave, now, afterTextChange]);
 
+  // Adds the section 138 demand paragraph to the notice body as an ordinary editable paragraph, before a closing
+  // paragraph that keeps a copy or reserves rights. Never twice, and the section stays "drafted".
+  const onAddDemand = useCallback((): void => {
+    autosave.editWith((current) => {
+      const draft = current.sections.notice_body;
+      const rev = revisionInForce(draft);
+      if (draft === undefined || rev === null) return current;
+      if (hasDemand(rev.paragraphs.map((p) => p.text))) return current;
+      const closing = /\b(?:keep(?:s|ing)?\s+a\s+copy|copy\s+of\s+this\s+notice|file\s+copy|for\s+(?:your\s+)?records?|reserv(?:e|es|ing)\s+(?:the\s+)?right|all\s+rights?\s+reserved)\b|प्रति|अधिकार/iu;
+      const lastText = rev.paragraphs[rev.paragraphs.length - 1]?.text ?? '';
+      const at = closing.test(lastText) ? rev.paragraphs.length - 1 : rev.paragraphs.length;
+      const added = { id: newId(), text: demandParagraph(current), factIds: [], basis: null };
+      const paragraphs = [...rev.paragraphs.slice(0, at), added, ...rev.paragraphs.slice(at)];
+      const revisions = draft.revisions.map((one) => one.rev === rev.rev ? { ...one, paragraphs } : one);
+      return { ...current, sections: { ...current.sections, notice_body: { ...draft, status: 'drafted', revisions } } };
+    });
+  }, [autosave, newId]);
+
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
     // Undo may bring back a name that was corrected and approved meanwhile.
@@ -4205,7 +4224,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 marginError={marginErrorByDoc[document] === true}
                 marginNotes={marginNotes}
-                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
+                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} onAddDemand={onAddDemand} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}

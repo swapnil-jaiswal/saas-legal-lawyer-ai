@@ -997,7 +997,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const line: DocParagraph = {
       kind: 'paragraph', id: i.newId(), label: null,
       runs: [runFor(underLine, null, null)],
-      align: 'center', keepWithNext: false, bookmark: null,
+      align: 'center', keepWithNext: true, bookmark: null,
     };
     const blocks = [...first.blocks];
     const headingAt = blocks.findIndex((block) => block.kind === 'heading');

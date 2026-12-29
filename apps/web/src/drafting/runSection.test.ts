@@ -150,7 +150,8 @@ describe('runSection', () => {
     expect([...(ctx?.facts.keys() ?? [])]).toEqual(['f1', 'date:cheque_date']);
     expect(dated.facts.map((f) => f.id)).toEqual(['f1', 'f2']);
     const saved = r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs ?? [];
-    expect(saved.map((p) => p.factIds)).toEqual([['date:cheque_date']]);
+    // The drafted paragraph keeps its date fact; the app-added demand paragraph stands on no fact of its own.
+    expect(saved.map((p) => p.factIds)).toEqual([['date:cheque_date'], []]);
   });
 
   it('grounds the masked output against confirmed facts and every register token', async () => {

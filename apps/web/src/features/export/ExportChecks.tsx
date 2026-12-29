@@ -506,11 +506,13 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void;
+  onAddDemand?(): void }> = ({
   item,
   sentence,
   note,
   onRepair,
+  onAddDemand,
 }) => {
   const t = useT();
   const lang = useUiLang();
@@ -555,7 +557,9 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
             {detailList}
           </Fold>
         ) : detailList}
-        {repair !== undefined && onRepair !== undefined ? (
+        {item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
+          <button type="button" style={linkButtonStyle} onClick={onAddDemand}>{t('export_panel.action.add_demand')}</button>
+        ) : repair !== undefined && onRepair !== undefined ? (
         <button
           type="button"
           style={linkButtonStyle}
@@ -612,7 +616,7 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void }> = ({ gate, notesCount = 0, checksId, onRepair, onAddDemand }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -665,7 +669,11 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
           return (
             <li key={item.id} style={blockerItemStyle}>
               <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
-              {repair === undefined || onRepair === undefined ? null : (
+              {item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
+                <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
+                  {t('export_panel.action.add_demand')}
+                </button>
+              ) : repair === undefined || onRepair === undefined ? null : (
                 <button
                   type="button"
                   style={repairButtonStyle}
@@ -697,6 +705,7 @@ export const ExportChecks: FC<{
   gateText(id: ExportGateItemId): string;
   selfChecked?: boolean;
   onRepair?(target: string, fold?: string, fieldId?: string): void;
+  onAddDemand?(): void;
   hideVerdict?: boolean;
   notesCount?: number;
 }> = ({
@@ -704,6 +713,7 @@ export const ExportChecks: FC<{
   gateText,
   selfChecked,
   onRepair,
+  onAddDemand,
   hideVerdict,
   notesCount,
 }) => {
@@ -722,12 +732,12 @@ export const ExportChecks: FC<{
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} />}
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} onAddDemand={onAddDemand} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
             <CheckRow key={item.id} item={item} sentence={gateText(item.id)}
-              note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} />
+              note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} onAddDemand={onAddDemand} />
           ))}
         </ul>
       )}
