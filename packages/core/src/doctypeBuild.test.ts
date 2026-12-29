@@ -212,8 +212,8 @@ describe('the export gate of another document type', () => {
     // names both sides; the gate blocks a notice that leaves either side empty.
     const noticeParties: Partial<Pick<MatterBodyV1, 'parties'>> = definition.family === 'notice' ? {
       parties: [
-        { id: 'n-s1', role: 'petitioner', order: 1, name: 'Invented Sender', aliases: [], description: '' },
-        { id: 'n-a1', role: 'respondent', order: 2, name: 'Invented Addressee', aliases: [], description: '' },
+        { id: 'n-s1', role: 'petitioner', order: 1, name: 'Invented Sender', address: 'Invented Sender Address', aliases: [], description: '' },
+        { id: 'n-a1', role: 'respondent', order: 2, name: 'Invented Addressee', address: 'Invented Addressee Address', aliases: [], description: '' },
       ],
     } : {}
     return suggestedAnnexuresFor(definition.id).length === 0

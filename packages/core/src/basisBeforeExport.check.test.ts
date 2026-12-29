@@ -36,8 +36,8 @@ const base = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'Zorvan Quillfeather bare facts',
   reliefSought: '', stay: { sought: false, interimRelief: '' },
   parties: [
-    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-    { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' }],
+    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
+    { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' }],
   facts: [{ id: 'fact-1', text: FACT_WORDS, source: 'advocate', status: 'confirmed', quote: null, createdAt: AT }],
   chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [],
   confirmations: [], caseDetails: { ...DETAILS }, ...over,

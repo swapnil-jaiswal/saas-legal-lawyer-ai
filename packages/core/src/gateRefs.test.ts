@@ -26,8 +26,8 @@ const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft => ({
 const baseMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...emptyMatter(),
   parties: [
-    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-    { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' },
   ],
   caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1',
     advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'petitioner',
