@@ -136,6 +136,25 @@ describe('createDriveApi', () => {
     expect(got).toEqual(record);
   });
 
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['a string', 'invented words'],
+    ['a number', 7],
+    ['a list', ['invented words']],
+  ])('refuses a downloaded record whose body is %s', async (_name, body) => {
+    const fetchImpl = driveFetch(() => json({ ...record, body }));
+    await expect(api(fetchImpl).download('f1')).rejects.toThrow('Drive file f1 does not hold a draft record');
+  });
+
+  it('accepts a downloaded record whose body is an object, or that has no body at all', async () => {
+    const { body: _dropped, ...bodyless } = record;
+    const deleted = { ...bodyless, meta: { ...record.meta, deleted: true } };
+    for (const value of [record, bodyless, deleted]) {
+      const fetchImpl = driveFetch(() => json(value));
+      await expect(api(fetchImpl).download('f1')).resolves.toEqual(value);
+    }
+  });
+
   it('rejects with an Error naming the status on HTTP errors', async () => {
     const fetchImpl = driveFetch(() => json({ error: { code: 403 } }, 403));
     await expect(api(fetchImpl).listRemote()).rejects.toThrow(/403/);
