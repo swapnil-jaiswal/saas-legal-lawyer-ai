@@ -12,7 +12,8 @@ const listStyle: CSSProperties = { margin: '0 0 8px', paddingLeft: 20, overflowW
 export const DocTypeLabels = ({ definition }: { definition: DocTypeDefinition }) => {
   const t = useT();
   const labels = [
-    ...definition.questions.map((question) => docQuestionName(definition.id, question, t)),
+    ...definition.questions.filter((question) => question.hidden !== true)
+      .map((question) => docQuestionName(definition.id, question, t)),
     ...appealFieldsOf(definition.id).map((field) => docFieldName(field.key, field.label, t)),
     ...suggestedAnnexuresFor(definition.id).map((annexure) => annexureName(annexure.description, t)),
   ];

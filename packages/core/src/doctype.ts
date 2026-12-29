@@ -71,6 +71,8 @@ export interface DocQuestion {
   guidance?: string
   /** A text question that must be answered before export: an empty answer blocks the download. */
   required?: boolean
+  /** True: not shown on the Questions step; a stored answer is kept and still sent for an old draft. */
+  hidden?: true
 }
 
 /** The two answers that print as the cause title's court line and suit number line in place of the template's. */

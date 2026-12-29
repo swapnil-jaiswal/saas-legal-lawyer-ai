@@ -95,7 +95,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
   const firstChoices = useRef(new Map<string, HTMLInputElement>());
   // Questions whose court choice is the free typed line before any text is saved for them.
   const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
-  const questions = definition.questions.filter((question) => question.interviewKey === null);
+  const questions = definition.questions.filter((question) => question.interviewKey === null && question.hidden !== true);
   if (questions.length === 0) return null;
 
   const guidanceText = (_docTypeId: string, question: DocQuestion): string | null => {
