@@ -139,6 +139,29 @@ describe('Not applicable moves on', () => {
     expect(screen.getByRole('checkbox', { name: 'Not applicable' })).toBeChecked();
   });
 
+  it('advances when the box was typed in and emptied on the wide screen', async () => {
+    setViewport(true);
+    render(<Harness />);
+    const box = screen.getByRole('textbox', { name: WIDE });
+    await userEvent.type(box, 'a');
+    await userEvent.clear(box);
+    await userEvent.click(screen.getByRole('button', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: WIDE_NEXT })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: WIDE })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Maintainability and alternative remedy' })).toHaveFocus();
+  });
+
+  it('advances when the box was typed in and emptied on the phone', async () => {
+    render(<Harness />);
+    const box = screen.getByRole('textbox', { name: PHONE });
+    await userEvent.type(box, 'a');
+    await userEvent.clear(box);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
+    expect(screen.getByRole('textbox', { name: PHONE_NEXT })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: PHONE })).not.toBeInTheDocument();
+    expect(screen.getByText('Maintainability and alternative remedy')).toHaveFocus();
+  });
+
   it('keeps Previous usable after the move on the phone', async () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Not applicable' }));
