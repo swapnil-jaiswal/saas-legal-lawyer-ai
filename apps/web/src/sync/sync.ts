@@ -263,6 +263,7 @@ const holdsText = (value: unknown, field = ''): boolean => {
  *  A title alone does not count, since a repair or a new draft gives one too. */
 const canStandIn = (record: DraftRecord, id: string): boolean => record.schemaVersion === 1 && record.meta?.id === id
   && record.meta.deleted === false && repairDraft(record) === record && clearBadDraftDates(record) === record
+  && typeof record.body === 'object' && record.body !== null && !Array.isArray(record.body)
   && (holdsText(record.body) || holdsText(record.meta.orderNote));
 
 /** The damaged record, as far as it can still be read, says that it is newer than the Drive copy or holds saves that
