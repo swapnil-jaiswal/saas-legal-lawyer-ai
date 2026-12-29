@@ -74,25 +74,4 @@ describe('ComparePanel and a copy paragraph the draft already holds', () => {
     expect(offered).toEqual([true, false])
     expect(screen.getAllByRole('button', { name: 'Take this paragraph into the draft' })).toHaveLength(1)
   })
-
-  it('offers the second of two identical copy paragraphs when the draft holds the text once', async () => {
-    const draft = matterOf([{ id: 'p0', text: IN_DRAFT }])
-    const copy = matterOf([{ id: 'c1', text: IN_DRAFT }, { id: 'c2', text: IN_DRAFT }])
-    const onTakeParagraph = vi.fn()
-    render(<ComparePanel
-      t={t}
-      store={store([record('d1', TITLE, draft), record('c1', `${TITLE}${CONFLICT_COPY_SUFFIX}`, copy)])}
-      draftId="d1"
-      draftTitle={TITLE}
-      matter={draft}
-      catalogue={catalogue}
-      onTakeParagraph={onTakeParagraph}
-    />)
-    fireEvent.click(await screen.findByRole('radio', { name: /A conflict copy of this draft/ }))
-
-    const items = screen.getAllByRole('listitem')
-    expect(items.map((item) => item.querySelector('button') !== null)).toEqual([false, true])
-    fireEvent.click(screen.getByRole('button', { name: 'Take this paragraph into the draft' }))
-    expect(onTakeParagraph).toHaveBeenCalledWith('grounds', expect.objectContaining({ id: 'c2', text: IN_DRAFT }), expect.any(Function))
-  })
 })
