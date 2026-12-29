@@ -2,7 +2,10 @@
 // advocate's click, the sync runs one at a time and stop() silences everything.
 // After every successful local write the app marks a waiting change: a run starts
 // 20 seconds after the last change and at the latest 2 minutes after the first,
-// again when the connection returns and at once when the page is hidden. A failed
+// again when the connection returns and at once when the page is hidden. A tab the
+// advocate comes back to takes in Drive's drafts, at most once in five minutes, so
+// that work does not start on an old copy; the first thing typed drops that run, so
+// no words are changed under the cursor. A failed
 // run tries again after 1, 2 and then every 5 minutes. A first account check that
 // fails for the moment is tried again by itself on the connection and with the
 // same backoff; a confirmed different account is never tried again by itself.
@@ -22,6 +25,7 @@ export const SYNC_FAILED = 'Sync failed. Your drafts are safe on this device.';
 const PENDING_IDLE_MS = 20_000;
 const PENDING_MAX_MS = 120_000;
 const RETRY_DELAYS_MS = [60_000, 120_000, 300_000] as const;
+const RETURN_GAP_MS = 300_000;
 
 /** The snapshot with the extra flag the quiet line reads: true while a local change waits for Drive. */
 export interface SyncSnapshotPending extends SyncSnapshot {
@@ -82,6 +86,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryCount = 0;
   let listening = false;
+  // When the last run started, by this device's clock.
+  let lastRunAt = 0;
 
   // After stop() the snapshot still answers, but nothing is reported outwards.
   const publish = (next: SyncSnapshotPending): void => {
@@ -155,20 +161,31 @@ export const createSyncSession: CreateSyncSession = (d) => {
     }
   };
 
+  // The advocate is back at this tab: Drive is read before work goes on with what was left here.
+  const onReturn = (): void => {
+    if (stopped || !autoDrive || document.visibilityState === 'hidden') return;
+    if (checking !== null || running !== null || !verified || drive === null) return;
+    if (Date.now() - lastRunAt >= RETURN_GAP_MS) void runSync(true);
+  };
+
   const onVisibility = (): void => {
     if (stopped || !autoDrive) return;
     if (checking !== null || !verified || drive === null) return;
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && pending) {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      if (!pending) return;
       clearPendingTimer();
       clearRetryTimer();
       autoRun();
+      return;
     }
+    onReturn();
   };
 
   const listen = (): void => {
     if (listening || typeof window === 'undefined') return;
     listening = true;
     window.addEventListener('online', onOnline);
+    window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onVisibility);
   };
 
@@ -176,6 +193,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
     if (!listening) return;
     listening = false;
     window.removeEventListener('online', onOnline);
+    window.removeEventListener('focus', onReturn);
     document.removeEventListener('visibilitychange', onVisibility);
   };
 
@@ -216,7 +234,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
     }, delay);
   };
 
-  const runSync = (): Promise<void> => {
+  const runSync = (onComingBack = false): Promise<void> => {
     const active = drive;
     if (stopped || active === null) return Promise.resolve();
     if (running !== null) return running;
@@ -230,6 +248,25 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
     const runController = new AbortController();
     controller = runController;
+    const before = snapshot;
+    const ranAt = lastRunAt;
+    lastRunAt = Date.now();
+    // A run made on coming back is dropped by the first thing typed, and the screen takes up each draft as soon as
+    // it is stored, so that nothing is typed on the old words in between.
+    let typed = false;
+    const onTyping = (): void => {
+      typed = true;
+      runController.abort();
+    };
+    const store = !onComingBack ? d.store : {
+      ...d.store,
+      replaceIf: async (...args: Parameters<typeof d.store.replaceIf>) => {
+        const written = await d.store.replaceIf(...args);
+        if (written && args[1] !== null && !stopped) d.onSynced();
+        return written;
+      },
+    };
+    if (onComingBack) document.addEventListener('input', onTyping, true);
     publish({ state: 'syncing', lastSyncedAt: snapshot.lastSyncedAt, message: null, pending: false });
 
     const run = (async () => {
@@ -237,7 +274,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
       let unfetched = 0;
       let accountFailure: { message: string; mismatch: boolean; refused: boolean; needsPermission: boolean } | null = null;
       try {
-        await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, {
+        await d.syncDrafts(store, active, d.merge, d.now, d.newId, {
           signal: runController.signal,
           deviceId: d.deviceId,
         });
@@ -261,7 +298,22 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
       running = null;
       controller = null;
+      if (onComingBack) document.removeEventListener('input', onTyping, true);
       if (stopped) return;
+
+      // Dropped for typing: nothing is claimed for it, and what waited before still waits.
+      if (typed && accountFailure === null) {
+        lastRunAt = ranAt;
+        if (hadChanges || pending) {
+          pending = true;
+          if (firstPendingAt === null) firstPendingAt = Date.now();
+        }
+        publish({ ...before, pending });
+        d.onSynced();
+        if (before.state === 'error') scheduleRetry();
+        else schedulePending();
+        return;
+      }
 
       if (accountFailure !== null) {
         verified = false;
