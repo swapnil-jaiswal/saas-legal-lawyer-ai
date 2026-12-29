@@ -22,6 +22,13 @@ describe('calendarCaseOfMeta', () => {
     expect(item.namedReference).toBe(TITLE)
   })
 
+  it('names appeals and notices by their menu names in the neutral text', () => {
+    expect(calendarCaseOfMeta(meta({ docType: 'second_appeal' })).reference)
+      .toBe('Second appeal, case number not entered')
+    expect(calendarCaseOfMeta(meta({ docType: 'notice_tpa_106' })).reference)
+      .toBe('Notice under section 106 of the Transfer of Property Act, case number not entered')
+  })
+
   it('keeps a court built from known words in the neutral text', () => {
     const item = calendarCaseOfMeta(meta({ court: 'Delhi High Court — Quillfeather' }))
     expect(item.reference).toBe('Writ petition, Delhi High Court, case number not entered')
