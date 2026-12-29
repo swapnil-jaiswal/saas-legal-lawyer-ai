@@ -5,7 +5,7 @@
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
 import { PARTY_NAME_REASON } from '@arzi/core/exportGate';
-import { saysAny, wrongNames } from './partyNames';
+import { oldNamesFor, saysAny, wrongNames } from './partyNames';
 import type { Party, ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
@@ -271,7 +271,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   // The text may say a name changed while it was drafted, or one the draft was opened with that facts still hold. A
   // side changed before the request is in the request, so the opening register is read for names alone.
   const named = saysAny(incoming.paragraphs,
-    [...wrongNames(sent.parties, current.parties), ...wrongNames(opened, current.parties, false)]);
+    [...wrongNames(sent.parties, current.parties), ...oldNamesFor(opened, current.parties, existing, false)]);
   const draft: SectionDraft = {
     sectionId,
     status: named || stale ? 'stale' : 'drafted',
