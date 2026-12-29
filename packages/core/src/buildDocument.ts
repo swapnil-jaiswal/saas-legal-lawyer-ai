@@ -394,7 +394,7 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
   printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
 
 /** The subject words with a typed leading Subject: or विषय: dropped, so the printed label is the only one. */
-const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
+const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*[-–—]?\s*/iu;
 export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
 
 /**

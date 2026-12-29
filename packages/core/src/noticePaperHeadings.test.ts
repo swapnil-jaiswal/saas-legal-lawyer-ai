@@ -113,6 +113,31 @@ describe('notice paper', () => {
     expect(printed[0]?.text).toBe('Subject: Vacate the made-up shop.')
   })
 
+  it('drops a typed Subject:- and prints no subject line when only the label is typed', () => {
+    const typed = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['Subject:- Dishonour of the made-up cheque.']),
+      notice_body: sec('notice_body', ['The shop was let on rent.']),
+    }, { docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    const lines = blocks(build(typed, 'notice_tpa_106')).map(text)
+    expect(lines).toContain('Subject: Dishonour of the made-up cheque.')
+    expect(lines.join('\n')).not.toContain('Subject: -')
+    const hindi = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['विषय:- दुकान खाली करें।']),
+      notice_body: sec('notice_body', ['दुकान किराए पर दी गई थी।']),
+    }, { draftLanguage: 'hi', docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    expect(blocks(build(hindi, 'notice_tpa_106')).map(text)).toContain('विषय: दुकान खाली करें।')
+    for (const [lang, only] of [['en', 'Subject:'], ['hi', 'विषय:']] as const) {
+      const m = make('notice_tpa_106', {
+        notice_subject: sec('notice_subject', [only]),
+        notice_body: sec('notice_body', ['Body one.']),
+      }, { draftLanguage: lang, docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+      const subjectLines = blocks(build(m, 'notice_tpa_106')).map(text).filter((line) => /^(?:Subject:|विषय:)/.test(line))
+      expect(subjectLines, `${lang} build`).toEqual([])
+      const printed = printedTexts(m, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+      expect(printed, `${lang} printed`).toEqual([])
+    }
+  })
+
   it('reads each notice subject paragraph under its own id in printedTexts', () => {
     const one = make('notice_tpa_106', {
       notice_subject: sec('notice_subject', ['Vacate as stated in paragraph {{para:notice_body-1}} of this notice.']),

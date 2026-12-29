@@ -711,8 +711,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     if (definition?.family === 'notice' && sectionId === 'notice_subject') {
       revision.paragraphs.forEach((paragraph, at) => {
         if (!hasVisibleText(paragraph.text)) return;
+        const text = noticeSubjectTextFor(paragraph.text);
+        if (!hasVisibleText(text)) return;
         out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
-          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${noticeSubjectTextFor(paragraph.text)}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${text}`,
           sectionId, itemId: paragraph.id, checked: true });
       });
       continue;
