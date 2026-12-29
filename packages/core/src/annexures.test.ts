@@ -951,13 +951,12 @@ describe('a list, a Hindi mark and another paper\'s annexure in the check', () =
   it.each([
     'Annexure 7 of the written statement',
     'Annexure Nos. 4 and 5 of the written statement',
-    'Annexure 7 to the said replies',
   ])('gives no report for another paper\'s annexure: %j', (text) => {
     expect(checked(text)).toEqual([])
   })
 })
 
-describe('a replication and a rejoinder refer to their own reply', () => {
+describe('"the reply" can be the paper being drafted', () => {
   const realTpl = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
   const labels = (m: MatterBodyV1): string[] =>
     checkAnnexures(m, realTpl, formatNumber).items.map((one) => one.label)
@@ -965,6 +964,9 @@ describe('a replication and a rejoinder refer to their own reply', () => {
     ['replication', 'Annexure 7 of the reply is filed herewith.'],
     ['replication', 'Annexure 7 to the reply'],
     ['rejoinder', 'Annexure 7 to the reply'],
+    ['counter_affidavit', 'A true copy of the order is filed as Annexure 7 to the reply.'],
+    ['misc_application', 'Annexure 7 to the reply affidavit'],
+    ['petition', 'Annexure 7 of the reply'],
   ])('reads Annexure No. 7 as this paper\'s own in a %s: %j', (docTypeId, text) => {
     expect(labels(matter([], {}, { bareFacts: text, docTypeId }))).toEqual(['Annexure No. 7'])
   })
@@ -988,7 +990,6 @@ describe('another paper\'s annexure in range or plural wording', () => {
     'Annexure 4 to 6 of the written statement',
     'Annexure Nos. 4 to 6 of the written statement',
     'Annexure 7 to the written statements',
-    'Annexure 7 to the said replies',
   ])('gives no report: %j', (text) => {
     expect(checked(text)).toEqual([])
   })

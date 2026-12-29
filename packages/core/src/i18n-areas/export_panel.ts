@@ -149,8 +149,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.place.list_dates_row': { en: 'List of dates, row {n}', hi: 'तारीखों की सूची, पंक्ति {n}' }, // translator: check
   'export_panel.place.annexure_list_row': { en: 'Annexure list, row {n}', hi: 'अनुलग्नक सूची, पंक्ति {n}' }, // translator: check
   'export_panel.place.earlier_row': { en: 'Earlier proceedings, row {n}', hi: 'पूर्व कार्यवाही, पंक्ति {n}' }, // translator: check
-  'export_panel.place.answered_question': { en: 'Answered questions, row {n}, question', hi: 'उत्तरित प्रश्न, पंक्ति {n}, प्रश्न' }, // translator: check
-  'export_panel.place.answered_answer': { en: 'Answered questions, row {n}, answer', hi: 'उत्तरित प्रश्न, पंक्ति {n}, उत्तर' }, // translator: check
+  'export_panel.place.answered_question': { en: 'Answered questions, row {n}, question', hi: 'उत्तर दिए गए प्रश्न, पंक्ति {n}, प्रश्न' }, // translator: check
+  'export_panel.place.answered_answer': { en: 'Answered questions, row {n}, answer', hi: 'उत्तर दिए गए प्रश्न, पंक्ति {n}, उत्तर' }, // translator: check
   'export_panel.place.paragraph': { en: '{section}, paragraph {n}', hi: '{section}, अनुच्छेद {n}' }, // translator: check
   'export_panel.place.section_heading': { en: 'Section heading, {section}', hi: 'खंड शीर्षक, {section}' }, // translator: check
   // Two section ids whose headings differ by document type, or that stand outside a draft: the place names the id, and
@@ -167,13 +167,13 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.place.affidavit_age': { en: 'Affidavit opening, line {n}, deponent age', hi: 'शपथपत्र की शुरुआत, पंक्ति {n}, शपथकर्ता की आयु' }, // translator: check
   'export_panel.place.affidavit_parentage': { en: 'Affidavit opening, line {n}, deponent parentage', hi: 'शपथपत्र की शुरुआत, पंक्ति {n}, शपथकर्ता के माता-पिता का नाम' }, // translator: check
   'export_panel.place.affidavit_address': { en: 'Affidavit opening, line {n}, deponent address', hi: 'शपथपत्र की शुरुआत, पंक्ति {n}, शपथकर्ता का पता' }, // translator: check
-  'export_panel.place.cause_title_court': { en: 'Cause title, court line', hi: 'वाद-शीर्षक, न्यायालय की पंक्ति' }, // translator: check
-  'export_panel.place.cause_title_suit': { en: 'Cause title, suit number', hi: 'वाद-शीर्षक, वाद संख्या' }, // translator: check
+  'export_panel.place.cause_title_court': { en: 'Cause title, court line', hi: 'पक्षों का शीर्ष, न्यायालय की पंक्ति' }, // translator: check
+  'export_panel.place.cause_title_suit': { en: 'Cause title, suit number', hi: 'पक्षों का शीर्ष, वाद संख्या' }, // translator: check
   'export_panel.place.case_details': { en: 'Case details, {detail}', hi: 'मुकदमे की जानकारी, {detail}' }, // translator: check
   'export_panel.place.filed_under_provision': { en: 'Filed under, provision', hi: 'जिसके अंतर्गत दायर, उपबंध' }, // translator: check
-  'export_panel.place.bare_facts': { en: 'Bare facts, typed text', hi: 'सीधे तथ्य, लिखा हुआ पाठ' }, // translator: check
+  'export_panel.place.bare_facts': { en: 'Bare facts, typed text', hi: 'मूल तथ्य, लिखा हुआ पाठ' }, // translator: check
   'export_panel.place.impugned_order': { en: 'Impugned order, typed text', hi: 'आक्षेपित आदेश, लिखा हुआ पाठ' }, // translator: check
-  'export_panel.place.relief_sought': { en: 'Relief sought, typed text', hi: 'माँगा गया अनुतोष, लिखा हुआ पाठ' }, // translator: check
+  'export_panel.place.relief_sought': { en: 'Relief sought, typed text', hi: 'माँगी गई राहत, लिखा हुआ पाठ' }, // translator: check
   'export_panel.place.interim_relief': { en: 'Interim relief, typed text', hi: 'अंतरिम राहत, लिखा हुआ पाठ' }, // translator: check
   'export_panel.place.table_of_particulars': { en: 'Table of particulars', hi: 'विवरण की तालिका' }, // translator: check
   'export_panel.place.appeal_particulars': { en: 'Appeal particulars, {row}', hi: 'अपील का विवरण, {row}' }, // translator: check
