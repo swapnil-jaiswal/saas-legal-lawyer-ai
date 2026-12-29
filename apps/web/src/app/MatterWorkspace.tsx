@@ -3545,7 +3545,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: (
         <div>
           <CaseDetails docType={docType} details={matter.caseDetails ?? {}} accountKey={accountKey}
-            fromMyDetails={matter.myDetailsFields}
+            fromMyDetails={matter.myDetailsFields} templateId={matter.templateId}
             onChange={(caseDetails) => {
               // A field the advocate changes stops being one that came from My details, so its note goes with it.
               const before = matter.caseDetails ?? {};

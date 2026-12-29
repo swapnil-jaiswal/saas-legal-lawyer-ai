@@ -1,5 +1,5 @@
-// A new draft takes court, bench and the advocate's own details from My details when it is made; nothing else in
-// the matter or the request changes.
+// A new draft takes the advocate's own name, enrolment and place from My details when it is made; the court and
+// bench come from the template. Nothing else in the matter or the request changes.
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { useDrafts } from './useDrafts';
@@ -25,16 +25,15 @@ describe('a new draft and My details', () => {
     await act(async () => {
       id = await hook.result.current.createDraft({
         title: 'Invented writ', paperSize: 'A4',
-        myDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', place: 'Zentapur' },
+        myDetails: { name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', place: 'Zentapur' },
       });
     });
     expect(id).toBe('new-7');
     const written = store.put.mock.calls.at(-1)?.[0] as { body: { caseDetails?: Record<string, string>; myDetailsFields?: string[] } };
     expect(written.body.caseDetails).toEqual({
-      court: 'Allahabad High Court', bench: 'Lucknow Bench', advocateName: 'Zorvan Quillfeather',
-      advocateEnrolment: 'UP/0001/2026', place: 'Zentapur',
+      advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0001/2026', place: 'Zentapur',
     });
-    expect(written.body.myDetailsFields).toEqual(['court', 'bench', 'advocateName', 'advocateEnrolment', 'place']);
+    expect(written.body.myDetailsFields).toEqual(['advocateName', 'advocateEnrolment', 'place']);
   });
 
   it('writes no details when none are given', async () => {

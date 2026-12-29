@@ -1,5 +1,6 @@
-// A new draft takes the advocate's own details from Settings (My details): court, bench, name, enrolment and place.
-// Only a field the draft never held takes a value, and the draft remembers which fields came from there.
+// A new draft takes the advocate's own details from Settings (My details): name, enrolment and place. Only a field
+// the draft never held takes a value, and the draft remembers which fields came from there. The court and bench come
+// from the chosen template only.
 import { describe, expect, it } from 'vitest';
 import { emptyMatter } from './matterOps';
 import { withDraftCourt } from './draftCourt';
@@ -8,19 +9,17 @@ import { withMyDetails } from './myDetailsFill';
 describe('withMyDetails', () => {
   it('fills the never-written fields of a new draft and names them', () => {
     const matter = withMyDetails(emptyMatter(), {
-      court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather',
-      enrolment: 'UP/0001/2026', place: 'Zentapur',
+      name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', place: 'Zentapur',
     });
     expect(matter.caseDetails).toEqual({
-      court: 'Allahabad High Court', bench: 'Lucknow Bench', advocateName: 'Zorvan Quillfeather',
-      advocateEnrolment: 'UP/0001/2026', place: 'Zentapur',
+      advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0001/2026', place: 'Zentapur',
     });
-    expect(matter.myDetailsFields).toEqual(['court', 'bench', 'advocateName', 'advocateEnrolment', 'place']);
+    expect(matter.myDetailsFields).toEqual(['advocateName', 'advocateEnrolment', 'place']);
   });
 
   it('never replaces a value the draft already holds and skips blank details', () => {
     const base = { ...emptyMatter(), caseDetails: { court: 'Delhi High Court' } };
-    const matter = withMyDetails(base, { court: 'Allahabad High Court', bench: '  ', name: 'Zorvan Quillfeather' });
+    const matter = withMyDetails(base, { name: 'Zorvan Quillfeather' });
     expect(matter.caseDetails).toEqual({ court: 'Delhi High Court', advocateName: 'Zorvan Quillfeather' });
     expect(matter.myDetailsFields).toEqual(['advocateName']);
   });
@@ -30,46 +29,14 @@ describe('withMyDetails', () => {
     expect(withMyDetails(base, {})).toBe(base);
   });
 
-  it('leaves court and bench to the chosen Delhi template when the usual court is another court', () => {
-    const base = { ...emptyMatter(), templateId: 'delhi-hc' };
-    const matter = withMyDetails(base, {
-      court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather',
-    });
-    expect(matter.caseDetails).toEqual({ advocateName: 'Zorvan Quillfeather' });
-    expect(matter.myDetailsFields).toEqual(['advocateName']);
-    const opened = withDraftCourt(matter);
-    expect(opened.caseDetails?.court).toBe('Delhi High Court');
-    expect(opened.caseDetails?.bench).toBeUndefined();
-  });
-
-  it('leaves court and bench to the default template when the usual court is Delhi', () => {
+  it('puts no court or bench in a new draft from My details', () => {
     const matter = withMyDetails(emptyMatter(), {
-      court: 'Delhi High Court', bench: '', name: 'Zorvan Quillfeather',
+      name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', place: 'Zentapur',
     });
-    expect(matter.caseDetails).toEqual({ advocateName: 'Zorvan Quillfeather' });
+    expect(matter.caseDetails?.court).toBeUndefined();
+    expect(matter.caseDetails?.bench).toBeUndefined();
     const opened = withDraftCourt(matter);
     expect(opened.caseDetails?.court).toBe('Allahabad High Court');
     expect(opened.caseDetails?.bench).toBe('Lucknow Bench');
-  });
-
-  it('fills court and bench from My details when the usual court is the chosen template\'s court', () => {
-    const base = { ...emptyMatter(), templateId: 'delhi-hc' };
-    const matter = withMyDetails(base, { court: 'Delhi High Court', bench: '', name: 'Zorvan Quillfeather' });
-    expect(matter.caseDetails).toEqual({ court: 'Delhi High Court', advocateName: 'Zorvan Quillfeather' });
-    expect(matter.myDetailsFields).toEqual(['court', 'advocateName']);
-    expect(withDraftCourt(matter).caseDetails?.court).toBe('Delhi High Court');
-  });
-
-  it('puts no court or bench in a draft of a template this build does not know', () => {
-    const base = { ...emptyMatter(), templateId: 'a-template-of-the-future' };
-    const matter = withMyDetails(base, { court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather' });
-    expect(matter.caseDetails).toEqual({ advocateName: 'Zorvan Quillfeather' });
-  });
-
-  it('adds no bench from My details to a body that already holds another court', () => {
-    const base = { ...emptyMatter(), caseDetails: { court: 'Delhi High Court' } };
-    const matter = withMyDetails(base, { court: 'Allahabad High Court', bench: 'Lucknow Bench', name: 'Zorvan Quillfeather' });
-    expect(matter.caseDetails).toEqual({ court: 'Delhi High Court', advocateName: 'Zorvan Quillfeather' });
-    expect(matter.myDetailsFields).toEqual(['advocateName']);
   });
 });

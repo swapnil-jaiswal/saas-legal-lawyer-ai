@@ -102,8 +102,8 @@ const BASE_WORDS: UiCatalogue = {
   'settings.my_details': { en: 'My details', hi: 'मेरे विवरण' },
   // translator: check
   'settings.my_details.note': {
-    en: 'Your own name, enrolment number, address for service, place, phone, usual court and bench. Address for service and phone are kept here but are not yet used in papers. Kept in this browser; when a draft is made from them they are saved and synced with that draft, under your account only.',
-    hi: 'आपका अपना नाम, नामांकन संख्या, तामील का पता, स्थान, फ़ोन, सामान्य न्यायालय और सामान्य पीठ। तामील का पता और फ़ोन यहाँ रखे जाते हैं, पर अभी मसौदों में उपयोग नहीं होते। ये इसी ब्राउज़र में रखे जाते हैं; इनसे बना मसौदा इन्हें अपने साथ सहेजता और सिंक करता है, केवल आपके खाते के अंतर्गत।',
+    en: 'Your own name, enrolment number and place. Address for service and phone are kept here but are not yet used in papers. Kept in this browser; when a draft is made from them they are saved and synced with that draft, under your account only.',
+    hi: 'आपका अपना नाम, नामांकन संख्या और स्थान। तामील का पता और फ़ोन यहाँ रखे जाते हैं, पर अभी मसौदों में उपयोग नहीं होते। ये इसी ब्राउज़र में रखे जाते हैं; इनसे बना मसौदा इन्हें अपने साथ सहेजता और सिंक करता है, केवल आपके खाते के अंतर्गत।',
   },
   // translator: check
   'settings.my_details.name': { en: "Advocate's name", hi: 'अधिवक्ता का नाम' },
@@ -115,13 +115,9 @@ const BASE_WORDS: UiCatalogue = {
   'settings.my_details.place': { en: 'Place', hi: 'स्थान' },
   // translator: check
   'settings.my_details.phone': { en: 'Phone', hi: 'फ़ोन' },
-  // translator: check
-  'settings.my_details.court': { en: 'Usual court', hi: 'सामान्य न्यायालय' },
-  // translator: check
-  'settings.my_details.bench': { en: 'Usual bench', hi: 'सामान्य पीठ' },
 
-  // A new draft takes its court, bench and advocate's details from My details; the form says so once and offers to
-  // keep what was typed for the next draft without ever keeping it unasked.
+  // A new draft takes the advocate's own details from My details; the form says so once and offers to keep what was
+  // typed for the next draft without ever keeping it unasked.
   // translator: check
   'my_details.from': { en: 'From My details', hi: 'मेरे विवरण से' },
   // translator: check

@@ -14,15 +14,16 @@ afterEach(() => {
 
 describe('My details', () => {
   it('shows one place under Settings and keeps what is typed for this account only', () => {
+    saveMyDetails('sub-a', { name: '', enrolment: '', address: '', place: '', phone: '', court: 'Allahabad High Court', bench: 'Lucknow Bench' });
     render(<MyDetailsSettings t={t} accountKey="sub-a" />);
     expect(screen.getByRole('heading', { name: 'My details' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Usual court')).toBeNull();
+    expect(screen.queryByLabelText('Usual bench')).toBeNull();
     fireEvent.change(screen.getByLabelText("Advocate's name"), { target: { value: 'Zorvan Quillfeather' } });
     fireEvent.change(screen.getByLabelText('Enrolment number'), { target: { value: 'UP/0001/2026' } });
     fireEvent.change(screen.getByLabelText('Address for service'), { target: { value: '1 Invented Lane' } });
     fireEvent.change(screen.getByLabelText('Place'), { target: { value: 'Zentapur' } });
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '0000000000' } });
-    fireEvent.change(screen.getByLabelText('Usual court'), { target: { value: 'Allahabad High Court' } });
-    fireEvent.change(screen.getByLabelText('Usual bench'), { target: { value: 'Lucknow Bench' } });
     expect(loadMyDetails('sub-a')).toEqual({ name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', address: '1 Invented Lane',
       place: 'Zentapur', phone: '0000000000', court: 'Allahabad High Court', bench: 'Lucknow Bench' });
     expect(loadMyDetails('sub-b')).toEqual({ name: '', enrolment: '', address: '', place: '', phone: '', court: '', bench: '' });
@@ -31,6 +32,8 @@ describe('My details', () => {
   it('says the details travel with a draft made from them, not that they are never sent', () => {
     render(<MyDetailsSettings t={t} accountKey="sub-a" />);
     const note = screen.getByText(/Kept in this browser/).textContent ?? '';
+    expect(note).toContain('name, enrolment number and place');
+    expect(note).not.toMatch(/usual court/i);
     expect(note).not.toContain('never sent');
     expect(note).toMatch(/draft/i);
     expect(translate('hi', 'settings.my_details.note')).not.toContain('कभी नहीं भेजा');

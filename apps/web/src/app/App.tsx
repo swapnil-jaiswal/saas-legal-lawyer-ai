@@ -808,9 +808,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const settings = copy === undefined || input.ownPaper === undefined
       ? copy
       : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
-    // A new draft takes court, bench and the advocate's own details from My details, kept in this browser for the
+    // A new draft takes the advocate's own name, enrolment and place from My details, kept in this browser for the
     // signed-in account only; the details themselves never leave the browser except into the draft the advocate asked
-    // for, exactly as if typed there. Nothing is kept without Keep.
+    // for, exactly as if typed there. Nothing is kept without Keep. The court and bench come from the template.
     const mine = loadMyDetails(sessionSub);
     return {
       title: input.title,
@@ -821,8 +821,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
       ...(settings === undefined ? {} : { pageSettings: settings }),
       ...(startBody === undefined ? {} : { startBody }),
-      ...(hasMyDetails(mine) ? { myDetails: { court: mine.court, bench: mine.bench, name: mine.name,
-        enrolment: mine.enrolment, place: mine.place } } : {}),
+      ...(hasMyDetails(mine) ? { myDetails: { name: mine.name, enrolment: mine.enrolment, place: mine.place } } : {}),
     };
   }, [draftLanguage, devanagariNumerals, pageLibrary, sessionSub]);
 

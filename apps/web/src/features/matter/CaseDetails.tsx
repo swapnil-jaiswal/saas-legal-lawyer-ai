@@ -18,6 +18,7 @@ import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { noSuchDate } from '@arzi/core/noSuchDate';
+import { draftCourtOf } from '@arzi/core/draftCourt';
 import { useT } from '../../i18n/language';
 import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
 import { Icon } from '../../ui/Icon';
@@ -31,12 +32,14 @@ export interface CaseDetailsProps {
   accountKey?: string | null;
   /** The fields of this draft that came from My details when it was made; each says so once. */
   fromMyDetails?: readonly string[];
+  /** The draft's court template; its own court and bench decide when a changed court empties the bench. */
+  templateId?: string;
 }
 
 // The fields of Case details that My details can supply. Typing any of them once in a draft quietly offers to keep
 // them for the next draft.
 const MY_DETAILS_FIELDS: ReadonlySet<keyof CaseDetailsValue> = new Set([
-  'court', 'bench', 'advocateName', 'advocateEnrolment', 'place',
+  'advocateName', 'advocateEnrolment', 'place',
 ]);
 
 /** One row of the form: which field, the key of its label, and the key of the one line that explains it. */
@@ -139,7 +142,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -153,8 +156,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
   // kept unless Keep is pressed. Not now dismisses the line for this draft only.
   const [typedHere, setTypedHere] = useState(false);
-  // The My details fields the advocate themself changed in this draft: only these are ever saved on Keep, so a court
-  // or bench that came from the template (never typed here) is never written into My details.
+  // The My details fields the advocate themself changed in this draft: only these are ever saved on Keep.
   const [typedFields, setTypedFields] = useState<ReadonlySet<keyof CaseDetailsValue>>(() => new Set());
   const [offerClosed, setOfferClosed] = useState(false);
   const fromSet = new Set(fromMyDetails ?? []);
@@ -191,7 +193,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // this account, and only until Keep or Not now. Loaded fresh so it never stands on another account's details.
   const saved = accountKey === null || accountKey === '' ? null : loadMyDetails(accountKey);
   const typedDiffers = saved !== null && (
-    ['court', 'bench', 'advocateName', 'advocateEnrolment', 'place'] as const).some((field) => {
+    ['advocateName', 'advocateEnrolment', 'place'] as const).some((field) => {
     if (!typedFields.has(field)) return false;
     const typed = rawOf(field).trim();
     const held = saved[field === 'advocateName' ? 'name' : field === 'advocateEnrolment' ? 'enrolment' : field];
@@ -202,17 +204,12 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
     if (accountKey === null || accountKey === '') return;
     const held = loadMyDetails(accountKey);
     const typed = (field: keyof CaseDetailsValue): string => (typedFields.has(field) ? rawOf(field).trim() : '');
-    const typedCourt = typed('court');
-    const court = typedCourt || held.court;
-    // A bench is saved only together with the court it was typed for: a new court without a typed bench saves none.
-    const bench = typed('bench') || (typedCourt !== '' && typedCourt !== held.court ? '' : held.bench);
+    // The saved court and bench are never written here: they come from the chosen template only.
     saveMyDetails(accountKey, {
       ...held,
       name: typed('advocateName') || held.name,
       enrolment: typed('advocateEnrolment') || held.enrolment,
       place: typed('place') || held.place,
-      court,
-      bench,
     });
     setOfferClosed(true);
   };
@@ -278,6 +275,15 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
             if (editing?.field !== field) setEditing({ field, inGroup: isBlank(field) });
           }}
           onBlur={() => {
+            if (field === 'court') {
+              // Leaving the Court box for a court other than the template's empties the bench only while it still
+              // holds the template's own bench; a typed bench is never touched.
+              const picked = draftCourtOf(templateId);
+              if (picked !== null && picked.bench !== '' && rawOf('court').trim() !== picked.court
+                && rawOf('bench').trim() === picked.bench) {
+                onChange({ ...details, bench: '' });
+              }
+            }
             if (editing?.field !== field) return;
             if (pressed.current) closing.current = field;
             else setEditing(null);
@@ -291,17 +297,6 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
             if (MY_DETAILS_FIELDS.has(field)) {
               setTypedHere(true);
               setTypedFields((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
-            }
-            if (field === 'court' && value !== rawOf('court') && rawOf('bench').trim() !== '') {
-              // The bench stood for the earlier court (filled by the app or typed for it): a changed court empties it.
-              setTypedFields((previous) => {
-                if (!previous.has('bench')) return previous;
-                const next = new Set(previous);
-                next.delete('bench');
-                return next;
-              });
-              onChange({ ...details, court: value, bench: '' });
-              return;
             }
             onChange({ ...details, [field]: value });
           }}
