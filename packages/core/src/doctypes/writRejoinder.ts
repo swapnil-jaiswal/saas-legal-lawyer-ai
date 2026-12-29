@@ -33,6 +33,7 @@ export const WRIT_REJOINDER_DEFINITIONS: readonly DocTypeDefinition[] = [
       { key: 'deponent_authority',
         label: 'Is the deponent the petitioner or a person authorised by the petitioner?',
         interviewKey: 'deponent_authority' },
+      { key: 'delay', label: 'Is this reply being filed late? If so, why?', interviewKey: 'delay' },
       { key: 'new_facts', label: 'Does the counter affidavit raise any new fact that must be answered?',
         interviewKey: null },
     ],
