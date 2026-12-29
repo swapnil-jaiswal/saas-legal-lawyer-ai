@@ -267,7 +267,7 @@ describe('Hindi buildDocument', () => {
     stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
     misc_application: ['विविध आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     condonation_application: ['विलंब की क्षमा', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    early_hearing_application: ['शीघ्र सुनावाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    early_hearing_application: ['शीघ्र सुनवाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     amendment_application: ['संशोधन आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     substitution_application: ['प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_relief_application: ['अंतरिम राहत आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
