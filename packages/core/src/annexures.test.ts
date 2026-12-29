@@ -978,3 +978,18 @@ describe('a replication and a rejoinder refer to their own reply', () => {
     expect(result.items.map((one) => one.status)).toEqual(['attached'])
   })
 })
+
+describe('another paper\'s annexure in range or plural wording', () => {
+  const realTpl = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+  const checked = (text: string): string[] => checkAnnexures(
+    matter([], {}, { bareFacts: text }), realTpl, formatNumber,
+  ).items.map((one) => one.label)
+  it.each([
+    'Annexure 4 to 6 of the written statement',
+    'Annexure Nos. 4 to 6 of the written statement',
+    'Annexure 7 to the written statements',
+    'Annexure 7 to the said replies',
+  ])('gives no report: %j', (text) => {
+    expect(checked(text)).toEqual([])
+  })
+})
