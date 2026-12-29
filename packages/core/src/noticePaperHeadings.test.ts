@@ -109,7 +109,8 @@ describe('notice paper', () => {
     const hindiLines = blocks(build(hindi, 'notice_tpa_106')).map(text)
     expect(hindiLines).toContain('विषय: दुकान खाली करें।')
     expect(hindiLines.join('\n')).not.toContain('विषय: विषय:')
-    const printed = printedTexts(typed, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    const printed = printedTexts(typed, 'notice_tpa_106', tpl())
+      .filter((entry) => entry.sectionId === 'notice_subject' && entry.place.startsWith('Subject of the notice'))
     expect(printed[0]?.text).toBe('Subject: Vacate the made-up shop.')
   })
 
@@ -118,14 +119,16 @@ describe('notice paper', () => {
       notice_subject: sec('notice_subject', ['Vacate as stated in paragraph {{para:notice_body-1}} of this notice.']),
       notice_body: sec('notice_body', ['Body one.']),
     })
-    const single = printedTexts(one, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    const single = printedTexts(one, 'notice_tpa_106', tpl())
+      .filter((entry) => entry.sectionId === 'notice_subject' && entry.place.startsWith('Subject of the notice'))
     expect(single.map((entry) => entry.itemId)).toEqual(['notice_subject-1'])
     expect(single[0]?.text).toBe('Subject: Vacate as stated in paragraph {{para:notice_body-1}} of this notice.')
     const two = make('notice_tpa_106', {
       notice_subject: sec('notice_subject', ['First subject para.', 'Second subject para.']),
       notice_body: sec('notice_body', ['Body one.']),
     })
-    const split = printedTexts(two, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    const split = printedTexts(two, 'notice_tpa_106', tpl())
+      .filter((entry) => entry.sectionId === 'notice_subject' && entry.place.startsWith('Subject of the notice'))
     expect(split.map((entry) => entry.itemId)).toEqual(['notice_subject-1', 'notice_subject-2'])
     expect(split[1]?.text).toBe('Subject: Second subject para.')
   })
