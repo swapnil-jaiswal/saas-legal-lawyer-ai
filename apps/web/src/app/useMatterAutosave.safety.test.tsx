@@ -530,6 +530,7 @@ describe('a late answer after another tab saved', () => {
 
   // One valid stored change for every field that can change the words a section answer was written from.
   const ANSWER_INPUTS: [string, Record<string, unknown>][] = [
+    ['applicationSides', { applicationSides: 'applicant' }],
     ['templateId', { templateId: 'invented-court' }],
     ['impugnedOrder', { impugnedOrder: { text: 'Invented order text', date: null, authority: 'Invented Authority',
       reference: 'Invented Reference' } }],
