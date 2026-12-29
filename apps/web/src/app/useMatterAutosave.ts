@@ -814,7 +814,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         void reloadRef.current();
       }
     }
-  }, [noteShown, store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
+  }, [noteShown, store, deviceId, now, newId, onSaved, onSaveMeta, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();

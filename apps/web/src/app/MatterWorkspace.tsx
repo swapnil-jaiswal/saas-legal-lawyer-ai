@@ -213,7 +213,7 @@ import { hasNamedParty as hasNamedPartyRule } from '../features/matter/partyName
 import { QuestionsInDraft } from '../features/questions/QuestionsInDraft';
 import { titleInLang, PaperSheet, DraftViewSwitch, paperListOfDates, citedAt } from '../features/sections/PaperSheet';
 import type { DraftView, EntryStep, LegacyTab, Stage } from './stages';
-import { ENTRY_STEPS, STAGES, nextStage, stageOfTab } from './stages';
+import { ENTRY_STEPS, STAGES, stageOfTab } from './stages';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { saveFile } from '../export/download';
 import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
