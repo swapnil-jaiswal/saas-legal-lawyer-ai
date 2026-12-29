@@ -145,10 +145,11 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const received = dates.notice_received_date
   const returned = dates.notice_return_date
   const refusedDay = dates.notice_refusal_date
-  const receiptDay = returned ?? received
+  const receiptDay = returned ?? received ?? refusedDay
   // Shown in time: the received date decides, else the refusal date; the return date only when neither is known.
   const receivedBy = received ?? refusedDay ?? returned
-  const receiptKey: ChequeDateKey = returned !== undefined ? 'notice_return_date' : 'notice_received_date'
+  const receiptKey: ChequeDateKey = returned !== undefined ? 'notice_return_date'
+    : received !== undefined ? 'notice_received_date' : 'notice_refusal_date'
   steps.push(row('notice', noticeDay, noticeNeeds,
     from === undefined ? null
       : counted(from.key, from.date, counts ? null : from.date, counts ? from.date : addDays(from.date, 1), false, from.memo),

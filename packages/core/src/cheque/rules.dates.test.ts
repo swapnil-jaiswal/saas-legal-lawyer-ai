@@ -96,11 +96,11 @@ describe('a refused notice', () => {
     expect(view.warnings).toContain('notice_refusal_few_days')
   })
 
-  it('shows no complaint last day until the 15-day wait has a return or receipt day to count from', () => {
+  it('counts the pay and complaint days from a refusal date on its own', () => {
     const values = { notice_refusal_date: '2026-11-01' }
-    expect(step(values, 'pay').day).toBeNull()
-    expect(step(values, 'complaint_from').day).toBeNull()
-    expect(step(values, 'complaint_by')).toMatchObject({ day: null, needs: 'notice_received_date' })
+    expect(step(values, 'pay')).toMatchObject({ day: '2026-11-16', needs: null })
+    expect(step(values, 'complaint_from')).toMatchObject({ day: '2026-11-17', needs: null })
+    expect(step(values, 'complaint_by')).toMatchObject({ day: '2026-12-17', needs: null })
     expect(chequeDates(values, TODAY).warnings).toEqual([])
   })
 })
