@@ -51,6 +51,6 @@ describe('notesBeforeDownload: a Hindi letter reference', () => {
       },
     })
     const note = notes(m).find((one) => one.kind === 'reference_undefined' && one.detail === 'letter')
-    expect(note?.place).toBe('Grounds, paragraph 1')
+    expect(note?.place).toBe('Grounds, paragraph')
   })
 })

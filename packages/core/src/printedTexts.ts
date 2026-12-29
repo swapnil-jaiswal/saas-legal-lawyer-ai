@@ -1,7 +1,7 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
 import { HINDI_ERA } from './hindiEra';
-import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
+import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Paragraph, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { TEMPLATE_PLACEHOLDERS } from './courtFormat';
 import type { IsoDate } from './types';
@@ -454,12 +454,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // A template's own lines may name a detail anywhere (a case number in the advocate's block), so each block this
   // document prints is asked as well.
   const parts = template?.parts;
-  const labelsForVerification = definition === null ? new Map<string, string>()
+  const paragraphLabelsHere = definition === null ? new Map<string, string>()
     : paragraphLabels(m, document, template?.numbering);
   const verificationPrintsHere = (): boolean => definition !== null && slots.some((slot) => slot.kind === 'part'
     && slot.part === 'verification_block'
     && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes },
-      (paragraph) => labelsForVerification.get(paragraph.id) ?? null));
+      (paragraph) => paragraphLabelsHere.get(paragraph.id) ?? null));
   const affidavitOpeningPrints = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && draftedText(id));
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
@@ -598,12 +598,48 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The paragraphs in force of this document's own sections.
+  // The label map names one label per paragraph id, so two printed paragraphs that share an id would collide in it.
+  // Where this document prints a duplicate id, ask for labels again under a temporary id per paragraph, keeping the
+  // printed order and text, so each place names its own paragraph's printed number.
+  const printedIds = new Set<string>();
+  let sharedIdPrinted = false;
   for (const sectionId of sectionsOf(document)) {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) continue;
-    revision.paragraphs.forEach((paragraph, at) => {
+    for (const paragraph of revision.paragraphs) {
+      if (!showsText(paragraph.text)) continue;
+      if (printedIds.has(paragraph.id)) sharedIdPrinted = true;
+      printedIds.add(paragraph.id);
+    }
+  }
+  let labelsByParagraph: Map<Paragraph, string> | null = null;
+  if (sharedIdPrinted) {
+    const temporaryId = new Map<Paragraph, string>();
+    let next = 0;
+    const sections = Object.fromEntries(Object.entries(m.sections).map(([key, draft]) => draft === undefined ? [key, draft]
+      : [key, { ...draft, revisions: draft.revisions.map((revision) => ({
+        ...revision, paragraphs: revision.paragraphs.map((paragraph) => {
+          const id = `printed_paragraph_${String(++next)}`;
+          temporaryId.set(paragraph, id);
+          return { ...paragraph, id };
+        }),
+      })) }]));
+    const temporaryLabels = paragraphLabels({ ...m, sections } as MatterBodyV1, document, template?.numbering);
+    labelsByParagraph = new Map([...temporaryId].flatMap(([paragraph, id]) => {
+      const label = temporaryLabels.get(id);
+      return label === undefined ? [] : [[paragraph, label] as const];
+    }));
+  }
+  for (const sectionId of sectionsOf(document)) {
+    const revision = revisionInForce(m.sections[sectionId]);
+    if (revision === null) continue;
+    revision.paragraphs.forEach((paragraph) => {
       if (!showsText(paragraph.text)) return;
-      out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
+      // The place names the number the paragraph prints as, which skips a paragraph the builder leaves out.
+      const label = labelsByParagraph === null ? paragraphLabelsHere.get(paragraph.id) : labelsByParagraph.get(paragraph);
+      const title = titleOf(document, sectionId);
+      const place = label === undefined ? `${title}, paragraph` : `${title}, paragraph ${label}`;
+      out.push({ place, section: title, text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
   }
