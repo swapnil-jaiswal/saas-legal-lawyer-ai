@@ -31,9 +31,19 @@ export const docQuestionAnswerOf = (question: DocQuestion, answers: DocAnswers |
   return question.defaultAnswer;
 };
 
-/** The answer a drafting request carries: its stored answer, else its pre-filled default; screen-only values stay out. */
-const docSentAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined): DocAnswer | undefined =>
-  docAnswerOf(answers, question.key) ?? question.defaultAnswer;
+/**
+ * The answer a drafting request carries: its stored answer, else the typed answer of the question it follows, else
+ * its pre-filled default; screen-only values stay out.
+ */
+const docSentAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined): DocAnswer | undefined => {
+  const own = docAnswerOf(answers, question.key);
+  if (own !== undefined) return own;
+  if (question.defaultFromAnswer !== undefined) {
+    const from = docAnswerOf(answers, question.defaultFromAnswer);
+    if (typeof from === 'string' && from.trim() !== '') return from;
+  }
+  return question.defaultAnswer;
+};
 
 /** True when the catalogue holds a non-blank word for this key in the language asked. */
 const catalogueHolds = (language: ScreenLanguage, key: string): boolean => {
