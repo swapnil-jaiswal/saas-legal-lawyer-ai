@@ -18,12 +18,12 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Early hearing application | Early hearing application document title | शीघ्र सुनावाई आवेदन — printed on a Hindi paper, translator: check | |  |
 | Amendment application | Amendment application document title | संशोधन आवेदन — printed on a Hindi paper, translator: check | |  |
 | Substitution application | Substitution application document title | प्रतिस्थापन आवेदन — printed on a Hindi paper, translator: check | |  |
-| INDEX | Index page heading | none | |  |
-| Sl. No. | Index table, first column heading | none | |  |
-| Particulars | Index table, description column heading | none | |  |
-| Annexure | Index table, annexure column heading | none | |  |
-| Page No. | Index table, page column heading | none | |  |
-| MEMO OF PARTIES | Memo of parties part heading | none | |  |
+| INDEX | Index page heading | none | | अनुक्रमणिका |
+| Sl. No. | Index table, first column heading | none | | क्रम संख्या |
+| Particulars | Index table, description column heading | none | | विवरण |
+| Annexure | Index table, annexure column heading | none | | अनुलग्नक |
+| Page No. | Index table, page column heading | none | | पृष्ठ संख्या |
+| MEMO OF PARTIES | Memo of parties part heading | none | | पक्षकारों का ज्ञापन |
 | VERSUS | Cause title and memo of parties, between the two sides | none | | बनाम |
 | UNDER | Provision line in the cause title of applications, appeals and notices | none | | अन्तर्गत (old form: अधीन) |
 | Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908 | Injunction application: the filed-under default line, printed when the advocate has not changed it | none | | आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं. |

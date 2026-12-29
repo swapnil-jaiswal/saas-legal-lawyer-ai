@@ -30,6 +30,18 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   { en: 'Place:', hi: 'स्थान:' },
   { en: 'Date:', hi: 'दिनांक:' },
   // translator: check
+  { en: 'INDEX', hi: 'अनुक्रमणिका' },
+  // translator: check
+  { en: 'Sl. No.', hi: 'क्रम संख्या' },
+  // translator: check
+  { en: 'Particulars', hi: 'विवरण' },
+  // translator: check
+  { en: 'Annexure', hi: 'अनुलग्नक' },
+  // translator: check
+  { en: 'Page No.', hi: 'पृष्ठ संख्या' },
+  // translator: check
+  { en: 'MEMO OF PARTIES', hi: 'पक्षकारों का ज्ञापन' },
+  // translator: check
   { en: 'Civil Misc. Stay Application No.', hi: 'सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या',
     note: 'old form: सिविल मिस. स्थगन आवेदन संख्या; सिविल मिस. स्टे आवेदन संख्या also common' },
   // translator: check

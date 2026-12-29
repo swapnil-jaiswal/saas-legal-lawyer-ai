@@ -736,9 +736,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // blanks tells the reader nothing and takes room from the particulars. The widths of the columns that stay are
     // widened in proportion, so the table still fills the text width and no column is silently squeezed. A file whose
     // index never lists an annexure (the stay) keeps the template's own columns, as its file does today.
-    const columns = listsAnnexures(i.document) && !plan.rows.some((row) => (row.annexureLabel ?? '').trim() !== '')
+    const rawColumns = listsAnnexures(i.document) && !plan.rows.some((row) => (row.annexureLabel ?? '').trim() !== '')
       ? dropIndexColumn(t.index.columns, 'annexure')
       : t.index.columns;
+    // The index table is built here, not in the part, so its column labels read the fixed-line table here too.
+    const columns = rawColumns.map((c) => ({ ...c, label: fixed(c.label) }));
     // The note names F9 only where the file really holds page fields. A template whose index carries no page column
     // prints no PAGEREF at all, and a note about a key that fills nothing sends the advocate after a blank.
     if (plan.pageSource === 'field' && columns.some((column) => column.key === 'page')) {

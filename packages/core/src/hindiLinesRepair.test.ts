@@ -160,6 +160,26 @@ describe('point 8: the table party labels reach a built paper with the switch on
   })
 })
 
+describe('point 9: the index and memo of parties headings print in Hindi on a built paper', () => {
+  it('prints the index title, its column labels and the memo heading in Hindi with the switch on', () => {
+    const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
+      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }] } as unknown as MatterBodyV1,
+      'petition', true))
+    expect(all).toContain('अनुक्रमणिका')
+    expect(all.some((line) => line.includes('क्रम संख्या | विवरण | पृष्ठ संख्या'))).toBe(true)
+    expect(all).toContain('पक्षकारों का ज्ञापन')
+    expect(all.join('\n')).not.toContain('INDEX')
+    expect(all.join('\n')).not.toContain('MEMO OF PARTIES')
+  })
+  it('keeps the English headings with the switch off', () => {
+    const all = lines(build({ ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'petition',
+      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }] } as unknown as MatterBodyV1,
+      'petition'))
+    expect(all).toContain('INDEX')
+    expect(all).toContain('MEMO OF PARTIES')
+  })
+})
+
 describe('point 6: the vakalatnama follows the switch for its side labels', () => {
   const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string) =>
     ({ id, role, order, name, aliases: [], description: '' })
