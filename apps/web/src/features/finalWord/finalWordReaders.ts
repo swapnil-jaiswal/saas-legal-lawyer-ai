@@ -211,6 +211,7 @@ export const readDraftAsFile = async (
     if (outcome.reason === 'gate_blocked' && outcome.blockedBy.includes('token_unknown')) throw new HiddenNameInDraft();
     return null;
   }
+  if (made.bytes === null) return null;
   const read = await textOf(made.bytes);
   return read !== null ? read.text : null;
 };

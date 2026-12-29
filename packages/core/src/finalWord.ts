@@ -487,7 +487,13 @@ const extraDates = (masked: string, fold: { folded: string; map: number[] }): { 
     end: to >= folded.length ? masked.length : map[to] ?? masked.length,
   })
   const found: { start: number; end: number; key: string; written: string }[] = []
-  for (const hit of folded.matchAll(SPACED_DATE)) {
+  if (!/\d/.test(folded)) return found
+  const hasMonth = (() => {
+    const lower = folded.toLowerCase()
+    for (const name of Object.keys(MONTH_NUMBER_WORD)) if (lower.includes(name)) return true
+    return false
+  })()
+  if (/\d\s*[./-]/.test(folded)) for (const hit of folded.matchAll(SPACED_DATE)) {
     const day = Number(hit[1] ?? 0)
     const month = Number(hit[3] ?? 0)
     const year = Number(hit[4] ?? 0)
@@ -495,7 +501,7 @@ const extraDates = (masked: string, fold: { folded: string; map: number[] }): { 
     const span = back(hit.index, hit.index + hit[0].length)
     found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
   }
-  for (const hit of folded.matchAll(DAY_LIST_DATE)) {
+  if (hasMonth) for (const hit of folded.matchAll(DAY_LIST_DATE)) {
     const year = Number(hit[3] ?? 0)
     const month = MONTH_NUMBER_WORD[(hit[2] ?? '').toLowerCase()] ?? 0
     if (!validCalendar(1, month, year)) continue
@@ -507,7 +513,7 @@ const extraDates = (masked: string, fold: { folded: string; map: number[] }): { 
       found.push({ ...span, key: `${year}-${month}-${day}`, written: masked.slice(span.start, span.end).trim() })
     }
   }
-  for (const hit of folded.matchAll(HINDI_DAY_DATE)) {
+  if (hasMonth) for (const hit of folded.matchAll(HINDI_DAY_DATE)) {
     const day = HINDI_NUMBER.get(hit[1] ?? '') ?? 0
     const month = MONTH_NUMBER_WORD[(hit[2] ?? '').toLowerCase()] ?? 0
     const year = Number(hit[3] ?? 0)
@@ -520,11 +526,13 @@ const extraDates = (masked: string, fold: { folded: string; map: number[] }): { 
 // The sums written in Hindi number words ("पच्चीस हजार रुपये", "सवा लाख रुपये", "साढ़े तीन लाख रुपये"), by value.
 const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { start: number; end: number; value: number; written: string }[] => {
   const { folded, map } = fold
+  const out: { start: number; end: number; value: number; written: string }[] = []
+  // Only a line with a Devanagari letter can hold a Hindi number word.
+  if (!/[\u0900-\u097F]/.test(folded)) return out
   const tokens: { word: boolean; text: string; start: number; end: number }[] = []
   for (const hit of folded.matchAll(/\d+(?:[.,]\d+)*|[\p{L}\p{M}]+/gu)) {
     tokens.push({ word: /^[\p{L}\p{M}]/u.test(hit[0]), text: hit[0].toLowerCase(), start: hit.index, end: hit.index + hit[0].length })
   }
-  const out: { start: number; end: number; value: number; written: string }[] = []
   for (let at = 0; at < tokens.length; at += 1) {
     const first = tokens[at]
     if (first === undefined || !first.word) continue
@@ -550,7 +558,7 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { s
         if (name === 'साढे') {
           const next = tokens[i + 1]
           const quantity = next !== undefined && next.word ? HINDI_NUMBER.get(next.text) : undefined
-          if (quantity === undefined || !/^[\s-]*$/.test(folded.slice(tok.end, next.start))) break
+          if (next === undefined || quantity === undefined || !/^[\s-]*$/.test(folded.slice(tok.end, next.start))) break
           current += quantity + 0.5
           currentSet = true
           any = true
@@ -595,7 +603,9 @@ const hindiSums = (masked: string, fold: { folded: string; map: number[] }): { s
     }
     if (!any || last < at) continue
     const after = tokens[last + 1]
-    const moneyAfter = after !== undefined && after.word && /^\s*$/.test(folded.slice(tokens[last].end, after.start))
+    const lastTok = tokens[last]
+    const moneyAfter = after !== undefined && lastTok !== undefined && after.word
+      && /^\s*$/.test(folded.slice(lastTok.end, after.start))
       && HINDI_MONEY.has(plainForReading(after.text))
     const endToken = moneyAfter ? last + 1 : last
     if (!scale && !moneyAfter) continue
@@ -636,6 +646,8 @@ const AMOUNT_HEADING = /^(?:(?:amount|amt)(?:\s*\(.*\))?|(?:rs|inr)\.?(?:\s*\(.*
 // The column is found from the heading row and the spacing of its value cells; a row moved gives no finding.
 const tableAmountCells = (lines: readonly ReadLine[]): Set<number> => {
   const cells = new Set<number>()
+  // A long file's table is left to the value-by-value count, where a moved row gives no finding anyway.
+  if (lines.length > 5000) return cells
   const valueLike = (line: ReadLine): boolean => /^[\d\u0966-\u096F][\d\u0966-\u096F,]*(?:\.[\d\u0966-\u096F]+)?(?:\s*\/-)?$/.test(line.display.trim())
   const headingLike = (line: ReadLine): boolean => {
     const text = line.display.trim()
@@ -896,15 +908,19 @@ const swappedFindings = (draft: Occurrence[], edited: Occurrence[], kinds: reado
     const wordsOf = (one: { occs: Occurrence[] }): Set<string> => contentWords(one.occs[0]?.norm ?? '')
     const candidates: { mine: { occs: Occurrence[] }; theirs: { occs: Occurrence[] }; score: number }[] = []
     const freeDraft = unpaired(draft)
-    for (const theirs of unpaired(edited)) {
-      const theirWords = wordsOf(theirs)
-      for (const mine of freeDraft) {
-        if (mine.occs.length !== theirs.occs.length || mine.sig === theirs.sig) continue
-        const mineWords = wordsOf(mine)
-        let common = 0
-        for (const word of mineWords) if (theirWords.has(word)) common += 1
-        const score = mineWords.size + theirWords.size === 0 ? 0 : (2 * common) / (mineWords.size + theirWords.size)
-        if (common >= 2 && score >= 0.7) candidates.push({ mine, theirs, score })
+    const freeEdited = unpaired(edited)
+    // A long file is left to the exact skeleton pair, so the search stays fast.
+    if (freeDraft.length <= 300 && freeEdited.length <= 300) {
+      for (const theirs of freeEdited) {
+        const theirWords = wordsOf(theirs)
+        for (const mine of freeDraft) {
+          if (mine.occs.length !== theirs.occs.length || mine.sig === theirs.sig) continue
+          const mineWords = wordsOf(mine)
+          let common = 0
+          for (const word of mineWords) if (theirWords.has(word)) common += 1
+          const score = mineWords.size + theirWords.size === 0 ? 0 : (2 * common) / (mineWords.size + theirWords.size)
+          if (common >= 2 && score >= 0.7) candidates.push({ mine, theirs, score })
+        }
       }
     }
     candidates.sort((a, b) => b.score - a.score)

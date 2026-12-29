@@ -16,7 +16,6 @@ const readLines = async (lines: string[]): Promise<string> => {
   if (!('text' in read)) throw new Error('refused');
   return read.text;
 };
-const text = (...lines: string[]): string => lines.join('\n');
 
 const BASE = [
   'IN THE COURT OF THE DISTRICT JUDGE, MEERPUR',
