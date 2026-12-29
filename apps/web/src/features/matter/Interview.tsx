@@ -248,10 +248,18 @@ InterviewProps & {
 
   const answerFor = (key: InterviewKey): InterviewAnswer | undefined => answers.find((a) => a.key === key);
 
-  // A topic that already holds an entry (an answer once typed, or a mark once made) stays on screen when
-  // "Not applicable" is ticked or cleared; only a new mark on a fresh topic moves on, and the move lands the
-  // focus on the new topic's heading.
-  const alreadyAnswered = (key: InterviewKey): boolean => answerFor(key) !== undefined;
+  // A topic stays on screen when "Not applicable" is ticked or cleared if it holds a typed answer, or if it has
+  // been marked not applicable before (a cleared mark keeps its entry); only a new mark on a topic with neither
+  // moves on, and the move lands the focus on the new topic's heading.
+  const markedBefore = useRef<Set<InterviewKey>>(new Set());
+  useEffect(() => {
+    for (const given of answers) if (given.notApplicable) markedBefore.current.add(given.key);
+  }, [answers]);
+  const alreadyAnswered = (key: InterviewKey): boolean => {
+    const held = answerFor(key);
+    if (held === undefined) return false;
+    return held.answer.trim() !== '' || held.notApplicable === true || markedBefore.current.has(key);
+  };
   const headingToFocus = useRef<string | null>(null);
   useEffect(() => {
     const id = headingToFocus.current;
