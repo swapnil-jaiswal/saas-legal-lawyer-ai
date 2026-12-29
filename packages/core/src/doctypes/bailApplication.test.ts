@@ -108,7 +108,15 @@ describe('the bail application definition', () => {
     expect(definition().questions.find((q) => q.key === 'filed_under')?.guidance).toBe(
       'Regular bail: section 483 of the BNSS (earlier section 439 of the CrPC). Anticipatory bail: section 482 of the BNSS (earlier section 438).')
     expect(definition().questions.filter((q) => q.guidance !== undefined).map((q) => q.key))
-      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail'])
+      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail', 'affidavit_by'])
+  })
+
+  it('names an authorised representative as the deponent when the applicant is in custody', () => {
+    const q = definition().questions.find((one) => one.key === 'affidavit_by')
+    expect(q?.guidance).toBe('If the applicant is in custody, the affidavit is sworn by an authorised representative.')
+    const guide = 'doctype.guidance.criminal_application.affidavit_by'
+    expect(translate('en', guide)).toBe(q?.guidance)
+    expect(translate('hi', guide)).toMatch(/[\u0900-\u097F]/)
   })
 
   it('is not offered as the application of another paper, but its own draft names it', () => {
