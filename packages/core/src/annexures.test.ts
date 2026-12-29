@@ -325,6 +325,12 @@ describe('annexuresToRead: the screen and the file show the stored numbers', () 
     expect(annexuresToRead([row('a', 'Annexure No. 1'), row('b', 'Annexure No. 1')], [], labelOf).map((a) => a.label))
       .toEqual(['Annexure No. 1', 'Annexure No. 2'])
   })
+  it('starts a completed label above the highest stored number, even with the default used', () => {
+    expect(annexuresToRead([row('a', 'Annexure No. 3'), row('b', '')], [], labelOf).map((a) => a.label))
+      .toEqual(['Annexure No. 3', 'Annexure No. 4'])
+    expect(annexuresToRead([row('a', 'Annexure No. 2'), row('b', 'Annexure No. 2')], [], labelOf).map((a) => a.label))
+      .toEqual(['Annexure No. 2', 'Annexure No. 3'])
+  })
   it('completes a missing label with the number the sentence names, not one past it', () => {
     const real = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
     const maker = annexureLabelMaker(real.annexures.labelPattern, formatNumber, real.annexures.style)

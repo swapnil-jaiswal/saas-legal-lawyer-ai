@@ -83,6 +83,18 @@ describe('a Hindi mark that names a missing annexure', () => {
       expect(report.items.map((item) => [item.label, item.status])).toEqual([['Annexure No. 5', 'referenced_not_listed']])
     })
 
+  it.each(['अनुलग्नक 5 नहीं है।', 'अनुलग्नक 5 नहीं लगाया गया।', 'अनुलग्नक 5 मौजूद नहीं है।'])(
+    'reads a Hindi mention denied with नहीं: %s', (text) => {
+      const real = COURT_TEMPLATE_DATA[0] as CourtTemplateV1
+      const m = { ...body(text, []), docTypeId: 'counter_affidavit' } as unknown as MatterBodyV1
+      const report = checkAnnexures(m, real, (n) => String(n))
+      expect(report.items.map((item) => [item.label, item.status])).toEqual([['Annexure No. 5', 'referenced_not_listed']])
+    })
+
+  it('does not read a numbered list after नहीं as a mark', () => {
+    expect(missing('अनुलग्नक 5 नहीं, 6 देखें।')).toEqual([])
+  })
+
   it('reads a long run of spaces quickly', () => {
     const started = performance.now()
     expect(missing(`अनुलग्नक संख्या${' '.repeat(50_000)}क`)).toEqual([])

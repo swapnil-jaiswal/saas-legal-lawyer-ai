@@ -37,7 +37,7 @@ export const annexuresWords: UiCatalogue = {
   // translator: check
   'annexures.list.filing_order_note': {
     en: 'The Word index and the joined PDF follow the filing order saved in the PDF panel, not the order shown here.',
-    hi: 'वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़ पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।',
+    hi: 'वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़, पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।',
   },
 
   // The annexure list: the places a text names an annexure, which the advocate corrects by hand.

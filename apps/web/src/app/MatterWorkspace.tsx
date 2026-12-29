@@ -212,7 +212,7 @@ import { ENTRY_STEPS, STAGES, nextStage, stageOfTab } from './stages';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { saveFile } from '../export/download';
 import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
-import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
+import { orderedAnnexures, readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
@@ -2102,6 +2102,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const annexureUsed = Math.max(matter.annexureNumberUsed ?? 0, highestNumber(matter.annexures, annexureLabelOf));
   const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf, annexureUsed),
     [matter.annexures, annexureRefs, annexureLabelOf, annexureUsed]);
+  // The note is shown only when a saved filing order really changes the order of the rows shown here.
+  const filingOrderReorders = useMemo(() => {
+    const saved = readFilingSettings(matter)?.order ?? [];
+    if (saved.length === 0) return false;
+    const ordered = orderedAnnexures(docType, labelledAnnexures, saved);
+    return ordered.some((annexure, index) => annexure.id !== labelledAnnexures[index]?.id);
+  }, [matter, docType, labelledAnnexures]);
   // The file prints the numbers the list shows, also for an old draft whose labels were never stored.
   const printedMatter = useMemo(() => labelledAnnexures === matter.annexures ? matter
     : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
@@ -3375,7 +3382,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           template={template}
           references={annexureRefs}
           used={annexureUsed}
-          filingOrder={(readFilingSettings(matter)?.order.length ?? 0) > 0}
+          filingOrder={filingOrderReorders}
         />
       ),
     },
