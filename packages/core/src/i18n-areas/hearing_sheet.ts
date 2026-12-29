@@ -25,6 +25,8 @@ export const hearingSheetWords: UiCatalogue = {
   // translator: check
   'hearing_sheet.dates': { en: 'Key dates', hi: 'मुख्य तारीखें' },
   // translator: check
+  'hearing_sheet.more_dates': { en: '{count} more dates in this draft', hi: 'इस मसौदे में {count} और तारीखें' },
+  // translator: check
   'hearing_sheet.relief': { en: 'Relief sought', hi: 'माँगी गई राहत' },
   // translator: check
   'hearing_sheet.interim': { en: 'Interim relief', hi: 'अंतरिम राहत' },
