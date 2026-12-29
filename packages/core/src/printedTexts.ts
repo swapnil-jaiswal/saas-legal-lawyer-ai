@@ -29,6 +29,7 @@ import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
+import { noticePrintedTexts } from './noticeParties';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -269,6 +270,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // The register in register order, without hidden words: what the party parts print.
   const register = [...realParties(m.parties)].sort(byRegisterOrder);
   const printedRoles = printedRolesFor(document);
+  // A notice prints its fixed opening and closing blocks (date, addressees, opening sentence, signature):
+  // their matter text is read here, beside the sections, so the checks see what the builder prints.
+  out.push(...noticePrintedTexts(m, definition));
   const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
   const sideHas = (which: 'parties' | 'petitioners' | 'respondents'): boolean => {
     const roles: readonly string[] = which === 'petitioners' ? ['petitioner']

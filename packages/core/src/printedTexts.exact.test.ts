@@ -150,7 +150,10 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
           expect(read, `${where}: printedTexts must read it exactly when it prints (prints=${String(prints)})`).toBe(prints)
           expect(placeholders?.status, `${where}: placeholder_left`).toBe(prints ? 'block' : 'pass')
           if (variant !== 'invisible') {
-            expect(gate.canExport, `${where}: canExport`).toBe(!prints)
+            // A notice with no party register prints its opening block lines; the gate blocks the missing sender
+            // and addressee details, not the heading.
+            const missingNoticeParties = definition.family === 'notice' && variant === 'no-parties'
+            expect(gate.canExport, `${where}: canExport`).toBe(!prints && !missingNoticeParties)
           }
         }
       }
@@ -188,15 +191,15 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
     }
   })
 
-  it('does not read a party name of a notice, which prints none, and does not block on it', () => {
+  it('reads a party name of a notice when it prints and blocks the placeholder in it', () => {
     const notice = definitions.find((one) => one.id === 'notice_tpa_106')
     if (notice === undefined) throw new Error('notice definition missing')
     const m = matterFor(notice)
     m.parties = m.parties.map((one, index) => (index === 0 ? { ...one, name: 'Sender { name }' } : one))
     const template = tpl()
-    expect(builtTexts(build(m, 'notice_tpa_106', template)).some((text) => text.includes('{ name }'))).toBe(false)
-    expect(printedTexts(m, 'notice_tpa_106', template).some((one) => one.text.includes('{ name }'))).toBe(false)
-    expect(item(gateOf(m, 'notice_tpa_106', template), 'placeholder_left')?.status).toBe('pass')
+    expect(builtTexts(build(m, 'notice_tpa_106', template)).some((text) => text.includes('{ name }'))).toBe(true)
+    expect(printedTexts(m, 'notice_tpa_106', template).some((one) => one.text.includes('{ name }'))).toBe(true)
+    expect(item(gateOf(m, 'notice_tpa_106', template), 'placeholder_left')?.status).toBe('block')
   })
 
   it('does not read the memo heading when no party is named, and does not block on it', () => {

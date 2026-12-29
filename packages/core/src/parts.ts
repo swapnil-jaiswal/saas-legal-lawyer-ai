@@ -19,6 +19,7 @@ import { hasVisibleText } from './visibleText';
 import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
+import { noticeClosingBlocks } from './noticeParties';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -486,8 +487,12 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return done(block(t.parts.alternativeRemedy,
         answers('maintainability_alternative_remedy', t.parts.alternativeRemedy.align)));
 
-    case 'advocate_block':
-      return done(block(t.parts.advocateBlock));
+    case 'advocate_block': {
+      const templateBlocks = block(t.parts.advocateBlock);
+      const closing = noticeClosingBlocks(ctx.matter, ctx.document ?? ctx.matter.docTypeId, templateBlocks,
+        t.parts.advocateBlock.align, newId, hindiDraft);
+      return done(closing ?? templateBlocks);
+    }
 
     case 'verification_block':
       return done(block(t.parts.verification));
