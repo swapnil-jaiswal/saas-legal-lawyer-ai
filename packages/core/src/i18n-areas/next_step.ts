@@ -19,6 +19,7 @@ export const nextStepWords: UiCatalogue = {
   'next_step.blocked_one': { en: 'Next: fix {n} thing that stops the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बात ठीक करें' }, // translator: check
   'next_step.blocked_many': { en: 'Next: fix {n} things that stop the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बातें ठीक करें' }, // translator: check
   'next_step.download': { en: 'Next: download the Word file', hi: 'आगे: Word फ़ाइल डाउनलोड करें' }, // translator: check
+  'next_step.check_before_download': { en: 'Next: check before download', hi: 'आगे: डाउनलोड से पहले जाँचें' }, // translator: check
   'next_step.nothing': { en: 'Nothing left to do.', hi: 'अब कुछ बाकी नहीं है।' }, // translator: check
   'next_step.nothing_last': { en: 'Nothing left to do. Last download {date}', hi: 'अब कुछ बाकी नहीं है। पिछला डाउनलोड {date}' }, // translator: check
   'next_step.saved_today': { en: 'Saved today, {time}.', hi: 'आज {time} बजे सहेजा गया।' }, // translator: check

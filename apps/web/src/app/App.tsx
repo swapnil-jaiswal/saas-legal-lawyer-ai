@@ -5,6 +5,7 @@ import { clearFactDetailCache } from '@arzi/core/factDetails';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
+import type { NextStep } from '@arzi/core/nextStep';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup, DAMAGED_FILE, looksLikeArziBackup } from '@arzi/core/backup';
@@ -2653,6 +2654,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // returned, never a row guessed from the list (a draft that syncs in meanwhile is not opened in its place). A failed
   // write returns no id, so nothing stays armed to open the next draft that arrives.
   const [createdId, setCreatedId] = useState<string | null>(null);
+  // The place the Continue card opens: the step its line names, and a nonce so a second press asks again.
+  const [goStep, setGoStep] = useState<{ id: string; step: NextStep; nonce: number } | null>(null);
+  const goNonceRef = useRef(0);
   useEffect(() => {
     if (createdId === null) return;
     if (!rows.some((row) => row.id === createdId && !row.deleted)) return;
@@ -2886,15 +2890,28 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // in this session, else on the stage kept on this device (surviving a reload), else on Brief; its Back returns to
   // Due.
   const continueDraft = useCallback((id: string): void => {
+    // The Continue card goes to the place its line names and focuses it (gf77 point 1): the step stored with the best
+    // draft's summary. Without a summary it resumes the stored stage as before.
+    const summary = rows.find((row) => row.id === id && !row.deleted)?.nextSummary;
+    const step: NextStep | null = summary === undefined ? null
+      : { place: summary.place, stage: summary.stage, focus: summary.focus, count: summary.count,
+        key: summary.key, params: summary.params };
+    const go = (): void => {
+      if (step !== null) {
+        goNonceRef.current += 1;
+        setGoStep({ id, step, nonce: goNonceRef.current });
+      }
+    };
     if (openRecord !== null && openRecord.meta.id === id) {
       setDeleteAsking(false);
       bringDraftToFront();
+      go();
       return;
     }
     const active = document.activeElement;
-    switchToDraft(id, resumeStageOf(id), active instanceof HTMLElement ? active : null, 'list', false, 'due',
-      () => { setDeleteAsking(false); });
-  }, [openRecord, resumeStageOf, bringDraftToFront, switchToDraft]);
+    switchToDraft(id, step === null ? resumeStageOf(id) : step.stage, active instanceof HTMLElement ? active : null,
+      'list', false, 'due', () => { setDeleteAsking(false); go(); });
+  }, [openRecord, rows, resumeStageOf, bringDraftToFront, switchToDraft]);
 
   // Item 9: the stage the open draft is on, kept for Continue, and on this device so a reload resumes there. Only the
   // stage id is kept, never a word of the draft, and never in the draft itself: a stage change writes nothing to the
@@ -3407,6 +3424,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         store={account.store}
         {...(opened === null ? {} : { storedVersions: JSON.stringify(opened.versions) })}
         deviceId={account.deviceId}
+        {...(goStep !== null && goStep.id === openRecord.meta.id ? { goStep: { step: goStep.step, nonce: goStep.nonce } } : {})}
         templates={workspace.templates}
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}

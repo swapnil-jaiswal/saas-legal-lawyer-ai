@@ -118,13 +118,23 @@ export interface NextSummary {
   docKind: NextDocKind;
   count: number;
   place: NextPlace;
+  /** The stage and focus the line names, so the start card opens that place and focuses it. */
+  stage: NextStage;
+  focus: string;
   key: string;
   params: Record<string, string | number>;
 }
 
 export function nextSummary(state: NextState): NextSummary {
   const step = nextStep(state);
-  return { docKind: state.docKind, count: step.count, place: step.place, key: step.key, params: step.params };
+  // The saved summary cannot know whether something stops the download or whether it was already downloaded, so it
+  // never claims the download is ready: the card says to check before download (gf77 point 1).
+  if (step.place === 'download') {
+    return { docKind: state.docKind, count: step.count, place: step.place, stage: step.stage, focus: step.focus,
+      key: 'next_step.check_before_download', params: {} };
+  }
+  return { docKind: state.docKind, count: step.count, place: step.place, stage: step.stage, focus: step.focus,
+    key: step.key, params: step.params };
 }
 
 /** The saved-time half of the start screen's one card line. The screen joins it to `t(step.key, step.params)` with a

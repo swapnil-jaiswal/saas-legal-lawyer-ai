@@ -2,9 +2,9 @@
 // A pure reader so it can be tested without the app; the press hook below only moves the screen and the focus.
 import { useCallback } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
-import { definitionFor, type DocTypeDefinition } from '@arzi/core/doctype';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
-import { sectionAsksBasis } from '@arzi/core/buildDocument';
+import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
 import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';

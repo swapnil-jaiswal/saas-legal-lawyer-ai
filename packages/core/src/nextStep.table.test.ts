@@ -111,6 +111,18 @@ describe('nextStep', () => {
     expect(translate('hi', saved.key, saved.params)).toMatch(/[\u0900-\u097F]/)
   })
 
+  it('never claims the download on the start card, and carries the stage and focus its line names', () => {
+    const ready = nextSummary(base('petition'))
+    expect(ready.place).toBe('download')
+    expect(ready.key).toBe('next_step.check_before_download')
+    expect(ready.stage).toBe('check')
+    expect(ready.focus).toBe('download')
+    expect(translate('en', ready.key, ready.params)).toBe('Next: check before download')
+    expect(translate('hi', ready.key, ready.params)).toMatch(/[\u0900-\u097F]/)
+    const dates = nextSummary({ ...base('petition'), datesUnconfirmed: 2 })
+    expect(dates).toMatchObject({ stage: 'brief', focus: 'dates' })
+  })
+
   it('says yesterday and an earlier date on the start card in both languages', () => {
     const yesterday = savedCardLine('yesterday', '9:05 am', '5 Dec 1984')
     expect(translate('en', yesterday.key, yesterday.params)).toBe('Saved yesterday, 9:05 am.')

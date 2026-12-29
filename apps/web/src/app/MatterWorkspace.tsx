@@ -33,6 +33,7 @@ import type { SaveState } from '../ui/SaveBadge';
 import { Icon } from '../ui/Icon';
 import { announce } from '../ui/announce';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
+import type { NextStep } from '@arzi/core/nextStep';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
 import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
@@ -299,6 +300,8 @@ export interface MatterWorkspaceProps {
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
+  /** The place the Continue card names (gf77 point 1): opened and focused once when the draft is shown. */
+  goStep?: { step: NextStep; nonce: number };
   /** Called when a save of this draft, and the fields of the lists it changes, are stored. Absent: nobody listens. */
   onStored?: () => void;
   /** Opens the settings area for one court: the panel's own "open the settings" button. Absent: nothing to open. */
@@ -2527,6 +2530,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, lang),
   });
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
+  // A step handed by the Continue card opens its place and takes the focus, once per nonce (gf77 point 1).
+  const goStepSeen = useRef(0);
+  useEffect(() => {
+    if (p.goStep === undefined || p.goStep.nonce === goStepSeen.current) return;
+    goStepSeen.current = p.goStep.nonce;
+    goNext(p.goStep.step);
+  }, [p.goStep, goNext]);
 
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
