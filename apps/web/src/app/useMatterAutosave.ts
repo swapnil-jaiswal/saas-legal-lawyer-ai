@@ -53,6 +53,9 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
+import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
+import { PAPER_CHOICES_KEY } from '@arzi/core/paperChoices';
+import { STAY_TITLE_OVERRIDE_KEY } from '@arzi/core/stayTitle';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
@@ -421,12 +424,16 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
    * Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. The
    * case details and the hearing diary are no words an answer is made into, so a change of those alone (an advocate's
    * name or a next date typed in another tab) keeps the version, and the paid answer is still added. So does a change
-   * that only drafted section text beside them (another section drafted in another tab).
+   * that only drafted section text beside them (another section drafted in another tab). The page settings, the paper
+   * choices, the filing checks and the stay title override are notes and layout that no request carries either (read
+   * through toPromptMatter and the request builders), so a change of one of those alone keeps the version too and the
+   * other device's setting stays on the body the answer is added to.
    */
   const takeOther = useCallback((record: DraftRecord): void => {
     versionsSetAside.delete(record.meta.id);
-    const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions, ...rest }:
-      Record<string, unknown>) => rest;
+    const words = ({ caseDetails: _details, diary: _diary, sections: _sections, questions: _questions,
+      [DRAFT_PAGE_SETTINGS_KEY]: _pageSettings, [PAPER_CHOICES_KEY]: _paperChoices, filingChecks: _filingChecks,
+      [STAY_TITLE_OVERRIDE_KEY]: _stayTitle, ...rest }: Record<string, unknown>) => rest;
     if (!sameBody(words(record.body), words(bodyOf(matterRef.current)))
       || !onlyDrafted(matterRef.current, matterOf(record.body))) lineRef.current = `${lineRef.current}+`;
     adopt(record, false);

@@ -498,6 +498,11 @@ describe('a late answer after another tab saved', () => {
     ['a case detail', { caseDetails: { ...emptyMatter().caseDetails, advocateName: 'Invented Counsel' } }],
     ['the hearing diary', { diary: [{ id: 'e1', hearingDate: '2026-04-02', orderNote: 'Invented order.', nextDate: null,
       courtOrJudge: '', toDo: '', createdAt: NOW, updatedAt: NOW, removedAt: null }] }],
+    ['the page settings', { pageSettings: { kind: 'arzi-draft-page', version: 1, setId: 'set-1',
+      setName: 'Invented Forum Pages' } }],
+    ['the paper choices', { paperChoices: { dateStyle: 'dmy_words' } }],
+    ['the filing checks', { filingChecks: ['signed_by_advocate'] }],
+    ['the stay title override', { stayTitle: { kind: 'arzi-stay-title', version: 1, lines: ['Invented Court', 'In re:'] } }],
   ])('is still added when only %s was changed there', async (_name, change) => {
     const { went, matter } = await takeUp(change);
     expect(went).toBe('here');
