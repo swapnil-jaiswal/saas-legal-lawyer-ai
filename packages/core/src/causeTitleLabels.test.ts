@@ -124,18 +124,26 @@ describe('cause-title side labels', () => {
       { docAnswers: { court: 'Invented Court', suit_number: 'Invented Suit 1' } }), 'injunction_application'));
     expect(injunctionEn).toContain('Plaintiff');
     expect(injunctionEn).toContain('Defendant');
-    for (const id of ['replication', 'evidence_affidavit']) {
-      const en = causeTexts(build(matter(id, 'en'), id));
-      expect(en, id).toContain('…Petitioner(s)');
-      expect(en, id).toContain('…Respondent(s)');
-    }
-    for (const id of ['injunction_application', 'replication', 'evidence_affidavit']) {
+    const evidenceEn = causeTexts(build(matter('evidence_affidavit', 'en'), 'evidence_affidavit'));
+    expect(evidenceEn).toContain('…Petitioner(s)');
+    expect(evidenceEn).toContain('…Respondent(s)');
+    const replicationEn = causeTexts(build(matter('replication', 'en'), 'replication'));
+    expect(replicationEn).toContain('…Plaintiff(s)');
+    expect(replicationEn).toContain('…Defendant(s)');
+    expect(replicationEn).not.toContain('…Petitioner(s)');
+    expect(replicationEn).not.toContain('…Respondent(s)');
+    for (const id of ['injunction_application', 'evidence_affidavit']) {
       const hi = causeTexts(build(matter(id, 'hi',
         { docAnswers: { court: 'काल्पनिक न्यायालय', suit_number: 'काल्पनिक वाद १' } }), id));
       expect(hi, id).toContain('Plaintiff');
       expect(hi, id).toContain('Defendant');
       expect(hi.join('\n'), id).not.toMatch(/अपीलार्थी|याचिकाकर्ता/);
     }
+    const replicationHi = causeTexts(build(matter('replication', 'hi'), 'replication'));
+    expect(replicationHi).toContain('…वादी(गण)');
+    expect(replicationHi).toContain('…प्रतिवादी(गण)');
+    expect(replicationHi.join('\n')).not.toContain('Plaintiff');
+    expect(replicationHi.join('\n')).not.toContain('Defendant');
   });
 
   it('names a notice sender by the typed label and the other side Addressee', () => {

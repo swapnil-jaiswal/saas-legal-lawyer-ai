@@ -96,6 +96,10 @@ export const causeSideLabelsFor = (
   if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
     return undefined;
   }
+  if (definition.family === 'pleading' && explicit !== undefined) {
+    return { petitioner: side(explicit.petitioner), respondent: side(explicit.respondent),
+      ...(explicit.proforma === undefined ? {} : { proforma: side(explicit.proforma) }) };
+  }
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
     && sameEnglishLabel(explicit.respondent, 'Defendant')) return undefined;
   return explicit;
