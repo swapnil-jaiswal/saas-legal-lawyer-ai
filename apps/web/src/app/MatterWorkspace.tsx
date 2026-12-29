@@ -98,6 +98,7 @@ import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
 import { DetailGaps } from '../features/sections/DetailGaps';
+import { readClientQuestionsMemo, saveClientQuestionsMemo, type ClientQuestionsMemo } from '../features/clientQuestions/clientQuestionsMemo';
 import { detailGaps, leftOutEntry } from '@arzi/core/factDetails';
 import type { DetailGap } from '@arzi/core/factDetails';
 import { ComparePanel } from '../features/compare/ComparePanel';
@@ -1294,8 +1295,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
   // Counts the times a tool was asked for, so choosing the same tool again from the menu takes the reader back to it.
   const [draftToolAsked, setDraftToolAsked] = useState(0);
-  // The client question list's typed line and ticks, in memory for this open paper only, per draft.
-  const clientQuestionsMemo = useRef(new Map<string, { ticks: Record<string, boolean>; opening: string | null }>());
+  // The client question list's typed line and ticks, kept with this draft on this device (never synced).
+  const [clientQuestionsMemo, setClientQuestionsMemo] = useState<ClientQuestionsMemo>(
+    () => readClientQuestionsMemo(accountKey, draftId) ?? { ticks: {}, opening: null });
   // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
   // until it is closed. The number counts the times it was asked for; 0 is closed.
   const [scansAsked, setScansAsked] = useState(0);
@@ -3805,8 +3807,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
           asked={tool === 'scans' ? scansAsked : draftToolAsked}
-          clientQuestionsMemo={clientQuestionsMemo.current.get(draftId) ?? { ticks: {}, opening: null }}
-          onClientQuestionsMemo={(next) => { clientQuestionsMemo.current.set(draftId, next); }}
+          clientQuestionsMemo={clientQuestionsMemo}
+          onClientQuestionsMemo={(next) => {
+            setClientQuestionsMemo(next);
+            saveClientQuestionsMemo(accountKey, draftId, next);
+          }}
           onClose={() => {
             if (tool === 'scans') setScansAsked(0);
             else setDraftTool(null);

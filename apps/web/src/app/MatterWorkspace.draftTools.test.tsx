@@ -123,6 +123,29 @@ describe('the small tools of an open draft', () => {
     expect(await openTool('Questions for my client')).toHaveFocus();
   });
 
+  it('keeps the ticks and the typed first line across a reload of the same draft', async () => {
+    window.localStorage.clear();
+    try {
+      await mount(['client_questions']);
+      const first = await openTool('Questions for my client');
+      const box = within(first).getByRole('checkbox', { name: 'On which date was the shop sealed?' });
+      expect(box).toBeChecked();
+      fireEvent.click(box);
+      expect(box).not.toBeChecked();
+      fireEvent.change(within(first).getByLabelText('First line of the message'), { target: { value: 'Namaste, please tell me:' } });
+      fireEvent.click(within(first).getByRole('button', { name: /close/i }));
+      cleanup();
+
+      // A reload: the workspace is made again for the same account and draft, with nothing in memory.
+      await mount(['client_questions']);
+      const again = await openTool('Questions for my client');
+      expect(within(again).getByRole('checkbox', { name: 'On which date was the shop sealed?' })).not.toBeChecked();
+      expect(within(again).getByLabelText('First line of the message')).toHaveValue('Namaste, please tell me:');
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+
   it('sets the chosen Word file beside the file this draft would print now, and downloads nothing', async () => {
     const file = await editedFile();
     const createUrl = vi.fn(() => 'blob:x');

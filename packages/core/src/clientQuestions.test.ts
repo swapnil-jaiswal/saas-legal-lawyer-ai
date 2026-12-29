@@ -117,6 +117,16 @@ describe('clientQuestions', () => {
     expect(varied).toEqual([{ id: 'a', text: 'Did PARTY_A sign the deed?', suggested: false }])
     expect(clientQuestionText(varied, ['a', 'b'], 'Please answer:')).toBe('')
   })
+  it('does not offer an open question whose same wording is answered in the draft', () => {
+    expect(clientQuestions([
+      ask('a', 'When was the shop sealed?', { status: 'answered', answer: 'On 5 May.' }),
+      ask('b', 'when was  the shop sealed'),
+      ask('c', 'Was a receipt given?'),
+    ])).toEqual([{ id: 'c', text: 'Was a receipt given?', suggested: true }]);
+    // Another wording keeps its own place, answered or not.
+    expect(clientQuestions([ask('a', 'Was this order served?', { status: 'answered' }), ask('b', 'Was that order served?')]))
+      .toHaveLength(1);
+  })
   it('never throws on a damaged list', () => {
     expect(clientQuestions([null, { id: 'x' }, ask('a', 'A?')] as unknown as Question[]).map((one) => one.id)).toEqual(['a'])
     expect(clientQuestions(undefined as unknown as Question[])).toEqual([])
