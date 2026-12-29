@@ -617,9 +617,13 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
     if (partyIds.has(entry.itemId)) printedNames.add(entry.itemId)
     else if (entry.itemId.endsWith('_name') && partyIds.has(entry.itemId.slice(0, -5))) printedNames.add(entry.itemId.slice(0, -5))
   }
-  // A notice prints its senders in the opening sentence and its addressees under To, so both sides are named on the page.
+  // A notice prints its senders in the opening sentence and its addressees under To, so those two sides are named on
+  // the page; any other role is printed nowhere in it.
   if (definitionFor(document)?.family === 'notice') {
-    for (const party of register) if (party.name.trim() !== '') printedNames.add(party.id)
+    for (const party of register) {
+      if ((party.role === 'petitioner' || party.role === 'respondent') && party.roleChosen !== false
+        && party.name.trim() !== '') printedNames.add(party.id)
+    }
   }
   const places = placesOf(printed)
   for (const place of places) {
