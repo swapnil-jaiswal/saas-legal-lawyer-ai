@@ -1051,7 +1051,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } else {
       // N5: a refused extraction is told from its code, in the advocate's words. A cut-off answer is told in the
       // facts cut-off words, not as a general bad answer.
-      if (!stopped()) {
+      // A drafting limit stops a reading of facts as it stops a section: the banner says which, and until when.
+      const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
+      if (stop !== null) {
+        publishLimitStop(stop);
+      } else if (!stopped()) {
         faultCause.current = { kind: 'extract' };
         setFault(relayFault('model', factsFaultCode(result.code, result.message)));
       }
