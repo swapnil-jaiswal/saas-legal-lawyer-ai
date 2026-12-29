@@ -379,7 +379,7 @@ describe('ExportPanel', () => {
     expect(screen.getByRole('region', { name: 'Notes handed in', hidden: true })).not.toBeVisible()
     expect(before(download, backup)).toBe(true)
     // The file links sit inside the one closed fold after Download.
-    expect(screen.getByLabelText('File links', { hidden: true })).not.toBeVisible()
+    expect(screen.getByLabelText('File links', { hidden: true } as never)).not.toBeVisible()
     await openFold('More checks and settings')
     expect(screen.getByLabelText('File links')).toBeVisible()
     await userEvent.click(notesFold)

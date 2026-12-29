@@ -25,17 +25,19 @@ const renderPanel = (over: Partial<Parameters<typeof ExportPanel>[0]> = {}) => r
   onRepair={vi.fn()} {...over} />)
 
 describe('what the verdict names', () => {
-  it('names a missing side, a blank court and unconfirmed facts and dates, each with a link to its place', async () => {
+  it('folds the blank side and court under Ready and puts unconfirmed facts and dates in Not ready', async () => {
     const onRepair = vi.fn()
     renderPanel({ onRepair })
+    expect(screen.getByText(/^Not ready/)).toBeInTheDocument()
     expect(screen.getByText('No respondent has been added')).toBeInTheDocument()
     expect(screen.getByText('Court is blank')).toBeInTheDocument()
     expect(screen.getByText(/2 facts and 1 date are not confirmed and are left out of the draft/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '2 blanks to fill by hand' }))
     await userEvent.click(screen.getByRole('button', { name: 'No respondent has been added' }))
     await userEvent.click(screen.getByRole('button', { name: 'Court is blank' }))
     await userEvent.click(screen.getByRole('button', { name: /2 facts and 1 date are not confirmed/ }))
     expect(onRepair.mock.calls).toEqual([['entry', 'parties'], ['entry', 'case'], ['entry', 'facts']])
-    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Download anyway' })).toBeEnabled()
   })
 
   it('uses the second side by its own name in this paper', () => {

@@ -131,7 +131,7 @@ import { openPoints } from '../features/export/notReady';
 import type { OpenPoint } from '../features/export/notReady';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
-import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField, openPointSentences } from '../features/export/ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField, lackingSentence, openPointSentences, unapprovedSentence, unconfirmedSentence } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { moveRowToItsPlace, IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
@@ -706,7 +706,13 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
   unconfirmedFacts?: number; unconfirmedDates?: number; openPoints?: readonly OpenPoint[];
   noticeTimeWarning?: boolean }) {
   const lang = useUiLang();
-  const openTexts = openPointSentences(t, openPoints ?? []).map((one) => one.text);
+  const openTexts = [
+    ...openPointSentences(t, openPoints ?? []).map((one) => one.text),
+    ...((unapprovedSections ?? []).length > 0 ? [unapprovedSentence(t, unapprovedSections ?? [])] : []),
+    ...(exporter.gate.canExport && lackingSentence(t, exporter.gate) !== null ? [lackingSentence(t, exporter.gate)!] : []),
+    ...((openPoints ?? []).length === 0
+      ? [unconfirmedSentence(t, unconfirmedFacts ?? 0, unconfirmedDates ?? 0)].filter((one) => one !== '') : []),
+  ];
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>

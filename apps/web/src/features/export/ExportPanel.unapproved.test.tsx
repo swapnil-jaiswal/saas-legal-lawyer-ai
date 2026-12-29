@@ -21,16 +21,18 @@ const renderPanel = (over: Partial<Parameters<typeof ExportPanel>[0]> = {}) => r
   exportWarnings={[]} onExport={vi.fn()} onBackup={vi.fn()} {...over} />)
 
 describe('drafted sections not approved yet', () => {
-  it('lists them in one warning under the verdict, each a link to its section, and never stops the download', async () => {
+  it('lists them in one line under Not ready, each a link to its section, with Download anyway', async () => {
     const onOpenSection = vi.fn()
     renderPanel({ unapprovedSections: ['facts', 'grounds', 'prayer'], onOpenSection })
+    expect(screen.getByText(/^Not ready/)).toBeInTheDocument()
     const warning = screen.getByText(/3 sections are not approved yet:/).closest('p') as HTMLElement
     expect(warning.textContent).toContain('3 sections are not approved yet:')
     for (const name of ['Facts', 'Grounds', 'Prayer']) {
       await userEvent.click(within(warning).getByRole('button', { name }))
     }
     expect(onOpenSection.mock.calls).toEqual([['facts'], ['grounds'], ['prayer']])
-    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Download Word file' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Download anyway' })).toBeEnabled()
   })
 
   it('says nothing when every drafted section is approved', () => {

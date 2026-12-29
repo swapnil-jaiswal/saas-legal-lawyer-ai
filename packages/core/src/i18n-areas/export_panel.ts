@@ -342,6 +342,14 @@ export const exportPanelWords: UiCatalogue = {
   // translator: check
   'export_panel.status.empty': { en: 'Nothing entered', hi: 'कुछ दर्ज नहीं' },
   // translator: check
+  // What the verdict names when the paper is not ready: no party, empty parts, or both.
+  'export_panel.verdict.no_party': { en: 'No party is entered', hi: 'कोई पक्षकार दर्ज नहीं है' },
+  'export_panel.verdict.empty_parts': { en: 'These parts are empty: {parts}', hi: 'ये भाग खाली हैं: {parts}' },
+  'export_panel.verdict.no_party_empty': {
+    en: 'No party is entered and these parts are empty: {parts}',
+    hi: 'कोई पक्षकार दर्ज नहीं है और ये भाग खाली हैं: {parts}',
+  },
+  // translator: check
   // The deliberate button beside the open points, and the one question it asks before the file is made.
   'export_panel.download_anyway': { en: 'Download anyway', hi: 'फिर भी डाउनलोड करें' },
   'export_panel.download_anyway_ask': { en: 'Download anyway?', hi: 'फिर भी डाउनलोड करें?' },

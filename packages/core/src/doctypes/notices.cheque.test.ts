@@ -97,6 +97,12 @@ describe('the section 138 notice amount', () => {
     expect(result.blockedBy).not.toContain('cheque_demand_amount')
   })
 
+  it('says nothing to compare when no amount is entered, rather than passing', () => {
+    const result = gate(notice({}))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('empty')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
   it('states the 15-day period in both languages', () => {
     expect(translate('en', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 days')
     expect(translate('hi', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 दिन')

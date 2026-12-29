@@ -297,6 +297,7 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
   pass: 'export_panel.status.pass',
   warn: 'export_panel.status.warn',
   block: 'export_panel.status.block',
+  empty: 'export_panel.status.empty',
 };
 
 /** The name of a check, in the reader's words: every id the gate can report has one. */
@@ -518,7 +519,8 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const placesKey = PLACES[item.id];
   const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
-  const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
+  const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)'
+    : item.status === 'empty' ? 'var(--ink-soft)' : 'var(--ok)';
   const repair = item.status === 'block' ? repairOf(item) : undefined;
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
@@ -659,6 +661,30 @@ export const openPointSentences = (t: T, points: readonly OpenPoint[]): { key: s
     return { key: point.key, text };
   });
 
+/** The empty required parts or no party at all, named in plain words, or null when neither. */
+export const lackingSentence = (t: T, gate: ExportGate): string | null => {
+  const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
+    .map((key) => sectionKeyWords(t, key)).join(', ');
+  const noParty = (gate as ExportGateSaid).noParty === true;
+  if (noParty) return parts === '' ? t('export_panel.verdict.no_party') : t('export_panel.verdict.no_party_empty', { parts });
+  return parts === '' ? null : t('export_panel.verdict.empty_parts', { parts });
+};
+
+/** The one line over the drafted sections nobody approved yet, in plain words. */
+export const unapprovedSentence = (t: T, ids: readonly string[]): string =>
+  `${t(ids.length === 1 ? 'export_panel.unapproved_one' : 'export_panel.unapproved_many', { count: String(ids.length) })} ${ids.map((id) => sectionKeyWords(t, id)).join(', ')}`;
+
+/** The facts and dates not confirmed and left out of the draft, in plain words, or '' when none. */
+export const unconfirmedSentence = (t: T, factsCount: number, datesCount: number): string => {
+  const facts = factsCount > 0
+    ? t(factsCount === 1 ? 'export_panel.verdict.fact_one' : 'export_panel.verdict.fact_many', { count: String(factsCount) }) : '';
+  const dates = datesCount > 0
+    ? t(datesCount === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many', { count: String(datesCount) }) : '';
+  if (facts === '' && dates === '') return '';
+  const what = facts !== '' && dates !== '' ? `${facts} ${t('export_panel.verdict.and')} ${dates}` : facts || dates;
+  return t(factsCount + datesCount === 1 ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many', { what });
+};
+
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks?: () => void;
   gateText?(id: ExportGateItemId): string;
   onRepair?(target: string, fold?: string, fieldId?: string): void;
@@ -678,10 +704,9 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
-  // What the verdict names in plain words, each a link to its place: a side not yet added, a blank court or advocate,
-  // and the facts and dates not confirmed that the draft leaves out. A point to review only: nothing here holds the
-  // download back.
-  const missing: { text: string; fold: string }[] = [];
+  // Blanks to fill by hand: a case detail left empty prints as a line to fill in by hand. They fold under Ready and
+  // never make the paper Not ready.
+  const blanks: { text: string; fold: string }[] = [];
   const details = gate.items.find((item) => item.id === 'details_missing')?.detail ?? [];
   const sideLabel = (label: string): boolean => !DETAIL_LABELS.some((entry) => entry.label === label)
     && label !== 'stay application number' && !ROLE_NOT_PRINTED.test(label) && !/^\d+ part/.test(label);
@@ -690,75 +715,65 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
       const word = detailWords(t, label).trim() || label;
       const side = lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
       const text = t('export_panel.verdict.no_side', { side });
-      if (!missing.some((one) => one.text === text)) missing.push({ text, fold: 'parties' });
-    } else if (label === 'court' || label === 'advocate name' || label === 'advocate enrolment') {
+      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'parties' });
+    } else {
       const text = t('export_panel.verdict.blank_detail', { detail: detailWords(t, label).trim() || label });
-      if (!missing.some((one) => one.text === text)) missing.push({ text, fold: 'case' });
+      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'case' });
     }
   }
-  const facts = unconfirmedFacts > 0
-    ? t(unconfirmedFacts === 1 ? 'export_panel.verdict.fact_one' : 'export_panel.verdict.fact_many',
-      { count: String(unconfirmedFacts) }) : '';
-  const dates = unconfirmedDates > 0
-    ? t(unconfirmedDates === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many',
-      { count: String(unconfirmedDates) }) : '';
-  if (openPoints.length === 0 && (facts !== '' || dates !== '')) {
-    const what = facts !== '' && dates !== '' ? `${facts} ${t('export_panel.verdict.and')} ${dates}` : facts || dates;
-    const text = t(unconfirmedFacts + unconfirmedDates === 1
-      ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many', { what });
-    missing.push({ text, fold: 'facts' });
-  }
-  const missingWarning = missing.length === 0 ? null : (
-    <ul className="check-verdict__missing" style={{ ...listStyle, marginTop: 6 }} aria-label={t('export_panel.verdict.missing_label')}>
-      {missing.map((one) => (
-        <li key={one.text} style={lineStyle}>
-          {onRepair === undefined ? one.text : (
-            <button type="button" style={verdictLinkStyle} onClick={() => { onRepair('entry', one.fold); }}>
-              {one.text}
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
+  const blanksFold = blanks.length === 0 ? null : (
+    <Fold title={t(blanks.length === 1 ? 'export_panel.verdict.blanks_one' : 'export_panel.verdict.blanks_many',
+      { count: String(blanks.length) })} defaultOpen={false}>
+      <ul style={{ ...listStyle, marginTop: 0 }} aria-label={t('export_panel.verdict.missing_label')}>
+        {blanks.map((one) => (
+          <li key={one.text} style={lineStyle}>
+            {onRepair === undefined ? one.text : (
+              <button type="button" style={verdictLinkStyle} onClick={() => { onRepair('entry', one.fold); }}>
+                {one.text}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Fold>
   );
   // What still stands open, named first in plain words: a section out of date, a party renamed after a section was
   // drafted, the facts and dates not confirmed. Each a link to its own place.
   const openList = openPointSentences(t, openPoints);
-  const openWarning = openList.length === 0 ? null : (
+  const openRows: { key: string; text: string; act?: () => void }[] = openPoints.map((point, index) => ({
+    key: openList[index]?.key ?? point.key,
+    text: openList[index]?.text ?? '',
+    act: point.kind === 'facts'
+      ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); }
+      : point.kind === 'cheque'
+        ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'case'); }
+        : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); },
+  }));
+  const unconfirmed = openPoints.length === 0 ? unconfirmedSentence(t, unconfirmedFacts, unconfirmedDates) : '';
+  if (unconfirmed !== '') {
+    openRows.push({ key: 'facts', text: unconfirmed,
+      act: onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); } });
+  }
+  const lacking = ready ? lackingSentence(t, gate) : null;
+  if (lacking !== null) openRows.push({ key: 'lacking', text: lacking });
+  const openWarning = openRows.length === 0 ? null : (
     <ul className="check-verdict__open" style={{ ...listStyle, marginTop: 6 }} aria-label={t('export_panel.verdict.open_label')}>
-      {openList.map((one, index) => {
-        const point = openPoints[index]!;
-        const act = point.kind === 'facts'
-          ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); }
-          : point.kind === 'cheque'
-            ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'case'); }
-            : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); };
-        return (
-          <li key={one.key} style={lineStyle}>
-            {act === undefined ? one.text
-              : <button type="button" style={verdictLinkStyle} onClick={act}>{one.text}</button>}
-          </li>
-        );
-      })}
+      {openRows.map((one) => (
+        <li key={one.key} style={lineStyle}>
+          {one.act === undefined ? one.text
+            : <button type="button" style={verdictLinkStyle} onClick={one.act}>{one.text}</button>}
+        </li>
+      ))}
     </ul>
   );
-  // "Ready" must be true: a paper with an empty required section or no party at all may still be downloaded, and the
-  // verdict says what is missing from it.
-  const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
-    .map((key) => sectionKeyWords(t, key)).join(', ');
-  const noParty = (gate as ExportGateSaid).noParty === true;
-  const lacking = noParty
-    ? parts === '' ? t('polish_q2.verdict.no_party') : t('polish_q2.verdict.no_party_empty', { parts })
-    : parts === '' ? null : t('polish_q2.verdict.empty_parts', { parts });
+  const notReady = openRows.length > 0 || unapproved.length > 0;
   const verdict = ready
-    ? openList.length > 0 ? t('export_panel.verdict.not_ready')
-    : lacking !== null ? [lacking, ...(notesCount === 1 ? [t('polish_q2.verdict.also_one')]
-      : notesCount > 1 ? [t('polish_q2.verdict.also_many', { count: String(notesCount) })] : [])].join(' ')
-    : notesCount === 1
-      ? t('polish_q2.verdict.things_one')
-      : notesCount > 1
-        ? t('polish_q2.verdict.things_many', { count: String(notesCount) })
-        : t('polish_q2.verdict.ready')
+    ? notReady ? t('export_panel.verdict.not_ready')
+      : notesCount === 1
+        ? t('polish_q2.verdict.things_one')
+        : notesCount > 1
+          ? t('polish_q2.verdict.things_many', { count: String(notesCount) })
+          : t('polish_q2.verdict.ready')
     : blocked.length === 1
       ? t('stagesix_check.verdict.fix_one')
       : t('stagesix_check.verdict.fix_many', { count: String(blocked.length) });
@@ -795,11 +810,11 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   ) : null;
   if (ready) {
     return <>
-      <p className={`check-verdict callout callout--${lacking === null && openList.length === 0 ? 'ok' : 'warn'}`}>{verdict}</p>
+      <p className={`check-verdict callout callout--${notReady ? 'warn' : 'ok'}`}>{verdict}</p>
       {noticeWarning}
       {openWarning}
-      {missingWarning}
       {unapprovedWarning}
+      {blanksFold}
     </>
   }
   const link = !ready && onChecks !== undefined;
@@ -812,7 +827,6 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
       {noticeWarning}
-      {missingWarning}
       {unapprovedWarning}
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
@@ -915,8 +929,9 @@ export const ExportChecks: FC<{
     gate.items.filter((item) => item.status === status);
   const blocked = of('block');
   const warnings = of('warn');
+  const empties = of('empty');
   const passed = of('pass');
-  const needing = [...(hideBlocked === true ? [] : blocked), ...warnings];
+  const needing = [...(hideBlocked === true ? [] : blocked), ...warnings, ...empties];
   // The line belongs to a warning on the citations: a blocked row already says what holds the file back.
   const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
   const selfCheckNote = selfChecked === true && citationsWarns ? t2('s2cite.export.self_checked') : undefined;

@@ -59,7 +59,9 @@ export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' 
   // C6b: the two items of the case register. All are reported only when the caller hands over registerBlocks (the
   // switch is on and the paper is linked to a case), so with the switch off the gate reports exactly the items before.
   | 'register_undecided' | 'register_redraft' | 'register_unread';
-export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block'; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text
+// empty: the check had nothing to compare yet (nothing entered), so it is never reported as Pass.
+export type ExportGateStatus = 'pass' | 'warn' | 'block' | 'empty';
+export interface ExportGateItem { id: ExportGateItemId; status: ExportGateStatus; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text
 export interface ExportGate { canExport: boolean; items: readonly ExportGateItem[]; blockedBy: readonly ExportGateItemId[] }
 // documentId: the document about to be saved; without it the gate checks the petition.
 export interface ExportGateInput { matter: M.MatterBodyV1; template: CourtTemplateV1 | null; unconfirmed: readonly string[];

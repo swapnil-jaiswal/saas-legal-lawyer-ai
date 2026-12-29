@@ -10,7 +10,7 @@ import type { MarginOverride } from '@arzi/core/margins';
 import type { DocumentId } from '@arzi/core/matter';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
-import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField, openPointSentences } from './ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField, lackingSentence, openPointSentences, unapprovedSentence, unconfirmedSentence } from './ExportChecks';
 import type { OpenPoint } from './notReady';
 import { NotesFramingContext } from './NotesBeforeDownloadPanel';
 import type { NotesFraming } from './NotesBeforeDownloadPanel';
@@ -228,7 +228,13 @@ export const ExportPanel: FC<ExportPanelProps & {
   const noteCount = notesCount ?? 0;
   // The open points in plain words, the same sentences the verdict names: the deliberate button asks with them.
   const openPointsList = openPoints ?? [];
-  const openTexts = openPointSentences(t, openPointsList).map((one) => one.text);
+  const openTexts = [
+    ...openPointSentences(t, openPointsList).map((one) => one.text),
+    ...((unapprovedSections ?? []).length > 0 ? [unapprovedSentence(t, unapprovedSections ?? [])] : []),
+    ...(gate.canExport && lackingSentence(t, gate) !== null ? [lackingSentence(t, gate)!] : []),
+    ...(openPointsList.length === 0
+      ? [unconfirmedSentence(t, unconfirmedFacts ?? 0, unconfirmedDates ?? 0)].filter((one) => one !== '') : []),
+  ];
   // The receipt belongs to the download that was just made: a last export from an earlier visit shows its date alone.
   const [receipt, setReceipt] = useState<{ fileName: string; at: string } | null>(null);
   const previousExport = useRef(lastExportAt);

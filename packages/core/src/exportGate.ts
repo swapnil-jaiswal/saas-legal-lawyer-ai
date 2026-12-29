@@ -58,7 +58,7 @@ const amountNumber = (raw: unknown): number | null => {
   const number = Number(digits.replace(/[,\s]/g, ''))
   return Number.isFinite(number) ? number : null
 };
-const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 'block' => {
+const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 'block' | 'empty' => {
   if (document !== 'notice_ni_138') return 'pass'
   const chequeRaw = docAnswerOf(m.docAnswers, 'cheque_amount')
   const demandRaw = docAnswerOf(m.docAnswers, 'demand_amount')
@@ -67,8 +67,9 @@ const chequeDemand = (m: MatterBodyV1, document: DocumentId): 'pass' | 'warn' | 
   if (chequeAmount !== null && demandAmount !== null) return chequeAmount !== demandAmount ? 'block' : 'pass'
   const typed = (raw: unknown): boolean => typeof raw === 'string' && raw.trim() !== ''
   // When at least one typed amount could not be read as a figure, the two cannot be compared or do not both parse:
-  // warn rather than pass silently whenever both questions were answered.
-  return typed(chequeRaw) && typed(demandRaw) ? 'warn' : 'pass'
+  // warn rather than pass silently whenever both questions were answered. With nothing entered to compare, the check
+  // says Nothing entered, never Pass.
+  return typed(chequeRaw) && typed(demandRaw) ? 'warn' : 'empty'
 };
 
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
