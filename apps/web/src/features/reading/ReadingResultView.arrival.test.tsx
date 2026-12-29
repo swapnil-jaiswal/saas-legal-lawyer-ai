@@ -119,6 +119,32 @@ describe('ReadingResultView: a new reading result is brought into view', () => {
     </>
   )
 
+  it('moves to a result once the input has focus and is then left', async () => {
+    render(<input aria-label="other field" />)
+    const field = screen.getByLabelText('other field')
+    field.focus()
+    render(<ReadingResultView {...props(record())} />)
+    expect(document.activeElement).toBe(field)
+    expect(scrolled).toEqual([])
+    field.blur()
+    await waitFor(() => expect(scrolled).toContain(heading()))
+    expect(document.activeElement).toBe(heading())
+  })
+
+  it('moves to a hidden pane result shown while an input has focus once the input is left', async () => {
+    const r = record()
+    const { rerender } = render(pane(r, 'field'))
+    const field = screen.getByLabelText('party field')
+    field.focus()
+    rerender(pane(r, 'hidden'))
+    rerender(pane(r, 'shown'))
+    expect(scrolled).toEqual([])
+    expect(document.activeElement).toBe(field)
+    field.blur()
+    await waitFor(() => expect(scrolled).toContain(heading()))
+    expect(document.activeElement).toBe(heading())
+  })
+
   it('moves to a result that arrives in a hidden pane while an input elsewhere has focus once the pane is shown', async () => {
     const r = record()
     const { rerender } = render(pane(r, 'field'))

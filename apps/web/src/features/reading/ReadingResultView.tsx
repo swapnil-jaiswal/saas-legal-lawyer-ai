@@ -326,16 +326,25 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
       return true
     }
     if (move()) return
+    const stopWaiting = (): void => {
+      observer?.disconnect()
+      observer = null
+      document.removeEventListener('focusout', onLeave, true)
+    }
+    // Leaving an input is not an attribute change, so the observer alone never wakes when the advocate moves on.
+    function onLeave(): void {
+      if (!move()) return
+      stopWaiting()
+    }
     observer = new MutationObserver(() => {
       if (!move()) return
-      observer?.disconnect()
-      observer = null
+      stopWaiting()
     })
     observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class'] })
+    document.addEventListener('focusout', onLeave, true)
     return () => {
       stopped = true
-      observer?.disconnect()
-      observer = null
+      stopWaiting()
     }
   }, [record])
   // The one question that waits for the advocate's choice, and the text of the last one as it went out. Both belong
