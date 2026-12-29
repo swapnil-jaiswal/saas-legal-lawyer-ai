@@ -201,9 +201,19 @@ export const doctypeWords: UiCatalogue = {
     hi: 'चेक की राशि',
   },
   // translator: check
+  'doctype.guidance.notice_ni_138.cheque_amount': {
+    en: 'The figure written on the cheque.',
+    hi: 'चेक पर लिखी हुई राशि।',
+  },
+  // translator: check
   'doctype.question.demand_amount': {
     en: 'The amount demanded in the notice',
     hi: 'नोटिस में माँगी गई राशि',
+  },
+  // translator: check
+  'doctype.guidance.notice_ni_138.demand_amount': {
+    en: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within the time the law allows after receiving it.',
+    hi: 'ठीक चेक की राशि की माँग करें। ब्याज या खर्च उससे अलग लिखें। माँग नोटिस चेक जारी करने वाले से कहता है कि वह इसे प्राप्त करने के बाद कानून में दिए समय के भीतर भुगतान करे।',
   },
   'doctype.question.deponent_knowledge': {
     en: 'How the deponent knows the facts',
