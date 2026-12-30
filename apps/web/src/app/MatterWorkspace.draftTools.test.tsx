@@ -146,6 +146,9 @@ describe('the scans tool among them', () => {
   it('is fetched when it is opened, stays open with its pages when another tool is chosen, and closes alone', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
+    // The scans panel is fetched only when the tool opens. Await that fetch itself, so a busy machine (a slow
+    // transform) does not race the built-in wait of the queries below.
+    await import('../features/scans/ScansPanel');
     const input = await screen.findByLabelText('Add photos or PDFs');
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
