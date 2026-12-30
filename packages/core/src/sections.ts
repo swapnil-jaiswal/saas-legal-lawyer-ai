@@ -299,7 +299,11 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
   const rev = nextRev(existing)
   const revision: SectionRevision = {
     rev, createdAt: meta.at,
-    paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })),
+    paragraphs: paragraphs.map((p) => ({
+      id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis,
+      // An explicit "not set" (basisNotSet) is part of the paragraph and is kept with its words.
+      ...(p.basisNotSet === true ? { basisNotSet: true as const } : {}),
+    })),
     instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
   }
   const revisions = capRevisions([...(existing?.revisions ?? []), revision], revisionInForce(existing))

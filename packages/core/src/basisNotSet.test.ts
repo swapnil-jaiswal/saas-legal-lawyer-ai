@@ -112,7 +112,7 @@ describe('an explicit not set on a paragraph', () => {
   it('keeps the explicit not set on a paragraph taken from a conflict copy', () => {
     const held: Paragraph = { id: 'p1', text: 'Zorvan Quillfeather first paragraph.', factIds: [],
       basis: 'personal_knowledge' }
-    const m = base({ oneBasis: 'records', sections: { facts: section('facts', [held]) } })
+    const m = base({ oneBasis: 'records', sections: { ...base().sections, facts: section('facts', [held]) } })
     const fromCopy: Paragraph = { id: 'p2', text: 'Zorvan Quillfeather second paragraph.', factIds: [],
       basis: null, basisNotSet: true }
     const out = takeParagraphIntoSection(m, 'facts', fromCopy, { at: AT }, () => 'n1')
