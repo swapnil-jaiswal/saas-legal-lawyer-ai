@@ -13,11 +13,26 @@ const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|
 // this file without a cycle.
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// The answer to a yes/no question that says no in the words the answer box accepts.
-const PLAIN_NO = /^\s*(no|n(?!\.?\s*a\b)|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu;
-
-// A written answer on earlier proceedings that plainly says none was filed, in English or Hindi.
-const NO_EARLIER_WORDS = /\bnot\s+(?:been\s+)?challenged\b|\bno\s+earlier\s+(?:proceeding|petition|case|application)s?\b|चुनौती\s+नहीं|कोई\s+पूर्व\s+(?:कार्यवाही|याचिका)|नहीं\s+दी/iu;
+// The whole answer to the earlier-proceedings question is a plain no: a no word on its own, or one fixed
+// negative sentence with no further words added, in English or Hindi. Any answer with more words (a pending
+// earlier petition, a case number, another assertion) is not read as a declaration and stays for the advocate.
+const PLAIN_NO_ANSWER = new RegExp(
+  '^\\s*(?:' +
+    '(?:no|none|नहीं|नही)(?:[\\s,.;:।!]*(?:no|none|नहीं|नही))*' +
+  '|' +
+    '(?:the\\s+order\\s+)?(?:has\\s+|have\\s+)?not\\s+(?:been\\s+)?challenged' +
+    '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
+  '|' +
+    'no\\s+earlier\\s+(?:proceeding|petition|case|application)s?\\s+' +
+    '(?:(?:was|were|has\\s+been|have\\s+been)\\s+)?(?:not\\s+)?' +
+    '(?:filed|instituted|challenged|moved|preferred|presented|appealed)' +
+  '|' +
+    'इस\\s+आदेश\\s+को\\s+किसी\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+में\\s+चुनौती\\s+नहीं\\s+दी\\s+गई(?:\\s+है)?' +
+  '|' +
+    '(?:कोई\\s+)?नहीं(?:\\s+दी(?:\\s+गई)?)?' +
+  '|' +
+    'कोई\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+(?:दाखिल\\s+)?नहीं(?:\\s+हुई)?' +
+  ')\\s*[.।!?]*\\s*$', 'iu');
 
 // A clause that states a step taken on an earlier petition (filed, challenged, dismissed, moved, preferred,
 // appealed) in English or Hindi. Each step word is affirmative unless a negative word stands right before it
@@ -53,11 +68,7 @@ export const earlierPetitionChoiceFromInterview = (
   if (given === undefined) return null;
   const text = given.answer.trim();
   if (PLAIN_YES.test(text) || assertsAffirmative(text)) return null;
-  // A leading "No" counts as none_filed only when nothing else is said, or when the whole answer carries one
-  // of the fixed negative phrases; any further words are not read as a declaration.
-  const openNo = PLAIN_NO.exec(text);
-  const rest = openNo === null ? null : text.slice(openNo[0].length).replace(/^[\s,.;:।—–-]+/u, '');
-  return rest === '' || NO_EARLIER_WORDS.test(text) ? 'none_filed' : null;
+  return PLAIN_NO_ANSWER.test(text) ? 'none_filed' : null;
 };
 
 export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | null => {
