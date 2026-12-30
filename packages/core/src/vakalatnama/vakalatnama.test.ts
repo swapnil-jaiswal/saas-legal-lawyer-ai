@@ -91,6 +91,17 @@ describe('the fields', () => {
     expect(gaps).not.toContain('bench')
     expect(gaps).not.toContain('case_number')
   })
+  it('names only the court, bench and case number lines the draft template prints', () => {
+    const delhi = matter({ templateId: 'delhi-hc', parties: [P1, R1],
+      caseDetails: { court: '', bench: '', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Mira', place: 'Invented Town' } })
+    const delhiGaps = vakalatnamaGaps(delhi, readVakalatnamaFields(delhi))
+    expect(delhiGaps).not.toContain('court')
+    expect(delhiGaps).not.toContain('bench')
+    const custom = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
+    custom.causeTitle.caseNumberLine = ''
+    const bare = matter({ parties: [P1, R1], caseDetails: {} })
+    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare), { template: custom })).not.toContain('case_number')
+  })
 })
 
 describe('the paper', () => {
