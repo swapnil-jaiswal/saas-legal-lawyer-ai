@@ -144,8 +144,8 @@ describe('the two applications build from their own definitions', () => {
       draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02' },
     })
     const blocks = build({ m, document: 'interim_order_application' }).sections.flatMap((s) => s.blocks)
-      .filter((b) => b.kind === 'heading' || b.kind === 'paragraph')
-      .map((b) => ({ kind: b.kind, text: b.runs.map((r) => r.text).join('') }))
+      .flatMap((b) => (b.kind === 'heading' || b.kind === 'paragraph'
+        ? [{ kind: b.kind, text: b.runs.map((r) => r.text).join('') }] : []))
     const title = hindiDocumentTitle('interim_order_application') ?? TITLE.interim_order_application
     const titleAt = blocks.findIndex((b) => b.kind === 'heading' && b.text === title)
     const dateAt = blocks.findIndex((b) => b.text === dateLine)
