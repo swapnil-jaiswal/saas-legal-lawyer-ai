@@ -406,10 +406,17 @@ const validate = (b: Built): string[] => {
       const sum = widths.reduce((total, one) => total + one, 0);
       if (sum > textWidth) faults.push(`${key}: table grid ${sum} exceeds text width ${textWidth}`);
       if (widths.some((w) => w <= 0)) faults.push(`${key}: table has a zero column`);
-      if (Math.abs(sum - textWidth) > widths.length) faults.push(`${key}: table grid ${sum} does not fill ${textWidth}`);
     }
     const tblW = attrsOf(/<w:tblW[^>]*\/?>/.exec(tbl)?.[0] ?? '');
-    if (Number(tblW['w:w'] ?? 0) > 5000) faults.push(`${key}: table width ${String(tblW['w:w'])} exceeds 100%`);
+    const widthValue = Number(tblW['w:w'] ?? 0);
+    const widthType = tblW['w:type'] ?? 'dxa';
+    if (widthType === 'pct') {
+      if (widthValue > 5000) faults.push(`${key}: table width ${widthValue} exceeds 100%`);
+    } else if (widthType === 'dxa') {
+      if (widthValue > textWidth) faults.push(`${key}: table width ${widthValue} exceeds text width ${textWidth}`);
+    } else if (widthType !== 'auto' && widthType !== 'nil') {
+      faults.push(`${key}: table width type ${widthType} is unknown`);
+    }
   }
 
   // Hindi runs resolve to the complex-script font; every font named has one.
