@@ -55,7 +55,10 @@ describe('earlierPetitionStatement', () => {
     'An earlier writ petition is pending before the Invented High Court and the order has not been challenged there.',
     'An earlier petition was filed in 2024 and dismissed as withdrawn but the order has not been challenged since.',
     'A petition under Article 226 is pending and the order has not been challenged.',
+    'The order has not been challenged. An earlier petition is pending before the Invented High Court.',
+    'The order has not been challenged. An earlier petition was filed before the Invented High Court.',
     'एक पूर्व याचिका उच्च न्यायालय में लंबित है और आदेश को चुनौती नहीं दी गई है।',
+    'आदेश को चुनौती नहीं दी गई. एक पूर्व याचिका उच्च न्यायालय में लंबित है.',
   ])('leaves a pending or filed petition with a not-challenged clause unanswered: %j', (text) => {
     const m = matter({ interview: [{ ...answer, answer: text }] })
     expect(earlierPetitionChoice(m)).toBeNull()
