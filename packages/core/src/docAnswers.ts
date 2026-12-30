@@ -13,8 +13,9 @@ export type ScreenLanguage = 'en' | 'hi';
 
 /** One answer this draft holds for a question of its document type, or undefined when it holds none. */
 export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAnswer | undefined => {
-  if (answers === undefined || !Object.hasOwn(answers, key)) return undefined;
-  return answers[key];
+  const held: unknown = answers;
+  if (held === undefined || held === null || typeof held !== 'object' || !Object.hasOwn(held, key)) return undefined;
+  return (held as DocAnswers)[key];
 };
 
 /** True when the catalogue holds a non-blank word for this key in the language asked. */
@@ -103,7 +104,8 @@ export const titleHeadingPrintsFor = (definition: DocTypeDefinition, matter?: { 
 /** The first title variant whose yes/no question is answered with its own answer, or null when none is selected. */
 export const matchingTitleVariant = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): DocTitleVariant | null => {
-  if (definition.titleVariants === undefined || answers === undefined) return null;
+  const held: unknown = answers;
+  if (definition.titleVariants === undefined || held === undefined || held === null || typeof held !== 'object') return null;
   for (const variant of definition.titleVariants) {
     if (docAnswerOf(answers, variant.question) === variant.answer) return variant;
   }
