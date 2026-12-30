@@ -100,6 +100,12 @@ describe('messageFor', () => {
     expect(messageIn('hi', 'impugned_order_missing')).toContain('अनुलग्नक जोड़ें');
   });
 
+  it('names the suggested impugned order annexure so the lawyer knows what to add, in English and Hindi', () => {
+    expect(messageFor('impugned_order_missing')).toMatch(/Impugned order/);
+    expect(messageFor('impugned_order_missing')).toMatch(/suggested annexure/i);
+    expect(messageIn('hi', 'impugned_order_missing')).toContain('आक्षेपित आदेश');
+  });
+
   it('the message depends only on the key: one parameter, same text every time', () => {
     expect(messageFor.length).toBeLessThanOrEqual(1)
     for (const k of ALL) expect(messageFor(k)).toBe(messageFor(k))
