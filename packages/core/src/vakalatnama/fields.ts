@@ -342,6 +342,9 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
       return vakalatnamaClients(matter).filter((p) => ids.has(p.id)).map((p) => p.id)
     })()
   const dateHeld = held('date')
+  const draftDate = trimmedOr(d.date)
+  const date = dateHeld !== null ? (isRealDate(dateHeld) ? dateHeld : '')
+    : (isRealDate(draftDate) ? draftDate : '')
   // The signatory's client stays only while that client is ticked. A blank stored value starts as nothing stored, so a
   // single ticked client is the one who signs for the signatory.
   const signerHeld = (held('signatoryFor') ?? '').trim()
@@ -356,7 +359,7 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
     signatory: held('signatory') ?? '',
     signatoryFor,
     place: held('place') ?? trimmedOr(d.place),
-    date: dateHeld !== null && isRealDate(dateHeld) ? dateHeld : '',
+    date,
     settle: stored[`${FIELD_PREFIX}settle`] === 'yes',
     money: stored[`${FIELD_PREFIX}money`] === 'yes',
     witness: stored[`${FIELD_PREFIX}witness`] === 'yes',

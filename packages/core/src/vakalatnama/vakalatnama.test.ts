@@ -35,6 +35,20 @@ describe('the fields', () => {
     expect(readVakalatnamaFields(matter())).toEqual({ clients: ['p2', 'p1'], advocates: 'Invented Advocate Mira, UP 0000/2020', address: '',
       mobile: '', email: '', signatory: '', signatoryFor: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false })
   })
+  it('starts the date from the draft date until the panel stores or clears one', () => {
+    const draft = matter({ caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026',
+      advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow', date: '2026-12-02' } })
+    expect(readVakalatnamaFields(draft).date).toBe('2026-12-02')
+    expect(readVakalatnamaFields({ ...draft, fieldValues: { 'vakalatnama.date': '' } }).date).toBe('')
+    expect(readVakalatnamaFields({ ...draft, fieldValues: { 'vakalatnama.date': '2026-12-24' } }).date).toBe('2026-12-24')
+    expect(readVakalatnamaFields({ ...draft, caseDetails: { ...draft.caseDetails, date: '2 December 2026' } }).date).toBe('')
+  })
+  it('prints the date from the draft in English and Hindi', () => {
+    const draft = matter({ caseDetails: { ...matter().caseDetails, date: '2026-12-02' } })
+    expect(lines(build(draft, { clients: ['p1'] })).join('\n')).toContain('Signed at Lucknow on 2 December 2026.')
+    const hindi = lines(build(matter({ draftLanguage: 'hi', caseDetails: { ...matter().caseDetails, date: '2026-12-02' } }), { clients: ['p1'] }))
+    expect(hindi.join('\n')).toContain('2 दिसंबर 2026')
+  })
   it('start with the respondents when the advocate appears for them', () => {
     expect(readVakalatnamaFields(matter({ caseDetails: { counselFor: 'Respondent No. 1' } })).clients).toEqual(['r1'])
     expect(readVakalatnamaFields(matter({ caseDetails: { counselFor: 'प्रतिवादी' } })).clients).toEqual(['r1'])
