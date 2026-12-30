@@ -2,7 +2,7 @@
 // No model call and nothing stored. The words of a question are never changed, only the white space between them.
 import type { Question } from './matter'
 import { hasVisibleText } from './visibleText'
-import { MARK_SPAN, markDigits, normaliseMarks } from './markText'
+import { INVISIBLE_CLASS, MARK_SPAN, markDigits, normaliseMarks } from './markText'
 
 export interface ClientQuestion { id: string; text: string
   /** Ticked at first: a question about the facts, which the client can answer. */
@@ -33,10 +33,12 @@ const FORMAT_CHARS = /\p{Cf}/gu
 // A RESPONDENT mark for a hidden name is read by the one shared mark reader (markText.ts): a mark that reader accepts,
 // whose word is RESPONDENT, in any spacing, digit form or invisible sign it reads. Ordinary words about a respondent
 // ("RESPONDENT_NAME", "[Respondent_A]", "MY_RESPONDENT_1") are not marks and stay ordinary.
+const MARKS_INVISIBLE = new RegExp(`[${INVISIBLE_CLASS}]`, 'gu')
 const isRespondentMark = (text: string): boolean => {
   for (const match of text.matchAll(MARK_SPAN)) {
     if (markDigits(match[0]) === null) continue
-    if (/^\[*RESPONDENT/i.test(normaliseMarks(match[0]))) return true
+    // Inside brackets normaliseMarks already drops invisible signs; a bare mark has no bracket span, so drop them here.
+    if (/^\[*RESPONDENT/i.test(normaliseMarks(match[0]).replace(MARKS_INVISIBLE, ''))) return true
   }
   return false
 }
