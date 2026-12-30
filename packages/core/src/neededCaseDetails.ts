@@ -20,10 +20,13 @@ export const unprintedCaseDetailsFor = (document: DocumentId | undefined,
   matter?: { paperLayout?: unknown }): ReadonlySet<CaseDetailField> => {
   const definition = definitionFor(document ?? 'petition');
   if (definition === null) return new Set();
+  const newLayout = matter === undefined || isNewPaperLayout(matter);
   return new Set([
     ...(definition.causeTitleQuestions !== undefined || printsCauseTitle(definition) ? [] : CAUSE_TITLE_DETAIL_FIELDS),
-    // A bench is a High Court seat: no other paper prints a bench line, so its bench is never asked or named.
-    ...(definition.causeTitleQuestions !== undefined || (printsCauseTitle(definition) && printsBenchLine(definition))
+    // A bench is a High Court seat: no other paper prints a bench line in a new draft, so its bench is never asked
+    // or named. An old draft (no paperLayout 2) kept its bench line in every paper, as before.
+    ...(definition.causeTitleQuestions !== undefined
+      || (printsCauseTitle(definition) && (printsBenchLine(definition) || !newLayout))
       ? [] : ['bench' as const]),
     ...((matter !== undefined && !isNewPaperLayout(matter) ? printsDeponentNameInOldDrafts(definition) : printsDeponentName(definition))
       ? [] : ['deponent' as const]),
