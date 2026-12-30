@@ -57,6 +57,19 @@ const FIXED: Readonly<Record<string, readonly string[]>> = {
   writ_rejoinder_affidavit: [],
 }
 
+// Conditions the code applies to a fixed destination: a question listed in FIXED prints there only in this state.
+// Wording doubts left open (not settled here, no wording invented): which line the notice signature carries when
+// both the saved counselFor line and a typed sender_label are present, and which address governs when the typed
+// notice_address and the party register's address differ.
+const FIXED_CONDITIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  notice_tpa_106: {
+    sender_label: 'prints only when Case details counselFor is empty and an advocate is named',
+  },
+  notice_ni_138: {
+    sender_label: 'prints only when Case details counselFor is empty and an advocate is named',
+  },
+}
+
 const ANSWER = (key: string): string => `Zq${key}zq`
 const answerOf = (q: DocTypeDefinition['questions'][number]): string | boolean => {
   if (q.kind === 'yes_no') return true
