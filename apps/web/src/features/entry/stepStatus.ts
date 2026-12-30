@@ -59,7 +59,7 @@ const courtStatus = (matter: MatterBodyV1): StepStatus => {
     document) !== BLANK_DETAIL;
   const count = needed.filter(({ field }) => filled(field === 'caseNumber'
     ? caseNumberFor(matter, document) : details[field]) || (field === 'deponent' && printedDeponent)).length;
-  if (count === 0) return NOT_STARTED;
+  if (count === 0) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
   return count === needed.length ? DONE : STARTED;
 };
 

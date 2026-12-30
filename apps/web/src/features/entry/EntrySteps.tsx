@@ -105,6 +105,9 @@ export const lastStepNeedingDraft = (steps: readonly EntryStepPane[]): EntryStep
 export const railStatusOf = (id: EntryStep, status: StepStatus): StepStatus | null => {
   if (id === 'overview') return null;
   if (status.kind === 'done' || status.kind === 'attention') return status;
+  // A step whose own status carries its word (the court heading step says it is needed while every detail is blank)
+  // shows that word even though it is not one of the steps a draft cannot be written without.
+  if (status.messageKey === 'polish_entry.status.needed') return status;
   if (NEEDED.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
   if (OPTIONAL.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.optional' };
   return null;

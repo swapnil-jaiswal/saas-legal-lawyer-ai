@@ -61,7 +61,7 @@ describe('court heading of the cause title', () => {
     const matter = englishPetition({})
     const g = exportGate({
       matter, documentId: 'petition', template: template(), citationGate: { allowed: true, blocking: [], unlisted: 0 },
-      unconfirmed: [], importPending: false, usedFallback: false, pages: [],
+      annexures: { items: [], complete: true }, unconfirmed: [], importPending: false, usedFallback: false, defects: [],
       values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
     } as never)
     const item = g.items.find((one) => one.id === 'details_missing')

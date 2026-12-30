@@ -381,6 +381,21 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
+  // A cause-title line that is only one detail of the court heading prints as a labelled blank while that detail is
+  // empty, so the paper still heads itself with the court, the bench and the case number to fill in by hand.
+  const COURT_HEADING_KEYS: Readonly<Record<string, string>> = {
+    court: 'parties.case.court', bench: 'parties.case.bench', case_number: 'parties.case.case_number',
+  };
+  const courtHeadingLine = (raw: string, align: BlockAlign, use: EmphasisUse | null = null): DocParagraph[] => {
+    const ps = lineParagraphs(raw, align, use);
+    const token = /^\{\{\s*(court|bench|case_number)\s*\}\}$/.exec(raw.trim());
+    const only = ps.length === 1 ? ps[0] : undefined;
+    if (token === null || only === undefined || only.kind !== 'paragraph') return ps;
+    if (only.runs.map((r) => r.text).join('') !== BLANK_DETAIL) return ps;
+    const key = COURT_HEADING_KEYS[token[1] as string] as string;
+    return [paragraph(`${translate(hindiDraft ? 'hi' : 'en', key)}: ${BLANK_DETAIL}`, align, use)];
+  };
+
   // The body of a block without its heading: where a choice decides which wording prints under one heading.
   const lines = (spec: BlockSpec): DocParagraph[] => spec.lines.flatMap((raw) => lineParagraphs(raw, spec.align));
 
@@ -439,8 +454,8 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         blocks.push(paragraph(ctx.causeTitleLines.court, c.align, 'heading'));
         blocks.push(paragraph(ctx.causeTitleLines.suitNumber, c.align));
       } else {
-        for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
-        if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+        for (const raw of c.courtLines) blocks.push(...courtHeadingLine(raw, c.align, 'heading'));
+        if (c.caseNumberLine.trim() !== '') blocks.push(...courtHeadingLine(c.caseNumberLine, c.align));
       }
       // The provision the document is filed under, directly below the built case-number line and above the parties.
       if (ctx.underLine !== undefined) blocks.push(paragraph(ctx.underLine, 'center'));
