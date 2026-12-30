@@ -153,6 +153,22 @@ describe('the cover of answers: every question asked and where its answer goes',
       .toBe('prints only when Case details counselFor is empty and an advocate is named')
   })
 
+  it('notice_address: the table records the party register address prints first', () => {
+    const d = ALL_DEFINITIONS.find((one) => one.id === 'notice_tpa_106')!
+    const base = newPaper(d)
+    const m = {
+      ...base,
+      parties: base.parties.map((party) => (party.role === 'respondent'
+        ? { ...party, address: '12 Invented Lane' } : party)),
+    } as MatterBodyV1
+    expect(placeText(m, 'notice_tpa_106', 'Notice opening, addressee 1 address')).toBe('12 Invented Lane')
+    expect(printedTexts(m, 'notice_tpa_106', tpl()).map((p) => p.text).join('\n'))
+      .not.toContain(ANSWER('notice_address'))
+    expect(docAnswerLines(d, m.docAnswers).some((line) => line.answer === ANSWER('notice_address'))).toBe(true)
+    expect(FIXED_CONDITIONS.notice_tpa_106?.notice_address)
+      .toBe('prints only when the addressee party has no address in the party register')
+  })
+
   it('carries every question of every paper type in its section request, in order, Yes or No and court words', () => {
     for (const d of ALL_DEFINITIONS) {
       const answers: Record<string, string | boolean> = {}
