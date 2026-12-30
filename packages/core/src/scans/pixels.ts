@@ -117,8 +117,8 @@ const WRITING_LEVELS = 6
 /** The inside of a solid mark is darker than this share of the paper. A highlighter band is lighter. */
 export const SOLID_SHARE = 0.62
 /** A mark at the page edge cannot be told from a faded stamp or a shadow cut by the margin, so any area touching an
- * edge that is this much darker than its paper keeps the page grey. */
-const EDGE_SHARE = 0.9
+ * edge that is darker than its paper by more than grain (3%) keeps the page grey, however pale the mark is. */
+const EDGE_SHARE = 0.97
 const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
 /** A border along a whole edge is evenly black: every block of it is at most this share of the paper, and its blocks
