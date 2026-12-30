@@ -16,6 +16,7 @@ import { useId, useState } from 'react';
 import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties } from 'react';
 import { buildCalendar, calendarFileName } from '@arzi/core/calendarFile';
+import { findPrintedTokens } from '@arzi/core/masking';
 import type { CalendarCase, CalendarDateItem, CalendarNameMode, CalendarReminder } from '@arzi/core/calendarFile';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
@@ -122,16 +123,20 @@ export const CalendarFilePanel = ({
     // else the draft title, with the party names. By default only a safely parted case number is kept from the
     // reference, and a court that carries a party name is left out.
     const fileCases: CalendarCase[] = currentCases.map((item) => {
-      const named = chosenMode === 'parties' ? (item.namedReference ?? '').trim() : '';
-      const fileText = item.fileReference ?? item.reference;
-      const safePart = chosenMode === 'parties' ? null : caseNumberOf(fileText, item.parties);
-      const fallback = unsafeDefaultText(fileText, item.parties) ? 'case number not entered' : fileText.trim();
+      // A hidden-name mark or token never reaches the file: a name or title that still holds one is left out.
+      const parties = item.parties.filter((name) => findPrintedTokens(name).length === 0);
+      const namedRaw = chosenMode === 'parties' ? (item.namedReference ?? '').trim() : '';
+      const named = findPrintedTokens(namedRaw).length > 0 ? '' : namedRaw;
+      const fileRaw = item.fileReference ?? item.reference;
+      const fileText = findPrintedTokens(fileRaw).length > 0 ? '' : fileRaw;
+      const safePart = chosenMode === 'parties' ? null : caseNumberOf(fileText, parties);
+      const fallback = fileText === '' || unsafeDefaultText(fileText, parties) ? 'case number not entered' : fileText.trim();
       const reference = named !== '' ? named : safePart ?? fallback;
       return {
         id: item.id,
         reference,
-        court: safeCourtName(item.court, { partyNames: item.parties }),
-        parties: item.parties,
+        court: safeCourtName(item.court, { partyNames: parties }),
+        parties,
       };
     });
     const chosenReminder: CalendarReminder = remind ? 'day_before_9am' : 'none';
