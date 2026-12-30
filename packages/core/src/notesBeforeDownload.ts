@@ -653,11 +653,14 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
   return out
 }
 
-// A notice prints no block of sender or addressee: a party the drafted words never name is named nowhere in the file.
+// A notice prints its sender and addressees in the fixed opening and closing blocks, so a party it names there is
+// named in the file even when the drafted words do not name it.
 const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
   if (definitionFor(document)?.family !== 'notice' || !sectionHasText(m, 'notice_body')) return []
   const text = printed.filter((one) => one.section !== 'Headings'
-    && (one.sectionId === 'notice_subject' || one.sectionId === 'notice_body')).map((one) => one.text).join('\n')
+    && (one.sectionId === 'notice_subject' || one.sectionId === 'notice_body'
+      || one.sectionId === 'notice_opening' || one.sectionId === 'notice_closing'))
+    .map((one) => one.text).join('\n')
   const out: Draft[] = []
   ;[...realParties(m.parties)].sort(byRegisterOrder).forEach((party, at) => {
     if (party.roleChosen === false || (party.role !== 'petitioner' && party.role !== 'respondent')) return
