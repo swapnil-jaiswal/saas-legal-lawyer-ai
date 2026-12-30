@@ -32,6 +32,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import { wordsChanged } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -407,7 +408,7 @@ export const ParagraphEditor = ({
     // The workspace refused the write: the words stay in the box and nothing is reported as saved.
     if (returned === null) return false;
     const before = returned === undefined
-      ? { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
+      ? { text: paragraph.text, basis: paragraph.basis, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
       : returned;
     // Held by the workspace: it keeps the snapshot its own write returned, for this view and the other.
     if (!undoHeld) setUndo(before);
@@ -605,6 +606,12 @@ export const ParagraphEditor = ({
           }
         }}
       />
+      {/* The basis this paragraph had is cleared when the words change: said beside the box, in one short line. */}
+      {typing !== null && paragraph.basis !== null && wordsChanged(paragraph.text, typing) ? (
+        <p role="status" className="paragraph-editor__note" style={noteStyle} data-basis-reset="">
+          {t('paragraph_edit.basis_reset')}
+        </p>
+      ) : null}
       {/* The read-only reason. Its status container stays mounted and is filled when the box turns read-only, so a
           screen reader announces the words (text already present when a live region is inserted is often not read).
           Once a refused save says why, that line is the one status shown and this one empties. */}

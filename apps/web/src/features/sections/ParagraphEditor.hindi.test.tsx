@@ -72,6 +72,28 @@ describe('editing a paragraph in Hindi', () => {
     expect(englishLeft(document.body, ['The order is quashed.', 'आधार'])).toEqual([]);
   });
 
+  it('says in Hindi that the words changed and the basis must be chosen again', async () => {
+    const withBasis: SectionDraft = {
+      ...mine,
+      revisions: [{ ...mine.revisions[0]!, paragraphs: [{ ...mine.revisions[0]!.paragraphs[0]!, basis: 'records' }] }],
+    };
+    const props = {
+      catalogue, document: 'petition' as const, onDocument: vi.fn(), sections: { grounds: withBasis },
+      labels: new Map<string, string>(), render: (text: string) => text, baseParagraphs: () => [],
+      busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
+      onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), onEditParagraph: vi.fn(), onUndoParagraphEdit: vi.fn(),
+    } satisfies SectionsScreenProps & SectionsScreenEditProps;
+    renderHindi(<SectionsScreen {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'संपादित करें' }));
+    const box = screen.getByRole('textbox', { name: 'अनुच्छेद का पाठ' });
+    fireEvent.change(box, { target: { value: 'The order is quashed.!' } });
+    expect(screen.queryByText('शब्द बदल गए हैं; आधार फिर से चुनें।')).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'नए शब्द।' } });
+    expect(screen.getByText('शब्द बदल गए हैं; आधार फिर से चुनें।')).toBeInTheDocument();
+    expect(englishLeft(document.body, ['The order is quashed.', 'आधार'])).toEqual([]);
+    resetPendingParagraphEdits();
+  });
+
   it('says in Hindi why a save was refused while Arzi drafts the section', async () => {
     const props = {
       catalogue, document: 'petition' as const, onDocument: vi.fn(), sections: { grounds: mine },

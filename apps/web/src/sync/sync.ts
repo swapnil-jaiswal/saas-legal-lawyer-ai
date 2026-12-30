@@ -8,7 +8,8 @@
 import type { DraftRecord } from '@arzi/core/types';
 import { clearBadDraftDates, isIsoDateTime } from '@arzi/core/drafts';
 import { courtOf, docTypeOf } from '@arzi/core/tracker';
-import { repairDraft } from '@arzi/core/draftRepair';
+import { bodyHasTypedWords, repairDraft } from '@arzi/core/draftRepair';
+import { isOnlyPaperLayoutMark } from '@arzi/core/paperLayout';
 import { CONFLICT_COPY_SUFFIX } from '@arzi/core/conflictCopies';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import { DriveAccountError, UnreadableDraftError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
@@ -252,25 +253,13 @@ const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> 
   return groups;
 };
 
-// Fields the app fills in by itself: a string under one of them is not the advocate's words.
-const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids)$|(Id|Ids|At)$/;
-// Whole containers the app fills in itself: a paper's link back to its case and its register state, holding ids and
-// links rather than typed words (caseTypes.ts decision 1), and the settings a draft carries: the page values and
-// their set's name or font, the paper order and date style, and the "Before filing" ticks. Choices, never words.
-const APP_TREE = /^(caseLink|caseRegister|links|link|pageSettings|paperChoices|filingChecks|stayFilingChecks)$/;
-
-const holdsText = (value: unknown, field = ''): boolean => {
-  if (APP_TREE.test(field)) return false;
-  if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== '';
-  if (typeof value !== 'object' || value === null) return false;
-  return Object.entries(value).some(([key, inner]) => holdsText(inner, Array.isArray(value) ? field : key));
-};
-
+// Fields the app fills in by itself (and the choices it sets there) are named once in draftRepair's list, so a new
+// one never counts as the lawyer's words here either.
 /** A Drive copy good enough to stand in for a damaged record here: live, nothing to repair and holding typed words.
  *  A title alone does not count, since a repair or a new draft gives one too. */
 const canStandIn = (record: DraftRecord, id: string): boolean => record.schemaVersion === 1 && record.meta?.id === id
   && record.meta.deleted === false && repairDraft(record) === record && clearBadDraftDates(record) === record
-  && (holdsText(record.body) || holdsText(record.meta.orderNote));
+  && (bodyHasTypedWords(record.body) || bodyHasTypedWords(record.meta.orderNote));
 
 /** The damaged record, as far as it can still be read, says that it is newer than the Drive copy or holds saves that
  *  copy never saw. With no usable versions and no usable date it says nothing, and it stays named either way. */
@@ -295,7 +284,8 @@ const isDamagedBody = (record: DraftRecord, body: unknown): boolean =>
 
 /** Anything at all in a body: text, a number, or a list or object that is not empty. */
 const hasContent = (body: unknown): boolean =>
-  body !== undefined && body !== null && body !== '' && (typeof body !== 'object' || Object.keys(body).length > 0);
+  body !== undefined && body !== null && body !== ''
+  && (typeof body !== 'object' || (Object.keys(body).length > 0 && !isOnlyPaperLayoutMark(body as Record<string, unknown>)));
 
 /** The damaged record has no content and no editable field the sound record lacks. */
 const holdsNothingMore = (damaged: DraftRecord, sound: DraftRecord): boolean =>

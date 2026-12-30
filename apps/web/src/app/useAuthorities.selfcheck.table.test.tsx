@@ -42,6 +42,7 @@ const checksCore: ChecksCore = {
 
 const AT = '2026-12-13T10:00:00.000Z';
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
+const NAME_B = ['Mirel', 'Tandakar'].join(' ');
 const SLICE = 'A dismissal without notice is void.';
 const DOC = `First paragraph of the invented judgment.\n\n${SLICE}\n\nLast paragraph.`;
 const CITE = '(2001) 1 INV 1';
@@ -112,7 +113,10 @@ const setup = async (test: Case, opts: { answer?: () => Answer } = {}) => {
   const moved = test.self === 'lapsed' ? { ...fingerprint, paragraphHash: await hex(`${text} changed`) } : fingerprint;
   const matter: M.MatterBodyV1 = {
     ...emptyMatter(),
-    parties: [{ id: 'pa', role: 'petitioner', order: 1, name: NAME_A, aliases: [], description: '' }],
+    parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: NAME_A, aliases: [], description: '' },
+      { id: 'ra', role: 'respondent', order: 2, name: NAME_B, aliases: [], description: '' },
+    ],
     authorities: [{
       authority: { id: 'a1', ikDocId: '4242', title: meta.title, citation: CITE, court: meta.court, date: meta.date, fetchedAt: AT },
       source: 'search', addedAt: AT, identity: 'found',

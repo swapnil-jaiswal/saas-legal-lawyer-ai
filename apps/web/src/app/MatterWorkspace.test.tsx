@@ -532,13 +532,16 @@ describe('MatterWorkspace: authorities and the download gate', () => {
           await new Promise((r) => setTimeout(r, 400));
         });
       }
-      await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
+      // The support check was never run, so the confirmation opens the gate only on the advocate's word: the checks
+      // warn that support could not be checked and never read as passed.
+      await waitFor(() => expect(gateText()).toContain('the app could not check whether the passage'), { timeout: 5000 });
+      expect(gateText()).not.toContain('Citation checks passed');
       expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
       // Still current after the checks and the fingerprints have been computed again from the same text.
       await act(async () => { await new Promise((r) => setTimeout(r, 800)); });
       expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
       expect(screen.getAllByText('Confirmed')).toHaveLength(expected);
-      expect(gateText()).toContain('Citation checks passed');
+      expect(gateText()).toContain('the app could not check whether the passage');
     }
   }, 40_000);
 
@@ -620,7 +623,9 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(gateText()).toContain('Download blocked');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(bodyOf(rows)?.confirmations ?? []).toHaveLength(1), { timeout: 5000 });
-    await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
+    // Support was never checked, so the open gate stands on the advocate's word and warns, never reads as passed.
+    await waitFor(() => expect(gateText()).toContain('the app could not check whether the passage supports it'), { timeout: 5000 });
+    expect(gateText()).not.toContain('Citation checks passed');
     const c = bodyOf(rows)?.confirmations ?? [];
     expect(c).toHaveLength(1);
     expect(c[0]).toMatchObject({ key: 'g1:a1#ps1:0', passageId: 'ps1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '4242', confirmedAt: NOW });
@@ -632,7 +637,9 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     const { store } = fakeStore([record({ id: 'd1' }, await authMatter('current'))]);
     mount({ store, fetchImpl: ikFetch().impl });
     await openAuthorities();
-    await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
+    // Support was never checked: the stored confirmation stays current and the gate warns instead of reading passed.
+    await waitFor(() => expect(gateText()).toContain('the app could not check whether the passage supports it'), { timeout: 5000 });
+    expect(gateText()).not.toContain('Citation checks passed');
     await waitFor(() => expect(screen.queryByText('Lapsed')).toBeNull(), { timeout: 5000 });
   });
 
@@ -2206,6 +2213,33 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     expect(screen.getByText(/A citation was taken out and its question is still open in the Draft stage/)).toBeTruthy();
   });
 
+  it('opens the question from its check in Check and download, with the panel open and the question focused', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] was dismissed. (2019) 4 XYZ 210.',
+      factIds: ['f1'] }], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Draft');
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await openTab('Check and download');
+    const question = screen.getByText(/A citation was removed because it is not on the authorities list/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open the question' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/A citation was removed because it is not on the authorities list/)).toBeInTheDocument();
+    expect(question.closest('li')).toHaveFocus();
+  });
+
   it('does not leave "Nothing new came back" standing on the Questions panel and on Check', async () => {
     const openQuestion: Question = { id: 'q1', origin: 'extraction', sectionId: null, text: 'Was the notice served?',
       factKey: null, status: 'open', answer: null, createdAt: NOW, answeredAt: null };
@@ -2222,7 +2256,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     });
     expect(screen.getByText(/Nothing new came back/)).toBeTruthy();
     // The Questions tab is the Questions panel of Draft now: opening it hides the section line.
-    fireEvent.click(screen.getByRole('button', { name: 'Questions (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More questions (1)' }));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByText(/Nothing new came back/)).toBeNull();
     await openTab('Check and download');

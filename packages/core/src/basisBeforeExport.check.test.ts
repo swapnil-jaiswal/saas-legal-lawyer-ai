@@ -36,8 +36,8 @@ const base = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'Zorvan Quillfeather bare facts',
   reliefSought: '', stay: { sought: false, interimRelief: '' },
   parties: [
-    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-    { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' }],
+    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
+    { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' }],
   facts: [{ id: 'fact-1', text: FACT_WORDS, source: 'advocate', status: 'confirmed', quote: null, createdAt: AT }],
   chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [],
   confirmations: [], caseDetails: { ...DETAILS }, ...over,
@@ -83,9 +83,15 @@ const petition = (): MatterBodyV1 => {
 // sworn_basis item under test; no other item is changed.
 const IMPUGNED_ORDER = { id: 'imp', label: 'A-imp', description: 'Impugned order dated 1 January', date: null,
   attached: true, scanned: false, impugned: true }
-const gateOf = (m: MatterBodyV1, documentId: DocumentId = 'petition'): ExportGate => exportGate({
-  matter: requiresImpugnedAnnexure(documentId) ? { ...m, annexures: [IMPUGNED_ORDER] } : m, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-  annexures: { items: [], complete: true }, importPending: false, defects: [], documentId } as ExportGateInput)
+const gateOf = (m: MatterBodyV1, documentId: DocumentId = 'petition'): ExportGate => {
+  const definition = ALL_DEFINITIONS.find((d) => d.id === documentId)
+  const dateValues = { ...Object.fromEntries((definition?.dateFields ?? []).map((field) => [field.key, '2026-02-02'])),
+    ...m.dateValues }
+  const dated = { ...m, dateValues }
+  return exportGate({
+    matter: requiresImpugnedAnnexure(documentId) ? { ...dated, annexures: [IMPUGNED_ORDER] } : dated, template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+    annexures: { items: [], complete: true }, importPending: false, defects: [], documentId } as ExportGateInput)
+}
 const itemOf = (g: ExportGate) => g.items.find((i) => i.id === 'sworn_basis')
 const printsVerification = (m: MatterBodyV1, documentId: DocumentId = 'petition'): boolean =>
   printedTexts(m, documentId, template).some((t) => t.sectionId === 'verification')
@@ -196,8 +202,17 @@ describe('1 an older revision of Facts chosen after the verification was drafted
 })
 
 describe('2 and 6 a Facts paragraph edited, pasted over or undone by hand', () => {
-  it('editing the words of a Facts paragraph keeps its basis and the download stays allowed', () => {
+  it('editing the words of a Facts paragraph clears its basis and the download is blocked until a basis is chosen again', () => {
     const out = editParagraph(petition(), { sectionId: 'facts', paragraphId: 'f-1', text: 'Pasted words about the lock and Mirel Tandakar.', at: AT })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    expect(revisionInForce(out.matter.sections.facts)?.paragraphs[0]?.basis).toBeNull()
+    expectBlocked(out.matter)
+  })
+  it('editing only the punctuation of a Facts paragraph keeps its basis and the download stays allowed', () => {
+    const m = petition()
+    const text = revisionInForce(m.sections.facts)?.paragraphs[0]?.text ?? ''
+    const out = editParagraph(m, { sectionId: 'facts', paragraphId: 'f-1', text: `${text}!`, at: AT })
     expect(out.ok).toBe(true)
     if (!out.ok) return
     expect(revisionInForce(out.matter.sections.facts)?.paragraphs[0]?.basis).toBe('personal_knowledge')
@@ -350,7 +365,10 @@ describe('9 every document type: what a printed sworn text reads, and what its c
         const requiredAnswers = Object.fromEntries(definition.questions
           .filter((q) => q.required === true)
           .map((q) => [q.key, q.kind === 'yes_no' ? true : `Invented ${q.label}`]))
-        let m = base({ docAnswers: requiredAnswers,
+        // A required date blocks the download when it is empty, so a clean matter carries a date in each required field.
+        const dateValues = Object.fromEntries(definition.dateFields.filter((field) => field.required === true)
+          .map((field) => [field.key, '2031-05-06']))
+        let m = base({ docAnswers: requiredAnswers, dateValues,
           interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act',
           notApplicable: false, answeredAt: AT }],
           ...(definition.family === 'appeal' ? { fieldValues: { court_fee: 'Rs 5,000' } } : {}) })

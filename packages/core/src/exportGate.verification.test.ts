@@ -43,10 +43,17 @@ const cases = [
 describe('an affidavit with text and an empty verification blocks the download', () => {
   it.each(cases.slice(0, 4))('$id: blocks, names the document and says Verification is empty', ({ id, text, verify }) => {
     const g = gate(id, { [text]: draft(text, 'The deponent states the facts.') })
-    expect(item(g)).toMatchObject({ status: 'block', detail: [`${title(id)}: Verification is empty`] })
+    // An old draft keeps the evidence affidavit's title in sentence case, as live main had it.
+    const named = id === 'evidence_affidavit' ? 'Evidence affidavit' : title(id)
+    expect(item(g)).toMatchObject({ status: 'block', detail: [`${named}: Verification is empty`] })
     expect(g.canExport).toBe(false)
     expect(g.blockedBy).toContain('verification_missing')
     expect(verify).toBeTruthy()
+  })
+
+  it('names an old evidence affidavit as live main did', () => {
+    const g = gate('evidence_affidavit', { statement_of_facts: draft('statement_of_facts', 'The deponent states the facts.') })
+    expect(item(g)).toMatchObject({ status: 'block', detail: ['Evidence affidavit: Verification is empty'] })
   })
 
   it.each(cases.slice(0, 4))('$id: passes once the verification holds text', ({ id, text, verify }) => {
@@ -74,7 +81,7 @@ describe('an affidavit with text and an empty verification blocks the download',
     }
     const g = gate('evidence_affidavit', sections, split)
     expect(item(g)).toMatchObject({ status: 'block',
-      detail: [`${title('evidence_affidavit')}: Verification is empty`] })
+      detail: ['Evidence affidavit: Verification is empty'] })
     expect(g.canExport).toBe(false)
     expect(g.blockedBy).toContain('verification_missing')
   })

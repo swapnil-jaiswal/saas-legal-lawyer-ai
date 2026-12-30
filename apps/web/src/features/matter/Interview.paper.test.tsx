@@ -14,13 +14,13 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); window.matchMedia = realMatchMedia; });
 
-// A notice files nothing in court, so of the topics only the delay can apply to it.
+// A notice files nothing in court and has no court delay: it is asked no interview topic at all.
 const GONE = ['Territorial jurisdiction', 'Earlier proceedings', 'Necessary parties', 'Urgency',
   'Maintainability and alternative remedy', "Deponent's authority"];
 const ALL = ['Delay', ...GONE];
 /** The topics a paper is not asked: a counter affidavit answers a petition already before the court. */
 const notAsked = (paper: string): string[] =>
-  paper.startsWith('notice_') ? GONE : paper === 'counter_affidavit' ? ['Urgency'] : [];
+  paper.startsWith('notice_') ? ALL : paper === 'counter_affidavit' ? ['Urgency'] : [];
 
 type Stay = { sought: boolean; interimRelief: string };
 function Paper({ paper, held = [], stay = { sought: false, interimRelief: '' }, mode = 'full_form' }: {
@@ -48,6 +48,7 @@ describe('the interview asks a paper only what can apply to it', () => {
   it('keeps on screen what a notice already holds, also after it is emptied or unticked', () => {
     const at = '2031-01-01T00:00:00.000Z';
     render(<Paper paper="notice_ni_138" stay={{ sought: false, interimRelief: 'Invented relief' }} held={[
+      { key: 'delay', answer: 'Stored invented delay answer.', notApplicable: false, answeredAt: at },
       { key: 'deponent_authority', answer: 'Invented words', notApplicable: false, answeredAt: at },
       { key: 'maintainability_alternative_remedy', answer: '', notApplicable: true, answeredAt: at },
     ]} />);
@@ -62,8 +63,8 @@ describe('the interview asks a paper only what can apply to it', () => {
 
   it('counts only the topics it shows, one at a time', () => {
     render(<Paper paper="notice_tpa_106" mode="interview" />);
-    expect(screen.getByText('Topic 1 of 1')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Topic \d+ of \d+/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Delay' })).not.toBeInTheDocument();
     cleanup();
     render(<Paper paper="counter_affidavit" mode="interview" />);
     expect(screen.getByText('Topic 1 of 6')).toBeTruthy();

@@ -1,7 +1,7 @@
 // End-to-end reading of a document (stream S1, wiring piece S1-11). Same fakes as matter.spec.ts: Google and the relay
 // are faked with page.route and every body sent to /v1/** is recorded. The PDF is made here with pdf-lib: page 1 has
 // text, page 2 is blank (scanned). Labels come from the catalogue areas reading and reading_result in English.
-// Steps: sign in, open a draft, add a party, open "Read a document", choose the PDF, see that page 2 was not read,
+// Steps: sign in, open a draft, add a party, open "Summarise a document", choose the PDF, see that page 2 was not read,
 // choose Summary, see what will be sent (masked), confirm, see the point with its page and quote, and a point whose
 // quote is not on its page shown apart under "Not found in the document". The party's name never reaches the relay.
 import { expect, test, type Page } from '@playwright/test';
@@ -122,7 +122,7 @@ test('reads a PDF, sends only masked text and keeps points not found apart', asy
   await addParty(page, NAME);
   await openStep(page, 'The order and the facts');
 
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
   await expect(page.getByText(/page 2 was not read/i)).toBeVisible();
   await page.getByRole('button', { name: 'Summary' }).click();
@@ -163,7 +163,7 @@ test('a follow-up question with a surname alone leaves as the party token', asyn
   await addParty(page, NAME);
   await openStep(page, 'The order and the facts');
 
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();

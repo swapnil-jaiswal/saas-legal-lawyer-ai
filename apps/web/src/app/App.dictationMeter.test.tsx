@@ -77,7 +77,7 @@ describe('the app usage meter has no dictation line', () => {
     expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
     // Back to Due, so the next screen of this file opens where an advocate starts.
-    fireEvent.click(screen.getByRole('button', { name: 'Due' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dates due' }));
   });
 
   it('shows no dictation line while /v1/me says dictation is off or carries no block', async () => {
@@ -87,7 +87,7 @@ describe('the app usage meter has no dictation line', () => {
     expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
     // Back to Due, so the next screen of this file opens where an advocate starts.
-    fireEvent.click(screen.getByRole('button', { name: 'Due' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dates due' }));
   });
 });
 

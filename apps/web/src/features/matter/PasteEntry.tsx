@@ -2,11 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent, ReactNode } from 'react';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { PasteEntryProps } from '../../contract';
+import type { PartyRole } from '@arzi/core/matter';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { usePhone } from '../entry/usePhone';
 import { ImportEmbeddedContext } from './ImportPanel';
+import { roleLabelKeyFor } from './PartySheet';
+import { roleChoicesFor } from './roleAsk';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
@@ -59,7 +62,9 @@ const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: ReactNode; readingButton?: ReactNode;
   /** The paper's type: a notice is asked for no impugned order. */
   paper?: string;
-  underOrder?: ReactNode; orderBoxId?: string };
+  underOrder?: ReactNode; orderBoxId?: string;
+  /** Adding a name with the role just pressed: the party is filed under that role, never silently as Other person. */
+  onAddNameRole?(name: string, role: PartyRole): void };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
 // named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
@@ -67,8 +72,12 @@ export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
-  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder,
+  stalePreview, onChange, onAddName, onAddNameRole, onSubmit, busy, onAddParty, orderFile, readingButton, underOrder,
   orderBoxId, paper }: PasteEntryOwnProps) => {
+  // The name the advocate pressed "Add ... to register" on: its roles are asked in place, and nothing is filed until
+  // one is pressed. Only one name is asked about at a time.
+  const [askingName, setAskingName] = useState<string | null>(null);
+  const definition = paper === undefined ? null : definitionFor(paper);
   // A notice challenges no order, so its box asks for whatever document it rests on.
   const notice = paper !== undefined && definitionFor(paper)?.family === 'notice';
   const orderLabel = notice ? 'facts.notice_document' : 'facts.impugned_order';
@@ -210,11 +219,35 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
       {suggestedNames.length > 0 ? (
         <fieldset style={namesStyle}>
           <legend style={labelStyle}>{t('facts.names_found')}</legend>
-          {suggestedNames.map((name) => (
-            <button key={name} type="button" style={nameButtonStyle} onClick={() => onAddName(name)}>
-              {t('facts.add_name_to_register', { name })}
-            </button>
-          ))}
+          {suggestedNames.map((name) => {
+            const asking = askingName === name;
+            const { choices } = roleChoicesFor(name, `${orderText}\n${bareFacts}`, definition,
+              (role) => roleLabelKeyFor(role, definition ?? paper));
+            const pick = (role: PartyRole): void => {
+              setAskingName(null);
+              if (onAddNameRole !== undefined) onAddNameRole(name, role);
+              else onAddName(name);
+            };
+            return (
+              <div key={name}>
+                <button type="button" style={nameButtonStyle} aria-expanded={asking}
+                  onClick={() => setAskingName(asking ? null : name)}>
+                  {t('facts.add_name_to_register', { name })}
+                </button>
+                {!asking ? null : (
+                  <div role="group" aria-label={t('parties.ask.name_role', { name })}
+                    style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 8px' }}>
+                    {choices.map((choice) => (
+                      <button key={choice.role} type="button" className="btn-quiet" style={{ minHeight: 44, padding: '6px 10px' }}
+                        onClick={() => pick(choice.role)}>
+                        {t(choice.labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </fieldset>
       ) : null}
 

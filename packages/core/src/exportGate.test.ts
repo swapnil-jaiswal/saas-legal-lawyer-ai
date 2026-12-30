@@ -10,7 +10,7 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -30,8 +30,8 @@ const DETAILS = { court: 'Zq Invented Court', bench: 'Zq Invented Bench', caseNu
   advocateName: 'Zq Invented Advocate', advocateEnrolment: 'ENR-9-9', counselFor: 'Zq Invented Side',
   deponent: 'Zorvan Quillfeather', place: 'Zq Invented Town', date: 'Zq 1 of Month, 2030' }
 const SIDES: MatterBodyV1['parties'] = [
-  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-  { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
+  { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' },
 ]
 // A matter whose case details are filled in and whose two sides are there: everything the gate checks can pass.
 const matter = (sections: MatterBodyV1['sections'] = {}): MatterBodyV1 => ({
@@ -270,8 +270,8 @@ describe('exportGate', () => {
     expect(detail).toContain('petitioner')
     expect(detail).toContain('respondent')
     expect(detail).toContain('3 parties whose role is not printed')
-    // The count is a number: no party name is in the detail, and the person reading the panel is told no name.
-    const all = JSON.stringify(both)
+    // The count is a number: no party name is in the case-details detail, and the person reading the panel is told no name.
+    const all = JSON.stringify(item(both, 'details_missing'))
     for (const name of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Invented Third']) expect(all).not.toContain(name)
 
     const oneGone = exportGate(input({ matter: { ...matter(), parties: [SIDES[0]!] } }))
@@ -792,6 +792,26 @@ describe('exportGate: a party token that would print', () => {
     }
   })
 
+  it('blocks a party token written with Devanagari digits in a new draft, so it never prints', () => {
+    const mark = ['[[PARTY_', '७', ']]'].join('')
+    const g = exportGate(input({ matter: printedMatter({ paperLayout: 2,
+      chronology: [row('ch-1', `The side ${mark} replied.`)] }) }))
+    expect(item(g, 'token_unknown')?.status).toBe('block')
+    expect(item(g, 'token_unknown')?.detail).toEqual(['List of dates, row 1'])
+  })
+
+  it('rs135: an old draft counts what live main counts, so a Devanagari RESPONDENT mark does not block it', () => {
+    const mark = ['[[RESPONDENT_', '१', ']]'].join('')
+    const text = `The report exports the field ${mark} when the first row is present.`
+    const old = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', text)] }) }))
+    expect(item(old, 'token_unknown')?.status).toBe('pass')
+    expect(old.canExport).toBe(true)
+    const fresh = exportGate(input({ matter: printedMatter({ paperLayout: 2,
+      chronology: [row('ch-1', text)] }) }))
+    expect(item(fresh, 'token_unknown')?.status).toBe('block')
+    expect(item(fresh, 'token_unknown')?.detail).toEqual(['List of dates, row 1'])
+  })
+
   it('leaves double brackets that hold words alone, and names no token in the detail', () => {
     const note = ['[[', 'the note', ']]'].join('')
     const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', `See ${note} for the rest.`)] }) }))
@@ -1107,9 +1127,11 @@ describe('exportGate: the dates the advocate has not confirmed', () => {
 // does not hold in any written form. The labels are the type's own words; no date is computed and none is printed.
 describe('exportGate: the dates the document type asks for', () => {
   const notice = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+    paperLayout: 2,
     ...matter({ notice_subject: section('notice_subject', [para('ns-1', null)]),
-      notice_body: section('notice_body', [para('nb-1', null)]) }),
+      notice_body: section('notice_body', [{ ...para('nb-1', null), text: 'You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice.' }]) }),
     docTypeId: 'notice_ni_138',
+    docAnswers: { cheque_amount: '1,25,000' },
     // Decision (p2-filed-under): every notice requires the provision it is issued under; the gate blocks without it.
     interview: [{ key: 'filed_under', answer: 'Section 138 of the Negotiable Instruments Act',
       notApplicable: false, answeredAt: AT }],
@@ -1119,11 +1141,19 @@ describe('exportGate: the dates the document type asks for', () => {
     exportGate(input({ matter: m, documentId }))
 
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
-    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
+    // Every required fact date is filled so the only question here is the dates the text does not hold; the notice
+    // date prints in the fixed Dated line at the head, so only the cheque and the return memo dates are named.
+    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } }))
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
-      detail: ['Date on the cheque', 'Date of the notice'] })
+      detail: ['Date on the cheque', "Date of the bank's return memo"] })
     expect(g.blockedBy).toEqual([])
     expect(g.canExport).toBe(true)
+  })
+
+  it('names the return memo date as live main did on an old notice', () => {
+    const old = notice({ paperLayout: 1, dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } })
+    expect(item(gateFor(old), 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
+      detail: ['Date on the cheque', 'Date of the return memo', 'Date of the notice'] })
   })
 
   it('passes when the text holds every entered date, in the forms an advocate writes them', () => {
@@ -1139,8 +1169,10 @@ describe('exportGate: the dates the document type asks for', () => {
   })
 
   it('names only the fields the advocate filled in', () => {
-    const m = notice({ dateValues: { cheque_date: '', notice_date: '2026-12-01' } })
-    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date of the notice'])
+    const m = notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '' } })
+    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date on the cheque'])
+    const m2 = notice({ dateValues: { notice_date: '2026-12-01', presentation_date: '2026-11-02' } })
+    expect(item(gateFor(m2), 'dates_not_printed')?.detail).toEqual(['Date the cheque was presented'])
   })
 
   it('does not look for an entered date in a case detail the document never prints', () => {
@@ -1188,5 +1220,29 @@ describe('exportGate: a reference in the index', () => {
     const g = exportGate(input({ matter: m, annexures: completeReport }))
     expect(item(g, 'refs_missing')).toEqual({ id: 'refs_missing', status: 'block', detail: ['Annexure list: 1 reference'] })
     expect(g.blockedBy).toEqual(['refs_missing'])
+  })
+})
+
+describe('the check for leftover name codes (gf230)', () => {
+  it('lets an ordinary RESPONDENT_1 field name through, bare or single-bracketed', () => {
+    for (const text of [
+      'The report exports the field RESPONDENT_1 when the first row is present.',
+      'The report exports the field [RESPONDENT_1] when the first row is present.',
+    ]) {
+      const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', text)] }) }))
+      expect(item(g, 'token_unknown')?.status).toBe('pass')
+      expect(g.blockedBy).not.toContain('token_unknown')
+    }
+  })
+
+  it('blocks a whole double-bracketed mark and keeps what 50aecd18 blocked', () => {
+    for (const text of [
+      'The field [[RESPONDENT_1]] stands here.',
+      'The name [[PARTY_1]] stands here.',
+      'The name PARTY_9 was left bare.',
+    ]) {
+      const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', text)] }) }))
+      expect(item(g, 'token_unknown')?.status).toBe('block')
+    }
   })
 })

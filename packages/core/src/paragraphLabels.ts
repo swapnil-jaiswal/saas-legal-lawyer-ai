@@ -7,6 +7,11 @@ import { numberGroups, type NumberingGroup } from './numbering'
 import { numberingInput, revisionInForce } from './sections'
 import { definitionFor } from './buildDocument'
 import { paragraphPrints } from './paragraphPrints'
+import { isNewPaperLayout } from './paperLayout'
+
+// The documents whose verification paragraph was numbered on 50aecd18. An old draft keeps that number (so a link
+// to it prints the number and does not block); a new draft prints the verification as one clause with no number.
+const OLD_VERIFICATION_NUMBERING: ReadonlySet<string> = new Set(['replication', 'counter_affidavit', 'writ_rejoinder_affidavit'])
 
 export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   numbering: Partial<CourtTemplate['numbering']> | null | undefined): ReadonlyMap<string, string> => {
@@ -25,6 +30,8 @@ export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   const byGroup = new Map<string, NumberingGroup>()
   for (const section of definition?.sections ?? []) {
     const rule = rules[section.key as keyof typeof rules] ?? definition?.numbering[section.key]
+      ?? (!isNewPaperLayout(m) && OLD_VERIFICATION_NUMBERING.has(document) && section.key === 'verification'
+        ? { group: 'verification', style: 'arabic' } : undefined)
     const revision = revisionInForce(m.sections[section.key])
     const paragraphs = revision === null ? [] : revision.paragraphs.filter(paragraphPrints)
     if (rule === undefined || paragraphs.length === 0) continue
@@ -35,3 +42,12 @@ export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   }
   return new Map(numberGroups([...byGroup.values()]).map((entry) => [entry.id, entry.label]))
 }
+
+/**
+ * The printed label of one paragraph of one document, or null when the paper prints no label beside it: a paragraph
+ * that prints nothing (paragraphPrints) takes no number, and so does a section the document leaves unnumbered. The
+ * context a request sends, the paper and the checks all read this one answer.
+ */
+export const printedLabelOf = (m: MatterBodyV1, document: DocumentId,
+  numbering: Partial<CourtTemplate['numbering']> | null | undefined, paragraphId: string): string | null =>
+  paragraphLabels(m, document, numbering).get(paragraphId) ?? null

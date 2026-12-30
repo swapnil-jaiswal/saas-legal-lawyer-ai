@@ -5,6 +5,18 @@ import { buildMaskMapFromParties, mask, unmask } from './masking';
 
 const register = (name: string): Party[] => [{ id: 'p1', role: 'respondent', order: 1, name, aliases: [], description: '' }];
 
+describe('R22: parties with the same order keep the register order', () => {
+  it('numbers them by order, then by id', () => {
+    const parties: Party[] = [
+      { id: 'p2', role: 'respondent', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ];
+    const map = buildMaskMapFromParties(parties);
+    expect(map.entries.find((entry) => entry.original === 'Mirel Tandakar')?.token).toBe('[[PARTY_1]]');
+    expect(map.entries.find((entry) => entry.original === 'Zorvan Quillfeather')?.token).toBe('[[PARTY_2]]');
+  });
+});
+
 describe('R22: register strips the role before the private name', () => {
   it.each(['Anita Bank', 'Bharat Puri Trust', 'Vijaya Puri Trust', 'Kanpur Bank'])('records %s bare and masks a lower repeat', (name) => {
     const map = buildMaskMapFromParties(register(`M/s Zorvan Traders through its proprietor ${name}`));

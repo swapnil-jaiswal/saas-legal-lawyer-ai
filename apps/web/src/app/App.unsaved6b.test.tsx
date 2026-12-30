@@ -94,7 +94,7 @@ const toTheQuestion = async () => {
   await openRow('Invented second draft', 'd2');
   await openRow('Invented first draft', 'd1');
   fireEvent.click(screen.getByRole('button', { name: 'Type in paragraph 7' }));
-  fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
+  fireEvent.click(within(nav()).getByRole('button', { name: /^Dates due$/ }));
   await waitFor(() => expect(window.location.hash).toBe('#/due'));
   await pop(() => window.history.back());
   await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/brief'));

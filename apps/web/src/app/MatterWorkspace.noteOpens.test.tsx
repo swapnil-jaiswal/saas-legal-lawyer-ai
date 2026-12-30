@@ -68,13 +68,19 @@ const openNote = async (place: RegExp, held: MatterBodyV1 = body()) => {
 describe('the button of a note before the download', () => {
   it.each([
     ['a row of the list of dates', /List of dates, row 2/, 'step-facts', 'chronology-written-c-2'],
-    ['a party of the register', /Part(y|ies).*row 1/i, 'step-parties', 'party-edit-p-1'],
     ['the order under challenge', /order under challenge/, 'step-order', 'impugned-order-text'],
   ])('opens the step and puts the keyboard on %s', async (_name, place, step, id) => {
     await openNote(place);
     await waitFor(() => expect(document.activeElement?.id).toBe(id));
     expect(document.getElementById(step)).not.toHaveAttribute('hidden');
     expect(document.activeElement?.closest('[hidden]')).toBeNull();
+  });
+  it('opens the party sheet, unfolds its details and puts the keyboard in the empty box', async () => {
+    await openNote(/Part(y|ies).*row 1/i);
+    expect(document.getElementById('step-parties')).not.toHaveAttribute('hidden');
+    const box = await screen.findByRole('textbox', { name: 'Address' });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(box.closest('[hidden]')).toBeNull();
   });
   it('goes to the first row that waits for Confirm when the whole list is missing', async () => {
     const { chronology, ...rest } = body();

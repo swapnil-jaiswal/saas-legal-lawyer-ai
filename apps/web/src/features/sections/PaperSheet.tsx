@@ -16,7 +16,7 @@
 // "Reading | Edit" switch beside an Outline button that opens the outline in a SideSheet, with "View citations" in
 // that sheet and the note on the reading view at its foot; on a laptop "Review <section>" and "Draft the next
 // section" stand in one row with an 8 px gap and the outline is a rail on the white card ground (paperSheet.css).
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
@@ -34,7 +34,7 @@ import { revisionInForce } from '@arzi/core/sections';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
-import type { DraftView } from '../../app/stages';
+import type { DraftView, EntryStep } from '../../app/stages';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
@@ -162,6 +162,11 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   onView?(next: DraftView): void;
   /** On a phone, the way from the outline sheet to the cited authorities ("View citations"); absent, no link. */
   onViewCitations?(): void;
+  /**
+   * The Brief step a part the app builds itself (cause title, list of dates) is filled from: the link on an empty
+   * code-built section opens that step in the Brief stage. Absent: the section names its source without a link.
+   */
+  onOpenBriefStep?(step: EntryStep): void;
 }
 
 /** The note "Reading view, not the final Word layout" at the foot of the outline sheet (piece L, item 4). */
@@ -267,8 +272,15 @@ const jumpToSection = (root: HTMLElement | null, sectionId: string): void => {
   target.focus({ preventScroll: true });
 };
 
-const statusKey = (draft: SectionDraft | undefined, hasText: boolean): string => {
-  if (!hasText) return 'stagesix_paper.status_not_drafted';
+/** Where an automatic part is filled from in the Brief: the step and the label of the link to it. */
+const BRIEF_PLACE: Readonly<Record<string, { step: EntryStep; labelKey: string }>> = {
+  cause_title: { step: 'parties', labelKey: 'stagesix_brief.step.parties' },
+  list_of_dates: { step: 'facts', labelKey: 'polish_entry.step.facts' },
+};
+
+const statusKey = (spec: SectionSpec, draft: SectionDraft | undefined, hasText: boolean): string => {
+  // A part the app builds itself is filled from the Brief when the file is made, never drafted by the model.
+  if (!hasText) return spec.source === 'code' ? 'stagesix_paper.filled_from_brief' : 'stagesix_paper.status_not_drafted';
   if (draft?.status === 'approved') return 'sections.approved';
   if (draft?.status === 'stale') return 'sections.stale';
   return 'stagesix_paper.status_drafted';
@@ -278,11 +290,12 @@ export function PaperSheet({
   catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
   onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
-  view, onView, onViewCitations,
+  view, onView, onViewCitations, onOpenBriefStep,
 }: PaperSheetProps) {
   const t = useT();
   // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const outlineSheetId = useId();
   // The section an outline row asked for: jumped to once the sheet is closed and the focus is back on the paper.
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   // Catalogue order is the order on the page: filter, never sort.
@@ -416,7 +429,7 @@ export function PaperSheet({
                 {/* Round 2, item 13: a drafted or approved row carries the tick and the done words, as on the Brief rail. */}
                 <span className={hasText ? 'paper-sheet__outline-status paper-sheet__outline-status--done' : 'paper-sheet__outline-status'}>
                   {hasText ? <Icon name="circle-check" size={16} /> : null}
-                  {t(statusKey(sections[spec.id], hasText))}
+                  {t(statusKey(spec, sections[spec.id], hasText))}
                 </span>
               </button>
             </li>
@@ -435,7 +448,8 @@ export function PaperSheet({
           {view === undefined || onView === undefined ? null
             : <DraftViewSwitch view={view} onView={onView} compact />}
           <button type="button" ref={outlineOpenRef} className="paper-sheet__outline-open" style={{ minHeight: 48 }}
-            aria-haspopup="dialog" onClick={() => setOutlineOpen(true)}>
+            aria-haspopup="dialog" aria-expanded={outlineOpen} aria-controls={outlineSheetId}
+            onClick={() => setOutlineOpen(true)}>
             {t('stagesix_paper.outline')}
           </button>
         </div>
@@ -471,6 +485,8 @@ export function PaperSheet({
           const paragraphs = current === null ? []
             : current.paragraphs.filter((p) => p.text.trim() !== '' || isEditing(spec.id, p.id));
           const title = titleInLang(t, spec.title);
+          // The place a part the app builds itself is filled from, in the Brief (the link on its empty section).
+          const briefPlace = BRIEF_PLACE[spec.id];
           // An empty model-built section is one 56 px row: its name and state on the left, the way to draft it on
           // the right. No heading and no short rule, so drafted prose keeps the weight on the page.
           if (paragraphs.length === 0 && spec.source === 'model') {
@@ -553,7 +569,19 @@ export function PaperSheet({
             <section key={spec.id} className="paper-sheet__section" aria-label={title} data-paper-section={spec.id}>
               <h2 className="paper-sheet__heading" data-return-section={spec.id}>{title}</h2>
               {paragraphs.length === 0 ? (
-                <p className="paper-sheet__empty">{t('stagesix_paper.code_section_note')}</p>
+                <p className="paper-sheet__empty">
+                  <span>{t('stagesix_paper.filled_from_brief')}</span>
+                  {onOpenBriefStep === undefined || briefPlace === undefined ? null : (
+                    <>
+                      {' '}
+                      <button type="button" className="paper-sheet__draft paper-sheet__link"
+                        style={{ minHeight: 'var(--tap-target, 44px)' }}
+                        onClick={() => onOpenBriefStep(briefPlace.step)}>
+                        {t(briefPlace.labelKey)}
+                      </button>
+                    </>
+                  )}
+                </p>
               ) : paragraphs.map((paragraph) => {
                 const label = labels.get(paragraph.id);
                 const basis = asksBasis ? (
@@ -731,7 +759,7 @@ export function PaperSheet({
       {wide || !outlineOpen ? null : (
         // The phone's outline sheet: every section with its status, the way to the cited authorities, and the note on
         // the reading view at its foot (final design check, item 4).
-        <SideSheet open title={t('stagesix_paper.outline')} onClose={() => setOutlineOpen(false)}
+        <SideSheet open id={outlineSheetId} title={t('stagesix_paper.outline')} onClose={() => setOutlineOpen(false)}
           closeLabel={t('stagesix_parties.close')}>
           {outline}
           {onViewCitations === undefined ? null : (

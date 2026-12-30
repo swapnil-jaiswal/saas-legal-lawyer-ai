@@ -29,6 +29,12 @@ const sec = (sectionId: SectionId, text: string): SectionDraft => ({
 // Every section written in its own invented words, in the draft's language.
 const filled = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...emptyMatter(), docTypeId: DOC, docAnswers: { reply_being_answered: 'Invented counter affidavit.' },
+  dateValues: { filing_date: '2026-02-02' },
+  // A paper that prints a cause title is held back before download while either side has no named party.
+  parties: [
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Invented Petitioner', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 2, name: 'Invented Respondent', aliases: [], description: '' },
+  ],
   sections: Object.fromEntries(SECTIONS.map((key) => [key, sec(key, `Invented ${key} text.`)])),
   ...over,
 })

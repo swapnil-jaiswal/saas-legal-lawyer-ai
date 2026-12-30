@@ -40,12 +40,14 @@ const para = (id: string, text: string): Paragraph => ({ id, text, factIds: [], 
 const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
   ({ sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
     revisions: [{ rev: 1, createdAt: NOW, paragraphs, instruction: null, model: null, promptVersion: null }] })
+// A new draft (paperLayout 2): the wider provision-blank rule and the empty box winning over an older answer are the
+// new paper's rules; an old draft keeps the 50aecd18 reading.
 const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterBodyV1 => {
   const sections: Record<string, SectionDraft> = {}
   for (const section of d.sections) {
     sections[section.key] = sec(section.key, [para(`${section.key}-p1`, `Invented ${section.key} text.`)])
   }
-  return { ...emptyMatter(), sections, caseDetails: { court: 'Invented Court', bench: 'Invented Bench',
+  return { ...emptyMatter(), paperLayout: 2, sections, caseDetails: { court: 'Invented Court', bench: 'Invented Bench',
     caseNumber: 'Invented Case 1' }, ...over }
 }
 function build(m: MatterBodyV1, document: string, tpl: CourtTemplateV1 = template()): CaseDocument {
@@ -71,12 +73,15 @@ describe('the filed_under question and its UNDER line', () => {
   it('is asked with the same key and label on every application, appeal and notice', () => {
     for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
       const question = d.questions.find((q) => q.key === 'filed_under')
-      // Only the injunction application pre-fills its provision and carries the confirmed Section 151 hint;
-      // every other type asks a blank box.
+      // The injunction application pre-fills its provision and carries the confirmed Section 151 hint; the section
+      // 138 notice fills its own section from its type; every other type asks a blank box.
       expect(question, d.id).toEqual(d.id === 'injunction_application'
         ? { key: 'filed_under', label: LABEL, interviewKey: null, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
           guidance: 'Section 151 is optional; it asks the court to use its inherent power.' }
-        : { key: 'filed_under', label: LABEL, interviewKey: null })
+        : d.id === 'notice_ni_138'
+          ? { key: 'filed_under', label: LABEL, interviewKey: null,
+            defaultAnswer: 'Section 138 of the Negotiable Instruments Act' }
+          : { key: 'filed_under', label: LABEL, interviewKey: null })
     }
   })
 
@@ -200,7 +205,7 @@ describe('the filed_under question and its UNDER line', () => {
 
 describe('the export gate blocks a document whose filed_under is missing', () => {
   it('blocks an application, an appeal and a notice when filed_under is empty and passes once answered', () => {
-    for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106', 'misc_application', 'notice_ni_138']) {
+    for (const id of ['condonation_application', 'first_appeal', 'notice_tpa_106', 'misc_application']) {
       const missing = gateOf(filled(def(id)), id)
       expect(gateItem(missing, 'filed_under_missing')?.status, id).toBe('block')
       expect(missing.canExport, id).toBe(false)
@@ -241,6 +246,21 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
     expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(false)
   })
 
+  it('a stay or interim paper with a cleared Filed under box ignores an older blank answer', () => {
+    for (const id of ['stay', 'interim_order_application'] as const) {
+      const m = filled(def(id), {
+        docAnswers: { filed_under: '' },
+        interview: [{ key: 'filed_under', answer: 'Order I Rule __ CPC', notApplicable: false, answeredAt: NOW }],
+      })
+      const g = gateOf(m, id)
+      expect(gateItem(g, 'filed_under_missing')?.status, id).toBe('pass')
+      expect(g.blockedBy, id).not.toContain('filed_under_missing')
+      const doc = build(m, id)
+      expect(parasOf(doc).some((p) => textOf(p).startsWith('UNDER ')), id).toBe(false)
+      expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), id).toBe(false)
+    }
+  })
+
   it('a stay application with a Filed under value prints it and passes the gate', () => {
     const answer = 'Section 151 of the Invented Code of Civil Procedure'
     for (const over of [
@@ -266,8 +286,13 @@ describe('the export gate blocks a document whose filed_under is missing', () =>
     }
   })
 
+  it('never asks a section 138 notice for the section its own type already fills', () => {
+    const g = gateOf(filled(def('notice_ni_138'), { paperLayout: 2 }), 'notice_ni_138')
+    expect(gateItem(g, 'filed_under_missing')?.status).toBe('pass')
+  })
+
   it('names the missing field in the gate detail and never echoes matter text', () => {
-    const g = gateOf(filled(def('notice_ni_138')), 'notice_ni_138')
+    const g = gateOf(filled(def('notice_tpa_106')), 'notice_tpa_106')
     expect(gateItem(g, 'filed_under_missing')).toEqual({
       id: 'filed_under_missing', status: 'block', detail: ['Filed under'],
     })
@@ -319,7 +344,7 @@ describe('an old blank provision with no saved Filed under answer', () => {
   it('blocks the injunction application and every paper with a default provision line, from each older source', () => {
     const withDefault = ALL_DEFINITIONS.filter((d) =>
       d.questions.some((q) => q.key === 'filed_under' && q.defaultAnswer !== undefined))
-    expect(withDefault.map((d) => d.id).sort()).toEqual(['injunction_application', 'other_party_application'])
+    expect(withDefault.map((d) => d.id).sort()).toEqual(['injunction_application', 'notice_ni_138', 'other_party_application'])
     for (const d of withDefault) {
       const label = d.questions.find((q) => q.key === 'filed_under')?.label ?? ''
       for (const blank of ['Order I Rule __ CPC', 'Order XXXIX Rule __ CPC']) {

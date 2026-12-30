@@ -14,9 +14,15 @@ export const polishQWords: UiCatalogue = {
   // The name of the navigation to the authorities' citations.
   'polish_q.view_citations': { en: 'View citations', hi: 'हवाले देखें' },
 
-  // Sign-in: one quiet line about masking before anything leaves the computer.
+  // Sign-in: the one line above the button, and the small masking note under it.
+  // translator: check
+  'polish_q.signin_intro': {
+    en: 'Arzi drafts court papers from your order and facts. You check every line, then download the Word file.',
+    hi: 'आदेश और तथ्य दीजिए। अर्ज़ी मसौदा तैयार करेगी। हर पंक्ति आप जाँचिए, फिर Word फ़ाइल डाउनलोड कीजिए।',
+  },
+  // translator: check
   'polish_q.signin_mask_line': {
-    en: 'Party names you enter are masked before your text is sent to the AI model.',
-    hi: 'आपका पाठ एआई मॉडल को भेजने से पहले, आपके लिखे पक्षकारों के नाम छिपाए जाते हैं।',
+    en: 'The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.',
+    hi: 'आपके दर्ज किए पक्षकारों के नाम AI को भेजने से पहले छिपाए जाते हैं। दूसरे नाम दिखें तो अर्ज़ी आपसे पूछती है।',
   },
 }

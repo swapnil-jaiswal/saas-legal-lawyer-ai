@@ -9,7 +9,7 @@ import { QuestionsPanel, resetPendingAnswers } from './QuestionsPanel';
 import { UnsavedEditsContext, useUnsavedGuard } from '../../app/unsavedEdits';
 
 const at = '2026-03-01T08:00:00.000Z';
-const question: Question = { id: 'q1', origin: 'model', sectionId: 'facts', text: 'When did Zorvan Quillfeather receive the order?',
+const question: Question = { id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When did Zorvan Quillfeather receive the order?',
   factKey: null, status: 'open', answer: null, createdAt: at, answeredAt: null };
 const questions = [question];
 const noContradictions: never[] = [];

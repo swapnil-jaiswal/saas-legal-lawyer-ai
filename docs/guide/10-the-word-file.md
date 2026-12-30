@@ -49,7 +49,7 @@ The file is built in your browser. No draft, name or file name is sent anywhere 
 
 The document you chose, laid out as the court format asks. The index comes first, then the sections with their numbering and the footer carries the page number.
 
-In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit and the word "DEPONENT" for the signature.
+In a petition the list of dates, the memo of parties, the petition itself, the affidavit and the verification each start on a new page. The parties are numbered on each side, with the word versus between the two sides. The app prints the opening line of the prayer and of the affidavit and the word DEPONENT for the signature.
 
 The stay application has a title of its own, with its number and the number of the writ. Type its number in "Stay application number" in the "Brief" step "Court and counsel", or leave it empty for a line to fill in by hand.
 

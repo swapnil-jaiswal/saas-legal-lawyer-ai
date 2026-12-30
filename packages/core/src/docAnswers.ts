@@ -3,6 +3,7 @@ import type { DocQuestion, DocTitleVariant, DocTypeDefinition } from './doctype'
 import { catalogueHindi, hindiTitleVariant } from './hindiPrint';
 import { translate } from './i18n';
 import { suitCourtAnswerText } from './civilCourts';
+import { isNewPaperLayout } from './paperLayout';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
@@ -63,12 +64,41 @@ export const docAnswerScreenLine = (definition: DocTypeDefinition | null,
   const question = definition.questions.find((one) => one.label === line.question);
   if (question === undefined) return line;
   const label = docQuestionScreenLabel(definition, question, language);
-  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: suitCourtAnswerText(line.answer) };
+  if ((question.kind ?? 'text') === 'court') return { question: label, answer: suitCourtAnswerText(line.answer) };
+  if ((question.kind ?? 'text') !== 'yes_no') return { question: label, answer: line.answer };
   const answerKey = line.answer === 'Yes' ? 'doctype.answer.yes'
     : line.answer === 'No' ? 'doctype.answer.no' : null;
   if (answerKey === null) return { question: label, answer: line.answer };
   return { question: label, answer: screenCatalogueWord(answerKey, language, line.answer) };
 };
+
+/**
+ * True when a draft carries a stored answer to one of its type's cause-title questions. An old draft predates
+ * those questions (no stored mark) and keeps printing its court, bench and case number as it always did.
+ */
+export const causeTitleAnswersStored = (answers: DocAnswers | undefined,
+  questions: { court: string; suitNumber: string } | undefined): boolean =>
+  questions !== undefined
+  && (docAnswerOf(answers, questions.court) !== undefined || docAnswerOf(answers, questions.suitNumber) !== undefined);
+
+/** The type's own cause-title questions for this draft, or undefined when it does not ask them. An old draft of the
+ * evidence affidavit did not ask for a typed court on 50aecd18 and keeps printing its court detail; the injunction
+ * application already asked them on 50aecd18, so its old draft keeps the blank court and suit lines. */
+export const causeTitleQuestionsFor = (definition: DocTypeDefinition, matter: { docAnswers?: DocAnswers; paperLayout?: unknown },
+  questions: { court: string; suitNumber: string } | undefined): { court: string; suitNumber: string } | undefined =>
+  questions === undefined ? undefined
+    : !isNewPaperLayout(matter)
+      ? (definition.id === 'evidence_affidavit' ? undefined : questions)
+      : causeTitleAnswersStored(matter.docAnswers, questions) ? questions : undefined;
+
+/**
+ * True when the definition's own title heading prints for this draft. Decided: the evidence affidavit always prints
+ * its heading in a new draft (paperLayout 2); an old draft printed no heading for it on 50aecd18. A type with
+ * titleHeading prints it every time.
+ */
+export const titleHeadingPrintsFor = (definition: DocTypeDefinition, matter?: { paperLayout?: unknown }): boolean =>
+  definition.titleHeading === true
+  && (definition.id !== 'evidence_affidavit' || (matter !== undefined && isNewPaperLayout(matter)));
 
 /** The first title variant whose yes/no question is answered with its own answer, or null when none is selected. */
 export const matchingTitleVariant = (definition: DocTypeDefinition,
@@ -82,9 +112,18 @@ export const matchingTitleVariant = (definition: DocTypeDefinition,
 
 // A blank left inside the provision ("Order I Rule __ ...") is no answer: the paper must never print the blank, and
 // the gate asks for the provision exactly as when the field is empty. One rule, shared with the gate and the builder
-// in filedUnder.ts.
-const PROVISION_BLANK = /_{2,}|(^|[^\p{L}\p{N}_])_(?=$|[^\p{L}\p{N}_])|\.{4,}|\[\s*(?:_+\s*)*\]/u
-export const provisionWithoutBlank = (value: string): string => (PROVISION_BLANK.test(value) ? '' : value)
+// in filedUnder.ts. An old draft keeps the 50aecd18 reading: three dots or an ellipsis in a typed provision are the
+// advocate's own text there (four dots and an underscore run were the blanks on 50aecd18).
+const PROVISION_BLANK = new RegExp([
+  '_{2,}',
+  '(^|[^\\p{L}\\p{N}_])_(?=$|[^\\p{L}\\p{N}_])',
+  '\\.{3,}',
+  '…',
+  '\\[\\s*(?:_+\\s*)*\\]',
+].join('|'), 'iu')
+const OLD_PROVISION_BLANK = /_{2,}|(^|[^\p{L}\p{N}_])_(?=$|[^\p{L}\p{N}_])|\.{4,}|\[\s*(?:_+\s*)*\]/u
+export const provisionWithoutBlank = (value: string, newPaperLayout = true): string =>
+  ((newPaperLayout ? PROVISION_BLANK : OLD_PROVISION_BLANK).test(value) ? '' : value)
 
 /**
  * The answers a document type's questions hold, as the question and answer lines a drafting request carries like the
@@ -98,7 +137,8 @@ export const docAnswerLines = (definition: DocTypeDefinition,
   for (const question of definition.questions ?? []) {
     const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
-    const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : suitCourtAnswerText(value).trim();
+    const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
+      : (question.kind === 'court' ? suitCourtAnswerText(value) : value).trim();
     const answer = question.key === 'filed_under' ? provisionWithoutBlank(text) : text;
     if (answer !== '') lines.push({ question: question.label, answer });
   }

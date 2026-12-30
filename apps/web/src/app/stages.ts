@@ -16,8 +16,8 @@ export type EntryStep = 'overview' | 'order' | 'parties' | 'questions' | 'court'
 
 export const ENTRY_STEPS: readonly { id: EntryStep; labelKey: string }[] = [
   { id: 'overview', labelKey: 'stagesix_brief.step.overview' },
-  { id: 'order', labelKey: 'stagesix_brief.step.order' },
   { id: 'parties', labelKey: 'stagesix_brief.step.parties' },
+  { id: 'order', labelKey: 'stagesix_brief.step.order' },
   { id: 'questions', labelKey: 'stagesix_brief.step.questions' },
   { id: 'court', labelKey: 'stagesix_brief.step.court' },
   { id: 'annexures', labelKey: 'stagesix_brief.step.annexures' },

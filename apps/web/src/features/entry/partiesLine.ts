@@ -5,7 +5,8 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 type Party = MatterBodyV1['parties'][number];
 
 export const partiesLineOf = (parties: readonly Party[], versus: string, otherPersonIsASide: boolean): string | null => {
-  const named = parties.filter((party) => party.name.trim() !== '').slice().sort((a, b) => a.order - b.order);
+  const named = parties.filter((party) => party.name.trim() !== '').slice()
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const side = (roles: readonly Party['role'][]): string => roles
     .flatMap((role) => named.filter((party) => party.role === role && party.roleChosen !== false))
     .map((party) => party.name.trim())

@@ -12,6 +12,7 @@ import { resolveExportRefs } from './exportRefs'
 import { ALL_DEFINITIONS } from './doctypes'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { emptyMatter } from './matterOps'
+import { partySideReport } from './partySides'
 import type { ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
@@ -52,11 +53,13 @@ const matterFor = (definition: DocTypeDefinition, variant: Variant = 'parties'):
   const dateValues: Record<string, string> = {}
   for (const field of definition.dateFields) dateValues[field.key] = '2030-01-10'
   const parties = variant === 'no-parties' ? [] : [
-    { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-    { id: 'r1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One',
+      aliases: [], description: 'Invented description one.' },
+    { id: 'r1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two',
+      aliases: [], description: 'Invented description two.' },
   ]
   return {
-    ...emptyMatter(),
+    ...emptyMatter(), paperLayout: 2,
     docTypeId: definition.id,
     parties,
     sections: sections as MatterBodyV1['sections'],
@@ -150,7 +153,11 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
           expect(read, `${where}: printedTexts must read it exactly when it prints (prints=${String(prints)})`).toBe(prints)
           expect(placeholders?.status, `${where}: placeholder_left`).toBe(prints ? 'block' : 'pass')
           if (variant !== 'invisible') {
-            expect(gate.canExport, `${where}: canExport`).toBe(!prints)
+            // With no party register the gate blocks the missing first or second party (party_side_missing, e7ef79ae),
+            // or for a notice the missing sender and addressee details: neither is the heading.
+            const missingParties = variant === 'no-parties'
+              && (definition.family === 'notice' || partySideReport(base, definition).missing.length > 0)
+            expect(gate.canExport, `${where}: canExport`).toBe(!prints && !missingParties)
           }
         }
       }
@@ -188,15 +195,15 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
     }
   })
 
-  it('does not read a party name of a notice, which prints none, and does not block on it', () => {
+  it('reads a party name of a notice when it prints and blocks the placeholder in it', () => {
     const notice = definitions.find((one) => one.id === 'notice_tpa_106')
     if (notice === undefined) throw new Error('notice definition missing')
     const m = matterFor(notice)
     m.parties = m.parties.map((one, index) => (index === 0 ? { ...one, name: 'Sender { name }' } : one))
     const template = tpl()
-    expect(builtTexts(build(m, 'notice_tpa_106', template)).some((text) => text.includes('{ name }'))).toBe(false)
-    expect(printedTexts(m, 'notice_tpa_106', template).some((one) => one.text.includes('{ name }'))).toBe(false)
-    expect(item(gateOf(m, 'notice_tpa_106', template), 'placeholder_left')?.status).toBe('pass')
+    expect(builtTexts(build(m, 'notice_tpa_106', template)).some((text) => text.includes('{ name }'))).toBe(true)
+    expect(printedTexts(m, 'notice_tpa_106', template).some((one) => one.text.includes('{ name }'))).toBe(true)
+    expect(item(gateOf(m, 'notice_tpa_106', template), 'placeholder_left')?.status).toBe('block')
   })
 
   it('does not read the memo heading when no party is named, and does not block on it', () => {

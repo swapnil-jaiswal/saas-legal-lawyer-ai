@@ -74,8 +74,11 @@ const oldMatter = (): MatterBodyV1 => ({
   },
 })
 
+// The day the request is built for is fixed here: the body carries `today` (1109c87c: the India day the draft is
+// asked on), read from the clock when the caller passes none, so a fixed day keeps the byte digest the same each run.
+const TODAY = '2031-04-05'
 const request = (m: MatterBodyV1) => buildSectionRequest({ m, matterId: 'mat-1', sectionId: 'facts', instruction: null,
-  requestId: 'req-1', passageText: () => null })
+  requestId: 'req-1', passageText: () => null, today: TODAY })
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
 const buildDoc = (m: MatterBodyV1): ReturnType<typeof buildCaseDocument> => {
   let n = 0
@@ -324,7 +327,10 @@ describe('a hidden word is no party anywhere else', () => {
 
 describe('no hidden word changes anything', () => {
   // Captured from the base tag v15-0, before this piece: the same matter, the same request, the same document.
-  const V15_BODY_SHA = 'b56b653f5ecbcc6904803c4cf932e68b3914c74db2e6eb7df20368e9e80590a3'
+  // Re-taken for 1109c87c (intended): the request now carries `today`, the India calendar day the draft is asked on.
+  // With `today` taken out of the body the digest is the old b56b653f... exactly, so that one field is the only byte
+  // added and the hidden-words rule still gives byte-identical output for the same matter and day.
+  const V15_BODY_SHA = '2dc07557fd407c2ddecd5e4aad2b66f949d186ccc27ed755647f6dc18dccaa41'
   // The document hash was re-taken after 582ebb0 changed the paper on purpose: the three opening parts now print in
   // the order the choices name (index, memo of parties, cause title) and the index title reads one heading flag.
   // The request body above is unchanged, so the hidden-words rule still gives byte-identical output for the same paper.

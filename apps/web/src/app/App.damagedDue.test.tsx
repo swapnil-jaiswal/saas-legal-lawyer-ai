@@ -52,7 +52,7 @@ afterEach(() => {
 it('names a damaged draft on Due when no draft can be read, and once in each view of the drafts', async () => {
   renderApp([], damaged);
   expect(await screen.findAllByRole('button', { name: SAVE })).toHaveLength(1);
-  expect(screen.getByRole('heading', { level: 1, name: 'Due' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'Dates due' })).toBeInTheDocument();
   expect(screen.getByText('Invented damaged')).toBeInTheDocument();
   const nav = screen.getByRole('navigation', { name: 'Main' });
   fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }));

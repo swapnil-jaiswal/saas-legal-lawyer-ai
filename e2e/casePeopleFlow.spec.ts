@@ -423,8 +423,8 @@ test.describe('the people of a case and the questions of a paper', () => {
   test('a document request waits too: Hide sends no shared word to the reading path', async ({ page }) => {
     test.setTimeout(240_000);
     await setUp(page);
-    await page.getByRole('button', { name: 'Read a document', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Read a document', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Summarise a document', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Summarise a document', exact: true })).toBeVisible();
     await page.getByLabel('Document to read').setInputFiles({ name: 'invented-notice.txt', mimeType: 'text/plain', buffer: Buffer.from(READ_DOC, 'utf8') });
     await expect(page.getByText('invented-notice.txt', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Reading the file', { exact: true })).toHaveCount(0, { timeout: 30_000 });

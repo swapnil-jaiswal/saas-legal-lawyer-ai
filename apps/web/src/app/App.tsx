@@ -22,6 +22,7 @@ import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1, PartyRole } from '@arzi/core/matter';
 import { parseMatterBody } from '@arzi/core/matterOps';
+import { buildSampleBody, isSampleDraft, isSampleMatter } from '@arzi/core/sampleCase';
 import { carryOffers } from '@arzi/core/newPaper';
 import { OFFER_KEYS } from '@arzi/core/newPaperTypes';
 import type { CarryOffer } from '@arzi/core/newPaperTypes';
@@ -51,6 +52,7 @@ import { safeStorage } from '../auth/safeStorage';
 import { createLastStageStore } from '../storage/lastStages';
 import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
 import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictation/personalWords';
+import { clearAllClientQuestionsMemos } from '../features/clientQuestions/clientQuestionsMemo';
 import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
@@ -71,6 +73,9 @@ import { TrySwitchNotice } from '../features/settings/TrySwitchNotice';
 import { DefectChecksSettings } from '../features/settings/DefectChecksSettings';
 import { getDefectSettings, saveDefectSettings } from '../lib/defectSettingsStore';
 import { ReportOrderSettings } from '../features/settings/ReportOrderSettings';
+import { MyDetailsSettings } from '../features/settings/MyDetailsSettings';
+import { clearMyDetails, trackMyDetailsAccount } from '../features/settings/myDetails';
+import { hasMyDetails, loadMyDetails } from '../features/settings/myDetails';
 import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
@@ -720,6 +725,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const glanceRef = useRef<string | null>(null);
   // The new-draft form is closed once drafts exist; it opens on the button beside the heading.
   const [newDraftOpen, setNewDraftOpen] = useState(false);
+  // The advanced court format fold on Settings: closed until the advocate opens it, or a link leads to one of its parts.
+  const [courtFormatsOpen, setCourtFormatsOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useAccountState<string | null>(sessionSub, null);
@@ -807,6 +814,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const settings = copy === undefined || input.ownPaper === undefined
       ? copy
       : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+    // A new draft takes the advocate's own name, enrolment and place from My details, kept in this browser for the
+    // signed-in account only; the details themselves never leave the browser except into the draft the advocate asked
+    // for, exactly as if typed there. Nothing is kept without Keep. The court and bench come from the template.
+    const mine = loadMyDetails(sessionSub);
     return {
       title: input.title,
       paperSize: input.paperSize,
@@ -816,8 +827,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
       ...(settings === undefined ? {} : { pageSettings: settings }),
       ...(startBody === undefined ? {} : { startBody }),
+      ...(hasMyDetails(mine) ? { myDetails: { name: mine.name, enrolment: mine.enrolment, place: mine.place } } : {}),
     };
-  }, [draftLanguage, devanagariNumerals, pageLibrary]);
+  }, [draftLanguage, devanagariNumerals, pageLibrary, sessionSub]);
 
   // One local day for the whole screen, read again at local midnight and on every return to the window. The tracker,
   // the week, the due list and the draft list all take their day from here, so no two of them can say different days.
@@ -937,6 +949,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [askDictationLeave]);
   const guardDriveLeave = useCallback((go: () => void, onNotSaved: () => void): boolean =>
     askDictationLeave('closeAnyway', go, onNotSaved), [askDictationLeave]);
+  // The workspace's unsaved-edit question, for Connect Google Drive's leave (useDrafts): filled with askUnsaved below.
+  // The page leaves with the open draft, so a section answer still on its way is asked about (`leaves`).
+  const askUnsavedRef = useRef<((proceed: () => void, refuse: () => void, by?: 'list' | 'place',
+    accepted?: () => void, leaves?: boolean | 'reload') => boolean) | null>(null);
+  const askUnsavedForDrive = useCallback((proceed: () => void, refuse: () => void, leaves = false): void => {
+    const ask = askUnsavedRef.current;
+    if (ask === null) proceed();
+    else ask(proceed, refuse, 'list', undefined, leaves);
+  }, []);
   // A changed account starts with no question left from the one before it. A lost-change notice is kept per account
   // in memory and shown on the next sign-in of the same account in this tab, so it is not cleared here.
   useEffect(() => {
@@ -988,6 +1009,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
     flushOpenDraft,
     guardLeave: guardDriveLeave,
+    askUnsaved: askUnsavedForDrive,
     ownSavedOpenDraft,
   });
   const { account, reload, isOpen, open: setOpenId } = drafts;
@@ -1294,6 +1316,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // sign-out clears them below, and a session that merely expires keeps them for the same account's return.
   useEffect(() => {
     trackPersonalWordsAccount(sessionSub);
+    trackMyDetailsAccount(sessionSub);
   }, [sessionSub]);
 
   // One relay answer decides both the approval and the usage meter: the drafts of a new
@@ -1362,6 +1385,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             notChecked();
             return;
           }
+          // A token the relay no longer accepts is a way out of the account: My details leave with it, as the
+          // personal words do on a sign-out.
+          clearMyDetails(sub);
           auth.signOut();
           return;
         }
@@ -1495,6 +1521,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
     // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
     clearStoredWords();
+    // The client questions memo of this account's drafts goes too: it outlived sign-out on a shared device.
+    if (subNowRef.current !== null) clearAllClientQuestionsMemos(subNowRef.current);
+    // My details are this account's own and are cleared with the other per-account settings on the way out.
+    clearMyDetails(subNowRef.current);
     auth.signOut();
   }, [auth]);
 
@@ -1531,9 +1561,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         oneSignIn.begin({ drive });
       });
     };
-    checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
+    const leaveNow = (): void => {
+      checkDictationLeave('closeAnyway', leave, () => setSignInAgainFailed(true));
+    };
+    const ask = askUnsavedRef.current;
+    if (ask === null) leaveNow();
+    else ask(leaveNow, () => undefined, 'list', undefined, true);
   }, [oneSignIn, drafts.openId, flushOpenDraft, checkDictationLeave, setSignInAgainFailed]);
-
   // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
   // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
   const disconnectGoogle = useCallback(async (): Promise<boolean> => {
@@ -1906,6 +1940,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }, leaves);
     return true;
   }, [endHold]);
+  askUnsavedRef.current = askUnsaved;
 
   // Saves the open draft before the page goes to the same address (Reload): dictation still waiting is asked about
   // first, then unsaved words and a due answer (leaves: the draft closes with the page; 'reload' also asks about a
@@ -1952,6 +1987,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }, onNotSaved);
   }, [flushOpenDraft, checkDictationLeave, askUnsaved]);
   saveBeforeLeaveRef.current = saveBeforeLeave;
+
+  // Turning the trial off in Settings takes the mark out; the switches are read at load, so the page is reloaded once
+  // the open draft is saved, and stays with the alert when it could not be saved.
+  const [tryOffUnsaved, setTryOffUnsaved] = useState(false);
+  const turnOffTrial = useCallback((): void => {
+    setTryOffUnsaved(false);
+    saveBeforeLeave(() => window.location.reload(), () => setTryOffUnsaved(true));
+  }, [saveBeforeLeave]);
 
   // A new version is ready: shown only when nothing waits to be saved (asked again every 5 s while the version is
   // found), kept once shown so it never blinks while typing, and Later hides it until the next page load. Nothing
@@ -2253,9 +2296,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const openDraft = useCallback(
     (id: string, clicked?: HTMLElement | null, resume?: Stage): void => {
       // A pointer click does not move focus to a button in every browser (Safari leaves the keyboard on the
-      // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
+      // previous control), so a list passes the row that was pressed. Without one, the focused control opened it;
+      // the page body is no control, so a draft opened with nothing focused has no opener to return to.
       const active = document.activeElement;
-      const opener = clicked ?? (active instanceof HTMLElement ? active : null);
+      const opener = clicked ?? (active instanceof HTMLElement && active !== document.body ? active : null);
       // A question asked about one draft is never left open on another; a press refused while the unsaved-words
       // question is open closes nothing.
       switchToDraft(id, resume ?? 'brief', opener, 'list', false, view === 'due' ? 'due' : 'drafts',
@@ -2447,6 +2491,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
+    setCourtFormatsOpen(false);
     // A view the advocate picked now stands over a draft the address named on first load and that is still waiting
     // for the list: the restore must not pull the draft back in front when the list arrives.
     setPendingPlace(null);
@@ -2662,9 +2707,43 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     openDraft(createdId);
   }, [rows, createdId, openDraft]);
 
-  // The most recently edited draft: the one the Home continue card offers.
+  // "Open a sample case": an ordinary draft kept in this browser, made without any AI call or allowance. Opening it a
+  // second time brings back the one that is already there. A paper made from the sample is a sample in every respect
+  // (marked in its row and body), but is not the sample this button opens; isSampleDraft tells the two apart.
+  const sampleOpeningRef = useRef(false);
+  const openSample = useCallback((): void => {
+    const existing = rows.find((row) => !row.deleted && isSampleDraft(row));
+    if (existing !== undefined) {
+      openDraft(existing.id, null, 'brief');
+      return;
+    }
+    if (sampleOpeningRef.current) return;
+    sampleOpeningRef.current = true;
+    const lang = uiLang === 'hi' ? 'hi' : 'en';
+    void drafts.createDraft({
+      title: t('sample_case.title'),
+      paperSize: 'legal',
+      docType: 'petition',
+      draftLanguage: lang,
+      draftNumerals: 'latin',
+      startBody: buildSampleBody(lang, now()),
+      sample: true,
+    }).then((id) => {
+      sampleOpeningRef.current = false;
+      if (id !== null) setCreatedId(id);
+    }, () => { sampleOpeningRef.current = false; });
+  }, [rows, uiLang, t, now, drafts, openDraft]);
+
+  // After the sample's download: the one next step is the advocate's own draft, already on its form.
+  const startOwnDraft = useCallback((): void => {
+    chooseView('drafts');
+    setNewDraftOpen(true);
+  }, [chooseView]);
+
+  // The most recently edited ordinary draft: the one the Home continue card offers. The sample case is not counted in
+  // Due, so it never sits on the card or in the Due list.
   const lastDraft = useMemo(() => {
-    const sorted = rows.filter((row) => !row.deleted)
+    const sorted = rows.filter((row) => !row.deleted && !isSampleMatter(row))
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
     const last = sorted[0];
     // Its dates and Urgent mark travel with it, so the card says what its row says and Due need not repeat it under Later.
@@ -3334,14 +3413,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <TrackerFilters
           t={t}
           value={filter}
-          options={trackerOptions(rows)}
+          // A sample is not an ordinary draft: it stays out of the tracker's rows and its filter options.
+          options={trackerOptions(rows.filter((row) => !isSampleMatter(row)))}
           statuses={STATUSES}
           onChange={setFilter}
         />
-        <TrackerTable t={t} rows={trackerRows(rows, filter, day)} today={day} onOpen={openDraft} />
+        <TrackerTable t={t} rows={trackerRows(rows.filter((row) => !isSampleMatter(row)), filter, day)} today={day} onOpen={openDraft} />
       </section>
     ) : (
-      <WeekView t={t} week={weekView(rows, day)} onOpen={openDraft} />
+      <WeekView t={t} week={weekView(rows.filter((row) => !isSampleMatter(row)), day)} onOpen={openDraft} />
     );
 
   const workspace = p.workspace;
@@ -3365,6 +3445,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <button
           type="button"
           className="btn-quiet"
+          data-closes-menu=""
           onClick={() => {
             setDeleteAsking(false);
             void openNewPaper();
@@ -3434,7 +3515,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         subscribeSwitchSaving={subscribeSwitchSaving}
         onClose={closeDraft}
         onStored={draftStored}
-        onOpenSettings={() => { chooseView('settings') }}
+        onOpenSettings={() => {
+          chooseView('settings');
+          setCourtFormatsOpen(true);
+        }}
+        onStartOwnDraft={startOwnDraft}
         {...(caseHost === undefined ? {} : { caseHost })}
         nameChoices={caseHost?.nameChoices}
         {...(p.caseRegister === undefined ? {} : { caseRegisterOn: true })}
@@ -3495,7 +3580,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // drawn there.
   const continueIsOpen = openRecord !== null && lastDraft !== null && lastDraft.id === openRecord.meta.id;
   const stillOpenBar =
-    openRecord === null || draftShown || (view === 'due' && continueIsOpen) ? null : (
+    openRecord === null || deletedElsewhere || draftShown || (view === 'due' && continueIsOpen) ? null : (
       <div className="app-banner app-banner--info" role="status">
         <p style={{ margin: 0 }}>{t('drafts.still_open', { title: openRecord.meta.title })}</p>
         <button type="button" className="btn-primary" onClick={bringDraftToFront}>
@@ -3625,7 +3710,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             pending={drafts.sync.pending === true}
           />
         )}
-        <TrySwitchNotice t={t} />
+        <TrySwitchNotice t={t} onOff={turnOffTrial} notSaved={tryOffUnsaved} />
         <LanguageSettings
           t={t}
           uiLang={uiLang}
@@ -3638,8 +3723,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onHindiSound={setHindiSoundOn}
           hindiShushaOn={hindiShusha.on}
           onHindiShusha={setHindiShushaOn}
+          accountKey={sessionSub}
         />
         <ReportOrderSettings t={t} />
+        {/* The advocate's own particulars for the papers' Court and counsel fields: this browser, this account only. */}
+        <MyDetailsSettings t={t} accountKey={session?.sub ?? null} />
+        <details
+          open={courtFormatsOpen}
+          onToggle={(event) => { setCourtFormatsOpen(event.currentTarget.open); }}
+          style={{ margin: '0 0 16px' }}
+        >
+          <summary
+            style={{
+              cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center', fontSize: 18,
+              fontWeight: 600, overflowWrap: 'anywhere',
+            }}
+          >
+            {t('settings.court_formats')}
+          </summary>
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
         {standardTemplate === null ? null : (
           <PageSetsSettings
@@ -3666,6 +3767,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         )}
         {/* The advocate's own registry-defect checks and the built-in ones switched off, kept on this device. */}
         <DefectChecksSettings />
+        </details>
         {/* Disconnecting Google belongs in settings and is offered to every one sign-in session: signing out ends this
             browser's session, so this is the one control that withdraws the permission. A device-only session says
             "Disconnect Google" and its question does not speak of Drive. It stays on the page once shown, so the
@@ -3697,7 +3799,16 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             >
               {t('design_a.new_draft')}
             </button>
-          ) : null}
+          ) : (
+            <button
+              type="button"
+              className="continue-card__new"
+              style={continueCardButtonStyle}
+              onClick={openSample}
+            >
+              {t('sample_case.open')}
+            </button>
+          )}
         </div>
         {/* With no drafts the form is open at once; once drafts exist the list comes first and "+ New draft" opens it.
             It stays mounted, hidden while closed, so a half-typed title is kept. */}
@@ -3753,15 +3864,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {loading || driveOnly ? loadingDrafts : draftsBody}
         {/* Every coming date of the drafts above, or the ticked ones, as a calendar file. The list holds no party
             names, so this one saves the case reference alone. */}
-        {loading ? null : (
+        {loading || calendarItemsOf(rows).length === 0 ? null : (
           <CalendarFilePanel
             t={t}
-            cases={calendarCasesOf(rows, t)}
-            items={calendarItemsOf(rows)}
+            cases={calendarCasesOf(rows.filter((row) => !isSampleMatter(row)), t)}
+            items={calendarItemsOf(rows.filter((row) => !isSampleMatter(row)))}
             today={day}
             stamp={now()}
           />
         )}
+        {/* Once there are drafts, the sample case stands small at the foot of this page. */}
+        {!loading && rows.length > 0 ? (
+          <p style={{ margin: '12px 0 0', fontSize: 'var(--small-text, 13px)' }}>
+            <button type="button" className="btn-quiet" onClick={openSample}>
+              {t('sample_case.open')}
+            </button>
+          </p>
+        ) : null}
       </section>
     ) : (
       <section aria-labelledby="due-heading">
@@ -3772,11 +3891,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
             onContinue={continueDraft}
             onNew={() => { setView('drafts'); setNewDraftOpen(true); }}
+            onOpenSample={openSample}
           />
         )}
         {damagedNote}
         {loading || driveOnly ? loadingDrafts : (
-          <DueList items={rows} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
+          <DueList items={rows.filter((row) => !isSampleMatter(row))} today={day} onOpen={openDraft} onUpdateMeta={drafts.updateMeta} statuses={STATUSES}
             pending={duePending} stageOf={resumeStageOf} />
         )}
       </section>

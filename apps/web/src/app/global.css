@@ -407,13 +407,30 @@ video {
   flex: 0 0 auto;
 }
 
-/* Final design check, item 8: 12 px between a note and the next block (it used to touch the paragraph under it). */
+/* Final design check, item 12: 12 px between a note and the next block (it used to touch the paragraph under it). */
 .sign-in__note {
   margin: 12px 0;
   font-size: 0.875rem;
   color: var(--ink-soft);
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+/* The one line above the sign-in button: the pitch, in full ink, a little larger than the small note under it. */
+.sign-in__intro {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 23px;
+  color: var(--ink);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the card starts near the top, so the line above the button and the button show without scrolling. */
+@media screen and (max-width: 640px) {
+  .sign-in {
+    margin: 1rem auto;
+  }
 }
 
 /* Inside the column of sign-in choices the column's own 8 px gap spaces the items. */

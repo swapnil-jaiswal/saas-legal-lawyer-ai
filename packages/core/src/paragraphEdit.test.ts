@@ -1,12 +1,13 @@
 // The advocate's own words in one drafted paragraph (piece N1). What must hold: the text is replaced in the revision
-// in force and nowhere else; the paragraph keeps its fact links, its basis and its markers; the section's approval
-// lapses as it does when the text changes today; one step of undo puts the words back; and a model revision that
-// follows never carries the advocate's mark.
+// in force and nowhere else; the paragraph keeps its fact links and its markers, and keeps its basis only while its
+// words stay the same (an edit that changes the words clears it); the section's approval lapses as it does when the
+// text changes today; one step of undo puts the words and the basis back together; and a model revision that follows
+// never carries the advocate's mark.
 import { describe, expect, it } from 'vitest';
 import { appendRevision } from './sections';
 import { parseMatterBody } from './matterOps';
 import {
-  editParagraph, hasAdvocateEdits, splitEditedParagraph, snapshotOf, undoEdit, type ParagraphSnapshot,
+  editParagraph, hasAdvocateEdits, setParagraphBasis, splitEditedParagraph, snapshotOf, undoEdit, type ParagraphSnapshot,
 } from './paragraphEdit';
 import { paragraphLabels } from './paragraphLabels';
 import type { MatterBodyV1, Paragraph, SectionDraft } from './matter';
@@ -51,11 +52,196 @@ describe('editParagraph', () => {
     expect(edited?.editedAt).toBe(AT);
   });
 
-  it('keeps the fact links and the basis of the paragraph it changes', () => {
+  it('keeps the fact links, and clears the basis when the words change', () => {
     const m = matter({ facts: section('facts', [para('p1', 'One.', { factIds: ['f1', 'f2'], basis: 'records' })]) });
     const [edited] = inForce(ok(m, 'facts', 'p1', 'One, restated.').matter, 'facts');
     expect(edited?.factIds).toEqual(['f1', 'f2']);
-    expect(edited?.basis).toBe('records');
+    expect(edited?.basis).toBeNull();
+  });
+
+  it('keeps the basis when only spacing or word-end punctuation changes', () => {
+    for (const [original, changed] of [
+      ['One, two. Three', 'One two Three'],
+      ['One, two. Three', 'One,  two. Three'],
+      ['One, two. Three', 'One; two: Three'],
+      ['दावा आधार।', 'दावा आधार'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', original, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', changed).matter, 'facts');
+      expect(edited?.basis, changed).toBe('records');
+    }
+  });
+
+  it('keeps the basis when only word-end punctuation or a word-end mark differs', () => {
+    for (const [before, after] of [
+      ['The fee was Rs 500', 'The fee was Rs 500.'],
+      ['The fee was Rs 500 and costs', 'The fee was Rs 500, and costs'],
+      ['Rs 500 was paid', 'Rs. 500 was paid'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, after).toBe('records');
+    }
+  });
+
+  it('clears the basis when a changed number uses another number glyph or sign', () => {
+    for (const [before, after] of [
+      ['Section Ⅴ applies.', 'Section Ⅵ applies.'],
+      ['A ½ share.', 'A ¼ share.'],
+      ['The ratio was 2∶1.', 'The ratio was 21.'],
+      ['The fee was ₹500.', 'The fee was $500.'],
+      ['The dose was 500±50.', 'The dose was 50050.'],
+      ['The size was 5×6.', 'The size was 56.'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, after).toBeNull();
+    }
+  });
+
+  it('clears the basis for a changed digit, a sign inside a number, or a Hindi matra', () => {
+    for (const [before, after] of [
+      ['The fee was Rs 500 on 3 March.', 'The fee was Rs 500 on 4 March.'],
+      ['The fee was Rs -500.', 'The fee was Rs 500.'],
+      ['दावा का आधार।', 'दावा की आधार।'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'personal_knowledge' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, after).toBeNull();
+    }
+  });
+
+  it('clears the basis when a sign between or beside digits changes a number or a reference', () => {
+    for (const [before, after] of [
+      ['The fee was Rs 1.5 lakh.', 'The fee was Rs 15 lakh.'],
+      ['The fee was Rs 5.00.', 'The fee was Rs 500.'],
+      ['Interest at 12.5% per annum.', 'Interest at 125% per annum.'],
+      ['Section 5(1) applies.', 'Section 51 applies.'],
+      ['The ratio was 2:1.', 'The ratio was 21.'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, after).toBeNull();
+    }
+  });
+
+  it('clears the basis when a dash glyph changes, since the characters differ', () => {
+    for (const [before, after] of [
+      ['The balance is -500.', 'The balance is \u2212500.'],
+      ['Dated 2026-12-29.', 'Dated 2026\u201312\u201329.'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, after).toBeNull();
+    }
+  });
+
+  it('ignores spacing and invisible signs even beside a combining mark', () => {
+    for (const [before, after] of [
+      ['cafe\u0301 open.', 'cafe \u0301 open.'],
+      ['One two.', 'One\u00AD\u200B two.'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, after).toBe('records');
+    }
+  });
+
+  it('keeps the basis when only the spacing beside punctuation, brackets or a danda changes (review point 1)', () => {
+    for (const [before, after] of [
+      ['The fee was Rs. 500.', 'The fee was Rs . 500.'],
+      ['One, two, three', 'One , two, three'],
+      ['The order dated (2026) was passed', 'The order dated ( 2026 ) was passed'],
+      ['The ratio was 2:1.', 'The ratio was 2 : 1.'],
+      ['The fee was Rs. 500.', 'The fee was Rs.500.'],
+      ['दावा आधार।', 'दावा आधार ।'],
+      ['Section 5.a applies.', 'Section 5. a applies.'],
+      ['Item 5,a applies.', 'Item 5, a applies.'],
+      ['The fee was Rs 500,and costs', 'The fee was Rs 500, and costs'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, `${before} -> ${after}`).toBe('records');
+    }
+  });
+
+  it('keeps the basis when an invisible sign inside a word is added or removed (review point 2)', () => {
+    for (const [before, after] of [
+      ['The pay\u00ADment was made.', 'The payment was made.'],
+      ['\u0915\u094D\u200C\u0937 \u0938\u0924\u094D\u092F', '\u0915\u094D\u0937 \u0938\u0924\u094D\u092F'],
+      ['co\u200Doperate now', 'cooperate now'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, JSON.stringify([before, after])).toBe('records');
+    }
+  });
+
+  it('keeps the basis when a word-end question or exclamation mark is added or removed (review point 3)', () => {
+    for (const [before, after] of [
+      ['Is it true?', 'Is it true.'],
+      ['Is it true', 'Is it true!'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, `${before} -> ${after}`).toBe('records');
+    }
+  });
+
+  it('keeps the basis when only spacing beside a bracket, quote, sign or currency sign changes (rx41 1, 2, 4, 5)', () => {
+    for (const [before, after] of [
+      ['The order dated (2026) was passed.', 'The order dated(2026) was passed.'],
+      ['The order dated (2026) was passed.', 'The order dated (2026)was passed.'],
+      ['Section 5(1) applies.', 'Section 5 (1) applies.'],
+      ['Section 5(a) applies.', 'Section 5 (a) applies.'],
+      ['He said "yes."', 'He said "yes"'],
+      ['He said "yes?"', 'He said "yes"'],
+      ['He said "paid," now', 'He said "paid" now'],
+      ['He said \u201cyes.\u201d', 'He said \u201cyes\u201d'],
+      ['He said "500" today.', 'He said " 500 " today.'],
+      ['The fee is ₹500.', 'The fee is ₹ 500.'],
+      ['1 + 2', '1+2'],
+      ['The fee is \u2212500.', 'The fee is \u2212 500.'],
+      ['a < b', 'a<b'],
+      ['a > b', 'a>b'],
+      ["don't pay", "don 't pay"],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, `${before} -> ${after}`).toBe('records');
+    }
+  });
+
+  it('clears the basis when a bracket, quote or mark that stays as a character changes', () => {
+    for (const [before, after] of [
+      ['The order dated 2026 was passed', 'The order dated (2026) was passed'],
+      ['The fee was Rs 500', 'The fee was (Rs) 500'],
+      ['One two three', 'One "two" three'],
+      ['Section 5 (a) applies.', 'Section 5 a applies.'],
+      ['Item 5a applies.', 'Item 5.a applies.'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, `${before} -> ${after}`).toBeNull();
+    }
+  });
+
+  it('always clears the basis for a changed digit, letter, sign between digits, minus sign or added or removed word', () => {
+    for (const [before, after] of [
+      ['The fee was Rs 500.', 'The fee was Rs 600.'],
+      ['The fee was paid.', 'The fee was laid.'],
+      ['The ratio was 2:1.', 'The ratio was 21.'],
+      ['The ratio was 2:1.', 'The ratio was 2.1.'],
+      ['The fee was Rs 1.5 lakh.', 'The fee was Rs 15 lakh.'],
+      ['The balance is -500.', 'The balance is 500.'],
+      ['The balance is -500.', 'The balance is +500.'],
+      ['The fee was paid.', 'The fee was also paid.'],
+      ['The fee was also paid.', 'The fee was paid.'],
+    ] as const) {
+      const m = matter({ facts: section('facts', [para('p1', before, { basis: 'records' })]) });
+      const [edited] = inForce(ok(m, 'facts', 'p1', after).matter, 'facts');
+      expect(edited?.basis, `${before} -> ${after}`).toBeNull();
+    }
   });
 
   it('keeps the markers of an authority and of a paragraph that are still in the text', () => {
@@ -149,7 +335,7 @@ describe('a blank line starts a new paragraph', () => {
     expect(list.map((paragraph) => paragraph.text)).toEqual(['First part.', 'Second part.', 'Third part.', 'Later words.']);
     expect(list[0]?.id).toBe('p1');
     expect(list[0]?.factIds).toEqual(['f1', 'f2']);
-    expect(list[0]?.basis).toBe('records');
+    expect(list[0]?.basis).toBeNull();
     expect(list[0]?.editedBy).toBe('advocate');
     expect(list[0]?.editedAt).toBe(AT);
     expect(list[1]?.id).not.toBe('p1');
@@ -161,6 +347,26 @@ describe('a blank line starts a new paragraph', () => {
     expect(list[1]?.editedBy).toBe('advocate');
     expect(list[2]?.editedAt).toBe(AT);
     expect(list[3]).toEqual(para('p2', 'Later words.'));
+  });
+
+  it('keeps the first part\'s basis when a blank line only splits the same words', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'The lock was changed by the landlord.', { basis: 'records' })]) });
+    const { matter: next } = ok(m, 'facts', 'p1', 'The lock was changed\n\nby the landlord.');
+    const list = inForce(next, 'facts');
+    expect(list[0]?.basis).toBe('records');
+    expect(list[1]?.basis).toBeNull();
+    // Also when the split drops a word-end mark inside a closing quote (rx41 point 6).
+    const quoted = matter({ facts: section('facts', [para('p1', 'He said "yes." It is true.', { basis: 'records' })]) });
+    const split = inForce(ok(quoted, 'facts', 'p1', 'He said "yes"\n\nIt is true.').matter, 'facts');
+    expect(split[0]?.basis).toBe('records');
+  });
+
+  it('clears the first part\'s basis when the two parts together hold other words than the old text', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'The lock was changed.', { basis: 'records' })]) });
+    const { matter: next } = ok(m, 'facts', 'p1', 'The lock was\n\nchanged once.');
+    const list = inForce(next, 'facts');
+    expect(list[0]?.basis).toBeNull();
+    expect(list[1]?.basis).toBeNull();
   });
 
   it('gives each part its own number, in order', () => {
@@ -341,9 +547,28 @@ describe('undoEdit', () => {
     expect(back.sections.facts?.revisions[1]?.paragraphs[0]?.text).toBe('The later text.');
   });
 
+  it('keeps the section unapproved when the basis changed after the edit', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'One.')]) });
+    const { matter: edited, before } = ok(m, 'facts', 'p1', 'One, changed.');
+    const based = setParagraphBasis(edited, 'facts', 'p1', 'records');
+    const back = undoEdit(based, 'facts', 'p1', before);
+    expect(back.sections.facts?.status).toBe('drafted');
+    expect(inForce(back, 'facts')[0]?.basis).toBe('records');
+  });
+
+  it('undo brings back the words and the basis together', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'One.', { basis: 'personal_knowledge' })]) });
+    const { matter: edited, before } = ok(m, 'facts', 'p1', 'Two.');
+    expect(inForce(edited, 'facts')[0]?.basis).toBeNull();
+    expect(before.basis).toBe('personal_knowledge');
+    const [restored] = inForce(undoEdit(edited, 'facts', 'p1', before), 'facts');
+    expect(restored?.text).toBe('One.');
+    expect(restored?.basis).toBe('personal_knowledge');
+  });
+
   it('returns the matter as it is when the paragraph has gone', () => {
     const m = matter({ facts: section('facts', [para('p1', 'One.')]) });
-    const before: ParagraphSnapshot = { text: 'One.', editedBy: undefined, editedAt: undefined };
+    const before: ParagraphSnapshot = { text: 'One.', basis: null, editedBy: undefined, editedAt: undefined };
     expect(undoEdit(m, 'facts', 'gone', before)).toBe(m);
   });
 });
@@ -399,9 +624,9 @@ describe('a stored draft', () => {
   });
 
   it('reports a snapshot that undo can use and that holds no words of its own invention', () => {
-    expect(snapshotOf(para('p1', 'One.'))).toEqual({ text: 'One.', editedBy: undefined, editedAt: undefined });
-    expect(snapshotOf(para('p1', 'One.', { editedBy: 'advocate', editedAt: AT })))
-      .toEqual({ text: 'One.', editedBy: 'advocate', editedAt: AT });
+    expect(snapshotOf(para('p1', 'One.'))).toEqual({ text: 'One.', basis: null, editedBy: undefined, editedAt: undefined });
+    expect(snapshotOf(para('p1', 'One.', { basis: 'records', editedBy: 'advocate', editedAt: AT })))
+      .toEqual({ text: 'One.', basis: 'records', editedBy: 'advocate', editedAt: AT });
   });
 });
 

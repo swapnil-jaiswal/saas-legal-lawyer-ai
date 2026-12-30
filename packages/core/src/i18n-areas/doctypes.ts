@@ -8,7 +8,7 @@ export const doctypeWords: UiCatalogue = {
   // Suggested follow-up documents and annexure for a draft (appeals: condonation when late, the impugned order).
   'doctype.suggestions.heading': { en: 'Suggested for this draft', hi: 'इस मसौदे के लिए सुझाव' },
   'doctype.suggestions.follow_up': { en: 'Follow-up document: {title}', hi: 'अनुवर्ती दस्तावेज़: {title}' },
-  'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया अनुलग्नक: {description}' },
+  'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया संलग्नक: {description}' },
   // The names of the document types, one per definition in packages/core/src/doctypes/.
   'doctype.title.petition': { en: 'Writ petition', hi: 'रिट याचिका (Writ petition)' },
   'doctype.title.stay': { en: 'Stay application', hi: 'स्थगन आवेदन (Stay application)' },
@@ -34,6 +34,11 @@ export const doctypeWords: UiCatalogue = {
     en: 'Application for temporary injunction',
     hi: 'अस्थायी निषेधाज्ञा आवेदन (Application for temporary injunction)',
   },
+  // The printed Hindi title alone, without the screen's English gloss.
+  'doctype.print_title.injunction_application': {
+    en: 'Application for temporary injunction',
+    hi: 'अस्थायी निषेधाज्ञा आवेदन', // translator: check
+  },
   'doctype.title.notice_tpa_106': {
     en: 'Notice under section 106 of the Transfer of Property Act',
     hi: 'संपत्ति अंतरण अधिनियम की धारा 106 का नोटिस (Notice under section 106 of the Transfer of Property Act)',
@@ -50,7 +55,8 @@ export const doctypeWords: UiCatalogue = {
     en: 'Rejoinder to a replication',
     hi: 'पुनः उत्तर (Rejoinder to a replication)',
   },
-  'doctype.title.evidence_affidavit': { en: 'Evidence affidavit', hi: 'साक्ष्य शपथपत्र (Evidence affidavit)' },
+  // gf40: the printed paper title is EVIDENCE AFFIDAVIT (the catalogue's en names the title the paper prints).
+  'doctype.title.evidence_affidavit': { en: 'EVIDENCE AFFIDAVIT', hi: 'साक्ष्य शपथपत्र (EVIDENCE AFFIDAVIT)' }, // translator: check
   'doctype.title.first_appeal': { en: 'First appeal', hi: 'प्रथम अपील (First appeal)' },
   'doctype.title.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.title.fafo': { en: 'First appeal from order', hi: 'आदेश के विरुद्ध प्रथम अपील (First appeal from order)' },
@@ -109,8 +115,9 @@ export const doctypeWords: UiCatalogue = {
     hi: 'जवाब तामील होने की तिथि (Date the reply was served)',
   },
   'doctype.date.return_memo_date': {
-    en: 'Date of the return memo',
-    hi: 'वापसी मेमो की तिथि (Date of the return memo)',
+    en: "Date of the bank's return memo",
+    // translator: check
+    hi: 'बैंक के वापसी मेमो की तिथि (Date of the bank’s return memo)',
   },
   'doctype.date.tenancy_start_date': {
     en: 'Date the tenancy began',
@@ -127,6 +134,22 @@ export const doctypeWords: UiCatalogue = {
   'doctype.answer.yes': { en: 'Yes', hi: 'हाँ' },
   'doctype.answer.no': { en: 'No', hi: 'नहीं' },
   'doctype.answer.clear': { en: 'Clear answer', hi: 'उत्तर हटाएँ' }, // translator: check
+  // Answers the draft already holds for a question (a confirmed fact, the order read in or the case details).
+  // translator: check
+  'doctype.answer.from_facts': { en: 'From your facts', hi: 'आपके तथ्यों से (From your facts)' },
+  // translator: check
+  'doctype.answer.from_case_details': { en: 'From the case details', hi: 'केस विवरण से (From the case details)' },
+  // translator: check
+  'doctype.answer.from_order': { en: 'From the order', hi: 'आदेश से (From the order)' },
+  // translator: check
+  'doctype.answer.from_answer': { en: 'From your answer', hi: 'आपके उत्तर से (From your answer)' },
+  // translator: check
+  'doctype.answer.likely': {
+    en: 'Likely answer: {answer}',
+    hi: 'संभावित उत्तर: {answer} (Likely answer)',
+  },
+  // translator: check
+  'doctype.answer.use_offer': { en: 'Use this answer', hi: 'यह उत्तर लें (Use this answer)' },
   'doctype.question.territorial_jurisdiction': {
     en: 'Territorial jurisdiction',
     hi: 'क्षेत्रीय अधिकारिता (Territorial jurisdiction)',
@@ -260,6 +283,17 @@ export const doctypeWords: UiCatalogue = {
     hi: 'कोर्ट नंबर जोड़ने के लिए न्यायालय चुनें', // translator: check
   },
   'doctype.question.injunction_application.suit_number': {
+    en: 'Suit number and date of filing',
+    hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',
+  },
+  // gf40: the evidence affidavit asks its own court and suit number, as the injunction application does.
+  // translator: check
+  'doctype.question.evidence_affidavit.court': {
+    en: 'Court',
+    hi: 'न्यायालय (Court)',
+  },
+  // translator: check
+  'doctype.question.evidence_affidavit.suit_number': {
     en: 'Suit number and date of filing',
     hi: 'वाद संख्या और दाख़िले की तिथि (Suit number and date of filing)',
   },

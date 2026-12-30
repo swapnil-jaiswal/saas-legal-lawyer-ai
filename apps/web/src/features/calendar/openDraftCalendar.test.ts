@@ -175,6 +175,12 @@ describe('calendarItemsOfOpenDraft', () => {
     expect(items).toEqual([])
   })
 
+  it('gives no calendar items for a paper made from the sample, even when its meta has no mark', () => {
+    const sampleMatter = { ...emptyMatter(), sample: true } as unknown as MatterBodyV1
+    expect(calendarItemsOfOpenDraft(meta({ nextDate: '2031-03-05', dueDate: null }), [], sampleMatter)).toEqual([])
+    expect(calendarCasesOfOpenDraft(meta(), sampleMatter)).toEqual([])
+  })
+
   it('keeps a real date from the diary and the meta', () => {
     const items = calendarItemsOfOpenDraft(
       meta({ dueDate: '2026-03-02', nextDate: null, nextDateFrom: undefined }),

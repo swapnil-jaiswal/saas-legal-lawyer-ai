@@ -166,12 +166,17 @@ describe('stepStatusOf', () => {
       advocateName: 'Advocate Example', advocateEnrolment: 'UP/1234/2020', counselFor: 'Petitioner',
       deponent: 'Petitioner', place: 'Lucknow', date: '10 February 2027',
     };
-    for (const docTypeId of [undefined, 'petition', 'replication', 'evidence_affidavit']) {
+    for (const docTypeId of [undefined, 'petition', 'replication']) {
       expect(stepStatusOf('court', baseMatter({ docTypeId, caseDetails: six }), { diaryCount: 0 }), String(docTypeId))
         .toEqual({ kind: 'started' });
       expect(stepStatusOf('court', baseMatter({ docTypeId, caseDetails: allDetails }), { diaryCount: 0 }),
         String(docTypeId)).toEqual({ kind: 'done' });
     }
+    // The evidence affidavit asks the court, the bench and the suit number itself, so its six details are all.
+    expect(stepStatusOf('court', baseMatter({ docTypeId: 'evidence_affidavit', caseDetails: six }), { diaryCount: 0 }))
+      .toEqual({ kind: 'done' });
+    expect(stepStatusOf('court', baseMatter({ docTypeId: 'evidence_affidavit', caseDetails: { ...six, date: '' } }),
+      { diaryCount: 0 })).toEqual({ kind: 'started' });
   });
 
   it('annexures is started when there is one and never done', () => {

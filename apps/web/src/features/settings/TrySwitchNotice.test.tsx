@@ -1,5 +1,6 @@
 // The Settings line only a trial browser sees, in English and Hindi, and its Turn off button.
-import { afterEach, describe, expect, it } from 'vitest';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { translate } from '@arzi/core/i18n';
@@ -30,7 +31,36 @@ describe('TrySwitchNotice', () => {
     expect(screen.queryByText('Trial features are on in this browser')).toBeNull();
   });
 
-  it('shows the Hindi line and button', () => {
+  it('calls onOff after turning off so the workspace reloads the page, and shows the not-saved alert', async () => {
+    localStorage.setItem(TRY_KEY, '1');
+    const onOff = vi.fn();
+    render(<TrySwitchNotice t={t} onOff={onOff} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    expect(localStorage.getItem(TRY_KEY)).toBeNull();
+    expect(onOff).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the page was not reloaded when the draft could not be saved', () => {
+    localStorage.setItem(TRY_KEY, '1');
+    render(<TrySwitchNotice t={t} notSaved />);
+    expect(screen.getByRole('alert')).toHaveTextContent('The draft could not be saved, so the page was not reloaded.');
+  });
+
+  it('keeps the not-saved alert on screen when turning off cannot save the draft', async () => {
+    localStorage.setItem(TRY_KEY, '1');
+    const Host = () => {
+      const [notSaved, setNotSaved] = useState(false);
+      return <TrySwitchNotice t={t} notSaved={notSaved} onOff={() => setNotSaved(true)} />;
+    };
+    render(<Host />);
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    expect(localStorage.getItem(TRY_KEY)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The draft could not be saved, so the page was not reloaded.',
+    );
+  });
+
+  it('shows the Hindi line and button', async () => {
     localStorage.setItem(TRY_KEY, '1');
     renderHindi(<TrySwitchNotice t={((key: string, params?: Record<string, string>) => translate('hi', key, params)) as T} />);
     expect(screen.getByText('इस ब्राउज़र में परीक्षण सुविधाएँ चालू हैं')).toBeInTheDocument();

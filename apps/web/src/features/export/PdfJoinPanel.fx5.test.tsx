@@ -205,7 +205,7 @@ describe('PdfJoinPanel, a refused replacement', () => {
 describe('pdf_join Hindi order note', () => {
   it('says the buttons move an annexure and never remove it', () => {
     expect(pdfJoinWords['pdf_join.order_note']!.hi).toBe(
-      'मुख्य दस्तावेज़ सदा पहले रहता है, फिर अनुलग्नक इसी क्रम में। किसी अनुलग्नक को खींचें, या उसे ऊपर या नीचे ले जाने के लिए बटन दबाएँ।',
+      'मुख्य दस्तावेज़ सदा पहले रहता है, फिर संलग्नक इसी क्रम में। किसी संलग्नक को खींचें, या उसे ऊपर या नीचे ले जाने के लिए बटन दबाएँ।',
     )
   })
 })

@@ -85,7 +85,7 @@ describe.each(['en', 'hi'] as const)('the PDF join sentences in %s', (lang) => {
       mount(lang, docType, [a1])
       await open(lang)
       await userEvent.upload(annexureFile(lang), pdf())
-      const text = await waitForSentence('status', /would make a PDF with annexures|अनुलग्नकों की एक पीडीएफ़ बनेगी/)
+      const text = await waitForSentence('status', /would make a PDF with annexures|संलग्नकों की एक पीडीएफ़ बनेगी/)
       expectNamesMainPaper(text, lang)
     },
   )
@@ -95,7 +95,7 @@ describe.each(['en', 'hi'] as const)('the PDF join sentences in %s', (lang) => {
     await open(lang)
     await userEvent.upload(mainFile(lang), pdf())
     await userEvent.upload(annexureFile(lang), pdf())
-    const text = await waitForSentence('alert', /has annexures filed with it but no principal paper|के साथ अनुलग्नक दर्ज हैं/)
+    const text = await waitForSentence('alert', /has annexures filed with it but no principal paper|के साथ संलग्नक दर्ज हैं/)
     expectNamesMainPaper(text, lang)
   })
 

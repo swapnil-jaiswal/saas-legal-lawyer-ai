@@ -98,6 +98,25 @@ describe('how long a table row may be to stay whole', () => {
   });
 });
 
+describe('the verification clause of a counter affidavit', () => {
+  it('prints without a paragraph number in the Word file, as the petition prints it', () => {
+    const clause = 'I, the deponent above named, do hereby verify that the contents of paragraphs 1 to 2 are true.';
+    const xml = xmlOf('counter_affidavit', {
+      paperLayout: 2,
+      sections: {
+        preliminary_submissions: sectionOf('preliminary_submissions', 'Invented preliminary one.'),
+        para_wise_reply: sectionOf('para_wise_reply', 'Invented reply one.'),
+        verification: sectionOf('verification', clause),
+      } as never,
+    });
+    const paragraph = paragraphWith(xml, clause);
+    expect(paragraph).not.toBe('');
+    const printed = (paragraph.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? [])
+      .map((run) => run.replace(/<[^>]+>/g, '')).join('');
+    expect(printed).toBe(clause);
+  });
+});
+
 describe('a heading inside the case table of a bail application', () => {
   it('keeps with the row under it, and no other row does', () => {
     const rows = rowsOf(xmlOf('criminal_application', {}));

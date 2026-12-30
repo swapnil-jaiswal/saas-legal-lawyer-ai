@@ -86,6 +86,19 @@ describe('hearingSheet', () => {
     // Words with no full date and no picker date stay undated.
     expect(rowDay(row('u', null, { dateText: 'early January' }))).toBeNull()
   })
+  it('reads a two-digit year in the typed date and shows the typed words when the picker names another day', () => {
+    const typed = row('s', null, { dateText: '5/6/26' })
+    expect(rowDay(typed)).toBe('2026-06-05')
+    const sheet = hearingSheet(input({ chronology: [typed] }))
+    expect(sheet.dates.map((one) => [one.id, one.dateText])).toEqual([['s', '5/6/26']])
+    expect(sheet.missing).not.toContain('dates')
+    const old = row('o', null, { dateText: '5/6/98' })
+    expect(rowDay(old)).toBe('1998-06-05')
+    const otherDay = row('d', '2030-06-02', { dateText: '5/6/26' })
+    expect(rowDay(otherDay)).toBe('2026-06-05')
+    expect(hearingSheet(input({ chronology: [otherDay] })).dates.map((one) => [one.id, one.dateText]))
+      .toEqual([['d', '5/6/26']])
+  })
   it('names plainly how many more dates the draft holds than the sheet shows', () => {
     const six = [0, 1, 2, 3, 4, 5].map((n) => row(`c${n}`, '2030-01-01', { dateText: '01.01.2030' }))
     const sheet = hearingSheet(input({ chronology: six }))
@@ -109,10 +122,10 @@ describe('hearingSheet', () => {
   it('lists each authority once, with the paragraph the advocate confirmed by hand', () => {
     const authority = (id: string, citation: string) => ({ id, ikDocId: '', title: `A${id} v. B`, citation, court: '', date: null, fetchedAt: '' })
     const authorities = [{ authority: authority('1', 'Invented Reports 1'), source: 'search', addedAt: '', identity: 'pending', passages: [] },
-      { authority: authority('2', ''), source: 'manual', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { authorityId: '2', paragraphNumber: '14', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }]
+      { authority: authority('2', ''), source: 'manual', addedAt: '', identity: 'pending', passages: [], manualConfirmation: { authorityId: '2', paragraphNumber: '14', sourceUrl: 'https://example.com/judgment/2', passageHash: 'b'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' } }]
     expect(hearingSheet(input({ authorities: authorities as never })).authorities).toEqual([
       { title: 'A1 v. B', citation: 'Invented Reports 1', paragraph: '', citationNote: 'not_checked' },
-      { title: 'A2 v. B', citation: '', paragraph: '14', citationNote: 'not_checked' },
+      { title: 'A2 v. B', citation: '', paragraph: '14', citationNote: '' },
     ])
   })
   it('notes a judgment whose citation check is not done or did not come out as found, and leaves a found or confirmed one plain', () => {
@@ -381,8 +394,8 @@ describe('hearingSheet round two', () => {
     ]
     const authorities = [
       { authority: { id: 'a1', ikDocId: '', title: 'Asha v. Bhanu', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
-        source: 'search', addedAt: '', identity: 'pending', passages: [],
-        manualConfirmation: { authorityId: 'a1', paragraphNumber: '7', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } },
+        source: 'manual', addedAt: '', identity: 'pending', passages: [],
+        manualConfirmation: { authorityId: 'a1', paragraphNumber: '7', sourceUrl: 'https://example.com/judgment/a1', passageHash: 'c'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' } },
     ] as never[]
     const diary = [entry('d1', '2030-05-05', 'Time granted to file a reply.', { courtOrJudge: 'Court 4', createdAt: '2030-05-05T10:00:00.000Z' })]
     const matter = {
@@ -590,11 +603,12 @@ describe('hearingSheet round four: raw marks, cleared dates and prayers lost in 
   it('never prints a stand-in standing as a party name or a confirmed paragraph', () => {
     const parties = [party('p1', 'petitioner', 'Asha Verma'), party('p2', 'respondent', '[[PARTY_2]]', { order: 2 })]
     const confirmed = [{ authority: { id: 'au1', ikDocId: '', title: 'Asha v. Bhanu', citation: 'Invented Reports 1', court: '', date: null, fetchedAt: '' },
-    source: 'search', addedAt: '', identity: 'pending', passages: [],
-    manualConfirmation: { authorityId: 'au1', paragraphNumber: '[[PARTY_9]]', sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }] as never[]
+    source: 'manual', addedAt: '', identity: 'pending', passages: [],
+    manualConfirmation: { authorityId: 'au1', paragraphNumber: '[[PARTY_9]]', sourceUrl: 'https://example.com/judgment/au1', passageHash: 'd'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' } }] as never[]
     const sheet = hearingSheet(input({ parties, authorities: confirmed }))
     expect(sheet.sides.second).toEqual([NAME_NOT_RESTORED])
-    expect(sheet.authorities[0]?.paragraph).toBe(NAME_NOT_RESTORED)
+    // The export gate refuses a paragraph that is not a number, so no paragraph is printed and no stand-in either.
+    expect(sheet.authorities[0]?.paragraph).toBe('')
     const english = hearingSheetText(sheet, en)
     expect(english).toContain('A hidden name could not be put back')
     expect(english).not.toContain('[[')
@@ -687,8 +701,8 @@ describe('the court and number a paper asks for as its own questions', () => {
 describe('the hearing sheet for an ordinary matter', () => {
   const authorityOf = (id: string, title: string, citation: string, paragraph?: string) => ({
     authority: { id, ikDocId: '', title, citation, court: '', date: null, fetchedAt: '' },
-    source: 'search', addedAt: '', identity: 'pending', passages: [],
-    ...(paragraph === undefined ? {} : { manualConfirmation: { authorityId: id, paragraphNumber: paragraph, sourceUrl: '', passageHash: '', affirmed: true, confirmedAt: '' } }),
+    source: paragraph === undefined ? 'search' : 'manual', addedAt: '', identity: 'pending', passages: [],
+    ...(paragraph === undefined ? {} : { manualConfirmation: { authorityId: id, paragraphNumber: paragraph, sourceUrl: `https://example.com/judgment/${id}`, passageHash: 'e'.repeat(64), affirmed: true, confirmedAt: '2031-01-01T00:00:00.000Z' } }),
   })
   const matter = {
     docTypeId: 'petition',
@@ -745,7 +759,7 @@ describe('the hearing sheet for an ordinary matter', () => {
       interimNote: '',
       annexures: [{ label: 'P-1', description: 'Impugned order dated 2 February 2030' }],
       authorities: [
-        { title: 'Asha v. Bhanu', citation: 'Invented Reports 1', paragraph: '7', citationNote: 'not_checked' },
+        { title: 'Asha v. Bhanu', citation: 'Invented Reports 1', paragraph: '7', citationNote: '' },
         { title: 'Chand v. Dev', citation: 'Invented Reports 2', paragraph: '', citationNote: 'not_checked' },
         { title: 'Ela v. Farid', citation: 'Invented Reports 3', paragraph: '', citationNote: 'not_checked' },
       ],
@@ -774,7 +788,7 @@ describe('the hearing sheet for an ordinary matter', () => {
       'Annexures',
       'P-1: Impugned order dated 2 February 2030',
       'Judgments',
-      'Asha v. Bhanu, Invented Reports 1, paragraph 7, Citation not yet checked',
+      'Asha v. Bhanu, Invented Reports 1, paragraph 7',
       'Chand v. Dev, Invented Reports 2, Citation not yet checked',
       'Ela v. Farid, Invented Reports 3, Citation not yet checked',
     ].join('\n')
@@ -799,7 +813,7 @@ describe('the hearing sheet for an ordinary matter', () => {
       'संलग्नक',
       'P-1: Impugned order dated 2 February 2030',
       'निर्णय',
-      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7, उद्धरण की जाँच अभी नहीं हुई',
+      'Asha v. Bhanu, Invented Reports 1, पैराग्राफ 7',
       'Chand v. Dev, Invented Reports 2, उद्धरण की जाँच अभी नहीं हुई',
       'Ela v. Farid, Invented Reports 3, उद्धरण की जाँच अभी नहीं हुई',
     ].join('\n')

@@ -10,10 +10,10 @@ import { ALL_DEFINITIONS } from '../doctypes';
 // Every id the type holds, written out once here: a test cannot read a union, and a change to the union is meant to
 // fail this list.
 const IDS: readonly ExportGateItemId[] = [
-  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'sections_missing',
+  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing', 'sections_missing',
   'verification_missing', 'verification_numbers',
   'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_amount', 'registry_defects',
-  'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
+  'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'counter_paragraphs_unanswered',
   // C6b: the two case register items, reported only while registerBlocks is handed to the gate.
   'register_undecided', 'register_redraft', 'register_unread',
 ];
@@ -50,6 +50,16 @@ describe('the name of every export check', () => {
 });
 
 describe('the other words of the export panel', () => {
+  it('names the unclear demand message and the Not checked status in both languages', () => {
+    for (const key of ['export_panel.message.cheque_demand_unclear', 'export_panel.status.not_checked']) {
+      const entry = UI_CATALOGUE[key];
+      expect(entry, key).toBeDefined();
+      expect(entry?.en?.trim(), key).not.toBe('');
+      expect(entry?.hi, key).toMatch(DEVANAGARI);
+      expect(entry?.hi, key).not.toBe(entry?.en);
+    }
+  });
+
   it('names the folded rows, the layout note, the paper of the draft and the reason under Download in both languages', () => {
     const keys = ['export_panel.check_passed', 'export_panel.checks_passed', 'export_panel.passed_label',
       'export_panel.unconfirmed_sentence', 'export_panel.show_layout_settings', 'export_panel.hide_layout_settings',

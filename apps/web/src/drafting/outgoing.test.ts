@@ -5,6 +5,7 @@ import * as masking from '@arzi/core/masking';
 import type { DraftSectionRequest, ReviseSectionRequest, OutgoingBodies } from '@arzi/core/api';
 import type { PromptMatter } from '@arzi/core/matter';
 import { buildSectionRequest } from '@arzi/core/sections';
+import { indiaDay } from '@arzi/core/indiaTime';
 import type { BuildOutgoing } from '../contract';
 import * as outgoing from './outgoing';
 
@@ -133,6 +134,30 @@ describe('buildOutgoing', () => {
     expect(r).not.toHaveProperty('body');
   });
 
+  it('a name anywhere else in the body is still refused when the request carries today', () => {
+    vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => v);
+    const r = buildOutgoing('model', { ...ids, task: 'extract', maskedText: 'Zorvan Quillfeather was evicted',
+      today: '2026-12-30' } as OutgoingBodies['model'], MAP);
+    expect(r.ok ? 'ok' : r.code).toBe('unmasked_name');
+    expect(r).not.toHaveProperty('body');
+  });
+
+  it('writes today after masking and never reads it in the guard: a value under today is neither masked nor refused', () => {
+    vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => ({ ...v, today: 'Zorvan Quillfeather' }) as T);
+    const r = buildOutgoing('model', { ...ids, task: 'extract', maskedText: 'the order',
+      today: '2026-12-30' } as OutgoingBodies['model'], MAP);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect((JSON.parse(r.body.json) as { today: string }).today).toBe('2026-12-30');
+  });
+
+  it('a one-digit register alias does not refuse a request that carries the day', () => {
+    vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => v);
+    const digitMap: MaskMap = { entries: [...MAP.entries, { original: '30', token: '[[HOUSE]]' }] };
+    const r = buildOutgoing('model', { ...ids, task: 'extract', maskedText: 'the order',
+      today: '2026-12-30' } as OutgoingBodies['model'], digitMap);
+    expect(r.ok ? 'ok' : r.code).toBe('ok');
+  });
+
   it('the guard is case-insensitive', () => {
     vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => v);
     const r = buildOutgoing('search', { query: 'MIREL TANDAKAR', page: 0 }, MAP);
@@ -221,9 +246,10 @@ describe('a request of a document type after version 1', () => {
     expect(buildOutgoing('model', { ...draft, docType: 'petition' } as unknown as OutgoingBodies['model'], MAP).ok).toBe(true);
   });
 
-  it('the recorded version 1 body is byte for byte what it was, with no docType in it', () => {
+  it('the recorded version 1 body is byte for byte what it was, with no docType and with today beside it', () => {
     // Recorded on the base: a petition section, built by the version 1 builder and masked by the one outgoing producer.
-    const RECORDED = `{"task":"draft_section","matterId":"d1","requestId":"r-1","sectionId":"facts","matter":{"parties":[{"name":"[[PARTY_1]]","role":"petitioner","description":""}],"facts":[],"chronology":[],"annexures":[],"interview":[],"impugnedOrder":null,"reliefSought":"","stay":{"sought":false,"interimRelief":""},"answers":[]},"context":[],"authorities":[]}`;
+    // The one addition is the India day every draft asks carries.
+    const RECORDED = `{"task":"draft_section","matterId":"d1","requestId":"r-1","sectionId":"facts","matter":{"parties":[{"name":"[[PARTY_1]]","role":"petitioner","description":""}],"facts":[],"chronology":[],"annexures":[],"interview":[],"impugnedOrder":null,"reliefSought":"","stay":{"sought":false,"interimRelief":""},"answers":[]},"context":[],"authorities":[],"today":"${indiaDay(Date.now())}"}`;
     const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
     const m = {
       kind: 'matter' as const, version: 1 as const, entryMode: 'interview' as const, impugnedOrder: null,

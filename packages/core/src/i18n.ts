@@ -69,6 +69,10 @@ const BASE_WORDS: UiCatalogue = {
   'date.not_a_date': { en: 'Write a real date as YYYY-MM-DD.', hi: 'असली तिथि YYYY-MM-DD के रूप में लिखें।' },
   'date.after_today': { en: 'This date is after today. Check it.', hi: 'यह तिथि आज के बाद की है। इसे जाँच लें।' },
   'date.required': { en: 'This date is needed.', hi: 'यह तिथि ज़रूरी है।' },
+  // An offer beside an empty date field: a confirmed fact holds this date for the field, taken only on the press.
+  'date.from_facts': { en: 'From your facts: {date}', hi: 'आपके तथ्यों से: {date}' },
+  // translator: check
+  'date.use_this_date': { en: 'Use this date', hi: 'यह तिथि इस्तेमाल करें' },
 
   // Settings: language.
   // translator: check
@@ -76,6 +80,7 @@ const BASE_WORDS: UiCatalogue = {
   // translator: check
   'settings.try_off': { en: 'Turn off', hi: 'बंद करें' },
   'settings.ui_language': { en: 'Interface language', hi: 'इंटरफ़ेस की भाषा' },
+  'settings.court_formats': { en: 'Court formats (advanced)', hi: 'न्यायालय के प्रारूप (उन्नत)' }, // translator: check
   'settings.lang.en': { en: 'English', hi: 'English' },
   'settings.lang.hi': { en: 'हिन्दी', hi: 'हिन्दी' },
   'settings.draft_language': { en: 'Draft language', hi: 'मसौदे की भाषा' },
@@ -101,9 +106,39 @@ const BASE_WORDS: UiCatalogue = {
   'settings.report_order.move_down': { en: 'Move {report} down', hi: '{report} को नीचे ले जाएँ' },
   'settings.report_order.neutral': { en: 'Neutral citation', hi: 'न्यूट्रल हवाला' },
 
+  // My details: the advocate's own particulars, kept in this browser per account (settings/myDetails.ts).
+  // translator: check
+  'settings.my_details': { en: 'My details', hi: 'मेरे विवरण' },
+  // translator: check
+  'settings.my_details.note': {
+    en: 'Your own name, enrolment number and place. Address for service and phone are kept here but are not yet used in papers. Kept in this browser; when a draft is made from them they are saved and synced with that draft, under your account only.',
+    hi: 'आपका अपना नाम, नामांकन संख्या और स्थान। तामील का पता और फ़ोन यहाँ रखे जाते हैं, पर अभी मसौदों में उपयोग नहीं होते। ये इसी ब्राउज़र में रखे जाते हैं; इनसे बना मसौदा इन्हें अपने साथ सहेजता और सिंक करता है, केवल आपके खाते के अंतर्गत।',
+  },
+  // translator: check
+  'settings.my_details.name': { en: "Advocate's name", hi: 'अधिवक्ता का नाम' },
+  // translator: check
+  'settings.my_details.enrolment': { en: 'Enrolment number', hi: 'नामांकन संख्या' },
+  // translator: check
+  'settings.my_details.address': { en: 'Address for service', hi: 'तामील का पता' },
+  // translator: check
+  'settings.my_details.place': { en: 'Place', hi: 'स्थान' },
+  // translator: check
+  'settings.my_details.phone': { en: 'Phone', hi: 'फ़ोन' },
+
+  // A new draft takes the advocate's own details from My details; the form says so once and offers to keep what was
+  // typed for the next draft without ever keeping it unasked.
+  // translator: check
+  'my_details.from': { en: 'From My details', hi: 'मेरे विवरण से' },
+  // translator: check
+  'my_details.offer': { en: 'Keep these for your next draft', hi: 'इन्हें अपने अगले मसौदे के लिए रखें' },
+  // translator: check
+  'my_details.keep': { en: 'Keep', hi: 'रखें' },
+  // translator: check
+  'my_details.not_now': { en: 'Not now', hi: 'अभी नहीं' },
+
   // The tab bar.
   'nav.drafts': { en: 'Drafts', hi: 'मसौदे' },
-  'nav.due': { en: 'Due', hi: 'देय' },
+  'nav.due': { en: 'Dates due', hi: 'देय तिथियाँ' }, // translator: check
   'nav.backup': { en: 'Backup', hi: 'बैकअप' },
   'drafts.view.label': { en: 'View', hi: 'दृश्य' },
 
@@ -155,7 +190,7 @@ const BASE_WORDS: UiCatalogue = {
 
   'nav.entry': { en: 'Entry', hi: 'प्रविष्टि' },
   'nav.sections': { en: 'Sections', hi: 'खंड' },
-  'nav.authorities': { en: 'Authorities', hi: 'प्राधिकार' },
+  'nav.authorities': { en: 'Authorities', hi: 'नज़ीरें' },
   'nav.export': { en: 'Export', hi: 'निर्यात' },
   'nav.settings': { en: 'Settings', hi: 'सेटिंग्स' },
 }

@@ -9,6 +9,7 @@
 // picks that holds nothing brings nothing. parseMatterBody reads the result back unchanged.
 import { paperStateOf } from './caseMembership'
 import { hiddenWordsOf, realParties } from './hiddenWords'
+import { isSampleMatter } from './sampleCase'
 import { emptyMatter } from './matterOps'
 import { readCaseLink } from './newPaperCase'
 import { carryFacts } from './newPaperFacts'
@@ -37,7 +38,10 @@ export const carryOffers: CarryOffersFn = (source) => {
   const row = (key: CarryKey, ticked: boolean): CarryOffer =>
     ({ key, available: counts[key] > 0, ticked: ticked && counts[key] > 0, locked: false, count: counts[key] })
   const hidden = hiddenWordsOf(source.parties).length
-  return [...CARRY_KEYS.map((key) => row(key, true)), ...OFFER_KEYS.map((key) => row(key, false)),
+  // Facts and the list of dates were confirmed in the earlier paper and come along already confirmed, so they are
+  // ticked at the start like the rest of the case; the other offers still start unticked.
+  const startsTicked = new Set<CarryKey>(['facts', 'chronology']);
+  return [...CARRY_KEYS.map((key) => row(key, true)), ...OFFER_KEYS.map((key) => row(key, startsTicked.has(key))),
     { key: 'hidden_words', available: hidden > 0, ticked: true, locked: true, count: hidden }]
 }
 
@@ -63,6 +67,9 @@ export const buildPaperFromCase: BuildPaperFromCaseFn = ({ source, sourceId, pic
   const takenOut = paperStateOf(source as unknown as Record<string, unknown>)?.state === 'taken_out'
   const link = readCaseLink((source as unknown as Record<string, unknown>).caseLink)
   const caseLink = takenOut ? {} : { caseLink: { root: link?.root ?? sourceId, sourceDraftId: sourceId } }
-  const body = { ...emptyMatter(), ...fields, facts, chronology, parties, ...caseLink }
+  // A paper made from the sample is a sample in every respect: the mark stays in its body and is also written in
+  // its meta row, so it is never listed, synced or Filed, and keeps the sample line on every page.
+  const sample = isSampleMatter(source) ? { sample: true as const } : {}
+  const body = { ...emptyMatter(), ...fields, facts, chronology, parties, ...caseLink, ...sample }
   return body as MatterBodyV1
 }

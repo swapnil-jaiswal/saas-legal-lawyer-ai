@@ -118,7 +118,7 @@ describe('browser Back while the unsaved-words question is open (review 20, majo
     await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/authorities'));
     fireEvent.click(screen.getByRole('button', { name: 'Go to the Draft stage' }));
     await waitFor(() => expect(window.location.hash).toBe('#/draft/d1/draft'));
-    fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
+    fireEvent.click(within(nav()).getByRole('button', { name: /^Dates due$/ }));
     await waitFor(() => expect(window.location.hash).toBe('#/due'));
   });
 
@@ -138,7 +138,7 @@ describe('browser Back while the unsaved-words question is open (review 20, majo
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: CHOICE })).toBeNull());
     // Nothing was held for the refused Back, so a press to another view reaches the address at once.
-    fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
+    fireEvent.click(within(nav()).getByRole('button', { name: /^Dates due$/ }));
     await waitFor(() => expect(window.location.hash).toBe('#/due'));
   });
 });

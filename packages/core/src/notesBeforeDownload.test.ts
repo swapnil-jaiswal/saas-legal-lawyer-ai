@@ -10,6 +10,8 @@ import { fold, notesBeforeDownload, readLeftNotes, readWrittenDate, setLeftNote,
 import type { DownloadNote } from './notesBeforeDownload'
 import { PAPER_CHOICES_KEY } from './paperChoices'
 import { CASE_STALE_REASON } from './caseTypes'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
 
 const AT = '2099-01-01T00:00:00Z'
 
@@ -194,6 +196,37 @@ describe('notesBeforeDownload: a reference with no date and no number', () => {
     expect(notes(paper).filter((one) => one.kind === 'reference_undefined')).toEqual([])
   })
 
+  it('does not read a date beside in-order to or law & order as dating a decision', () => {
+    for (const phrase of ['In-order to explain the delay', 'To keep law & order']) {
+      const paper = matter({ sections: completeSections({
+        facts: section('facts', [para('f-1', `${phrase}, the petitioner relies on the sale deed of 5 March 2030.`)]),
+        grounds: section('grounds', [para('g-1', 'The impugned judgment is bad.')]),
+      }), chronology: [] })
+      expect(notes(paper).filter((one) => one.kind === 'reference_undefined').map((one) => one.detail), phrase)
+        .toEqual(['judgment'])
+    }
+  })
+  it('does not read a date beside in order to, in order that, in order for or law and order as dating a decision', () => {
+    for (const phrase of ['In order to explain the delay', 'In order that the delay be explained',
+      'In order for the delay to be explained', 'For the law and order of the locality']) {
+      const paper = matter({ sections: completeSections({
+        facts: section('facts', [para('f-1', `${phrase}, the petitioner relies on the sale deed of 5 March 2030.`)]),
+        grounds: section('grounds', [para('g-1', 'The impugned judgment is bad.')]),
+      }), chronology: [] })
+      expect(notes(paper).filter((one) => one.kind === 'reference_undefined').map((one) => one.detail), phrase)
+        .toEqual(['judgment'])
+    }
+  })
+  it('does not read a date beside public order as dating a decision', () => {
+    for (const phrase of ['To maintain public order', 'To preserve public order']) {
+      const paper = matter({ sections: completeSections({
+        facts: section('facts', [para('f-1', `${phrase}, the petitioner relies on the sale deed of 5 March 2030.`)]),
+        grounds: section('grounds', [para('g-1', 'The impugned judgment is bad.')]),
+      }), chronology: [] })
+      expect(notes(paper).filter((one) => one.kind === 'reference_undefined').map((one) => one.detail), phrase)
+        .toEqual(['judgment'])
+    }
+  })
   it('stays silent when the date stands in the same paragraph', () => {
     const paper = matter({ sections: completeSections({
       facts: section('facts', [para('f-1', 'The made-up authority acted.')]),
@@ -436,12 +469,17 @@ describe('notesBeforeDownload: one petitioner and the word petitioners', () => {
 })
 
 describe('notesBeforeDownload: a party with no address', () => {
-  it('notes each printed party whose register entry holds no address, one row each', () => {
+  const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+  const onPaper = (m: MatterBodyV1, document: DocumentId = 'petition') =>
+    notesBeforeDownload({ matter: m, document, template: template(), left: [] })
+  const withDescription = (p: MatterBodyV1['parties'][number], description: string) => ({ ...p, description })
+
+  it('notes each printed party whose register entry holds no address, one row each, on a paper that prints addresses', () => {
     const paper = matter({
       parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather', ''), party('p-2', 'respondent', 2, 'Mirel Tandakar',
         '  ')],
     })
-    const list = notes(paper).filter((one) => one.kind === 'party_address')
+    const list = onPaper(paper).filter((one) => one.kind === 'party_address')
     expect(list.map((one) => one.place)).toEqual(['Party register, row 1', 'Party register, row 2'])
     expect(list.map((one) => one.itemId)).toEqual(['p-1', 'p-2'])
   })
@@ -457,6 +495,167 @@ describe('notesBeforeDownload: a party with no address', () => {
         party('p-3', 'deponent', 4, 'Zorvan Quillfeather')],
     })
     expect(notes(paper).filter((one) => one.kind === 'party_address')).toEqual([])
+  })
+
+  it('gives no address note at all for a paper that prints no addresses', () => {
+    const paper = matter({
+      docTypeId: 'counter_affidavit',
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather', ''),
+        party('p-2', 'respondent', 2, 'Mirel Tandakar', '')],
+    })
+    for (const document of ['counter_affidavit', 'writ_rejoinder_affidavit', 'misc_application', 'replication'] as const) {
+      expect(onPaper(paper, document).filter((one) => one.kind === 'party_address'), document).toEqual([])
+    }
+  })
+
+  it('gives no address note for an office or the State described through, द्वारा or a place', () => {
+    const paper = matter({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        withDescription(party('p-2', 'respondent', 2, 'Union of India', ''),
+          'through Principal Secretary, Basic Education, Civil Secretariat, Lucknow'),
+        withDescription(party('p-3', 'respondent', 3, 'State of U.P.', ''),
+          'मुख्य सचिव, शिक्षा विभाग द्वारा'),
+        withDescription(party('p-4', 'respondent', 4, 'Invented Board', ''),
+          'Office at Civil Secretariat, Lucknow'),
+        withDescription(party('p-5', 'respondent', 5, 'Invented Nigam', ''), 'District Magistrate, Lucknow'),
+        party('p-6', 'respondent', 6, 'Mirel Tandakar', ''),
+      ],
+    })
+    const list = onPaper(paper).filter((one) => one.kind === 'party_address')
+    expect(list.map((one) => one.itemId)).toEqual(['p-6'])
+  })
+
+  it('reads one description with one rule: addresses, offices, and non-addresses, English and Hindi', () => {
+    // 40 lines: a place word, a UP district or a big city, an office gone through, and the many non-addresses.
+    const table: readonly (readonly [string, boolean])[] = [
+      ['Village Rampur', true], ['Mohalla Sarai', true], ['House No. 12', true], ['R/o Rampur', true],
+      ['resident of Rampur', true], ['District Sitapur', true], ['Tehsil Sadar', true],
+      ['P.O. Rampur', true], ['P.S. Kotwali', true], ['12 Gandhi Road', true], ['Lajpat Nagar', true],
+      ['Rajiv Colony', true], ['Shiv Vihar', true], ['PIN 201301', true], ['Sitapur', true], ['Jhansi', true],
+      ['Lucknow', true], ['Delhi', true], ['Mumbai', true], ['Bengaluru', true],
+      ['Through its Principal Secretary', true], ['THROUGH ITS SECRETARY', true],
+      ['through Principal Secretary, Basic Education, Civil Secretariat, Lucknow', true],
+      ['प्रमुख सचिव के माध्यम से', true], ['जरिये प्रमुख सचिव', true], ['मुख्य सचिव द्वारा', true],
+      ['निवासी रामपुर', true], ['ग्राम रामपुर', true], ['मोहल्ला सराय', true], ['जिला सीतापुर', true],
+      ['तहसील सदर', true], ['थाना कोतवाली', true], ['पोस्ट रामपुर', true],
+      ['Aged about 40 years, Advocate', false], ['Son of Ozra Quillfeather, Farmer', false],
+      ['Director, Finance', false], ['at present unemployed', false], ['Road contractor', false],
+      ['पुत्र ओज़रा, कृषक', false], ['Employee No. 456789', false],
+    ]
+    expect(table).toHaveLength(40)
+    for (const [description, holds] of table) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(!holds)
+    }
+  })
+
+  it('still asks for an address when the place word is only part of a designation, a relation or a degree', () => {
+    for (const description of ['House Officer', 'Extension Officer', 'Near Relative', 'District Cooperative Bank',
+      'जिला सहकारी बैंक', 'पोस्ट डॉक्टरेट']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(true)
+    }
+  })
+
+  it('counts opposite and behind a named landmark as a place, like near', () => {
+    for (const description of ['Opposite Zorvan Temple', 'Behind Zorvan Temple', 'Near Zorvan Stand']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
+  it('counts bare cities from the shared list of UP district towns and Indian capitals and High Court seats', () => {
+    for (const description of ['Bikaner', 'Haridwar', 'Cuttack', 'Nainital', 'बीकानेर', 'हरिद्वार', 'नैनीताल']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
+  it('reads an English Post Office as a place, like the Hindi one', () => {
+    for (const description of ['Post Office, Zorvanpur', 'Post Office Zorvanpur']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
+  it('counts common address words, English and Hindi, as a place in a description', () => {
+    const table = ['Civil Lines', 'Zorvan Chauraha', 'Qasba Zorvanpur', 'Indira Purwa', 'गांधी चौराहा', 'सिविल लाइन्स',
+      'Zorvan Tiraha', 'Mohan Kheda', 'Zorvan Kasba', 'Mohan Katra', 'Sadar Cantt', 'Zorvan Extension']
+    for (const description of table) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
+  })
+
+  it('counts every place word with a word or number, any case, and refuses a designation or a degree', () => {
+    const table: readonly (readonly [string, boolean])[] = [
+      ['12, GANDHI ROAD', true], ['12, Gandhi Marg', true], ['Plot 5, River Enclave', true],
+      ['Ram Chowk', true], ['Near Bus Stand', true], ['12, gandhi road', true], ['12 gandhi lane', true],
+      ['5, river path', true], ['7, shiv puram', true], ['9, nehru bazar', true], ['4, sadar ganj', true],
+      ['गांधी मार्ग', true], ['12, गांधी रोड', true], ['राम चौक', true], ['शिव नगर', true],
+      ['पोस्ट ग्रेजुएट', false], ['District Basic Education Officer', false],
+    ]
+    expect(table).toHaveLength(17)
+    for (const [description, holds] of table) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(!holds)
+    }
+  })
+
+  it('reads a dotless Vill as a village', () => {
+    for (const description of ['Vill Zorvan', 'Vill. Zorvan']) {
+      const paper = matter({
+        parties: [
+          party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+          withDescription(party('p-2', 'respondent', 2, 'Mirel Tandakar', ''), description),
+        ],
+      })
+      const noted = onPaper(paper).filter((one) => one.kind === 'party_address').map((one) => one.itemId)
+      expect(noted.includes('p-2'), description).toBe(false)
+    }
   })
 })
 

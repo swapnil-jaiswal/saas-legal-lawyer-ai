@@ -44,7 +44,7 @@
 //    after today. Nothing is computed from the date.
 import type { IsoDate, IsoDateTime } from './types'
 import { legacyNormalizeCitation, normalizeCitation, stripUnlisted } from './citations'
-import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
+import type { CitationCheck, ConfirmationState, DownloadGate, SupportGapGroup, SupportGapKind } from './citations'
 import { contextText, sha256Hex } from './checks'
 import { legacySelfCheckProposition } from './legacySelfCheckProposition'
 import { sentenceSpanForMarker } from './sentences'
@@ -364,7 +364,34 @@ export const citationOutcome = (ik: IkSide, self: ConfirmationState, enabled: bo
   return missingRow(ik, true)
 }
 
-/** The download gate with self-checks applied. Never opens a definite problem; never lowers unlisted below 0. */
+/**
+ * The one list of citations that stand on the advocate's own word while the app's support check did not pass: it
+ * answered 'does not support', 'unclear' (partly supports), or it never ran, could not be made, or was made before
+ * the text changed (such a row comes back not checked). Only a check whose answer was 'supports' is passed.
+ * `checks` is every citation of the draft: marker rows, plain-text rows and the rows of authorities confirmed by hand.
+ * `covered(check)` says which of them stand on the advocate's word (confirmed, checked himself, confirmed by hand).
+ * The result is a list of {kind, count} (with the keys), one entry per kind present, in a fixed order, so every place
+ * that speaks about the gaps takes the same list: the Authorities panel, the download gate and the export row.
+ */
+export const GAP_KIND_ORDER: readonly SupportGapKind[] = ['does_not_support', 'unclear', 'not_checked']
+export const citationGapKinds = (checks: readonly CitationCheck[],
+  covered: (check: CitationCheck) => boolean): SupportGapGroup[] => {
+  const byKind = new Map<SupportGapKind, string[]>()
+  for (const check of checks) {
+    if (!covered(check)) continue
+    if (check.supportOutcome === 'supports' && check.support === 'supported') continue
+    const kind: SupportGapKind = check.supportOutcome === 'does_not_support' ? 'does_not_support'
+      : check.supportOutcome === 'unclear' ? 'unclear' : 'not_checked'
+    const keys = byKind.get(kind) ?? []
+    keys.push(check.occurrence.key)
+    byKind.set(kind, keys)
+  }
+  return GAP_KIND_ORDER.flatMap((kind): SupportGapGroup[] => {
+    const keys = byKind.get(kind)
+    return keys === undefined || keys.length === 0 ? [] : [{ kind, count: keys.length, keys }]
+  })
+}
+
 export const gateWithSelfChecks = (input: SelfCheckGateInput): SelfCheckedGate => {
   const base = input.base
   const blockingInput = Array.isArray(base.blocking) ? base.blocking : []

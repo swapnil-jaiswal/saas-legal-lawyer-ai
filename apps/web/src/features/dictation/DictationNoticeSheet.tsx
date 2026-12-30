@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FC } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n/language'
+import { isTopModalLayer, pushModalLayer } from '../../ui/modalStack'
 import './dictationNoticeSheet.css'
 
 export interface DictationNoticeSheetProps {
@@ -53,45 +54,41 @@ export const DictationNoticeSheet: FC<DictationNoticeSheetProps> = ({ onContinue
   const notNowRef = useRef(onNotNow)
   notNowRef.current = onNotNow
 
-  // Focus, scroll lock and the inert page behind, all undone when the card closes or unmounts.
+  // Focus, scroll lock and the inert page behind through the modal stack, all undone when the card closes or unmounts.
   useEffect(() => {
-    const opener = document.activeElement
-    const root = rootRef.current
-    const changed: HTMLElement[] = []
-    if (root !== null) {
-      for (const sibling of Array.from(document.body.children)) {
-        if (sibling === root || !(sibling instanceof HTMLElement)) continue
-        if (!sibling.hasAttribute('inert')) {
-          sibling.setAttribute('inert', '')
-          changed.push(sibling)
+    const card = cardRef.current
+    const handle = card === null ? null : pushModalLayer({
+      element: card,
+      heading: () => titleRef.current,
+      restoreFocus: (opener) => {
+        const touch = isTouchScreen()
+        if (
+          opener instanceof HTMLElement &&
+          opener.isConnected &&
+          opener !== document.body &&
+          !(touch && isTextBox(opener))
+        ) {
+          opener.focus()
+          return
         }
-      }
-    }
-    titleRef.current?.focus()
+        // On a touch screen the box is left unfocused so the keyboard stays down, but the focus still falls through
+        // to the foot mic (or the header's Dictate) instead of <body>.
+        document.querySelector<HTMLElement>(FALLBACK_FOCUS)?.focus()
+      },
+    })
     const body = document.body
     const overflowBefore = body.style.overflow
     body.style.overflow = 'hidden'
     return () => {
-      for (const element of changed) element.removeAttribute('inert')
+      handle?.close()
       body.style.overflow = overflowBefore
-      const touch = isTouchScreen()
-      if (
-        opener instanceof HTMLElement &&
-        opener.isConnected &&
-        opener !== document.body &&
-        !(touch && isTextBox(opener))
-      ) {
-        opener.focus()
-        return
-      }
-      // On a touch screen the box is left unfocused so the keyboard stays down, but the focus still falls through
-      // to the foot mic (or the header's Dictate) instead of <body>.
-      document.querySelector<HTMLElement>(FALLBACK_FOCUS)?.focus()
     }
   }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      const card = cardRef.current
+      if (card === null || !isTopModalLayer(card)) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -101,8 +98,6 @@ export const DictationNoticeSheet: FC<DictationNoticeSheetProps> = ({ onContinue
       if (event.key !== 'Tab') return
       // The card owns Tab while it is open: a modal SideSheet behind it must not pull the focus back (NT M1).
       event.stopPropagation()
-      const card = cardRef.current
-      if (card === null) return
       const items = focusableIn(card)
       if (items.length === 0) return
       const first = items[0]!

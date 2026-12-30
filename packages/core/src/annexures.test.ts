@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { annexureReferences, annexuresToRead, checkAnnexures, highestNumber, numberAnnexures, renumberInOrder } from './annexures'
+import { annexureLabelMaker, annexureReferences, annexuresToRead, checkAnnexures, highestNumber, numberAnnexures, renumberInOrder } from './annexures'
 import { formatNumber } from './numbering'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
@@ -325,7 +325,51 @@ describe('annexuresToRead: the screen and the file show the stored numbers', () 
     expect(annexuresToRead([row('a', 'Annexure No. 1'), row('b', 'Annexure No. 1')], [], labelOf).map((a) => a.label))
       .toEqual(['Annexure No. 1', 'Annexure No. 2'])
   })
+  it('starts a completed label above the highest stored number, even with the default used', () => {
+    expect(annexuresToRead([row('a', 'Annexure No. 3'), row('b', '')], [], labelOf).map((a) => a.label))
+      .toEqual(['Annexure No. 3', 'Annexure No. 4'])
+    expect(annexuresToRead([row('a', 'Annexure No. 2'), row('b', 'Annexure No. 2')], [], labelOf).map((a) => a.label))
+      .toEqual(['Annexure No. 2', 'Annexure No. 3'])
+  })
+  it('completes a missing label with the number the sentence names, not one past it', () => {
+    const real = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+    const maker = annexureLabelMaker(real.annexures.labelPattern, formatNumber, real.annexures.style)
+    const a = matter([{ id: 'a1', label: '', description: 'Invented deed 1', date: null, attached: true, scanned: false }],
+      { facts: sec('facts', [['f1', 'See Annexure No. 1.']]) })
+    const refs = annexureReferences(a, maker)
+    expect(refs.map((r) => r.label)).toEqual(['Annexure No. 1'])
+    expect(annexuresToRead(a.annexures, refs, maker, 0).map((one) => one.label)).toEqual(['Annexure No. 1'])
+    const labelled = { ...a, annexures: annexuresToRead(a.annexures, refs, maker, 0) }
+    const check = checkAnnexures(labelled, real, formatNumber)
+    expect(check.items.map((i) => [i.label, i.status, i.referencedIn])).toEqual([
+      ['Annexure No. 1', 'attached', [{ sectionId: 'facts', paragraphId: 'f1' }]],
+    ])
+    expect(check.complete).toBe(true)
+
+    const b = matter([
+      { id: 'a1', label: '', description: 'Invented deed 1', date: null, attached: true, scanned: false },
+      { id: 'a2', label: '', description: 'Invented deed 2', date: null, attached: true, scanned: false },
+    ], { facts: sec('facts', [['f1', 'See Annexure No. 2.']]) })
+    expect(annexuresToRead(b.annexures, annexureReferences(b, maker), maker, 0).map((one) => one.label))
+      .toEqual(['Annexure No. 1', 'Annexure No. 2'])
+
+    const c = matter([
+      { id: 'a1', label: 'Annexure No. 1', description: 'Invented deed 1', date: null, attached: true, scanned: false },
+      { id: 'a2', label: '', description: 'Invented deed 2', date: null, attached: true, scanned: false },
+    ], { facts: sec('facts', [['f1', 'See Annexure No. 2.']]) })
+    expect(annexuresToRead(c.annexures, annexureReferences(c, maker), maker, 0).map((one) => one.label))
+      .toEqual(['Annexure No. 1', 'Annexure No. 2'])
+  })
 })
+
+// STOP: making one label of these spellings would renumber a begun draft.
+// Exact input: labelOf(n) = `Annexure No. ${n}`; annexures = [row('a1', 'Annexure 1'), row('a2', 'Annexure No. 1')];
+// sections.facts paragraph f1 = 'See Annexure No. 1.'.
+// Today annexuresToRead and numberAnnexures keep ['Annexure 1', 'Annexure No. 1'], and checkAnnexures gives two items
+// ('Annexure 1' listed_not_referenced, 'Annexure No. 1' attached). With one identity they give
+// ['Annexure 1', 'Annexure No. 2'] and one item ('Annexure 1' attached): a2's printed number changes 1 -> 2 and the
+// number in the sentence moves from a2 to a1.
+it.todo('a begun draft keeps its printed numbers: [Annexure 1, Annexure No. 1] with "See Annexure No. 1."')
 
 // The reviewers' finding, from both reports: the only text that named a number was a row of the list of dates, so a
 // move changed the annexure behind that number and the same row printed one number in its sentence and another in its

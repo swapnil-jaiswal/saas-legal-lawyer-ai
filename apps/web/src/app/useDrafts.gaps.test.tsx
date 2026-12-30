@@ -5,6 +5,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDrafts } from './useDrafts';
 import type { OneSignIn } from '../contractAuth';
+import { readClientQuestionsMemo, saveClientQuestionsMemo } from '../features/clientQuestions/clientQuestionsMemo';
 import { DEVICE, NOW, fakeStartSync, fakeStore, record } from './appFakes';
 
 afterEach(cleanup);
@@ -18,7 +19,11 @@ const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 const deviceIdFor = () => DEVICE;
 const now = () => NOW;
 
-const openHook = async (opts: { flush?: () => Promise<boolean>; oneSignIn?: OneSignIn } = {}) => {
+const openHook = async (opts: {
+  flush?: () => Promise<boolean>;
+  oneSignIn?: OneSignIn;
+  askUnsaved?: (proceed: () => void, refuse: () => void, leaves?: boolean) => void;
+} = {}) => {
   const shared = fakeStore([record({ id: 'd1', versions: { [DEVICE]: 1 } }, { text: 'typed' })]);
   const sync = fakeStartSync();
   let seq = 0;
@@ -34,6 +39,7 @@ const openHook = async (opts: { flush?: () => Promise<boolean>; oneSignIn?: OneS
     newId,
     ...(opts.flush === undefined ? {} : { flushOpenDraft: opts.flush }),
     ...(opts.oneSignIn === undefined ? {} : { oneSignIn: opts.oneSignIn }),
+    ...(opts.askUnsaved === undefined ? {} : { askUnsaved: opts.askUnsaved }),
   };
   const hook = renderHook(() => useDrafts(options));
   await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
@@ -76,6 +82,19 @@ describe('the drafts list when the store refuses a write', () => {
     expect(shared.rows.get('d1')?.meta.deleted).toBe(false);
     expect(hook.result.current.drafts?.find((d) => d.id === 'd1')?.deleted).toBe(false);
   });
+
+  it('forgets the client questions memo of a deleted draft and keeps another account\'s', async () => {
+    const memo = { ticks: { a: true }, opening: 'Namaste' };
+    saveClientQuestionsMemo('sub-0001', 'd1', memo);
+    saveClientQuestionsMemo('sub-0002', 'd1', memo);
+    const { hook } = await openHook();
+
+    await act(async () => { await hook.result.current.removeDraft('d1'); });
+
+    expect(readClientQuestionsMemo('sub-0001', 'd1')).toBeNull();
+    expect(readClientQuestionsMemo('sub-0002', 'd1')).toEqual(memo);
+    window.localStorage.clear();
+  });
 });
 
 describe('the open draft before a sign-in leaves the page', () => {
@@ -93,5 +112,23 @@ describe('the open draft before a sign-in leaves the page', () => {
     await waitFor(() => expect(hook.result.current.notice).toBe(OPEN_DRAFT_NOT_SAVED));
     expect(flush).toHaveBeenCalledTimes(1);
     expect(begin).not.toHaveBeenCalled();
+  });
+
+  it('asks the unsaved question as a leave, so an answer still on its way is asked about too', async () => {
+    const begin = vi.fn();
+    const oneSignIn = { mode: () => 'redirect', driveGranted: () => false, begin } as unknown as OneSignIn;
+    const asked: (boolean | undefined)[] = [];
+    const askUnsaved = vi.fn((proceed: () => void, _refuse: () => void, leaves?: boolean) => {
+      asked.push(leaves);
+      proceed();
+    });
+    const { hook } = await openHook({ flush: vi.fn(async () => true), oneSignIn, askUnsaved });
+    await act(async () => { hook.result.current.open('d1'); });
+
+    await act(async () => { hook.result.current.connectDrive(); });
+
+    expect(askUnsaved).toHaveBeenCalledTimes(1);
+    expect(asked).toEqual([true]);
+    await waitFor(() => expect(begin).toHaveBeenCalledWith({ drive: true }));
   });
 });

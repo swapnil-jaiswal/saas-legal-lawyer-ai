@@ -11,6 +11,7 @@ import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
+import { canonicalPartyMarks, settlePartyMarks } from '@arzi/core/partyMarks';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Check facts and dates, not an Entry tab.
@@ -122,8 +123,13 @@ export const runSection: RunSection = async (input, deps) => {
   // Half a section never replaces a whole one.
   if (answer.data.truncated) return failed('invalid_output', CUT_OFF, false);
 
-  const parsed = core.parseSectionOutput(answer.data.output);
-  if (parsed === null) return failed('invalid_output', INVALID_OUTPUT, false);
+  const parsedAnswer = core.parseSectionOutput(answer.data.output);
+  if (parsedAnswer === null) return failed('invalid_output', INVALID_OUTPUT, false);
+  // A party mark written in double brackets, in another case or with spaces inside them, is read as the exact token
+  // of this request's map before the checks, so the checks run on the mask they know; every other word stays as
+  // written. The name itself comes back only after the last check, at the save below.
+  const parsed = { ...parsedAnswer, paragraphs: parsedAnswer.paragraphs.map((p) => (
+    { ...p, text: canonicalPartyMarks(p.text, map) })) };
 
   const at = deps.now();
   // A date the advocate typed in this type's date fields is a statement they made, so it stands behind a paragraph
@@ -171,10 +177,13 @@ export const runSection: RunSection = async (input, deps) => {
     return { ...p, text: unlisted.text };
   });
 
-  // Real names come back only here, after every check has run on the masked text. A paragraph the clean-up left with
+  // Real names come back only here, after every check has run on the masked text. A party mark the model wrote in
+  // double brackets, in another case or with spaces inside them, is put back from the very map of this request; every
+  // other word stays as written. A paragraph the clean-up left with
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
-  const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map);
+  const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map)
+    .map((p) => ({ ...p, text: settlePartyMarks(p.text, map) }));
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
   // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.

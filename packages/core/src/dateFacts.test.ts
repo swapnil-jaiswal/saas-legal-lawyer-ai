@@ -38,7 +38,7 @@ describe('withDateFacts', () => {
     const out = withDateFacts(m, notice())
     expect(out.facts.map((f) => f.id)).toEqual(['f1', 'date:cheque_date', 'date:return_memo_date'])
     expect(out.facts.at(-2)).toMatchObject({ text: 'Date on the cheque: 13 October 2026.', source: 'advocate', status: 'confirmed' })
-    expect(out.facts.at(-1)).toMatchObject({ text: 'Date of the return memo: 17 November 2026.', source: 'advocate',
+    expect(out.facts.at(-1)).toMatchObject({ text: "Date of the bank's return memo: 17 November 2026.", source: 'advocate',
       status: 'confirmed' })
     // The matter itself is never changed.
     expect(m.facts).toHaveLength(1)

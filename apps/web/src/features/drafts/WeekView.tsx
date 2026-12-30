@@ -1,6 +1,7 @@
 // Piece N-8-tracker-web: the week that holds today, Monday first, with the overdue drafts ahead of it. Each day and
 // the overdue list is its own labelled region, so a screen reader can jump between them. Text arrives through `t`.
 import type { CSSProperties } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { WeekViewProps } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
@@ -52,7 +53,7 @@ const Row = ({ t, row, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; onOpe
     {row.overdue ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
     {row.due !== null || row.meta.orderNote !== '' ? (
       <div className="muted" style={noteStyle}>
-        {row.due !== null ? <span className="figures">{row.due}</span> : null}
+        {row.due !== null ? <span className="figures">{screenDateBy(row.due, t)}</span> : null}
         {row.due !== null && row.meta.orderNote !== '' ? <span> · </span> : null}
         {row.meta.orderNote !== '' ? <span>{row.meta.orderNote}</span> : null}
       </div>
@@ -117,7 +118,7 @@ export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { 
       <DaySection
         key={day.date}
         t={t}
-        label={`${t(`tracker.weekday.${WEEKDAYS[index] ?? 'mon'}`)} ${day.date}`}
+        label={`${t(`tracker.weekday.${WEEKDAYS[index] ?? 'mon'}`)} ${screenDateBy(day.date, t)}`}
         rows={day.rows}
         onOpen={onOpen}
       />

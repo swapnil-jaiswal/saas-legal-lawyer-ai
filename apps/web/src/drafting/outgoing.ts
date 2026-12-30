@@ -35,9 +35,9 @@ const MODEL_TASKS: readonly ModelTask[] = ['extract', 'draft_section', 'revise_s
 const IK_OPS: readonly IkOperation[] = ['search', 'meta', 'doc', 'fragment'];
 
 const MODEL_KEYS: Readonly<Record<ModelTask, readonly string[]>> = {
-  extract: ['matterId', 'requestId', 'task', 'maskedText'],
-  draft_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'docType', 'language'],
-  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction', 'docType', 'language'],
+  extract: ['matterId', 'requestId', 'task', 'maskedText', 'today'],
+  draft_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'docType', 'language', 'today'],
+  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction', 'docType', 'language', 'today'],
   support_check: ['matterId', 'requestId', 'task', 'proposition', 'passage'],
 };
 
@@ -66,6 +66,14 @@ const hasText = (value: unknown): value is string => typeof value === 'string' &
 const isWholeNumber = (value: unknown, min: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
 
+/** Today's date in India (YYYY-MM-DD) as the app sends it; a field a client may leave out. */
+const isIsoDay = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const utc = new Date(Date.UTC(year!, month! - 1, day!));
+  return utc.getUTCFullYear() === year && utc.getUTCMonth() === month! - 1 && utc.getUTCDate() === day;
+};
+
 const hasUnknownKey = (value: Record<string, unknown>, allowed: readonly string[]): boolean =>
   Object.keys(value).some((key) => !allowed.includes(key));
 
@@ -79,6 +87,10 @@ const validateModel = (request: Record<string, unknown>): string | null => {
   if (!isModelTask(task)) return 'The request names a task the relay does not accept';
   if (hasUnknownKey(request, MODEL_KEYS[task])) return UNKNOWN_FIELD_MESSAGE;
   if (!hasText(request.matterId) || !hasText(request.requestId)) return 'The request is missing its matter or request id';
+  // Today's date in India belongs to a draft, a revision and an extraction; an older client carries none.
+  if (request.today !== undefined && !(task !== 'support_check' && isIsoDay(request.today))) {
+    return 'The request carries a date the relay does not accept';
+  }
 
   switch (task) {
     case 'extract':
@@ -200,12 +212,21 @@ export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
   }
 
   // Mask before serialising, never after: the guard must see exactly the bytes
-  // that would be sent, and it must see them only once.
-  const masked = maskDeep(raw, map);
+  // that would be sent, and it must see them only once. The day in India is
+  // the app's own field, never the advocate's words: it is left out of masking
+  // and written into the request after it, so no alias can be masked into it
+  // and no alias can refuse the request through it.
+  const hasToday = Object.hasOwn(raw, 'today');
+  const withoutToday = Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'today'));
+  const maskedRest = maskDeep(withoutToday, map) as Record<string, unknown>;
+  const masked: Record<string, unknown> = hasToday ? { ...maskedRest, today: raw.today } : maskedRest;
   const json = JSON.stringify(masked);
   if (typeof json !== 'string') return badRequest();
 
-  if (findUnmasked(json, map).length > 0) return refusedUnmasked();
+  // The last guard reads the bytes that would be sent with the app's own day
+  // emptied: neither the guard nor masking ever reads or changes that value.
+  const guardJson = JSON.stringify(hasToday ? { ...masked, today: '' } : masked);
+  if (findUnmasked(guardJson, map).length > 0) return refusedUnmasked();
 
   // Nothing may be added after the guard: the branded body holds this string.
   return { ok: true, body: { op, json } as OutgoingBody<Op> };

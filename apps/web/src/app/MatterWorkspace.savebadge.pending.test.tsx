@@ -70,9 +70,14 @@ describe('MatterWorkspace: the save badge with the real autosave hook', () => {
     expect(within(header()).queryByText(/^Saved/)).toBeNull();
     expect(within(header()).getByText('Saving')).toBeTruthy();
 
-    // The idle write runs, and the badge says Saved only once it has resolved.
+    // The idle write runs, and the badge says Saved only once it has resolved. The court the draft's template shows
+    // is only shown, never typed, so it is not written to the meta (withoutShownDraftCourt): the save writes the
+    // words once and adds no court patch beside them.
     await tick(700);
-    expect(store.replaceIf).toHaveBeenCalledTimes(1);
+    type Written = [string, unknown, { body: { bareFacts?: string }; meta: { court?: string } }];
+    const calls = store.replaceIf.mock.calls as unknown as Written[];
+    expect(calls.filter((call) => call[2].body.bareFacts === 'a word typed now')).toHaveLength(1);
+    expect(calls.filter((call) => call[2].meta.court !== undefined)).toHaveLength(0);
     expect(within(header()).getByText(/^Saved /)).toBeTruthy();
     expect(within(header()).queryByText('Saving')).toBeNull();
   });

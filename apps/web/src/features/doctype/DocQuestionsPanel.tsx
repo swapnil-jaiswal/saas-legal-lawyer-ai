@@ -4,7 +4,8 @@
 import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
-import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer } from '@arzi/core/civilCourts';
+import type { DocAnswerHint } from '@arzi/core/doctypeAnswerHints';
+import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer, plainSuitCourtName } from '@arzi/core/civilCourts';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
@@ -13,6 +14,9 @@ export interface DocQuestionsPanelProps {
   answers: Readonly<Record<string, string | boolean>>;
   // An undefined value takes the answer back to "not answered": the key is removed, as an untouched question has none.
   onChange(key: string, value: string | boolean | undefined): void;
+  // Answers the draft already holds (doctypeAnswerHints.ts): a held one fills an unanswered box and is marked as
+  // coming from the facts; a likely one is only offered and never taken by itself. A stored answer always wins.
+  hints?: readonly DocAnswerHint[];
 }
 
 const panelStyle: CSSProperties = {
@@ -87,7 +91,11 @@ const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
 const isCourt = (question: DocQuestion): boolean => question.kind === 'court';
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
 
-export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
+const fromFactsStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' };
+const offerStyle: CSSProperties = { margin: '6px 0 0' };
+const offerButtonStyle: CSSProperties = { ...clearButtonStyle, margin: 0 };
+
+export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }: DocQuestionsPanelProps) => {
   const t = useT();
   const lang = useUiLang();
   const prefix = useId();
@@ -169,7 +177,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
           // this choice stays as it is in its own line, editable, and is stored unchanged.
           const boxId = `${prefix}-${question.key}`;
           const raw = typeof held === 'string' ? held : '';
-          const parsed = parseSuitCourtAnswer(raw);
+          const parsed = parseSuitCourtAnswer(raw) ?? plainSuitCourtName(raw);
           const typed = raw.trim() !== '' && parsed === null ? raw : null;
           const chosen = parsed?.court.en ?? '';
           const number = parsed?.number ?? '';
@@ -266,6 +274,16 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
           );
         }
         const boxId = `${prefix}-${question.key}`;
+        const hint = hints.find((one) => one.key === question.key) ?? null;
+        const stored = typeof held === 'string' ? held : undefined;
+        // Nothing is written into the box without a press: a stored answer is the advocate's own, and every hint
+        // (held or likely) is only offered with its source named and the button 'Use this answer'.
+        const value = stored !== undefined ? stored : (question.defaultAnswer ?? '');
+        const offered = hint !== null && stored === undefined ? hint : null;
+        const offerSourceKey = offered === null ? null
+          : offered.origin === 'facts' ? 'doctype.answer.from_facts'
+            : offered.origin === 'order' ? 'doctype.answer.from_order'
+              : offered.origin === 'answers' ? 'doctype.answer.from_answer' : 'doctype.answer.from_case_details';
         return (
           <div key={question.key} style={fieldStyle}>
             <label style={labelStyle} htmlFor={boxId}>
@@ -273,11 +291,24 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
             </label>
             <textarea
               id={boxId}
+              data-question-key={question.key}
               style={controlStyle}
               rows={3}
-              value={typeof held === 'string' ? held : (question.defaultAnswer ?? '')}
+              value={value}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(question.key, event.target.value)}
             />
+            {offered === null || offerSourceKey === null ? null : (
+              <div style={offerStyle}>
+                <p role="note" className="muted" style={guidanceStyle}>
+                  {t('doctype.answer.likely', { answer: offered.answer })}
+                </p>
+                <p role="note" className="muted" style={fromFactsStyle}>{t(offerSourceKey)}</p>
+                <button type="button" className="btn-quiet" style={offerButtonStyle}
+                  onClick={() => onChange(question.key, offered.answer)}>
+                  {t('doctype.answer.use_offer')}
+                </button>
+              </div>
+            )}
             {guidanceText(definition.id, question) === null ? null : (
               <p role="note" style={guidanceStyle}>{guidanceText(definition.id, question)}</p>
             )}

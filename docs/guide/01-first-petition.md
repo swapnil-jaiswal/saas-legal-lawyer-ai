@@ -14,7 +14,7 @@ The full account rules are on [signing in and the approved list](02-sign-in.md).
 
 ## Minutes 2 to 4: start the draft
 
-The app opens on "Due". Choose "Drafts", fill in "Case title", pick a "Document type" (the choices are "Writ petition", "Stay application only" and "Other document types") and, under "More choices", the "Draft language" and "Paper size" if you want others.
+The app opens on "Dates due". Choose "Drafts", fill in "Case title", pick a "Document type" (the choices are "Writ petition", "Stay application only" and "Other document types") and, under "More choices", the "Draft language" and "Paper size" if you want others.
 
 Press "Create and open draft". The new draft opens itself on its "Overview".
 

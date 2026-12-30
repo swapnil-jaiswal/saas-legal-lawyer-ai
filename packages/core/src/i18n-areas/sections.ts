@@ -115,6 +115,19 @@ export const sectionsWords: UiCatalogue = {
     // translator: check
     hi: 'निकाली गई प्रविष्टि "{event}" में दी गई तिथि {date} उसके उद्धरण में नहीं है। कृपया इसकी पुष्टि करें या इसे छोड़ दें।',
   },
+  // The question about a dated blank left for the advocate with the date typed for that field (grounding.ts). The
+  // date is placed in as it was written and never translated; the panel reads the stored sentence back, so a Hindi
+  // screen asks it in Hindi.
+  'sections.dated_blank_typed_cheque': {
+    en: 'You entered {date} as the date on the cheque. If this blank means that cheque, write it in.',
+    // translator: check
+    hi: 'आपने चेक की तिथि के रूप में {date} भरा है। यदि यह रिक्त स्थान उसी चेक के लिए है, तो उसे वहाँ लिखें।',
+  },
+  'sections.dated_blank_typed_return_memo': {
+    en: 'You entered {date} as the date on the return memo. If this blank means that return memo, write it in.',
+    // translator: check
+    hi: 'आपने वापसी मेमो की तिथि के रूप में {date} भरा है। यदि यह रिक्त स्थान उसी वापसी मेमो के लिए है, तो उसे वहाँ लिखें।',
+  },
 
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
   // translator: check
@@ -122,6 +135,55 @@ export const sectionsWords: UiCatalogue = {
   'sections.stop_waiting': { en: 'Stop waiting', hi: 'इंतज़ार बंद करें' }, // translator: check
   'sections.drafting_named': { en: 'Drafting {section}. Keep this draft open until the answer arrives.', hi: '{section}: मसौदा लिखा जा रहा है। जवाब आने तक यह मसौदा खुला रखें।' },
   'sections.no_draft': { en: 'No draft yet', hi: 'अभी कोई मसौदा नहीं' },
+  // A paragraph of the draft was left out by the checks: the card says which words and why, with a way to draft again.
+  // translator: check
+  'sections.left_out_paragraph': {
+    en: 'Left out of the draft: "{text}". {reason}',
+    hi: 'मसौदे से छोड़ा गया: "{text}"। {reason}',
+  },
+  'sections.left_out_reason.no_fact': {
+    en: 'It gave no fact to stand on.',
+    hi: 'उसने कोई ऐसा तथ्य नहीं दिया जिस पर वह टिक सके।',
+  },
+  'sections.left_out_reason.unknown_fact': {
+    en: 'It relied on a fact that is not confirmed in this matter.',
+    hi: 'वह किसी ऐसे तथ्य पर टिका था जिसकी इस मामले में पुष्टि नहीं है।',
+  },
+  'sections.left_out_reason.unsupported_date': {
+    en: 'It gave a date that its facts do not carry.',
+    hi: 'उसमें ऐसी तिथि दी गई जो उसके तथ्यों में नहीं है।',
+  },
+  'sections.left_out_reason.unsupported_amount': {
+    en: 'It gave an amount that its facts do not carry.',
+    hi: 'उसमें ऐसी राशि दी गई जो उसके तथ्यों में नहीं है।',
+  },
+  'sections.left_out_reason.unknown_token': {
+    en: 'It used a placeholder that this matter does not define.',
+    hi: 'उसमें ऐसा प्लेसहोल्डर था जिसे यह मामला परिभाषित नहीं करता।',
+  },
+  'sections.left_out_reason.citation_not_listed': {
+    en: 'Its citation is not on the authorities list.',
+    hi: 'उसका हवाला नज़ीरों की सूची में नहीं है।', // translator: check
+  },
+  'sections.left_out_reason.citation_marker': {
+    en: 'Its citation could not be checked.',
+    hi: 'उसका हवाला जाँचा नहीं जा सका।',
+  },
+  'sections.draft_again': { en: 'Draft again', hi: 'फिर से मसौदा बनाएँ' },
+  // A counter affidavit paragraph a confirmed fact answers and the drafted rejoinder does not.
+  'sections.counter_para_unanswered': {
+    en: 'Counter paragraph {n} is not answered',
+    hi: 'प्रति शपथपत्र के पैरा {n} का उत्तर नहीं दिया गया है',
+  },
+  // A rejoinder section with nothing to answer: the facts hold no preliminary submission.
+  'sections.preliminary_nothing': {
+    en: 'Your facts hold no preliminary submissions, so there is nothing to answer in this section.',
+    hi: 'आपके तथ्यों में कोई प्रारंभिक प्रस्तुति नहीं है, इसलिए इस खंड में उत्तर देने को कुछ नहीं है।',
+  },
+  'sections.section_came_back_empty': {
+    en: 'The draft came back with no text. Draft it again, or change the facts it must answer.',
+    hi: 'मसौदा बिना किसी शब्द के लौटा। इसे फिर से तैयार करें, या जिन तथ्यों का उत्तर देना है उन्हें बदलें।',
+  },
   // A section the model never writes (the cause title, the list of dates): the app fills it in from what was entered on
   // the Brief, so the card says where it comes from instead of saying there is no draft.
   'sections.app_fills_in': {
@@ -131,6 +193,8 @@ export const sectionsWords: UiCatalogue = {
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   // The reason a changed fact leaves in the record, which keeps it in English.
   'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
+  // The reason a changed interview answer leaves in the record, which keeps it in English.
+  'sections.stale_answer': { en: 'an answer changed', hi: 'उत्तर बदला' },
   'sections.stale_party': {
     en: 'a party named here was renamed, removed or moved to the other side: correct the name, then approve',
     hi: 'यहाँ लिखे किसी पक्षकार का नाम या पक्ष बदला गया, या उसे हटाया गया: नाम सुधारें, फिर स्वीकृत करें', // translator: check
@@ -186,6 +250,12 @@ export const sectionsWords: UiCatalogue = {
     hi: 'यह पूर्वावलोकन बनने के बाद मामला बदल गया। भेजने से पहले पूर्वावलोकन फिर से बनाएँ।',
   },
   'sections.preview.body': { en: 'Body to be sent', hi: 'भेजा जाने वाला पाठ' },
+  // The day in India the request carries in its own field, shown so the advocate sees what the model is told.
+  'sections.preview.today': {
+    en: 'Today’s date sent with this request: {date}.',
+    // translator: check
+    hi: 'इस अनुरोध के साथ भेजी गई आज की तिथि: {date}।',
+  },
   // A Hindi draft asks the model for Hindi text, and the advocate is told so in plain words before it goes.
   'sections.preview.language_hi': {
     en: 'This request asks for the text in Hindi.',

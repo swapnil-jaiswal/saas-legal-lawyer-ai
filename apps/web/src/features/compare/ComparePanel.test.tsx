@@ -84,8 +84,18 @@ describe('ComparePanel', () => {
 
   it('shows the first revision as having nothing before it', async () => {
     const one = matterOf(section([rev(1, ['The notice was served.'])], 1))
-    render(<ComparePanel {...props({ matter: one, store: store([record('d1', TITLE, one)]) })} />)
+    // A conflict copy is a second version, so the Compare screen stands; revision mode still has nothing before 1.
+    render(<ComparePanel {...props({ matter: one,
+      store: store([record('d1', TITLE, one), record('c1', `${TITLE}${CONFLICT_COPY_SUFFIX}`, copyMatter)]) })} />)
     expect(await screen.findByText(/This is the first revision of the section/)).toBeInTheDocument()
+  })
+
+  it('shows no Compare screen until a second version exists', async () => {
+    const one = matterOf(section([rev(1, ['The notice was served.'])], 1))
+    const { container } = render(<ComparePanel {...props({ matter: one, store: store([record('d1', TITLE, one)]) })} />)
+    await act(async () => { await Promise.resolve() })
+    expect(container.textContent).toBe('')
+    expect(screen.queryByRole('heading', { name: 'Compare' })).toBeNull()
   })
 
   it('says a draft has no conflict copy when the store holds none', async () => {
@@ -182,7 +192,8 @@ describe('ComparePanel', () => {
     const facts = (document: 'petition' | 'first_appeal') => ({
       id: 'facts' as const, document, title: 'Facts', source: 'model' as const, requiresFacts: true, contextFrom: [],
     })
-    const withFacts = { ...matterOf(undefined), sections: { facts: section([rev(1, ['The order came by hand.'])], 1) } }
+    const withFacts = { ...matterOf(undefined), sections: { facts: section([rev(1, ['The order came by hand.']),
+      rev(2, ['The order came by hand, then a notice.'])], 2) } }
     const warnings: string[] = []
     const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(' ')) })
     try {

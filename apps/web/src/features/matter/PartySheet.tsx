@@ -10,7 +10,7 @@ import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
-import { readNewPapersSetting } from '../vakalatnama/vakalatnamaSetting';
+import { readDraftTools } from '../../app/DraftTools';
 import { definitionFor, printsDeponentSignature } from '@arzi/core/buildDocument';
 import { causeSideLabelsFor, hasApplicantSideLabels } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
@@ -39,17 +39,21 @@ const SIDE_KEYS: readonly (readonly [string, string])[] = [
   ['Appellant', 'parties.side.appellant'],
   ['Petitioner', 'parties.role.petitioner'],
   ['Respondent', 'parties.role.respondent'],
-  ['Plaintiff', 'parties.shown.plaintiff'],
-  ['Defendant', 'parties.shown.defendant'],
+  ['Plaintiff', 'parties.side.plaintiff'],
+  ['Defendant', 'parties.side.defendant'],
   ['Applicant', 'doctype.side.criminal_application.applicant'],
   ['Opposite party', 'doctype.side.criminal_application.opposite_party'],
   ['Revisionist', 'parties.shown.revisionist'],
+  ['Person to be added', 'doctype.side.other_person'],
 ];
 const sideKeyFor = (word: string): string | undefined =>
   SIDE_KEYS.find(([english]) => sameEnglishLabel(word, english))?.[1];
 
 // The side word the paper itself prints for this role, before it is turned into a catalogue key.
-const printedSideWord = (definition: DocTypeDefinition, role: 'petitioner' | 'respondent'): string | undefined => {
+const printedSideWord = (definition: DocTypeDefinition,
+  role: 'petitioner' | 'respondent' | 'other_person'): string | undefined => {
+  // An impleadment application's third side is the proposed party, printed under the definition's own label.
+  if (role === 'other_person') return definition.parties.find((side) => side.role === 'other_person')?.label;
   const cause = causeSideLabelsFor(definition);
   if (cause !== undefined) return role === 'petitioner' ? cause.petitioner : cause.respondent;
   // A type with its own cause-title questions (a suit's injunction) or a notice prints its definition's labels.
@@ -75,10 +79,16 @@ export const roleLabelKeyFor = (role: PartyRole, paper?: string | DocTypeDefinit
   }
   if (definition?.family === 'notice' && role === 'petitioner') return 'parties.shown.sender';
   if (definition?.family === 'notice' && role === 'respondent') return 'parties.shown.addressee';
-  if (definition !== undefined && (role === 'petitioner' || role === 'respondent')) {
+  if (definition !== undefined && (role === 'petitioner' || role === 'respondent' || role === 'other_person')) {
     const word = printedSideWord(definition, role);
     const key = word === undefined ? undefined : sideKeyFor(word);
     if (key !== undefined) return key;
+  }
+  if (definition !== undefined && role === 'proforma_respondent') {
+    const sides = causeSideLabelsFor(definition);
+    if (sides !== undefined && sameEnglishLabel(sides.respondent, 'Defendant')) {
+      return 'parties.role.proforma_defendant';
+    }
   }
   return PARTY_ROLES.find((entry) => entry.value === role)?.labelKey ?? 'parties.role.other_person';
 };
@@ -246,14 +256,18 @@ export interface PartySheetProps {
   /** True only for the party Add just made: then, and only then, opening the sheet puts the focus in the name. An old
    *  party opened with Edit never gets the keyboard, even when its name is still empty. */
   adding?: boolean;
+  /** A repair or note named an empty detail: unfold the details if needed and put the keyboard in that box. */
+  focusField?: { field: string; nonce: number } | null;
 }
+
+const DETAIL_FIELDS: readonly string[] = ['description', 'aliases', 'spelling', 'age', 'parentage', 'address'];
 
 const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
 export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
-  canMoveDown = false, onMove, onRemove, adding = false }: PartySheetProps) => {
+  canMoveDown = false, onMove, onRemove, adding = false, focusField = null }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
   const nameLabelId = useId();
@@ -297,6 +311,46 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
     }
   }, [confirmingRemove]);
 
+  // A named missing detail: the details fold opens for a box inside it, and the keyboard waits until the fold is
+  // drawn open. A microtask lets the step's own reveal finish first, so the focus lands in the box, never its heading.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+  const handledFocus = useRef<number | null>(null);
+  const pendingFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      pendingFocus.current = null;
+      setDetailsOpen(false);
+    } else if (partyId !== null) {
+      setDetailsOpen(false);
+    }
+  }, [open, partyId]);
+  useEffect(() => {
+    if (!open || partyId === null || focusField === null) return;
+    if (handledFocus.current === focusField.nonce) return;
+    handledFocus.current = focusField.nonce;
+    const raw = focusField.field;
+    const field = raw === 'party_address' ? 'address' : raw === 'party_unnamed' ? 'name' : raw;
+    pendingFocus.current = field;
+    if (DETAIL_FIELDS.includes(field)) setDetailsOpen(true);
+    setFocusTick((n) => n + 1);
+  }, [open, partyId, focusField]);
+  useEffect(() => {
+    const field = pendingFocus.current;
+    if (!open || partyId === null || field === null) return;
+    if (DETAIL_FIELDS.includes(field) && !detailsOpen) return;
+    queueMicrotask(() => {
+      if (pendingFocus.current !== field) return;
+      // The role select's id is roleId; the details boxes carry roleId-<field>.
+      const targetId = field === 'role' ? roleId : `${roleId}-${field}`;
+      const target = field === 'name' ? nameRef.current : globalThis.document.getElementById(targetId);
+      if (!(target instanceof HTMLElement) || target.closest('[hidden]') !== null) return;
+      pendingFocus.current = null;
+      if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
+      target.focus();
+    });
+  }, [open, partyId, detailsOpen, focusTick, roleId]);
+
   if (party === null) return null;
   const applicantPaper = paper !== undefined && APPLICANT_APPLICATIONS.has(paper);
   const paperDefinition = paper === undefined ? undefined : definitionFor(paper);
@@ -309,8 +363,8 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
   const roleOffered = shownRoles.some((role) => role.value === party.role);
   const needsRoleChoice = !chosen || !roleOffered;
   const title = party.name.trim() !== '' ? party.name : t('stagesix_parties.new_party');
-  // The vakalatnama is named only while the new papers are switched on; the paper is not there while they are off.
-  const particularsHintKey = readNewPapersSetting().enabled
+  // The vakalatnama is named only while the paper is offered, by the new papers switch or by the paper lists.
+  const particularsHintKey = readDraftTools().includes('vakalatnama')
     ? 'parties.register.particulars_hint_new_papers' : 'parties.register.particulars_hint';
   const descriptionLabel = t('parties.register.description');
   const descriptionBoxLabel = party.name.trim() === '' ? descriptionLabel : `${party.name}: ${descriptionLabel}`;
@@ -367,7 +421,7 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
           ) : null}
         </div>
 
-        <Fold title={t('stagesix_parties.address_details')} level={3}>
+        <Fold title={t('stagesix_parties.address_details')} level={3} open={detailsOpen} onToggle={setDetailsOpen}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
               {descriptionLabel}

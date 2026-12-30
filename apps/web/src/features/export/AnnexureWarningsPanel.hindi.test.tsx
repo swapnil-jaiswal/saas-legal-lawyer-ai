@@ -39,11 +39,11 @@ const props = (over: Partial<AnnexureWarningsPanelProps> = {}): AnnexureWarnings
 describe('AnnexureWarningsPanel in Hindi', () => {
   it('shows the Hindi heading, the warning and the rule names', async () => {
     render(<AnnexureWarningsPanel {...props()} />)
-    expect(screen.getByRole('heading', { name: 'अनुलग्नक की चेतावनियाँ' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    expect(screen.getByRole('heading', { name: 'संलग्नक की चेतावनियाँ' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
     expect(screen.getByText('Made-up A-2 और Made-up A-1 दोनों पृष्ठ 4 पर दर्ज हैं।')).toBeInTheDocument()
     const rules = screen.getByRole('list', { name: 'जो जाँचें चलती हैं' })
-    expect(within(rules).getByText('दो अनुलग्नकों पर एक ही अंक है')).toBeInTheDocument()
+    expect(within(rules).getByText('दो संलग्नकों पर एक ही अंक है')).toBeInTheDocument()
     // One row at a time: every rule is on, so nine rows rightly say On and the query has to name the row it means.
     const firstRule = within(rules).getAllByRole('listitem')[0] as HTMLElement
     expect(within(firstRule).getByText('चालू', { selector: 'span' })).toBeInTheDocument()
@@ -53,15 +53,15 @@ describe('AnnexureWarningsPanel in Hindi', () => {
     const translation: AnnexureWarning = { id: 'translation_missing', kind: 'warn', key: k('translation_missing', 'a1'),
       wordKey: w('annexure_rules', 'warn', 'translation_missing'), params: { label: 'Made-up A-1' }, annexureId: 'a1' }
     render(<AnnexureWarningsPanel {...props({ warnings: [translation] })} />)
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
     expect(screen.getByText('Made-up A-1 के लिए कोई अनुवाद दर्ज नहीं है। अनुवाद जिला न्यायालय के प्रमाणित अनुवादक से या इस क्षेत्र में प्रमाणित किसी अन्य व्यक्ति से करवाना होगा।')).toBeInTheDocument()
   })
 
   it('keeps the dismiss words and the detail labels in Hindi', async () => {
     render(<AnnexureWarningsPanel {...props()} />)
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
     expect(screen.getByRole('button', { name: 'इस मसौदे के लिए हटाएँ' })).toBeInTheDocument()
-    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    await userEvent.click(screen.getByText('संलग्नक का विवरण'))
     // Two annexures, so two language choices rightly exist: the query names the row it reads.
     const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
     expect(within(firstDetailsRow).getByRole('combobox', { name: 'भाषा' })).toBeInTheDocument()
@@ -71,8 +71,8 @@ describe('AnnexureWarningsPanel in Hindi', () => {
   it('keeps the recorded pages when the box is left without typing', async () => {
     const all = props({ records: new Map([['a1', { ...record, pages: { from: 12, to: 14 } }], ['a2', record]]) })
     render(<AnnexureWarningsPanel {...all} />)
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
-    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('संलग्नक का विवरण'))
     const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
     const pages = within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })
     expect(pages).toHaveValue('12 से 14')
@@ -84,8 +84,8 @@ describe('AnnexureWarningsPanel in Hindi', () => {
   it('reads a page range written with Devanagari digits and से', async () => {
     const all = props()
     render(<AnnexureWarningsPanel {...all} />)
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
-    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('संलग्नक का विवरण'))
     const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
     const pages = within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })
     await userEvent.clear(pages)
@@ -97,8 +97,8 @@ describe('AnnexureWarningsPanel in Hindi', () => {
   it('reads Devanagari digits in the illegible pages box', async () => {
     const all = props({ records: new Map([['a1', { ...record, illegiblePages: [3, 5] }], ['a2', record]]) })
     render(<AnnexureWarningsPanel {...all} />)
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
-    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('संलग्नक का विवरण'))
     const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
     const illegible = within(firstDetailsRow).getByRole('textbox', { name: 'अपठनीय या अनुपलब्ध पृष्ठ, जैसे 3, 5' })
     expect(illegible).toHaveValue('3, 5')
@@ -111,8 +111,8 @@ describe('AnnexureWarningsPanel in Hindi', () => {
   it('keeps the stored pages and the box text for a reversed range written in Hindi', async () => {
     const all = props({ records: new Map([['a1', { ...record, pages: { from: 12, to: 14 } }], ['a2', record]]) })
     render(<AnnexureWarningsPanel {...all} />)
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक की चेतावनियाँ दिखाएँ' }))
-    await userEvent.click(screen.getByText('अनुलग्नक का विवरण'))
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक की चेतावनियाँ दिखाएँ' }))
+    await userEvent.click(screen.getByText('संलग्नक का विवरण'))
     const firstDetailsRow = screen.getAllByRole('row')[1] as HTMLElement
     const pages = within(firstDetailsRow).getByRole('textbox', { name: 'पृष्ठ, जैसे 12 से 14' })
     expect(pages).toHaveValue('12 से 14')

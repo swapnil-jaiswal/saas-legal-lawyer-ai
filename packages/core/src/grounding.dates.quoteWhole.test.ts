@@ -94,13 +94,13 @@ describe('dates beside a full stop that is no sentence end', () => {
   })
 })
 
-describe('a day without a year takes the one year of its quote across sentences', () => {
-  it('keeps 5 March when the quote states one year in another sentence', () => {
+describe('a day without a year takes no year from another sentence (joined rule: same sentence only)', () => {
+  it('asks about 5 March when the quote states a year only in another sentence', () => {
     const quote = 'On 5 March he applied. On 7 April 2031 it was refused.'
     for (const dateText of ['5 March 2031', '5 March']) {
       const r = run(quote, dateText)
       expect({ dateText, chronology: r.chronology.length, questions: r.questions.length })
-        .toEqual({ dateText, chronology: 1, questions: 0 })
+        .toEqual({ dateText, chronology: 0, questions: 1 })
     }
   })
 
@@ -124,13 +124,16 @@ describe('a day without a year takes the one year of its quote across sentences'
     }
   })
 
-  it('reads both full dates of "15 Sept. 2031 ... 20 October 2031" and lends their year', () => {
+  it('reads both full dates of "15 Sept. 2031 ... 20 October 2031" and lends no year across sentences', () => {
     const quote = 'On 5 March he applied. The order was passed on 15 Sept. 2031 and served on 20 October 2031.'
-    for (const dateText of ['5 March 2031', '15 September 2031', '20 October 2031']) {
+    for (const dateText of ['15 September 2031', '20 October 2031']) {
       const r = run(quote, dateText)
       expect({ dateText, chronology: r.chronology.length, questions: r.questions.length })
         .toEqual({ dateText, chronology: 1, questions: 0 })
     }
+    const r = run(quote, '5 March 2031')
+    expect({ dateText: '5 March 2031', chronology: r.chronology.length, questions: r.questions.length })
+      .toEqual({ dateText: '5 March 2031', chronology: 0, questions: 1 })
   })
 
   it('reads no day in "No. 5 March past" or "Sec. 5 March past"', () => {

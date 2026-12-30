@@ -73,6 +73,6 @@ describe('choosing the court when a writ petition is created', () => {
     const stored = vi.mocked(store.put).mock.calls[0]?.[0];
     if (stored === undefined) throw new Error('nothing was stored');
     expect(Object.hasOwn(stored.body, 'templateId')).toBe(false);
-    expect(stored.body).toEqual({});
+    expect(stored.body).toEqual({ paperLayout: 2 });
   });
 });

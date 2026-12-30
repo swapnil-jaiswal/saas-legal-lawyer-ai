@@ -12,6 +12,9 @@ export const partiesWords: UiCatalogue = {
   },
   'parties.register.empty': { en: 'No parties yet', hi: 'अभी कोई पक्षकार नहीं है' },
   'parties.register.add': { en: 'Add party', hi: 'पक्षकार जोड़ें' },
+  // Under names a reading found in the text: the person the advocate adds who is not one of them.
+  // translator: check
+  'parties.register.add_another': { en: 'Add another person', hi: 'एक और व्यक्ति जोड़ें' },
   'parties.register.name': { en: 'Name', hi: 'नाम' },
   'parties.register.aliases': { en: 'Aliases', hi: 'अन्य नाम' },
   'parties.register.role': { en: 'Role', hi: 'भूमिका' },
@@ -24,12 +27,36 @@ export const partiesWords: UiCatalogue = {
   'parties.role.petitioner': { en: 'Petitioner', hi: 'याचिकाकर्ता' },
   'parties.role.respondent': { en: 'Respondent', hi: 'प्रतिवादी' },
   'parties.role.proforma_respondent': { en: 'Proforma respondent', hi: 'प्रपत्र प्रतिवादी' },
+  // translator: check
+  'parties.role.proforma_defendant': { en: 'Proforma defendant', hi: 'प्रपत्र प्रतिवादी' },
   'parties.role.deponent': { en: 'Deponent', hi: 'शपथकर्ता' },
   'parties.role.other_person': { en: 'Other person', hi: 'अन्य व्यक्ति' },
+  // The check before download for a paper whose first or second party is empty, and the question about a person
+  // already filed as Other person. {side} is the paper's own side word, {name} the person's name.
+  // translator: check
+  'parties.side_missing.no_side': { en: 'No {side} is named yet', hi: 'अभी कोई {side} नहीं लिखा है' },
+  // translator: check
+  'parties.side_missing.ask_other': {
+    en: '{name} is filed as Other person. Is this the {side}?',
+    hi: '{name} अन्य व्यक्ति के रूप में दर्ज है। क्या यह {side} है?',
+  },
+  // The one-press answer to the question, and the button under a missing side that opens Add party with that role.
+  // translator: check
+  'parties.side_missing.yes_role': { en: 'Yes, {side}', hi: 'हाँ, {side}' },
+  // translator: check
+  'parties.side_missing.add_side': { en: 'Add a {side}', hi: '{side} जोड़ें' },
+  // translator: check
+  'parties.side_missing.add_side_an': { en: 'Add an {side}', hi: '{side} जोड़ें' },
+  // The in-place role question beside a name found in the text: the role the facts suggest is offered first, the
+  // paper's own roles next, and Someone else last. Nothing is filed until a role is pressed.
+  // translator: check
+  'parties.ask.name_role': { en: 'Role of {name}', hi: '{name} की भूमिका' },
+  // translator: check
+  'parties.ask.someone_else': { en: 'Someone else', hi: 'कोई और व्यक्ति' },
   // The printed side word of an appeal. It is not a register role, so it has no parties.role key of its own.
   'parties.side.appellant': { en: 'Appellant', hi: 'अपीलार्थी' },
-  // The side words of the five general applications. Not a register role: the stored role stays petitioner or
-  // respondent; only the word shown changes.
+  // The side words of the five general applications and suit papers. Not a register role: the stored role stays
+  // petitioner or respondent; only the word shown changes.
   // translator: check
   'parties.side.applicant': { en: 'Applicant', hi: 'आवेदक' },
   // translator: check
@@ -41,14 +68,15 @@ export const partiesWords: UiCatalogue = {
     en: 'The applicant is the one who files this application, whichever side they are on in the main case.',
     hi: 'आवेदक वही है जो यह आवेदन दाख़िल करता है, मुख्य मामले में वह चाहे किसी भी पक्ष पर हो।',
   },
+  // The printed side words of a suit paper (injunction, replication, evidence affidavit).
+  // translator: check
+  'parties.side.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
+  // translator: check
+  'parties.side.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
   // Shown in the party register of a notice only. Not a side word: a side word would also change what a Hindi paper prints.
   'parties.shown.sender': { en: 'Sender', hi: 'प्रेषक' },
   'parties.shown.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
-  // Screen words of a suit and a revision. Kept under parties.shown so a Hindi paper keeps the side word it prints today.
-  // translator: check
-  'parties.shown.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
-  // translator: check
-  'parties.shown.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
+  // Screen word of a revision. Kept under parties.shown so a Hindi paper keeps the side word it prints today.
   // translator: check
   'parties.shown.revisionist': { en: 'Revisionist', hi: 'पुनरीक्षणकर्ता' },
 

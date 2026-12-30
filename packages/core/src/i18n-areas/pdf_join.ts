@@ -53,12 +53,12 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.order': { en: 'Order in the joined file', hi: 'जुड़ी फ़ाइल में क्रम' },
   'pdf_join.order_note': {
     en: 'The paper is always first, then the annexures in this order. Drag an annexure, or use the buttons to move it.',
-    hi: 'मुख्य दस्तावेज़ सदा पहले रहता है, फिर अनुलग्नक इसी क्रम में। किसी अनुलग्नक को खींचें, या उसे ऊपर या नीचे ले जाने के लिए बटन दबाएँ।',
+    hi: 'मुख्य दस्तावेज़ सदा पहले रहता है, फिर संलग्नक इसी क्रम में। किसी संलग्नक को खींचें, या उसे ऊपर या नीचे ले जाने के लिए बटन दबाएँ।',
   },
   'pdf_join.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
   'pdf_join.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
   'pdf_join.impugned_first': { en: 'Impugned order or decree: filed first.', hi: 'आक्षेपित आदेश या डिक्री: सबसे पहले दायर।' },
-  'pdf_join.impugned_missing': { en: 'No annexure is ticked as the impugned order or decree. Tick it in the annexure list; the appeal cannot be exported until you do.', hi: 'किसी अनुलग्नक पर आक्षेपित आदेश या डिक्री का टिक नहीं है। उसे अनुलग्नक सूची में टिक करें; जब तक आप ऐसा नहीं करते, अपील निर्यात नहीं होगी।' },
+  'pdf_join.impugned_missing': { en: 'No annexure is ticked as the impugned order or decree. Tick it in the annexure list; the appeal cannot be exported until you do.', hi: 'किसी संलग्नक पर आक्षेपित आदेश या डिक्री का टिक नहीं है। उसे संलग्नक सूची में टिक करें; जब तक आप ऐसा नहीं करते, अपील निर्यात नहीं होगी।' },
   'pdf_join.impugned_elsewhere': {
     en: 'The impugned order or decree {list} is filed with another application. In one PDF per application, change Filed with for it to the application of the appeal\'s main paper.',
     hi: 'आक्षेपित आदेश या डिक्री {list} किसी दूसरे आवेदन के साथ दायर है। हर आवेदन के लिए एक पीडीएफ़ में, उसका किसके साथ दायर विकल्प अपील के मुख्य काग़ज़ वाले आवेदन पर बदलें।',
@@ -66,7 +66,7 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.missing': { en: 'No file is added for {label}.', hi: '{label} के लिए कोई फ़ाइल नहीं जोड़ी गई।' },
   'pdf_join.unmatched': {
     en: 'A file was added for an annexure this draft no longer has, so it is left out.',
-    hi: 'ऐसे अनुलग्नक के लिए फ़ाइल जोड़ी गई जो अब इस मसौदे में नहीं है, इसलिए उसे छोड़ दिया गया है।',
+    hi: 'ऐसे संलग्नक के लिए फ़ाइल जोड़ी गई जो अब इस मसौदे में नहीं है, इसलिए उसे छोड़ दिया गया है।',
   },
 
   // The settings for one court's filing.
@@ -82,15 +82,15 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.remove_paper': { en: 'Remove the {application} paper', hi: '{application} का काग़ज़ हटाएँ' },
   'pdf_join.without_paper': {
     en: 'The {list} has annexures filed with it but no principal paper, so those annexures go with the main petition PDF. Add its principal paper to make its own PDF.',
-    hi: '{list} के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे अनुलग्नक मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
+    hi: '{list} के साथ संलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे संलग्नक मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
   },
   'pdf_join.without_paper_main_paper': {
     en: 'The {list} has annexures filed with it but no principal paper, so those annexures go with the main paper PDF. Add its principal paper to make its own PDF.',
-    hi: '{list} के साथ अनुलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे अनुलग्नक मुख्य काग़ज़ की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
+    hi: '{list} के साथ संलग्नक दर्ज हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए वे संलग्नक मुख्य काग़ज़ की पीडीएफ़ के साथ जाएँगे। उसकी अपनी पीडीएफ़ के लिए उसका मुख्य काग़ज़ जोड़ें।',
   },
   'pdf_join.make_missing': {
     en: 'The PDF is not made yet: choose the file of every annexure and of the main paper first.',
-    hi: 'पीडीएफ़ अभी नहीं बनी: पहले हर अनुलग्नक और मुख्य काग़ज़ की फ़ाइल चुनें।',
+    hi: 'पीडीएफ़ अभी नहीं बनी: पहले हर संलग्नक और मुख्य काग़ज़ की फ़ाइल चुनें।',
   },
   'pdf_join.make_reading': {
     en: 'The PDF is not made yet: a file is still being read.',
@@ -102,19 +102,19 @@ export const pdfJoinWords: UiCatalogue = {
   },
   'pdf_join.unassigned_warning': {
     en: 'These annexures have no application of their own, so they go with the main petition PDF. Assign each one to an application: {list}',
-    hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
+    hi: 'इन संलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य याचिका की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
   },
   'pdf_join.unassigned_warning_main_paper': {
     en: 'These annexures have no application of their own, so they go with the main paper PDF. Assign each one to an application: {list}',
-    hi: 'इन अनुलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य काग़ज़ की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
+    hi: 'इन संलग्नकों का अपना कोई आवेदन नहीं है, इसलिए ये मुख्य काग़ज़ की पीडीएफ़ के साथ जाएँगे। हर एक को किसी आवेदन को सौंपें: {list}',
   },
   'pdf_join.no_principal_paper': {
     en: 'This filing would make a PDF with annexures and no principal paper: {list}. Assign each one to an application that has a paper, or open the petition and make its PDF there, or turn off One PDF per application.',
-    hi: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या याचिका खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
+    hi: 'इस फ़ाइलिंग से संलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या याचिका खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
   },
   'pdf_join.no_principal_paper_main_paper': {
     en: 'This filing would make a PDF with annexures and no principal paper: {list}. Assign each one to an application that has a paper, or open the main paper and make its PDF there, or turn off One PDF per application.',
-    hi: 'इस फ़ाइलिंग से अनुलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या मुख्य काग़ज़ खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
+    hi: 'इस फ़ाइलिंग से संलग्नकों की एक पीडीएफ़ बनेगी जिसका कोई मुख्य काग़ज़ नहीं होगा: {list}। हर एक को ऐसे आवेदन को सौंपें जिसका काग़ज़ मौजूद है, या मुख्य काग़ज़ खोलें और वहाँ उसकी पीडीएफ़ बनाएँ, या हर आवेदन के लिए एक पीडीएफ़ बंद करें।',
   },
   'pdf_join.bookmarks': { en: 'Add a bookmark for each paper', hi: 'हर काग़ज़ के लिए बुकमार्क जोड़ें' },
   'pdf_join.page_numbers': { en: 'Print a page number on every page', hi: 'हर पृष्ठ पर पृष्ठ संख्या छापें' },
@@ -122,7 +122,7 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.number_start': { en: 'Number printed on the first page', hi: 'पहले पृष्ठ पर छपने वाली संख्या' },
   'pdf_join.label_annexures': {
     en: 'Print the label of an annexure on its first page',
-    hi: 'अनुलग्नक का लेबल उसके पहले पृष्ठ पर छापें',
+    hi: 'संलग्नक का लेबल उसके पहले पृष्ठ पर छापें',
   },
   'pdf_join.check_paper': { en: 'Check that every page is the same size', hi: 'जाँचें कि हर पृष्ठ एक ही आकार का है' },
   'pdf_join.size_limit': { en: 'Size limit in MB', hi: 'आकार की सीमा, एमबी में' },
@@ -219,15 +219,15 @@ export const pdfJoinWords: UiCatalogue = {
   'pdf_join.check.no_files': { en: 'No file is added yet.', hi: 'अभी कोई फ़ाइल नहीं जोड़ी गई।' },
   'pdf_join.check.missing_file': {
     en: 'An annexure of the list has no file, so the joined file would leave a paper out.',
-    hi: 'सूची के एक अनुलग्नक की फ़ाइल नहीं है, इसलिए जुड़ी फ़ाइल में एक काग़ज़ छूट जाएगा।',
+    hi: 'सूची के एक संलग्नक की फ़ाइल नहीं है, इसलिए जुड़ी फ़ाइल में एक काग़ज़ छूट जाएगा।',
   },
   'pdf_join.check.unmatched_file': {
     en: 'A file names an annexure this draft does not have.',
-    hi: 'एक फ़ाइल ऐसे अनुलग्नक का नाम लेती है जो इस मसौदे में नहीं है।',
+    hi: 'एक फ़ाइल ऐसे संलग्नक का नाम लेती है जो इस मसौदे में नहीं है।',
   },
   'pdf_join.check.no_principal_paper': {
     en: 'An application has annexures but no principal paper, so its PDF would hold annexures alone.',
-    hi: 'एक आवेदन के साथ अनुलग्नक हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए उसकी पीडीएफ़ में अकेले अनुलग्नक होंगे।',
+    hi: 'एक आवेदन के साथ संलग्नक हैं पर उसका मुख्य काग़ज़ नहीं है, इसलिए उसकी पीडीएफ़ में अकेले संलग्नक होंगे।',
   },
   'pdf_join.check.impugned_elsewhere': {
     en: 'The ticked impugned order or decree is filed with another application, not with the appeal.',
@@ -274,10 +274,10 @@ export const pdfJoinWords: UiCatalogue = {
   // The same checks when nothing was found to fix: a passed check says what was found, never the problem sentence
   // that belongs to its failure. One key for every id the core reports, so no passed row can fall back to a fault.
   'pdf_join.check_ok.no_files': { en: 'At least one file is added.', hi: 'कम से कम एक फ़ाइल जोड़ी गई है।' },
-  'pdf_join.check_ok.missing_file': { en: 'Every annexure of the list has a file.', hi: 'सूची के हर अनुलग्नक की फ़ाइल है।' },
+  'pdf_join.check_ok.missing_file': { en: 'Every annexure of the list has a file.', hi: 'सूची के हर संलग्नक की फ़ाइल है।' },
   'pdf_join.check_ok.unmatched_file': {
     en: 'Every file names an annexure of this draft.',
-    hi: 'हर फ़ाइल इस मसौदे के किसी अनुलग्नक का नाम लेती है।',
+    hi: 'हर फ़ाइल इस मसौदे के किसी संलग्नक का नाम लेती है।',
   },
   'pdf_join.check_ok.no_principal_paper': {
     en: 'Every application PDF has its principal paper.',

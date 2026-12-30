@@ -11,16 +11,30 @@ import { dateInWords } from './dateWords'
 import { applyNumeralScript } from './devanagari'
 import { draftNumerals } from './draftLanguage'
 import { translate } from './i18n'
+import { hasAmbiguousWord, mentionsOfThing, statedDates } from './grounding'
 
 // The id of the fact that stands for one date field. The prefix keeps it apart from every id a stored fact has, and
 // the key is the definition's own, so the model is shown the same name the screen uses.
 export const dateFactId = (key: string): string => `date:${key}`
 
+// The receipt-side dates live in the cheque box on the same notice and have no place in its dateFields list:
+// they still travel as facts when the advocate typed them, with the meaning they have in that box.
+const EXTRA_DATE_FIELDS: Readonly<Record<string, readonly { key: string; label: string }[]>> = {
+  notice_ni_138: [
+    { key: 'bank_information_date', label: 'Date the bank\u2019s information was received' },
+    { key: 'notice_received_date', label: 'Date the drawer received the notice' },
+    { key: 'notice_return_date', label: 'Date the notice came back unclaimed' },
+    { key: 'notice_refusal_date', label: 'Date the notice was refused' },
+  ],
+}
+const dateFieldsFor = (definition: DocTypeDefinition): readonly { key: string; label: string }[] =>
+  [...definition.dateFields, ...(EXTRA_DATE_FIELDS[definition.id] ?? [])]
+
 const MONTHS: readonly string[] = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December']
 
 // A date as a person says it: 13 October 2026. The parts come from the stored ISO value and nothing is added to it.
-const spokenDate = (date: string): string =>
+export const spokenDate = (date: string): string =>
   `${String(Number(date.slice(8, 10)))} ${MONTHS[Number(date.slice(5, 7)) - 1] ?? ''} ${date.slice(0, 4)}`.replace(/\s+/g, ' ')
 
 // The same date in Hindi, with the month names the catalogue already holds (through dateInWords) and the numerals
@@ -36,7 +50,67 @@ const dateFieldLabel = (field: { key: string; label: string }, hindi: boolean): 
   if (!hindi) return field.label
   const key = `doctype.date.${field.key}`
   const word = translate('hi', key)
-  return word === key ? field.label : word
+  if (word !== key) return word
+  const cheque = translate('hi', `cheque.field.${field.key}`)
+  return cheque === `cheque.field.${field.key}` ? field.label : cheque
+}
+
+const ISO_OF = (year: number, month: number, day: number): string =>
+  `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+
+// A confirmed fact says the date of one field when that field's own thing stands at the date: "date on the cheque:
+// ...", "cheque dated ...", "date of the bank's return memo: ...", "return memo is dated ...". A fact naming another
+// event (the presentation, the notice) or another paper (a lease) does not offer a date for this field.
+const OFFER_PATTERNS: Readonly<Record<string, RegExp>> = {
+  return_memo_date: /(?:(?:the\s+)?(?:bank'?s\s+|bank\s+)?(?:return\s+memo|वापसी\s+मेमो)(?:\s+(?:is|was))?\s+(?:dated|दिनांकित)\s*|(?:date\s+of\s+(?:the\s+)?(?:bank'?s\s+|bank\s+)?(?:return\s+memo|वापसी\s+मेमो))|(?:वापसी\s+मेमो\s+(?:की\s+)?(?:तिथि|दिनांक))\s*(?:is\s+)?[:：—–-]?\s*)/i,
+  cheque_date: /(?:(?:the\s+)?(?:cheque|चेक)(?:\s+(?:is|was))?\s+(?:dated|दिनांकित)\s*|(?:date\s+on\s+(?:the\s+)?(?:cheque|चेक))|(?:चेक\s+(?:की\s+)?(?:तिथि|दिनांक))\s*(?:is\s+)?[:：—–-]?\s*)/i,
+}
+
+/** The one full date a text holds, or null when it holds none or more than one different date. */
+const oneDateIn = (text: string): string | null => {
+  const dates = new Set<string>()
+  for (const stated of statedDates(text)) {
+    const date = stated.date
+    if (date === null || date.year === null || date.day === null) continue
+    dates.add(ISO_OF(date.year, date.month, date.day))
+  }
+  return dates.size === 1 ? [...dates][0]! : null
+}
+
+/** The date a confirmed fact offers for one empty field, with the whole fact it comes from. */
+export interface DateOffer {
+  /** The ISO date the fact holds for the field. */
+  date: string;
+  /** The whole confirmed fact, as the advocate wrote it, so the screen can show which cheque (or memo) is meant. */
+  fact: string;
+}
+
+/**
+ * For each still-empty date field, the one date a confirmed fact holds for that very field, to be offered beside the
+ * field and taken only when the advocate presses to use it. Nothing is filled: the field stays empty until then. A
+ * typed value always wins, two dates or none offer nothing, and a fact that holds another cheque or memo, an
+ * ambiguous word (earlier, security, other ...) or two cheques offers nothing.
+ */
+export const dateOffersFromFacts = (matter: MatterBodyV1, definition: DocTypeDefinition | null): Record<string, DateOffer> => {
+  const out: Record<string, DateOffer> = {}
+  if (definition === null || definition.dateFields.length === 0) return out
+  const typed = matter.dateValues ?? {}
+  const confirmed = matter.facts.filter((fact) => fact.status === 'confirmed')
+  for (const field of definition.dateFields) {
+    if (isIsoDate((typed[field.key] ?? '').trim())) continue
+    const pattern = OFFER_PATTERNS[field.key]
+    if (pattern === undefined) continue
+    const dates = new Map<string, string>()
+    for (const fact of confirmed) {
+      if (hasAmbiguousWord(fact.text) || mentionsOfThing(fact.text, field.key) !== 1) continue
+      if (!pattern.test(fact.text)) continue
+      const date = oneDateIn(fact.text)
+      if (date !== null && !dates.has(date)) dates.set(date, fact.text)
+    }
+    if (dates.size !== 1) continue
+    for (const [date, fact] of dates) out[field.key] = { date, fact }
+  }
+  return out
 }
 
 /**
@@ -58,7 +132,7 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
   // sibling alive (the grounding map takes the last row for an id).
   const removed = new Set<Fact>()
   const added: Fact[] = []
-  for (const field of definition.dateFields) {
+  for (const field of dateFieldsFor(definition)) {
     const id = dateFactId(field.key)
     const sameId = matter.facts.filter((fact) => fact.id === id)
     const written = (values[field.key] ?? '').trim()
@@ -98,6 +172,29 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       // The fact is never stored, so it carries no time of its own; the field exists because a Fact has one.
       createdAt: '',
     })
+  }
+  // The cheque answers the advocate typed are facts the notice body may state, beside the answers line.
+  if (definition.id === 'notice_ni_138') {
+    for (const key of ['cheque_particulars', 'cheque_amount', 'demand_amount'] as const) {
+      const raw = matter.docAnswers?.[key]
+      if (typeof raw !== 'string') continue
+      const id = `answer:${key}`
+      const value = raw.trim()
+      const sameId = matter.facts.filter((fact) => fact.id === id)
+      if (value === '') {
+        // A cleared answer retracts the stored row, as a cleared date field does.
+        for (const fact of sameId) removed.add(fact)
+        continue
+      }
+      const label = translate(hindi ? 'hi' : 'en', `doctype.question.${key}`)
+      const text = hindi ? `${label}: ${value}।` : `${label}: ${value}.`
+      const matching = sameId.filter((fact) => fact.status === 'confirmed' && fact.text === text)
+      for (const fact of sameId) if (!matching.includes(fact)) removed.add(fact)
+      for (const fact of matching.slice(1)) removed.add(fact)
+      if (matching.length === 0) {
+        added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
+      }
+    }
   }
   if (added.length === 0 && removed.size === 0) return matter
   return { ...matter, facts: [...matter.facts.filter((fact) => !removed.has(fact)), ...added] }

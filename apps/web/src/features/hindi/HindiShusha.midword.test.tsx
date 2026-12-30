@@ -67,6 +67,18 @@ describe('a Shusha word corrected inside itself', () => {
     expect(el.value).toBe('Gr The petitioner filed this petition.')
   })
 
+  it('converts only the typed letters when a key is typed at the start of the waiting word', () => {
+    const el = setup('Alpha Beta')
+    caret(el, 8)
+    type(el, 'e')
+    caret(el, 8)
+    type(el, 'Ae')
+    type(el, ' ')
+    expect(el.value).toBe('Alpha Beअए eta')
+    act(() => { fireEvent.blur(el) })
+    expect(el.value).toBe('Alpha Beअए एta')
+  })
+
   it('leaves the app text also when it ends as the held word does', () => {
     const el = setup()
     type(el, 'Gr')
@@ -75,6 +87,16 @@ describe('a Shusha word corrected inside itself', () => {
     type(el, 'u')
     act(() => { fireEvent.blur(el) })
     expect(el.value).toBe('Gr The petitioner filed four')
+  })
+
+  it('keeps one word when a key is typed at the start of the waiting word', () => {
+    const el = setup('Alpha ')
+    type(el, 'ktaba')
+    caret(el, 6)
+    type(el, 'i')
+    expect(el.value).toBe('Alpha iktaba')
+    act(() => { fireEvent.blur(el) })
+    expect(el.value).toBe('Alpha किताब')
   })
 
   it('converts after a letter is added inside it', () => {

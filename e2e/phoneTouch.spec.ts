@@ -176,7 +176,7 @@ const measureExport = async (page: Page, min: number, label: string): Promise<vo
   // carries settings nobody has confirmed (both in this fixture). Each is looked up by its own words, so one going
   // missing fails the test rather than leaving it green with fewer buttons measured.
   const hindi = label.includes('Hindi');
-  const annexure = hindi ? 'अनुलग्नक की चेतावनियाँ दिखाएँ' : 'Show annexure warnings';
+  const annexure = hindi ? 'संलग्नक की चेतावनियाँ दिखाएँ' : 'Show annexure warnings';
   const layout = hindi ? /^\d+ लेआउट सेटिंग दिखाएँ$/ : /^Show the \d+ layout settings$/;
   const annexureHeights = await namedHeights(page, annexure, label);
   expectAtLeast(annexureHeights, min, `${label}: the annexure warnings disclosure`);

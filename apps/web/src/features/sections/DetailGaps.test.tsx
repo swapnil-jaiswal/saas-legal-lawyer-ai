@@ -3,8 +3,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { DetailGap } from '@arzi/core/factDetails';
+import { translate } from '@arzi/core/i18n';
 import { englishLeft, renderHindi } from '../../i18n/testing';
-import { DetailGaps } from './DetailGaps';
+import { DetailGaps, keepInstruction, withKeepInstruction } from './DetailGaps';
 
 const gap = (over: Partial<DetailGap> = {}): DetailGap => ({
   key: 'place|exampur',
@@ -37,6 +38,44 @@ describe('DetailGaps', () => {
     expect(screen.getByText('From your notes')).toBeTruthy();
   });
 
+  it('does not offer Keep it for a detail from the notes, which no fact holds', () => {
+    render(<DetailGaps gaps={[gap({ factId: null, from: '' })]} leftOutCount={0} onLeaveOut={vi.fn()} onBringBack={vi.fn()}
+      onKeep={vi.fn()} facts={[]} />);
+    expect(screen.queryByRole('button', { name: 'Keep it' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Leave it out' })).toBeTruthy();
+  });
+
+  it('offers Keep it beside Leave it out, naming the detail as the fact typed it', () => {
+    const onKeep = vi.fn();
+    render(<DetailGaps gaps={[gap()]} leftOutCount={0} onLeaveOut={vi.fn()} onBringBack={vi.fn()}
+      onKeep={onKeep} facts={[{ id: 'f1', status: 'confirmed' }]} />);
+    const panel = screen.getByRole('region', { name: 'These details are in your facts but not in this draft' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Keep it' }));
+    expect(onKeep).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Exampur', kind: 'place' }));
+    expect(within(panel).getByRole('button', { name: 'Leave it out' })).toBeTruthy();
+  });
+
+  it('offers the fact to confirm instead of Keep it when the fact was never confirmed', () => {
+    const onKeep = vi.fn();
+    const onConfirmFact = vi.fn();
+    render(<DetailGaps gaps={[gap()]} leftOutCount={0} onLeaveOut={vi.fn()} onBringBack={vi.fn()}
+      onKeep={onKeep} facts={[{ id: 'f1', status: 'proposed' }]} onConfirmFact={onConfirmFact} />);
+    expect(screen.queryByRole('button', { name: 'Keep it' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm this fact first' }));
+    expect(onConfirmFact).toHaveBeenCalledWith('f1');
+    expect(onKeep).not.toHaveBeenCalled();
+  });
+
+  it('writes the keep sentence after what stands in the box and never the same sentence twice', () => {
+    const t = (key: string, params?: Readonly<Record<string, string | number>>): string =>
+      key === 'fact_details.kind.place' ? 'place' : translate('en', key, params);
+    const sentence = keepInstruction(t, gap());
+    expect(sentence).toBe('Keep the place Exampur from my facts in this draft.');
+    expect(withKeepInstruction('', sentence)).toBe(sentence);
+    expect(withKeepInstruction('Make it shorter.', sentence)).toBe(`Make it shorter. ${sentence}`);
+    expect(withKeepInstruction(`Make it shorter. ${sentence}`, sentence)).toBe(`Make it shorter. ${sentence}`);
+  });
+
   it('counts what is left out and offers it back', () => {
     const onBringBack = vi.fn();
     render(<DetailGaps gaps={[]} leftOutCount={2} onLeaveOut={vi.fn()} onBringBack={onBringBack} />);
@@ -52,6 +91,7 @@ describe('DetailGaps', () => {
     );
     expect(screen.getByText(/^संख्या: Khasra 123\/2$/u)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'इसे छोड़ दें' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'इसे रखें' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'फिर दिखाएँ' })).toBeTruthy();
     // The detail and the quoted fact are the advocate's own words and are never translated.
     expect(englishLeft(container, ['Khasra 123/2', /…The land is in village Exampur and village Rampur\.…/u])).toEqual([]);

@@ -23,6 +23,8 @@ const LEGAL_PARAGRAPH = [
   'Order XXXIX Rules 1 and 2 CPC are attracted. Section 138 NI Act is invoked.',
   'An amount of Rs. 5,00,000 was paid on 21.12.2026 before the Delhi High Court and the District Court.',
 ].join(' ');
+// The fixed date field of a request keeps a real date when the walk fills every other string.
+const TODAY = '2026-12-22';
 
 const paragraph = (id: string, text: string): Paragraph =>
   ({ id, text, factIds: ['f1'], basis: null });
@@ -83,8 +85,9 @@ const injectIntoStrings = (value: unknown, needle: string): unknown => {
   if (Array.isArray(value)) return value.map((item) => injectIntoStrings(item, needle));
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([k, item]) =>
-      ['task', 'matterId', 'requestId', 'docType', 'sectionId', 'language', 'id', 'factIds', 'role', 'basis', 'key', 'annexure', 'status', 'kind'].includes(k)
-        ? [k, item] : [k, injectIntoStrings(item, needle)]));
+      k === 'today' ? [k, TODAY]
+        : ['task', 'matterId', 'requestId', 'docType', 'sectionId', 'language', 'id', 'factIds', 'role', 'basis', 'key', 'annexure', 'status', 'kind'].includes(k)
+          ? [k, item] : [k, injectIntoStrings(item, needle)]));
   }
   return value;
 };

@@ -105,6 +105,8 @@ export const draftSearchText = (fields: DraftSearchFields): string => {
 export interface BodySearchFields {
   parties: string[]
   caseNumber: string
+  /** The court of the case details; an old draft keeps it here when its meta has none. */
+  court: string
   diaryNotes: string[]
 }
 
@@ -119,7 +121,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * out. Nothing here is written anywhere.
  */
 export const bodySearchFields = (body: unknown): BodySearchFields => {
-  const found: BodySearchFields = { parties: [], caseNumber: '', diaryNotes: [] }
+  const found: BodySearchFields = { parties: [], caseNumber: '', court: '', diaryNotes: [] }
   if (!isRecord(body)) return found
 
   if (Array.isArray(body['parties'])) {
@@ -133,7 +135,10 @@ export const bodySearchFields = (body: unknown): BodySearchFields => {
   }
 
   const details = body['caseDetails']
-  if (isRecord(details)) found.caseNumber = asText(details['caseNumber'])
+  if (isRecord(details)) {
+    found.caseNumber = asText(details['caseNumber'])
+    found.court = asText(details['court']).trim()
+  }
   // A paper filed in a suit asks its number as a question of its own (causeTitleQuestions), not as the case number.
   const answers = body['docAnswers']
   const suit = isRecord(answers) ? asText(answers['suit_number']).trim() : ''

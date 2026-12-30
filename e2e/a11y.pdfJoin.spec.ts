@@ -216,6 +216,6 @@ test('joined-PDF per-application controls in Hindi (1280px)', async ({ page }) =
   await panel.getByLabel(/का मुख्य काग़ज़, पीडीएफ में सहेजा हुआ/).setInputFiles({
     name: 'stay.pdf', mimeType: 'application/pdf', buffer: await buildPdf('charstay'),
   });
-  await expect.poll(() => describedText(page, make)).toContain('पहले हर अनुलग्नक');
+  await expect.poll(() => describedText(page, make)).toContain('पहले हर संलग्नक');
   await expect(make).toBeDisabled();
 });

@@ -84,4 +84,123 @@ describe('a pending Shusha word when the text is edited elsewhere', () => {
     type(el, ' ')
     expect(el.value).toBe(' किताब ')
   })
+
+  it('deletes a key typed before the waiting word with Backspace, and the waiting word stays converted', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    select(el, 0)
+    type(el, 'x')
+    expect(el.value).toBe('xAlpha Beta कम्ल्')
+    act(() => {
+      el.setSelectionRange(1, 1)
+      const kept = fireEvent.keyDown(el, { key: 'Backspace' }) === false
+      if (kept) return
+      el.value = el.value.slice(0, 0) + el.value.slice(1)
+      el.setSelectionRange(0, 0)
+      fireEvent.input(el, { inputType: 'deleteContentBackward' })
+    })
+    expect(el.value).toBe('Alpha Beta कम्ल्')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('Alpha Beta कम्ल्')
+  })
+
+  it('converts the waiting word when text is dropped before it with the dropped text left selected', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    act(() => {
+      el.setSelectionRange(0, 0)
+      el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertFromDrop' }))
+      el.value = 'GAMMA ' + el.value
+      el.setSelectionRange(0, 6)
+      fireEvent.input(el, { inputType: 'insertFromDrop' })
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+  })
+
+  it('converts the waiting word when dictated text is put in before it, and the dictation stays as dictated', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    act(() => {
+      el.setSelectionRange(0, 0)
+      el.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, inputType: 'insertFromDictation' }))
+      el.value = 'GAMMA ' + el.value
+      el.setSelectionRange(6, 6)
+      fireEvent.input(el, { inputType: 'insertFromDictation' })
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('GAMMA Alpha Beta कम्ल्')
+  })
+
+  it('keeps the rest of the waiting word waiting after a history undo of one letter', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    act(() => {
+      el.value = 'Alpha Beta km'
+      el.setSelectionRange(13, 13)
+      fireEvent.input(el, { inputType: 'historyUndo' })
+    })
+    expect(el.value).toBe('Alpha Beta km')
+    type(el, 'l ')
+    expect(el.value).toBe('Alpha Beta कम्ल् ')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('Alpha Beta कम्ल् ')
+  })
+
+  it('keeps the waiting word for a history redo after an undo takes the whole word back', () => {
+    const el = setup('Alpha ')
+    type(el, 'kml')
+    act(() => {
+      el.value = 'Alpha '
+      el.setSelectionRange(6, 6)
+      fireEvent.input(el, { inputType: 'historyUndo' })
+    })
+    expect(el.value).toBe('Alpha ')
+    act(() => {
+      el.value = 'Alpha kml'
+      el.setSelectionRange(9, 9)
+      fireEvent.input(el, { inputType: 'historyRedo' })
+    })
+    expect(el.value).toBe('Alpha kml')
+    type(el, ' ')
+    expect(el.value).toBe('Alpha कम्ल् ')
+  })
+
+  it('converts only the letters before a space typed inside the waiting word, and keeps the rest waiting', () => {
+    const el = setup('Alpha Beta ')
+    type(el, 'kml')
+    select(el, 13)
+    type(el, ' ')
+    expect(el.value).toBe('Alpha Beta कम् l')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toBe('Alpha Beta कम् ल्')
+  })
+
+  it('converts only the waiting word when a key is typed into the old text after it', () => {
+    const el = setup('Alpha Beta')
+    select(el, 0)
+    type(el, 'iktaba')
+    select(el, 12)
+    type(el, 'k')
+    expect(el.value).toContain('किताब')
+    expect(el.value).toContain('Alpha')
+    expect(el.value).toContain('Beta')
+    act(() => {
+      fireEvent.blur(el)
+    })
+    expect(el.value).toContain('Alpha')
+    expect(el.value).toContain('Beta')
+  })
 })

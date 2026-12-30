@@ -4,12 +4,12 @@
 import { asciiDigits } from './printedTexts';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { withoutDateLead } from './dateLeadIn';
-import { HINDI_ERA } from './hindiEra';
+import { HINDI_ERA_WORD } from './hindiEra';
 
-const MONTHS = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []]);
+const MONTHS = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []].map((name) => name.normalize('NFD')));
 const WORD = `(${MONTHS.flat().join('|')})\\.?`;
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?';
-const YEAR = `${HINDI_ERA}((?:18|19|20|21)\\d{2})`;
+const YEAR = `(?:${HINDI_ERA_WORD})?((?:18|19|20|21)\\d{2})(?:\\s*${HINDI_ERA_WORD})?`;
 const whole = (source: string): RegExp => new RegExp(`^${source}[.,;।]?$`, 'iu');
 
 const NUMBERS = whole(`(\\d{1,2})([./-])(\\d{1,2})\\2${YEAR}`);
@@ -26,7 +26,7 @@ const exists = (year: number, month: number, day: number): boolean =>
 /** True when the whole text is a clear full date and the calendar holds no such day. */
 export const noSuchDate = (text: string): boolean => {
   // Pasted text carries soft hyphens, zero-width marks and non-breaking spaces; none of them is part of the date.
-  const t = withoutDateLead(asciiDigits(text).replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/gu, ''));
+  const t = withoutDateLead(asciiDigits(text).normalize('NFD').replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/gu, ''));
   let m = NUMBERS.exec(t);
   // Either order of day and month that makes a day is a day, as the reader of written dates takes it.
   if (m) return !exists(Number(m[4]), Number(m[3]), Number(m[1])) && !exists(Number(m[4]), Number(m[1]), Number(m[3]));

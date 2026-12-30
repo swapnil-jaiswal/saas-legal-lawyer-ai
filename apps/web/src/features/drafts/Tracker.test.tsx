@@ -117,7 +117,7 @@ describe('TrackerTable', () => {
     expect(body).toHaveLength(2)
     expect(body[0]).toHaveTextContent('Draft a')
     expect(body[0]).toHaveTextContent('[tracker.urgent]')
-    expect(body[0]).toHaveTextContent('2026-12-15')
+    expect(body[0]).toHaveTextContent('15 [screen_date.month.dec] 2026')
     expect(body[0]).toHaveTextContent('Listed for orders')
     expect(body[0]).toHaveTextContent('Court A')
     expect(body[1]).toHaveTextContent('[tracker.overdue]')
@@ -128,9 +128,9 @@ describe('TrackerTable', () => {
     const m = meta('a', { dueDate: '2027-02-12', nextDate: '2027-02-10' });
     render(<TrackerTable t={t} rows={[row(m, { due: '2027-02-10' })]} today="2027-02-05" onOpen={() => undefined} />);
     const cells = [...screen.getAllByRole('row')[1]!.querySelectorAll('td')];
-    expect(cells[4]!).toHaveTextContent('2027-02-12');
-    expect(cells[4]!).not.toHaveTextContent('2027-02-10');
-    expect(cells[5]!).toHaveTextContent('2027-02-10');
+    expect(cells[4]!).toHaveTextContent('12 [screen_date.month.feb] 2027');
+    expect(cells[4]!).not.toHaveTextContent('10 [screen_date.month.feb] 2027');
+    expect(cells[5]!).toHaveTextContent('10 [screen_date.month.feb] 2027');
   });
 
   it('opens a draft from its title button with its id', () => {
@@ -208,8 +208,8 @@ describe('WeekView', () => {
   it('gives each day a region named by its weekday and date, Monday first, with an empty note on a free day', () => {
     render(<WeekView t={t} week={week} onOpen={() => undefined} />)
     const sections = screen.getAllByRole('region').slice(1)
-    expect(sections[0]).toHaveAccessibleName('[tracker.weekday.mon] 2026-12-14')
-    expect(sections[6]).toHaveAccessibleName('[tracker.weekday.sun] 2026-12-20')
+    expect(sections[0]).toHaveAccessibleName('[tracker.weekday.mon] 14 [screen_date.month.dec] 2026')
+    expect(sections[6]).toHaveAccessibleName('[tracker.weekday.sun] 20 [screen_date.month.dec] 2026')
     expect(within(sections[0]!).getByText('[tracker.nothing_this_day]')).toBeInTheDocument()
     expect(within(sections[2]!).getByRole('button', { name: 'Draft wed' })).toBeInTheDocument()
   })

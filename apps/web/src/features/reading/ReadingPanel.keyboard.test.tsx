@@ -1,4 +1,4 @@
-// The keyboard does not fall to the page when "Read a document" opens or closes the panel, or when Confirm and send
+// The keyboard does not fall to the page when "Summarise a document" opens or closes the panel, or when Confirm and send
 // waits for the answer.
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'

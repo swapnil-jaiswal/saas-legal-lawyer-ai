@@ -56,8 +56,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in to Arzi', exact: true })).toBeVisible();
   await signIn(page);
 
-  // Minutes 2 to 4: start the draft. The app opens on Due.
-  await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+  // Minutes 2 to 4: start the draft. The app opens on Dates due.
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Case title', exact: true }).fill(TITLE);
   await expect(page.getByRole('group', { name: 'Document type' })).toBeVisible();
@@ -221,7 +221,9 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(checkRow.getByRole('blockquote')).toHaveText(PASSAGE);
   await expect(checkRow).toContainText(BARE_FACTS);
   await checkRow.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
+  // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
 
   // Minutes 17 to 19: the Word file.
   await openTab(page, 'Check and download');

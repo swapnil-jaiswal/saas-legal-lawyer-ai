@@ -434,7 +434,7 @@ describe('the wired boxes', () => {
     withProvider(
       <QuestionsPanel
         questions={[{
-          id: 'q1', origin: 'model', sectionId: 'facts', text: 'When?', factKey: null, status: 'open',
+          id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When?', factKey: null, status: 'open',
           answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null,
         }]}
         contradictions={[]}

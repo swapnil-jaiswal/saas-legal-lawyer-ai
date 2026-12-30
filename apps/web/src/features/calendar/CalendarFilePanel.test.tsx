@@ -38,8 +38,8 @@ const setup = (over: Partial<React.ComponentProps<typeof CalendarFilePanel>> = {
 describe('CalendarFilePanel', () => {
   it('ticks the coming dates and leaves a date already past unticked', () => {
     setup();
-    expect(screen.getByLabelText('2026-12-24 (next date)')).toBeChecked();
-    expect(screen.getByLabelText('2026-12-01 (hearing)')).not.toBeChecked();
+    expect(screen.getByLabelText('24 Dec 2026 (next date)')).toBeChecked();
+    expect(screen.getByLabelText('1 Dec 2026 (hearing)')).not.toBeChecked();
   });
 
   // Review 25: an imported draft id may hold a lone UTF-16 surrogate, which encodeURIComponent refuses. The panel
@@ -50,8 +50,8 @@ describe('CalendarFilePanel', () => {
       cases: [{ ...CASE, id: odd }],
       items: [{ caseId: odd, date: '2026-12-01', kind: 'hearing' }, { caseId: odd, date: '2026-12-24', kind: 'next_date' }],
     });
-    expect(screen.getByLabelText('2026-12-24 (next date)')).toBeChecked();
-    expect(screen.getByLabelText('2026-12-01 (hearing)')).not.toBeChecked();
+    expect(screen.getByLabelText('24 Dec 2026 (next date)')).toBeChecked();
+    expect(screen.getByLabelText('1 Dec 2026 (hearing)')).not.toBeChecked();
   });
 
   it('saves the case reference alone by default', async () => {
@@ -77,7 +77,7 @@ describe('CalendarFilePanel', () => {
 
   it('saves a past hearing the advocate ticks back on', async () => {
     const { save } = setup({ offerNames: false });
-    await userEvent.click(screen.getByLabelText('2026-12-01 (hearing)'));
+    await userEvent.click(screen.getByLabelText('1 Dec 2026 (hearing)'));
     await userEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }));
     const [name, text] = save.mock.calls[0] as [string, string];
     expect(name).toBe('arzi-hearing-dates-2026-12-13.ics');
@@ -87,7 +87,7 @@ describe('CalendarFilePanel', () => {
 
   it('asks for one date rather than saving an empty file when none is ticked', async () => {
     const { save } = setup();
-    await userEvent.click(screen.getByLabelText('2026-12-24 (next date)'));
+    await userEvent.click(screen.getByLabelText('24 Dec 2026 (next date)'));
     await userEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }));
     expect(save).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toContain('Choose at least one date.');
@@ -109,7 +109,7 @@ describe('CalendarFilePanel', () => {
     );
     expect(screen.getByRole('heading', { name: 'कैलेंडर फ़ाइल' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'कैलेंडर फ़ाइल के रूप में सहेजें' })).toBeTruthy();
-    expect(screen.getByLabelText('2026-12-24 (अगली तिथि)')).toBeChecked();
+    expect(screen.getByLabelText('24 दिसम्बर 2026 (अगली तिथि)')).toBeChecked();
   });
 
   it('names and counts only the events the file holds', async () => {

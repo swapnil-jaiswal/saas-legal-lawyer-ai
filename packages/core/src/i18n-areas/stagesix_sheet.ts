@@ -16,7 +16,7 @@ export const design6XWords: UiCatalogue = {
   'stagesix_sheet.order': { en: 'Order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
   'stagesix_sheet.relief': { en: 'Relief sought', hi: 'माँगी गई राहत' },
   'stagesix_sheet.interim': { en: 'Interim relief', hi: 'अंतरिम राहत' },
-  'stagesix_sheet.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
+  'stagesix_sheet.annexures': { en: 'Annexures', hi: 'संलग्नक' },
   'stagesix_sheet.current': { en: 'Current text of this section', hi: 'इस खंड का वर्तमान पाठ' },
   'stagesix_sheet.context': { en: 'Other section, for context', hi: 'संदर्भ के लिए अन्य खंड' },
   'stagesix_sheet.also': { en: 'Also sent', hi: 'यह भी भेजा जाएगा' },

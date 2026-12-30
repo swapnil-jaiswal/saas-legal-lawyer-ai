@@ -28,7 +28,7 @@ describe('the register in the export gate', () => {
   it('leaves the section 138 amount check off every other paper when the register is on', () => {
     expect(statuses({ undecided: 0, redraft: [] })).not.toHaveProperty('cheque_demand_amount')
     expect(statuses({ undecided: 0, redraft: [] }, 'stay')).not.toHaveProperty('cheque_demand_amount')
-    expect(statuses({ undecided: 0, redraft: [] }, 'notice_ni_138')).toHaveProperty('cheque_demand_amount', 'pass')
+    expect(statuses({ undecided: 0, redraft: [] }, 'notice_ni_138')).toHaveProperty('cheque_demand_amount', 'warn')
   })
   it('changes no other item', () => {
     const { register_undecided: a, register_redraft: b, register_unread: c, ...rest } = statuses({ undecided: 2, redraft: ['facts'] })

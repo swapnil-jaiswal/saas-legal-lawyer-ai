@@ -159,12 +159,12 @@ describe('a refused list press keeps the first switch\'s origin (review 23, majo
     await screen.findByRole('group', { name: CHOICE });
 
     // Due in front, and its row of the second draft pressed while the question is open: refused.
-    fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
-    await screen.findByRole('heading', { name: 'Due' });
+    fireEvent.click(within(nav()).getByRole('button', { name: /^Dates due$/ }));
+    await screen.findByRole('heading', { name: 'Dates due' });
     fireEvent.click(await rowButton(SECOND_TITLE));
     await settle();
     // Nothing of the App moved: Due is still in front (the draft was not brought in front), the first draft is open.
-    expect(screen.getByRole('heading', { name: 'Due' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Dates due' })).toBeVisible();
     expect(workspaceOf('d1')).not.toBeNull();
     expect(workspaceOf('d2')).toBeNull();
 
@@ -178,7 +178,7 @@ describe('a refused list press keeps the first switch\'s origin (review 23, majo
     expect(page?.getAttribute('data-back-to')).toBe('drafts');
     fireEvent.click(screen.getByRole('button', { name: 'Close the draft' }));
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'Due' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Dates due' })).toBeNull();
   });
 });
 

@@ -12,6 +12,7 @@ import { Icon } from '../../ui/Icon';
 import type { IconName } from '../../ui/icons';
 import { HindiSoundToggle } from '../hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../hindi/HindiShushaToggle';
+import { HindiTypingGroup } from '../hindi/HindiTypingGroup';
 import { DictationWordsBox } from './DictationWordsBox';
 
 type DraftLang = 'en' | 'hi';
@@ -46,6 +47,8 @@ export interface LanguageSoundProps {
   /** The Shusha keys switch (piece p8-shusha). Both absent: no switch is drawn. */
   hindiShushaOn?: boolean;
   onHindiShusha?(next: boolean): void;
+  /** The signed-in account: the Typing in Hindi line remembers its open or closed choice per account. */
+  accountKey?: string | null;
 }
 
 interface LanguageGroupProps {
@@ -109,6 +112,7 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
   onHindiSound,
   hindiShushaOn,
   onHindiShusha,
+  accountKey,
 }) => {
   const numeralsId = useId();
   // Numerals are a property of the Hindi draft, so the option means nothing while the draft is in English.
@@ -151,28 +155,34 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
         </label>
       </div>
 
-      {/* The last block of the language settings: the switch of stream S4B, with its state and its help panel. It is
-          drawn only where the app hands it a state, so a screen that has no listener shows no switch. */}
-      {onHindiSound === undefined ? null : (
-        <div style={styles.sound}>
-          <HindiSoundToggle
-            t={t}
-            on={hindiSoundOn === true}
-            onToggle={onHindiSound}
-            scheme={HINDI_SOUND_SCHEME}
-          />
-        </div>
-      )}
+      {/* The two Hindi typing switches sit in one quiet line, "Typing in Hindi", at first open only for a Hindi
+          draft; the language groups above keep their own names. */}
+      {onHindiSound === undefined && onHindiShusha === undefined ? null : (
+        <HindiTypingGroup t={t} draftLanguage={draftLanguage} accountKey={accountKey}>
+          {/* The last block of the language settings: the switch of stream S4B, with its state and its help panel. It is
+              drawn only where the app hands it a state, so a screen that has no listener shows no switch. */}
+          {onHindiSound === undefined ? null : (
+            <div style={styles.sound}>
+              <HindiSoundToggle
+                t={t}
+                on={hindiSoundOn === true}
+                onToggle={onHindiSound}
+                scheme={HINDI_SOUND_SCHEME}
+              />
+            </div>
+          )}
 
-      {/* The Shusha keys switch (piece p8-shusha), next to the by-sound switch; off until ticked. */}
-      {onHindiShusha === undefined ? null : (
-        <div style={styles.sound}>
-          <HindiShushaToggle
-            t={t}
-            on={hindiShushaOn === true}
-            onToggle={onHindiShusha}
-          />
-        </div>
+          {/* The Shusha keys switch (piece p8-shusha), next to the by-sound switch; off until ticked. */}
+          {onHindiShusha === undefined ? null : (
+            <div style={styles.sound}>
+              <HindiShushaToggle
+                t={t}
+                on={hindiShushaOn === true}
+                onToggle={onHindiShusha}
+              />
+            </div>
+          )}
+        </HindiTypingGroup>
       )}
 
       {/* Personal words for dictation, kept on this device only. */}

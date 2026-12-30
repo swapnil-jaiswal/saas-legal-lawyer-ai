@@ -38,7 +38,12 @@ const filled = (): MatterBodyV1 => {
   for (const section of d.sections) sections[section.key] = sec(section.key, [para(`${section.key}-p1`, `Invented ${section.key} text.`)])
   const docAnswers = Object.fromEntries(d.questions.filter((q) => q.required === true).map((q) => [q.key, 'Invented answer.']))
   const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
-  return { ...emptyMatter(), docTypeId: ID, sections, docAnswers, interview }
+  // A paper that prints a cause title is held back before download while either side has no named party.
+  const parties: MatterBodyV1['parties'] = [
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Invented Applicant', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 2, name: 'Invented Opposite party', aliases: [], description: '' },
+  ]
+  return { ...emptyMatter(), docTypeId: ID, sections, docAnswers, interview, parties }
 }
 
 const gate = (m: MatterBodyV1): ReturnType<typeof exportGate> => exportGate({

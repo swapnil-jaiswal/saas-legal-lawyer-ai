@@ -11,9 +11,12 @@ import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
 import { MARGIN_OVERRIDE_KEYS, marginRangeProblem, parseMarginText } from '@arzi/core/margins';
 import { PLACEHOLDER_TEXT, type ExportGateSaid } from '@arzi/core/exportGate';
+import { sideOfDetail } from '@arzi/core/partySides';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
+import { isIsoDate } from '@arzi/core/drafts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
@@ -27,7 +30,9 @@ import './checkDownload.css';
 export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   citations: 'export_panel.places.citations',
   details_missing: 'export_panel.places.details_missing',
+  required_date_missing: 'export_panel.places.required_date_missing',
   party_role_missing: 'design_k3.party_roles_places',
+  party_side_missing: 'export_panel.places.party_side_missing',
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
@@ -109,6 +114,20 @@ const SECTION_TITLE_OF_KEY: ReadonlyMap<string, string> = new Map(
   }),
 );
 
+/** The catalogue key of each side word the gate names for a paper's missing side. */
+export const SIDE_WORDS: Readonly<Record<string, string>> = {
+  petitioner: 'parties.role.petitioner',
+  respondent: 'parties.role.respondent',
+  plaintiff: 'parties.side.plaintiff',
+  defendant: 'parties.side.defendant',
+  sender: 'parties.shown.sender',
+  addressee: 'parties.shown.addressee',
+  appellant: 'parties.side.appellant',
+  applicant: 'parties.side.applicant',
+  'opposite party': 'parties.side.opposite_party',
+  revisionist: 'parties.shown.revisionist',
+};
+
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
 
@@ -186,6 +205,8 @@ const PLACE_RULES: readonly { re: RegExp; catalog: string;
   { re: /^Cheque amount: (.+)$/, catalog: 'export_panel.detail.cheque_amount', params: (m) => ({ amount: m[1] ?? '' }) },
   { re: /^Amount demanded: (.+)$/, catalog: 'export_panel.detail.demand_amount', params: (m) => ({ amount: m[1] ?? '' }) },
   { re: /^Check that both amounts are the same$/, catalog: 'export_panel.detail.amount_check_same', params: () => ({}) },
+  { re: /^Check the amount in the demand yourself$/, catalog: 'export_panel.detail.amount_check_demand', params: () => ({}) },
+  { re: /^Counter paragraph (\d+) is not answered$/, catalog: 'export_panel.detail.counter_not_answered', params: (m) => ({ n: m[1] ?? '' }) },
 ];
 
 /** The words of a document-type field, when the catalogue names it; a row key the catalogue does not name stays as it is. */
@@ -300,6 +321,7 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
   pass: 'export_panel.status.pass',
   warn: 'export_panel.status.warn',
   block: 'export_panel.status.block',
+  not_checked: 'export_panel.status.not_checked',
 };
 
 /** The name of a check, in the reader's words: every id the gate can report has one. */
@@ -356,6 +378,7 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   sworn_basis: 'sections',
   sections_missing: 'sections',
   verification_missing: 'sections',
+  counter_paragraphs_unanswered: 'sections',
   revision_missing: 'sections',
   placeholder_left: 'sections',
   import_pending: 'entry',
@@ -364,8 +387,12 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   annexures: 'export',
   impugned_order_missing: 'entry',
   required_answer_missing: 'entry',
+  required_date_missing: 'entry',
+  cheque_demand_missing: 'sections',
+  cheque_demand_unclear: 'sections',
   cheque_demand_amount: 'entry',
   party_role_missing: 'entry',
+  party_side_missing: 'entry',
   filed_under_missing: 'entry',
   appeal_particulars: 'entry',
   refs_missing: 'sections',
@@ -380,7 +407,9 @@ const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
   import_pending: 'import',
   token_unknown: 'parties',
   dates_unconfirmed: 'facts',
+  required_date_missing: 'case',
   party_role_missing: 'parties',
+  party_side_missing: 'parties',
   impugned_order_missing: 'annexures',
   appeal_particulars: 'case',
   cheque_demand_amount: 'questions',
@@ -423,6 +452,25 @@ export const repairOf = ({ id, detail }: ExportGateItem): Repair | undefined => 
 };
 
 /**
+ * The place a repair must land on, handed to the workspace as a short token: the section title or key a blocked check
+ * names, the paragraph of a place, the party a party check names. Empty when the check names only its stage.
+ */
+export const repairAnchorOf = ({ id, detail }: ExportGateItem): string | undefined => {
+  const first = detail[0] ?? '';
+  if (first === '') return undefined;
+  if (id === 'placeholder_left' || id === 'token_unknown') return `place:${first}`;
+  if (id === 'sworn_basis') return `sworn:${first}`;
+  if (id === 'verification_missing') return `verification:${first}`;
+  if (id === 'revision_missing') return `revision:${first}`;
+  if (id === 'refs_missing') return `refs:${first}`;
+  if (id === 'sections_missing') return `section:${first}`;
+  if (id === 'party_role_missing') return `partyrole:${first}`;
+  return undefined;
+};
+
+type RepairCallback = (target: string, fold?: string, fieldId?: string, anchor?: string) => void;
+
+/**
  * The questions of a document type live on the Questions about the case step of Brief. A repair pass names the field
  * that needs typing to the workspace (`onRepair(target, fold, fieldId)`), so EntrySteps opens the step and puts the
  * keyboard on that field after its own reveal, on a laptop and a phone. When the pane is already shown and no
@@ -434,40 +482,68 @@ const fieldOfLabel = (label: HTMLLabelElement | null | undefined): HTMLElement |
   label === null || label === undefined || label.htmlFor === ''
     ? null : globalThis.document.getElementById(label.htmlFor);
 
+/** The cheque amount box and the demanded amount box of a section 138 notice: the first of the two found. */
+const chequeAmountBox = (pane: HTMLElement): HTMLElement | null =>
+  pane.querySelector<HTMLElement>('input[id$="-cheque_amount"], textarea[id$="-cheque_amount"], '
+    + 'input[id$="-demand_amount"], textarea[id$="-demand_amount"]');
+
 const filedUnderField = (pane: HTMLElement): HTMLElement | null =>
   fieldOfLabel(pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]'))
   ?? pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
 
-/** The first of the named required answers whose box is still empty. */
-const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[]): HTMLElement | null => {
+/** The first of the named required answers (or dates) whose box is still empty. */
+const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = false): HTMLElement | null => {
   const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
   for (const word of words) {
     const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
     // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
     const hidden = field?.closest('[hidden]') ?? null;
     if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
-    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== '') continue;
+    // A date box that holds a real date is filled in; a shaped non-date (2030-02-31) counts as empty, as the gate reads it.
+    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== ''
+      && (!date || (field instanceof HTMLInputElement && isIsoDate(field.value.trim())))) continue;
     return field;
   }
   return null;
 };
 
-const runRepair = (item: ExportGateItem, repair: Repair, onRepair: (target: string, fold?: string, fieldId?: string) => void,
+const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallback,
   t: T, lang: UiLang): void => {
+  const isDate = item.id === 'required_date_missing';
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
-    : item.id === 'required_answer_missing'
-      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.map((label) => shownLabel(lang, t, label)))
-      : null;
-  const pane = find === null ? null : globalThis.document.getElementById('step-questions');
+    : item.id === 'required_answer_missing' || isDate
+      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.flatMap((label) => {
+        const shown = shownLabel(lang, t, label);
+        return shown === label ? [label] : [label, shown];
+      }), isDate)
+      // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
+      // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
+      : item.id === 'cheque_demand_amount'
+        ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
+          ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
+        : null;
+  // A date field lives on the Court step of Brief, the answers of a document type on the Questions step.
+  const pane = find === null ? null : globalThis.document.getElementById(isDate ? 'step-court' : 'step-questions');
   const field = pane === null || find === null ? null : find(pane);
   const fieldId = field !== null && field.id !== '' ? field.id : undefined;
-  if (repair.fold === undefined) {
+  const anchor = repairAnchorOf(item);
+  const fold = repair.fold ?? (isDate ? 'case' : undefined);
+  if (fieldId !== undefined) {
+    // A named box wins over the fold: the repair lands the keyboard in the box itself (the Questions fold has its
+    // own step, so a Questions fold is dropped with the box named).
+    const namedFold = fold === 'questions' ? undefined : fold;
+    if (anchor === undefined) onRepair(repair.target, namedFold, fieldId);
+    else onRepair(repair.target, namedFold, fieldId, anchor);
+  } else if (fold === undefined) {
     // An answer whose box cannot be found still opens its step.
-    if (fieldId === undefined && find !== null) onRepair(repair.target, 'questions');
-    else if (fieldId === undefined) onRepair(repair.target);
-    else onRepair(repair.target, undefined, fieldId);
-  } else onRepair(repair.target, repair.fold);
+    if (anchor === undefined) {
+      if (find !== null) onRepair(repair.target, 'questions');
+      else onRepair(repair.target);
+    } else if (find !== null) onRepair(repair.target, 'questions', undefined, anchor);
+    else onRepair(repair.target, undefined, undefined, anchor);
+  } else if (anchor === undefined) onRepair(repair.target, fold);
+  else onRepair(repair.target, fold, undefined, anchor);
   if (pane !== null && pane.closest('[hidden]') === null && field !== null) {
     if (typeof field.scrollIntoView === 'function') field.scrollIntoView({ block: 'center' });
     field.focus();
@@ -510,26 +586,77 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; definition?: DocTypeDefinition | null;
+  onRepair?: RepairCallback; onAddDemand?(): void; onOpenDemandParagraph?(): void;
+  openQuestionId?: string; onOpenQuestion?(questionId: string): void }> = ({
   item,
   sentence,
   note,
+  definition,
   onRepair,
+  onAddDemand,
+  onOpenDemandParagraph,
+  openQuestionId,
+  onOpenQuestion,
 }) => {
   const t = useT();
   const lang = useUiLang();
   const placesKey = PLACES[item.id];
   const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
-  const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
-  const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
-  const repair = item.status === 'block' ? repairOf(item) : undefined;
-  const detailList = placesKey !== undefined && item.detail.length > 0 ? (
+  const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert'
+    : item.status === 'not_checked' ? 'info' : 'circle-check';
+  const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)'
+    : item.status === 'not_checked' ? 'var(--muted)' : 'var(--ok)';
+  const repair = item.status === 'block' || (item.status === 'warn' && item.id === 'citations')
+    || item.id === 'cheque_demand_unclear' ? repairOf(item) : undefined;
+  // The two amount-check sentinels are already said in the row's sentence: they are never shown as a label.
+  const detailLabels = item.id === 'cheque_demand_amount'
+    ? item.detail.filter((label) => label !== 'enter_cheque_amount' && label !== 'demand_amount_blank')
+    : item.detail;
+  const sideWord = (side: string): string => {
+    const key = SIDE_WORDS[side];
+    const word = key === undefined ? side : t(key);
+    // English marks no case on the side in a sentence: "No respondent is named yet", "Yes, petitioner".
+    return lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
+  };
+  const sideLine = (line: string): string => {
+    const one = sideOfDetail(line, definition);
+    if (one === null) return shownLabel(lang, t, line);
+    const side = sideWord(one.side);
+    return one.kind === 'missing'
+      ? t('parties.side_missing.no_side', { side })
+      : t('parties.side_missing.ask_other', { name: one.name ?? '', side });
+  };
+  const sideAction = (item: ExportGateItem, line: string):
+    { label: string; fieldId: string } | null => {
+    if (item.id !== 'party_side_missing') return null;
+    const one = sideOfDetail(line, definition);
+    if (one === null) return null;
+    const side = sideWord(one.side);
+    const addKey = lang === 'en' && /^[aeiou]/i.test(side) ? 'parties.side_missing.add_side_an' : 'parties.side_missing.add_side';
+    return one.kind === 'missing'
+      ? { label: t(addKey, { side }), fieldId: `party-add:${one.role}` }
+      : { label: t('parties.side_missing.yes_role', { side }), fieldId: `party-set:${one.role}:${one.name ?? ''}` };
+  };
+  const detailList = placesKey !== undefined && detailLabels.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
-      {item.detail.map((label) => (
-        <li style={pathStyle} key={label}>
-          {shownLabel(lang, t, label)}
-        </li>
-      ))}
+      {detailLabels.map((label) => {
+        const action = sideAction(item, label);
+        return (
+          <li style={pathStyle} key={label}>
+            {item.id === 'party_side_missing' ? sideLine(label) : shownLabel(lang, t, label)}
+            {action === null || onRepair === undefined ? null : (
+              <>
+                {' '}
+                <button type="button" style={linkButtonStyle}
+                  onClick={() => onRepair('entry', 'parties', action.fieldId)}>
+                  {action.label}
+                </button>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ul>
   ) : null;
   // A long list of blank case details folds behind its count, so the panel stays readable before the file is written.
@@ -559,7 +686,39 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
             {detailList}
           </Fold>
         ) : detailList}
-        {repair !== undefined && onRepair !== undefined ? (
+        {(item.id === 'cheque_demand_missing' || item.id === 'cheque_demand_unclear') ? (
+          <>
+            {item.id === 'cheque_demand_unclear' ? (
+              onOpenDemandParagraph !== undefined ? (
+                <button type="button" style={linkButtonStyle} onClick={onOpenDemandParagraph}>
+                  {t('export_panel.action.open_demand_days')}
+                </button>
+              ) : repair !== undefined && onRepair !== undefined ? (
+                <button
+                  type="button"
+                  style={linkButtonStyle}
+                  onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
+                >
+                  {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
+                </button>
+              ) : null
+            ) : onAddDemand !== undefined ? (
+              <button type="button" style={linkButtonStyle} onClick={onAddDemand}>{t('export_panel.action.add_demand')}</button>
+            ) : onOpenDemandParagraph !== undefined ? (
+              <button type="button" style={linkButtonStyle} onClick={onOpenDemandParagraph}>
+                {t('export_panel.action.open_notice_body')}
+              </button>
+            ) : repair !== undefined && onRepair !== undefined ? (
+              <button
+                type="button"
+                style={linkButtonStyle}
+                onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
+              >
+                {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
+              </button>
+            ) : null}
+          </>
+        ) : repair !== undefined && onRepair !== undefined ? (
         <button
           type="button"
           style={linkButtonStyle}
@@ -567,6 +726,16 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
         >
           {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
         </button>
+        ) : null}
+        {/* A citation taken out leaves its question open in the Draft stage: the row is the link to that question. */}
+        {item.id === 'citations' && item.status === 'warn' && openQuestionId !== undefined && onOpenQuestion !== undefined ? (
+          <button
+            type="button"
+            style={linkButtonStyle}
+            onClick={() => { onOpenQuestion(openQuestionId); }}
+          >
+            {t('export_panel.open_citation_question')}
+          </button>
         ) : null}
       </div>
     </li>
@@ -616,7 +785,7 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
 export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?(target: string, fold?: string, fieldId?: string): void }> = ({ gate, notesCount = 0, checksId, onRepair }) => {
+  onRepair?: RepairCallback; onAddDemand?(): void }> = ({ gate, notesCount = 0, checksId, onRepair, onAddDemand }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
@@ -669,7 +838,11 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
           return (
             <li key={item.id} style={blockerItemStyle}>
               <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
-              {repair === undefined || onRepair === undefined ? null : (
+              {item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
+                <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
+                  {t('export_panel.action.add_demand')}
+                </button>
+              ) : repair === undefined || onRepair === undefined ? null : (
                 <button
                   type="button"
                   style={repairButtonStyle}
@@ -699,17 +872,29 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
 export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
+  /** The paper's own definition: its side words name their roles, not another paper's. */
+  definition?: DocTypeDefinition | null;
   selfChecked?: boolean;
-  onRepair?(target: string, fold?: string, fieldId?: string): void;
+  onRepair?: RepairCallback;
+  onAddDemand?(): void;
+  onOpenDemandParagraph?(): void;
   hideVerdict?: boolean;
   notesCount?: number;
+  /** The open question a citation taken out left behind, and the link that opens it in the Questions panel. */
+  openQuestionId?: string;
+  onOpenQuestion?(questionId: string): void;
 }> = ({
   gate,
   gateText,
+  definition,
   selfChecked,
   onRepair,
+  onAddDemand,
+  onOpenDemandParagraph,
   hideVerdict,
   notesCount,
+  openQuestionId,
+  onOpenQuestion,
 }) => {
   const t = useT();
   const t2 = useS2T();
@@ -718,6 +903,7 @@ export const ExportChecks: FC<{
   const blocked = of('block');
   const warnings = of('warn');
   const passed = of('pass');
+  const notChecked = of('not_checked');
   const needing = [...blocked, ...warnings];
   // The line belongs to a warning on the citations: a blocked row already says what holds the file back.
   const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
@@ -726,12 +912,20 @@ export const ExportChecks: FC<{
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} />}
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} onAddDemand={onAddDemand} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
-            <CheckRow key={item.id} item={item} sentence={gateText(item.id)}
-              note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} />
+            <CheckRow key={item.id} item={item} sentence={gateText(item.id)} definition={definition}
+              note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} onAddDemand={onAddDemand}
+              onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId} onOpenQuestion={onOpenQuestion} />
+          ))}
+        </ul>
+      )}
+      {notChecked.length === 0 ? null : (
+        <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
+          {notChecked.map((item) => (
+            <CheckRow key={item.id} item={item} sentence="" definition={definition} />
           ))}
         </ul>
       )}

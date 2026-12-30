@@ -34,7 +34,6 @@ describe('the rejoinder affidavit in a writ petition', () => {
     expect(d().numbering).toEqual({
       rejoinder_preliminary: { group: 'writ_rejoinder', style: 'arabic' },
       rejoinder_para_wise: { group: 'writ_rejoinder', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
     })
   })
   it('asks which counter affidavit it answers, who swears it and whether it brings new papers', () => {

@@ -3,6 +3,7 @@
 // Neutral unconfirmed placeholders: no statutory period, no rule number, no court format value and no sample wording.
 // The app shows the date fields and the limitation notice where one is marked; it never computes a period from them.
 import type { DateFieldDef, DocQuestion, DocTypeDefinition } from '../doctype'
+import { withRequiredSectionsHoldingText } from './pleadings'
 
 // Every application prints its one model section, then its sworn affidavit, then the standard closing parts.
 const SECTIONS = [
@@ -118,7 +119,7 @@ const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
 ]
 
 // The injunction application follows the four tests of Order XXXIX and ends with a supporting affidavit. A heading
-// prints only when its section holds text; the prayer and the supporting affidavit block the export while empty.
+// prints only when its section holds text; every required section blocks the export while empty or only whitespace.
 const INJUNCTION_SECTIONS = [
   { key: 'brief_facts', title: 'Brief facts', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], printOnlyWithText: true },
   { key: 'prima_facie_case', title: 'Prima facie case', source: 'model', sworn: false, required: true, requiresFacts: true, contextFrom: [], blocksWhenEmpty: true, printOnlyWithText: true },
@@ -198,12 +199,12 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
     parties: SIDES, sections: INTERIM_SECTIONS, layout: INTERIM_LAYOUT,
     questions: INTERIM_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INTERIM_NUMBERING,
   },
-  {
+  withRequiredSectionsHoldingText({
     kind: 'arzi-doctype', version: 1, id: 'injunction_application', title: 'Application for temporary injunction',
     family: 'application', forum: 'district_court', confirmed: false, parent: null,
     parties: INJUNCTION_SIDES, sections: INJUNCTION_SECTIONS, layout: INJUNCTION_LAYOUT,
     questions: INJUNCTION_QUESTIONS, dateFields: [], limitationCheck: false, numbering: INJUNCTION_NUMBERING,
     titleHeading: true,
     causeTitleQuestions: { court: 'court', suitNumber: 'suit_number' },
-  },
+  }),
 ]

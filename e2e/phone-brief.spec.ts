@@ -167,7 +167,7 @@ test('phone order and facts: no inner card, the order box is three lines and gro
     { message: 'the order box grows with its text' }).toBeGreaterThan(emptyHeight + 60);
 
   // Review 24, Sol 3 and DeepSeek m1: the one-line Hindi switch is the next block under the order field, before the
-  // bare facts and both buttons, and "Check what will be sent" and "Read a document" stand together in one column.
+  // bare facts and both buttons, and "Check what will be sent" and "Summarise a document" stand together in one column.
   const placed = await page.evaluate<Record<string, boolean>>(`(() => {
     const order = document.querySelector('#step-order .paste-entry__order-box');
     const toggle = document.querySelector('#step-order section[aria-label]');
@@ -176,7 +176,7 @@ test('phone order and facts: no inner card, the order box is three lines and gro
     const facts = factsLabel ? document.getElementById(factsLabel.htmlFor) : null;
     const buttons = Array.from(document.querySelectorAll('#step-order button'));
     const check = buttons.find((b) => b.textContent.trim() === 'Check what will be sent');
-    const read = buttons.find((b) => b.textContent.trim() === 'Read a document');
+    const read = buttons.find((b) => b.textContent.trim() === 'Summarise a document');
     const rect = (el) => el.getBoundingClientRect();
     return {
       afterOrder: rect(toggle).top >= rect(order).bottom - 1,

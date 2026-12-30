@@ -42,7 +42,7 @@ async function search(text = 'transfer') {
   fireEvent.change(screen.getByRole('searchbox', { name: 'इंडियन कानून में खोजें' }), { target: { value: text } });
   await userEvent.click(screen.getByRole('button', { name: 'खोजें' }));
 }
-const authItem = (i: number) => within(within(screen.getByRole('list', { name: 'प्राधिकार' })).getAllByRole('listitem')[i]!);
+const authItem = (i: number) => within(within(screen.getByRole('list', { name: 'नज़ीरें' })).getAllByRole('listitem')[i]!);
 
 // A screen whose language can be changed while it is open.
 let switchTo: (lang: UiLang) => void = () => {};
@@ -65,7 +65,7 @@ describe('AuthoritiesPanel in Hindi', () => {
     expect(screen.getByRole('heading', { name: 'लिंक से जोड़ें' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'इंडियन कानून लिंक' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'लिंक जोड़ें' })).toBeInTheDocument();
-    expect(screen.getByText('अभी कोई प्राधिकार नहीं है।')).toBeInTheDocument();
+    expect(screen.getByText('अभी कोई नज़ीर नहीं है।')).toBeInTheDocument();
     nothingInEnglish(view);
   });
 
@@ -123,7 +123,7 @@ describe('AuthoritiesPanel in Hindi', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'इंडियन कानून लिंक' }), { target: { value: 'https://example.com/x' } });
     await userEvent.click(screen.getByRole('button', { name: 'लिंक जोड़ें' }));
     expect(p.onAddLink).toHaveBeenCalledWith('https://example.com/x');
-    expect(await screen.findByText('प्राधिकार जोड़ दिया गया।', { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(await screen.findByText('नज़ीर जोड़ दी गई।', { selector: '[role="status"]' })).toBeInTheDocument();
   });
 
   it('opens and removes an authority by id in Hindi', async () => {

@@ -162,7 +162,9 @@ for (const width of [375, 1280]) {
     // Confirm the citation against the marked passage; the gate opens.
     await openTab(page, 'Authorities');
     await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
-    await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
+    // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
+    await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
+    await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
 
     screen = await exportScreen(page);
     await expect(screen.download).toBeEnabled();
@@ -211,7 +213,9 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await draftFacts(page, world);
   await checkCitations(page);
   await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
+  // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
   await page.getByRole('button', { name: 'Back to drafts' }).click();
 
   // The stored draft now names a template this build does not have, as a copy from elsewhere would.
@@ -222,7 +226,9 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await reopenDraft(page, title, 'Authorities');
   // The judgment text lives in memory only, so the Authorities tab fetches it again before the export.
   await openTab(page, 'Authorities');
-  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
+  // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
 
   const screen = await exportScreen(page);
   // A fallback is a warning, never a block.

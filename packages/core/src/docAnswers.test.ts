@@ -108,6 +108,20 @@ describe('docAnswerLines', () => {
   });
 });
 
+describe('a stored court marker in another answer', () => {
+  it('is left exactly as typed outside the court question', () => {
+    const definition = definitionFor('injunction_application')!;
+    const marker = 'suit-court:district_judge|3';
+    expect(docAnswerLines(definition, { court: 'X', subject_matter: marker })).toContainEqual({
+      question: 'What is the property or subject matter?', answer: marker,
+    });
+    expect(docAnswerScreenLine(definition,
+      { question: 'What is the property or subject matter?', answer: marker }, 'en')).toEqual({
+      question: 'What is the property or subject matter?', answer: marker,
+    });
+  });
+});
+
 describe('the screen label of a document-type answer line', () => {
   const hi = (key: string): string => translate('hi', key);
   const keyOf = (definition: (typeof ALL_DEFINITIONS)[number], key: string): string => {

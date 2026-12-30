@@ -111,6 +111,7 @@ describe('PasteEntry in Hindi', () => {
       });
       await userEvent.click(screen.getByRole('button', { name: translate(lang, 'polish_entry.check_sent') }));
       await userEvent.click(screen.getByRole('button', { name: translate(lang, 'facts.add_name_to_register', { name: NAME }) }));
+      await userEvent.click(screen.getByRole('button', { name: translate(lang, 'parties.role.petitioner') }));
       fireEvent.change(screen.getByRole('textbox', { name: translate(lang, 'facts.impugned_order') }),
         { target: { value: 'Edited order' } });
       expect(calls.filter((c) => (c as unknown[])[0] === 'submit')).toHaveLength(1);

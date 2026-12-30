@@ -161,7 +161,7 @@ export function VakalatnamaPanel(props: VakalatnamaPanelProps): ReactElement {
 
   return (
     <section className="vakal" aria-labelledby={titleId}>
-      <h2 id={titleId} className="vakal__heading">{t('vakalatnama.open')}</h2>
+      <h2 id={titleId} tabIndex={-1} className="vakal__heading">{t('vakalatnama.open')}</h2>
       <p className="vakal__intro">{t('vakalatnama.intro')}</p>
       <p role="note" className="vakal__note">{t('vakalatnama.unconfirmed')}</p>
 

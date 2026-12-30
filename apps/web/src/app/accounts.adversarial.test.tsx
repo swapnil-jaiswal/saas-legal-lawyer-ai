@@ -194,7 +194,7 @@ const mountSession = (o: MountOptions) => {
   return { ...view, auth, emit, wire, openStore, deviceIdFor, sync };
 };
 
-const tabIn = async (container: HTMLElement | undefined, label: 'Due' | 'Drafts' | 'Backup' | 'Settings'): Promise<void> => {
+const tabIn = async (container: HTMLElement | undefined, label: 'Dates due' | 'Drafts' | 'Backup' | 'Settings'): Promise<void> => {
   const scope = container === undefined ? screen : within(container);
   const nav = await scope.findByRole('navigation', { name: 'Main' });
   await userEvent.click(within(nav).getByRole('button', { name: label }));
@@ -234,7 +234,7 @@ describe('two people, one browser: one tab at a time', () => {
     // The usage numbers live in Settings (final polish): they are read there.
     await tabIn(undefined, 'Settings');
     expect(await screen.findByText(/7 of 10 drafts used, 3 left/)).toBeInTheDocument();
-    await tabIn(undefined, 'Due');
+    await tabIn(undefined, 'Dates due');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeInTheDocument();
@@ -294,8 +294,8 @@ describe('two people, one browser: one tab at a time', () => {
     expect(await within(two).findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
     expect(within(one).queryByText(/2 of 10 drafts used/)).toBeNull();
     expect(within(two).queryByText(/7 of 10 drafts used/)).toBeNull();
-    await tabIn(one, 'Due');
-    await tabIn(two, 'Due');
+    await tabIn(one, 'Dates due');
+    await tabIn(two, 'Dates due');
 
     // The device ids are separate keys, one per account, and neither names a draft.
     expect(browser.storage.getItem(`arzi-device-id:${subA}`)).not.toBeNull();

@@ -8,6 +8,8 @@ import { hasVisibleText } from '../visibleText'
 
 // The provision each notice is issued under, asked on every notice and printed under the opening heading.
 const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+// A section 138 notice names its section in its own type and title: the answer is filled from the type, never asked.
+const FILED_UNDER_138: DocQuestion = { ...FILED_UNDER, defaultAnswer: 'Section 138 of the Negotiable Instruments Act' }
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
 const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null,
   guidance: 'Check which tenancy law applies to this property before you send the notice.' }
@@ -17,6 +19,10 @@ const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notic
 // document-type answers and travels with the matter in docAnswers.
 export const SENDER_LABEL_KEY = 'sender_label'
 export const SENDER_LABEL_DEFAULT = 'Sender'
+// Neutral words the drafting request carries for both notice sections, so the model leaves the lines the builder
+// prints (date, addressees, opening, signature) to the builder and writes only the section's own text.
+export const NOTICE_SECTION_NOTE = 'The notice prints its date line, addressee block, opening sentence and signature block itself. Do not write those lines again in this section.'
+
 const senderLabelQuestion = (examples: string): DocQuestion => ({
   key: SENDER_LABEL_KEY,
   label: "The sender's label",
@@ -87,7 +93,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
-      FILED_UNDER,
+      FILED_UNDER_138,
       senderLabelQuestion('Payee or Holder in due course'),
       { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
@@ -99,7 +105,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     dateFields: [
       { key: 'cheque_date', label: 'Date on the cheque', required: true },
       { key: 'presentation_date', label: 'Date the cheque was presented', required: false },
-      { key: 'return_memo_date', label: 'Date of the return memo', required: true },
+      { key: 'return_memo_date', label: "Date of the bank's return memo", required: true },
       { key: 'notice_date', label: 'Date of the notice', required: true },
     ],
     limitationCheck: true,

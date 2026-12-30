@@ -159,6 +159,10 @@ export const ComparePanel = ({
   }, [catalogue, documentIds, matter, copies])
 
   const section = sections.find((spec) => spec.id === sectionId) ?? sections[0]
+  // The Compare screen is shown only when a second version exists to stand against the draft: a section with two
+  // revisions, or a conflict copy of the draft. With one version alone there is nothing to compare.
+  const secondVersion = sections.some((spec) => (matter.sections[spec.id]?.revisions.length ?? 0) > 1)
+    || (copies ?? []).length > 0
   const revisions = useMemo((): SectionRevision[] =>
     section === undefined ? [] : matter.sections[section.id]?.revisions ?? [], [section, matter])
   // The revision on the screen is the one in force, unless the advocate chose another one to look at. The index is
@@ -216,6 +220,8 @@ export const ComparePanel = ({
     if (section === undefined) return
     if (onTakeParagraph(section.id, paragraph, () => setTaken(true)) !== false) setTaken(true)
   }
+
+  if (!secondVersion) return null
 
   return (
     // No landmark of its own: the panel sits inside the Sections tab, whose cards are the regions of that screen, and a

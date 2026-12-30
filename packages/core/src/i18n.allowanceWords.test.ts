@@ -46,7 +46,9 @@ describe('the Hindi words of the allowance and the reading', () => {
   })
 
   it('says reading as पढ़ना or पढ़ा, never पढ़ाई', () => {
-    expect(translate('hi', 'reading.heading')).toContain('पढ़')
+    expect(translate('hi', 'reading.heading')).toContain('सारांश')
+    expect(translate('en', 'reading.open')).toBe('Summarise a document')
+    expect(translate('en', 'reading.heading')).toBe('Summarise a document')
     const found = allHi().filter(([, text]) => text.includes('पढ़ाई')).map(([key]) => key)
     expect(found).toEqual([])
   })

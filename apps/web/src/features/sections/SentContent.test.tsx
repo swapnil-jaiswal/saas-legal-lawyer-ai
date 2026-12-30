@@ -273,7 +273,7 @@ describe('SentContent', () => {
     return [...part.querySelectorAll('li')].map((li) => li.textContent ?? '');
   };
 
-  it('leaves a hidden word stored between parties as its token and names every party by the masked number', () => {
+  it('shows a hidden word stored between parties as a hidden name not in Parties and names every party by the masked number', () => {
     const m = matter({
       parties: [
         { id: 'pa', role: 'petitioner', order: 1, name: NAME, aliases: [], description: 'teacher' },
@@ -292,7 +292,7 @@ describe('SentContent', () => {
     expect(chipsOf(container)).toEqual({
       '[[PARTY_1]]': 'Petitioner 1', '[[PARTY_2]]': 'Respondent 1', '[[PARTY_3]]': 'Respondent 2',
     });
-    expect(factLines(container)).toContain('Petitioner 1 met Respondent 1 and Respondent 2 at [[PARTY_4]].');
+    expect(factLines(container)).toContain('Petitioner 1 met Respondent 1 and Respondent 2 at Hidden name 4 (not in Parties).');
     expect(container.querySelector('[data-token="[[PARTY_4]]"]')).toBeNull();
     expect(container.textContent).not.toContain('Other person');
     expect(container.textContent).not.toContain('Vellmora');
@@ -312,7 +312,7 @@ describe('SentContent', () => {
     expect(json).toContain('[[PARTY_1]] wrote to [[PARTY_2]].');
     const { container } = render(<SentContent json={json} parties={partiesOf(m)} />);
     expect(chipsOf(container)).toEqual({ '[[PARTY_2]]': 'Petitioner 1' });
-    expect(factLines(container)).toContain('[[PARTY_1]] wrote to Petitioner 1.');
+    expect(factLines(container)).toContain('Hidden name 1 (Petitioner) wrote to Petitioner 1.');
   });
 
   it('never gives a relative named inside a party entry the label of a party', () => {
@@ -331,14 +331,22 @@ describe('SentContent', () => {
     const { container } = render(<SentContent json={json} parties={partiesOf(m)} />);
     expect(chipsOf(container)['[[PARTY_3]]']).toBeUndefined();
     expect(chipsOf(container)['[[PARTY_2]]']).toBe('Respondent 1');
-    expect(factLines(container)).toContain('[[PARTY_3]] saw Respondent 1.');
+    expect(factLines(container)).toContain('Hidden name 3 (not in Parties) saw Respondent 1.');
     expect(container.textContent).not.toContain('Qoshelle');
+  });
+
+  it('reads a party mark in another case and with Devanagari digits as a hidden name, never raw code', () => {
+    const m = matter();
+    const json = maskedDraft(m).split('[[PARTY_1]]').join('[[ party_१ ]]');
+    const { container } = render(<SentContent json={json} parties={partiesOf(m)} />);
+    expect(factLines(container)).toContain('Hidden name 1 (Petitioner) paid the fee on 3 March 2030.');
+    expect(chipsOf(container)).toEqual({});
   });
 
   it('draws no chip at all when no register is handed in', () => {
     const { container } = render(<SentContent json={maskedDraft()} />);
     expect(container.querySelector('[data-token]')).toBeNull();
-    expect(factLines(container)).toContain('[[PARTY_1]] paid the fee on 3 March 2030.');
+    expect(factLines(container)).toContain('Hidden name 1 (not in Parties) paid the fee on 3 March 2030.');
   });
 
   it('puts words the body carries without a heading of their own under "Also sent"', () => {
@@ -359,6 +367,23 @@ describe('SentContent', () => {
     expect(screen.queryByText('para_wise_reply')).toBeNull();
     expect(screen.getByRole('heading', { level: 3,
       name: 'Other section, for context: Para-wise reply to the writ petition' })).toBeInTheDocument();
+  });
+
+  it('reads a paragraph reference in context as the printed label, or the neutral words, never the list position', () => {
+    const json = JSON.stringify({
+      sectionId: 'grounds',
+      context: [{ sectionId: 'grounds', paragraphs: [
+        { id: 'g1', text: 'A ground lettered on the paper.' },
+        { id: 'g2', text: 'See {{para:g1}} for the reason.' },
+      ] }],
+    });
+    const plain = render(<SentContent json={json} />);
+    expect(plain.container.textContent).toContain('See an earlier paragraph for the reason.');
+    expect(plain.container.textContent).not.toContain('paragraph 1');
+    plain.unmount();
+    const labelled = render(<SentContent json={json} contextLabels={new Map([['g1', 'A']])} />);
+    expect(labelled.container.textContent).toContain('See paragraph A for the reason.');
+    expect(labelled.container.textContent).not.toContain('paragraph 1');
   });
 
   it('names a section added by a document type definition by its title in Hindi', () => {

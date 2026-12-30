@@ -29,6 +29,7 @@ import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctyp
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
+import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
@@ -37,6 +38,10 @@ import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
+import { docLabels } from '@arzi/core/contextLabels';
+import { indiaDay } from '@arzi/core/indiaTime';
+import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
+import { draftNumerals } from '@arzi/core/draftLanguage';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
@@ -216,6 +221,8 @@ export interface SendPreview {
   basedOn: MatterBodyV1;
   /** Marked passages this body leaves out, as a reason and a count for each; null when every one is in it. */
   omitted: Omission[] | null;
+  /** The day in India fixed when this preview was made; that same day is sent on a Confirm made the same day, and a Confirm on a later day is out of date. */
+  today?: string;
 }
 
 export interface DraftingOptions {
@@ -358,6 +365,8 @@ export interface Drafting {
   status: string | null;
   /** The tab the last result points at, when one is offered beside the status line. */
   statusTab: 'entry' | 'questions' | null;
+  /** The question the status line's "Open the questions" leads to, when the answer brought one. */
+  statusQuestionId: string | null;
   /** 'sections': the line belongs to the Sections tab and is not shown on the Questions and Export tabs. */
   statusSurface: 'sections' | 'any';
   /** The body waiting for "Confirm and send", else null. */
@@ -444,7 +453,7 @@ const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthor
  * A sworn section of such a type keeps the version 1 rule: it is never built without a basis for every paragraph.
  */
 export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; docType: DocTypeId;
-  sectionId: SectionKey; instruction: string | null; requestId: string; passageText: PassageText;
+  sectionId: SectionKey; instruction: string | null; requestId: string; passageText: PassageText; today?: string;
 }): DocDraftRequest | DocReviseRequest => {
   const definition: DocTypeDefinition | null = definitionFor(i.docType);
   if (definition === null) throw new Error(`unknown document type: ${i.docType}`);
@@ -468,10 +477,18 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   }
   const prompt = toPromptMatter(withDateFacts(i.matter, definition));
   // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)];
+  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers),
+    ...(definition.family === 'notice' ? [{ question: 'Note for this section', answer: NOTICE_SECTION_NOTE }] : [])];
+  // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
+  const labels = docLabels(i.matter, i.docType);
+  const lang = contextLang(i.matter);
+  const numerals = draftNumerals(i.matter);
+  const resolvedContext = context.map((c) => ({ ...c, paragraphs: c.paragraphs.map((p) => ({
+    ...p, text: resolveContextText(p.text, labels, lang, numerals),
+  })) }));
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, context, matter: { ...prompt, answers },
-    authorities: authoritiesFor(i.matter, i.passageText) }
+    docType: i.docType, sectionId: i.sectionId, context: resolvedContext, matter: { ...prompt, answers },
+    authorities: authoritiesFor(i.matter, i.passageText), today: i.today ?? indiaDay(Date.now()) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.matter.draftLanguage === 'hi') base.language = 'hi';
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
@@ -513,10 +530,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     | { kind: 'extract' }>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState<'entry' | 'questions' | null>(null);
+  const [statusQuestionId, setStatusQuestionId] = useState<string | null>(null);
   const [statusSurface, setStatusSurface] = useState<'sections' | 'any'>('any');
   const clearStatus = useCallback((): void => {
     setStatus(null);
     setStatusTab(null);
+    setStatusQuestionId(null);
     setStatusSurface('any');
   }, []);
   const [preview, setPreview] = useState<SendPreview | null>(null);
@@ -620,12 +639,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // builder, so its body is exactly what it was before document types existed. The shared body builder is typed for the
   // version 1 request shape; the other shape travels through the same mask guard and the same last check, unchanged.
   const requestOf = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null,
-    requestId: string = deps.newId()): ModelRequest => {
+    requestId: string = deps.newId(), today?: string): ModelRequest => {
     const docType = chosenDocType ?? m.docTypeId;
     return docType !== undefined && !V1_DOC_TYPES.includes(docType)
       ? buildDocRequest({ matter: m, matterId, docType, sectionId, instruction,
-        requestId, passageText }) as unknown as ModelRequest
-      : core.buildSectionRequest({ m, matterId, sectionId, instruction, requestId, passageText });
+        requestId, passageText, today }) as unknown as ModelRequest
+      : core.buildSectionRequest({ m, matterId, sectionId, instruction, requestId, passageText, today });
   }, [chosenDocType, core, deps, matterId, passageText]);
 
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
@@ -651,10 +670,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const requestId = deps.newId();
+    // Today's date is fixed here, when the preview is made, and carried with the preview: a Confirm later the same
+    // day sends the same day. A Confirm on a later Indian day finds the preview out of date (confirmSend).
+    const fixedToday = indiaDay(Date.now());
     let guarded: ReturnType<typeof guardLinkedRequest<ReturnType<typeof requestOf>>>;
     try {
       guarded = guardLinkedRequest({ matter: basedOn, people,
-        build: (m) => requestOf(m, sectionId, instruction, requestId), newId: deps.newId,
+        build: (m) => requestOf(m, sectionId, instruction, requestId, fixedToday), newId: deps.newId,
         names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
     } catch (cause) {
       // A sworn section with no basis says what to do about it. A section this document type does not hold is named
@@ -694,7 +716,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     setError(null);
     setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn: guardedMatter,
-      omitted: omittedReasons(basedOn, passageText, passageState) });
+      omitted: omittedReasons(basedOn, passageText, passageState), today: fixedToday });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType,
     caseBlockedMessage, people, applyGuardedMatter]);
   showPreviewRef.current = showPreview;
@@ -762,6 +784,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
+    // A preview made on an earlier day in India than the day it is confirmed on is out of date: nothing goes out
+    // with yesterday's day, a fresh preview is made for today and the advocate is told in the usual words.
+    if (sending.today !== undefined && indiaDay(Date.now()) > sending.today) {
+      showPreview(sending.sectionId, sending.instruction);
+      setError(t(PREVIEW_OUT_OF_DATE));
+      return;
+    }
     // The body is built once more, from the matter and the passages as they are now: a passage whose terms or text
     // changed since the preview must not go out on the older body. Only the request id may differ, and the bytes that
     // are sent are still the bytes the advocate was shown.
@@ -771,7 +800,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     try {
       guarded = guardLinkedRequest({ matter: currentMatter, people,
         build: (m) => requestOf(m, sending.sectionId, sending.instruction,
-          (sending.request as { requestId?: string } | undefined)?.requestId ?? deps.newId()), newId: deps.newId,
+          (sending.request as { requestId?: string } | undefined)?.requestId ?? deps.newId(), sending.today), newId: deps.newId,
         names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
     } catch {
       setPreviewStale(true);
@@ -913,6 +942,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const added = last?.added === true;
       const removedCitations = citationsTakenOut(sending.basedOn, answer);
       const leftOut = leftOutKeys(sending.basedOn, answer);
+      // The question the answer brought that the Questions line points at: the first new one, else none.
+      const broughtQuestionId = answer.questions.find((question) =>
+        !sending.basedOn.questions.some((held) => held.id === question.id))?.id ?? null;
       if (where === 'gone') {
         setStatus(t(ANSWER_GONE));
       } else if (where === 'copy') {
@@ -933,14 +965,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           const parts = leftOutKeys(sending.basedOn, answer, count > 0);
           setStatus([text, ...parts.map((key) => t(key))].join(' '));
           setStatusTab(count > 0 || parts.length > 0 ? 'questions' : null);
+          setStatusQuestionId(count > 0 || parts.length > 0 ? broughtQuestionId : null);
         } else if (leftOut.length > 0) {
           // Every paragraph was left out: say the reason that stands on the Questions tab, instead of only that
           // nothing new came back.
           setStatus(leftOut.map((key) => t(key)).join(' '));
           setStatusTab('questions');
+          setStatusQuestionId(broughtQuestionId);
         } else {
           setStatus(nothingNew(last?.questions ?? 0, sending.instruction !== null, t));
           setStatusTab(null);
+          setStatusQuestionId(null);
         }
       }
       // A sent revision leaves the box empty, because those words have been used. Words typed meanwhile are the
@@ -975,7 +1010,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
-    applyGuardedMatter, abortRequest, dropWaitLine, o.openedParties]);
+    applyGuardedMatter, abortRequest, dropWaitLine, o.openedParties, showPreview]);
   confirmSendRef.current = confirmSend;
 
   const extract = useCallback(async (): Promise<void> => {
@@ -1062,6 +1097,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       else {
         setStatus(extractStatus(sent, answer, t));
         setStatusTab('entry');
+        setStatusQuestionId(null);
       }
     } else if (result.code === 'unmasked_name' && result.message === NAMES_FIRST) {
       // Held for the name card: nothing went and nothing failed, so no fault is shown.
@@ -1102,7 +1138,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   return {
     busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status, refused,
-    statusTab, statusSurface, preview,
+    statusTab, statusQuestionId, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,

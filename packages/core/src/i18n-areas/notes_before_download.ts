@@ -47,6 +47,7 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.what.application': { en: 'the application', hi: 'आवेदन' },
   'notes_before_download.what.report': { en: 'the report', hi: 'रिपोर्ट' },
   'notes_before_download.what.letter': { en: 'the letter', hi: 'पत्र' },
+  'notes_before_download.what.agreement': { en: 'the agreement', hi: 'करार' }, // translator: check
   'notes_before_download.kind.date_two_forms': {
     en: 'The same date is written two ways here: {first} and {second}.',
     hi: 'एक ही तारीख यहाँ दो तरह से लिखी है: {first} और {second}।',
@@ -159,6 +160,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'A blank is still to be filled in here.',
     hi: 'यहाँ एक खाली जगह अभी भरनी बाकी है।',
   },
+  'notes_before_download.kind.verification_reference': {
+    en: 'The verification is now one clause without paragraph numbers. Reword this sentence instead of referring to a paragraph of the verification.',
+    hi: 'सत्यापन अब बिना अनुच्छेद संख्या के एक ही खंड के रूप में छपता है। सत्यापन के अनुच्छेद के हवाले के बिना यह वाक्य दोबारा लिखें।', // translator: check
+  },
   'notes_before_download.kind.party_address': {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',
@@ -178,6 +183,22 @@ export const notesBeforeDownloadWords: UiCatalogue = {
   'notes_before_download.kind.capacity_unplaced': {
     en: 'More than one deponent-role party is recorded as signing in a capacity, so no capacity is placed on the signature.',
     hi: 'एक से अधिक शपथकर्ता-भूमिका वाले पक्षकार किसी पद में हस्ताक्षर करते हुए दर्ज हैं, इसलिए हस्ताक्षर पर कोई पद नहीं रखा गया।', // translator: check
+  },
+  'notes_before_download.kind.notice_opening_printed': {
+    en: 'This notice prints its date line, addressee block, salutation and opening sentence itself, so any opening already in the body will print twice.',
+    hi: 'यह नोटिस अपनी दिनांक पंक्ति, प्रति का भाग, संबोधन और आरंभिक वाक्य स्वयं छापता है, इसलिए पाठ में पहले से लिखा कोई भी आरंभ दो बार छपेगा।', // translator: check
+  },
+  'notes_before_download.kind.notice_opening_printed.date': {
+    en: "The body has its own date line, so the app leaves out its date line and uses the body's date line.",
+    hi: 'पाठ में ही अपनी दिनांक पंक्ति है, इसलिए ऐप अपनी दिनांक पंक्ति नहीं छापता और पाठ की दिनांक पंक्ति प्रयोग होती है।', // translator: check
+  },
+  'notes_before_download.kind.notice_opening_printed.salutation': {
+    en: "The body has its own salutation, so the app leaves out its salutation and uses the body's salutation.",
+    hi: 'पाठ में ही अपना संबोधन है, इसलिए ऐप अपना संबोधन नहीं छापता और पाठ का संबोधन प्रयोग होता है।', // translator: check
+  },
+  'notes_before_download.kind.notice_opening_printed.date_salutation': {
+    en: "The body has its own date line and salutation, so the app leaves out both of its own and uses the body's lines.",
+    hi: 'पाठ में ही अपनी दिनांक पंक्ति और संबोधन है, इसलिए ऐप अपनी दोनों पंक्तियाँ नहीं छापता और पाठ की पंक्तियाँ प्रयोग होती हैं।', // translator: check
   },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },

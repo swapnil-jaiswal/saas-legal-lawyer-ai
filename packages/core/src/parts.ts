@@ -8,8 +8,8 @@ import type { BuildPartFn } from './signatures45';
 import type { BlockAlign, BlockSpec, CourtTemplateV1, EmphasisUse } from './courtFormat';
 import type { CaseDetails } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
-import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
-import type { PartContext } from './export';
+import type { DocumentId, InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
+import type { PartContext, PartValues } from './export';
 import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
@@ -19,6 +19,8 @@ import { hasVisibleText } from './visibleText';
 import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
+import { noticeClosingBlocks } from './noticeParties';
+import { isNewPaperLayout } from './paperLayout';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -27,11 +29,14 @@ const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
 const PARTY_NUMBER = /\{n\}/g;
 // A template placeholder, with or without spaces inside the braces: the builder and the printed-text checks read
 // one rule, so "{{ court }}" and "{{court}}" print and check alike.
-const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
+const PLACEHOLDER = /\{\{\s*([^{}]*?)\s*\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
 // The stay title's line already names the application, so the same label typed into the number box is dropped there.
-const STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+applications?(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
+// Only a whole stay/application label is dropped: a bare prefix stays on a number that is not that label. New drafts
+// also drop the short C.M. / CMA forms and the other application labels; an old draft keeps the 50aecd18 reading.
+const STAY_LABEL = /^\s*(?:(?:civil\s+misc\.?|c\.?\s*m\.?)\s+(?:stay\s+)?applications?|c\.?\s*m\.?\s*a\.?|stay\s+applications?)(?:\s+(?:nos?\b\.?|number\b))?(?=\s|$|\d)\s*/i;
+const OLD_STAY_LABEL = /^\s*(?:civil\s+misc\.?\s+)?stay\s+applications?(?:\s+(?:nos?\.?|number))?(?![a-z])\.?\s*/i;
 // The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
 // Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
 // second wording and no word is invented here.
@@ -50,6 +55,38 @@ export const partyLabel = (label: string, count: number): string => {
 };
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
+
+// A register row that names more than one party: "and others", "& Ors.", "and another", "A and B", "व अन्य",
+// "एवं अन्य". A firm or a ministry whose own name carries "and" ("Quill and Sons", "Ministry of ...") is one party.
+const NAMES_SEVERAL = /(?:\b(?:and\s+(?:others?|another)|and\s+ors?\.?)|&\s*ors?\.?)\s*$/iu;
+const NAMES_SEVERAL_HINDI = /(?:^|\s)(?:व|एवं)\s*अन्य\s*$/u;
+const FIRM_OR_BODY = /\b(?:Sons|Brothers|Bros?\.?|Co\.?|Company|Pvt\.?|Private|Ltd\.?|Limited|LLP|Associates|Enterprises|Industries|Traders|Agencies|Agency)\b/i;
+const BODY_HEAD = /^(?:Ministry|Department|Government|State|Union|Board|Council|Commission|Corporation|Bank|University|Institute)\b/i;
+const countInRow = (name: string): number => {
+  const text = name.trim();
+  if (text === '') return 0;
+  if (NAMES_SEVERAL.test(text) || NAMES_SEVERAL_HINDI.test(text)) return 2;
+  const joined = /\s+and\s+/i.exec(text);
+  if (joined === null || BODY_HEAD.test(text) || FIRM_OR_BODY.test(text)) return 1;
+  const left = text.slice(0, joined.index).trim();
+  const right = text.slice(joined.index + joined[0].length).trim();
+  return /^\p{Lu}/u.test(left) && /^\p{Lu}/u.test(right) ? 2 : 1;
+};
+
+// Decided: the evidence affidavit always prints its heading; a bench line prints in every paper only when the bench
+// is filled in AND the court is a High Court or a tribunal with benches. No exception for old drafts: a bench line
+// follows the same rule whatever the draft's age. The evidence affidavit's heading is the definition's own title
+// (titleHeadingPrintsFor, docAnswers.ts), printed every time for that type.
+const BENCH_LINE = /^\{\{\s*bench\s*\}\}$/i;
+const printsBenchLine = (ctx: PartContext): boolean => {
+  // An old draft prints its bench line as 50aecd18 did: every filled bench, whatever the forum.
+  if (!isNewPaperLayout(ctx.matter)) return true;
+  const definition = ALL_DEFINITIONS.find((d) => d.id === (ctx.document ?? ctx.matter.docTypeId));
+  // A type this build does not know keeps every detail printed as before: no definition places its court.
+  if (definition === undefined) return true;
+  const benches = definition.forum === 'high_court' || definition.forum === 'tribunal';
+  return benches && hasVisibleText(ctx.matter.caseDetails?.bench);
+};
 
 // A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
 // when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
@@ -131,7 +168,8 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
   const held = (value: string | undefined): string =>
     hasVisibleText(value) ? (value as string) : BLANK_DETAIL;
   const applicationNumber = (): string => {
-    const typed = or(d.applicationNumber, null).replace(STAY_LABEL, '').trim();
+    const label = isNewPaperLayout(c.matter) ? STAY_LABEL : OLD_STAY_LABEL;
+    const typed = or(d.applicationNumber, null).replace(label, '').trim();
     return typed === '' ? BLANK_DETAIL : typed;
   };
   // Both sides in one line, for a line that mentions the parties without being a list line of its own.
@@ -158,6 +196,65 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     parties: all,
   };
 }
+
+/**
+ * The value of every placeholder a template line may hold, for the screen's own preview: the same values the builder
+ * fills from the case details and the party register, the blank where nothing is typed yet, read for one document.
+ */
+export const templateValuesFor = (matter: MatterBodyV1, template: CourtTemplateV1,
+  document: DocumentId): Record<string, string | null> => {
+  const details = matter.caseDetails ?? {};
+  const values: PartValues = {
+    advocateName: details.advocateName ?? null,
+    advocateEnrolment: details.advocateEnrolment ?? null,
+    place: details.place ?? null,
+    date: null,
+    caseNumber: caseNumberFor(matter, document) || null,
+    deponent: details.deponent ?? deponentOnRegister(matter)?.name ?? null,
+  };
+  return placeholderValues({ matter, template, document, labels: new Map(), values }, registerOrder(matter));
+};
+
+/**
+ * The stay title's lines as the paper prints them, for the editor's preview above "Change title": every placeholder
+ * filled from the draft's own values in one pass, a value not typed yet shown as the blank the paper prints, and the
+ * placeholders that could not be filled (a token the title has no value for, or a value still blank) listed once, in
+ * the order they appear. No line holds a {{...}} token.
+ */
+export const stayTitlePreview = (matter: MatterBodyV1, template: CourtTemplateV1, document: DocumentId,
+  lines: readonly string[]): { lines: string[]; missing: string[] } => {
+  const values = templateValuesFor(matter, template, document);
+  const register = registerOrder(matter);
+  const missing: string[] = [];
+  const out: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line === '') continue;
+    const list = LIST_LINE.exec(line);
+    if (list !== null) {
+      const side = list[1] === 'petitioners' ? register.petitioners
+        : list[1] === 'respondents' ? onTheOtherSide(register) : [...register.petitioners, ...onTheOtherSide(register)];
+      const named = side.filter((p) => hasVisibleText(p.name));
+      if (named.length === 0) {
+        const token = `{{${list[1] ?? 'parties'}}}`;
+        if (!missing.includes(token)) missing.push(token);
+        continue;
+      }
+      for (const p of named) out.push(p.name.trim());
+      continue;
+    }
+    const text = line.replace(PLACEHOLDER, (token: string, name: string) => {
+      const value = values[name];
+      if (typeof value !== 'string' || value === BLANK_DETAIL || !hasVisibleText(value)) {
+        if (!missing.includes(token)) missing.push(token);
+        return BLANK_DETAIL;
+      }
+      return value;
+    });
+    if (hasVisibleText(text)) out.push(text);
+  }
+  return { lines: out, missing };
+};
 
 // The capacity a deponent signs in, read only from the signingAs and signingFor fields of the deponent-role party in
 // the register. The paper prints the capacity in brackets beside the signature and states the authority in the
@@ -258,7 +355,14 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   // else all sides print their English label.
   const hindiSides = new Map<string, string | null>();
   if (hindiDraft) {
-    for (const role of languageRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role)));
+    for (const role of languageRoles) {
+      const english = englishSide(role);
+      // An old draft keeps the English side word of a suit paper as 50aecd18 printed it: the Hindi Plaintiff and
+      // Defendant words were added by this release for a new draft only.
+      const word = english.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const oldSuitSide = !isNewPaperLayout(ctx.matter) && /^(?:Plaintiff|Defendant)$/i.test(word);
+      hindiSides.set(role, oldSuitSide ? null : hindiPartyLabel(english));
+    }
   }
   const sidesHindi = hindiDraft && languageRoles.length > 0
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
@@ -420,7 +524,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         blocks.push(paragraph(ctx.causeTitleLines.court, c.align, 'heading'));
         blocks.push(paragraph(ctx.causeTitleLines.suitNumber, c.align));
       } else {
-        for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+        for (const raw of c.courtLines) {
+          if (BENCH_LINE.test(raw.trim()) && !printsBenchLine(ctx)) continue;
+          blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+        }
         if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
       }
       // The provision the document is filed under, directly below the built case-number line and above the parties.
@@ -478,7 +585,16 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
       }
       const statement = t.parts.noEarlierPetition;
-      if (choice === 'none_filed') return done(block(spec, statement === undefined ? [] : lines(statement)));
+      if (choice === 'none_filed') {
+        // One petitioner is "the petitioner", not "the petitioners", in English and in a Hindi draft alike. The
+        // template line is the court's wording and is not edited: the word is put right as it prints.
+        const said = statement === undefined ? [] : lines(statement);
+        const sole = isNewPaperLayout(ctx.matter)
+          && register.petitioners.reduce((count, p) => count + countInRow(p.name), 0) === 1;
+        const fixed = sole ? said.map((p) => ({ ...p, runs: p.runs.map((run) =>
+          ({ ...run, text: run.text.replace(/\bpetitioners\b/g, 'petitioner') })) })) : said;
+        return done(block(spec, fixed));
+      }
       return done([]);
     }
 
@@ -486,8 +602,12 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return done(block(t.parts.alternativeRemedy,
         answers('maintainability_alternative_remedy', t.parts.alternativeRemedy.align)));
 
-    case 'advocate_block':
-      return done(block(t.parts.advocateBlock));
+    case 'advocate_block': {
+      const templateBlocks = block(t.parts.advocateBlock);
+      const closing = noticeClosingBlocks(ctx.matter, ctx.document ?? ctx.matter.docTypeId ?? '', templateBlocks,
+        t.parts.advocateBlock.align, newId, hindiDraft);
+      return done(closing ?? templateBlocks);
+    }
 
     case 'verification_block':
       return done(block(t.parts.verification));
@@ -499,18 +619,21 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
       const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
       const body: DocParagraph[] = [];
+      const caseLineAt = spec.lines.findIndex((raw) => /\{\{\s*case_number\s*\}\}/.test(raw));
+      const numberLineAt = caseLineAt >= 0 ? caseLineAt : spec.lines.findIndex((raw) => /\{\{\s*application_number\s*\}\}/.test(raw));
       let placed = false;
-      for (const raw of spec.lines) {
+      for (const [at, raw] of spec.lines.entries()) {
+        if (BENCH_LINE.test(raw.trim()) && !printsBenchLine(ctx)) continue;
         body.push(...lineParagraphs(raw, spec.align));
-        if (!placed && ctx.underLine !== undefined && /\{\{\s*case_number\s*\}\}/.test(raw)) {
+        if (!placed && ctx.underLine !== undefined && at === numberLineAt) {
           body.push(paragraph(ctx.underLine, 'center'));
           placed = true;
         }
       }
-      if (body.length === 0) return done([]);
       if (!placed && ctx.underLine !== undefined) {
         body.splice(Math.min(1, body.length), 0, paragraph(ctx.underLine, 'center'));
       }
+      if (body.length === 0) return done([]);
       return done([...head, ...body]);
     }
 

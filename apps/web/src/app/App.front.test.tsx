@@ -152,7 +152,7 @@ describe('a draft that is open is the only thing on the page', () => {
     expect(screen.queryByRole('textbox', { name: 'Case title' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Drafts' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Due' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Dates due' })).toBeNull();
     // The navigation stays: it is how the advocate leaves the draft without closing it.
     expect(within(await nav()).getByRole('button', { name: 'Drafts' })).toBeVisible();
   });
@@ -209,7 +209,7 @@ describe('a draft that is open is the only thing on the page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
 
     await userEvent.click(await screen.findByRole('button', { name: 'Week' }));
-    await userEvent.click(within(screen.getByRole('region', { name: 'Thu 2026-12-10' })).getByRole('button', { name: TITLE }));
+    await userEvent.click(within(screen.getByRole('region', { name: 'Thu 10 Dec 2026' })).getByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
     expect(workspaceHeading()).toBeVisible();
@@ -227,7 +227,7 @@ describe('a draft that is open is the only thing on the page', () => {
       await gate;
       return read === undefined ? null : read(id);
     });
-    const row = within(screen.getByRole('region', { name: 'Thu 2026-12-10' })).getByRole('button', { name: TITLE });
+    const row = within(screen.getByRole('region', { name: 'Thu 10 Dec 2026' })).getByRole('button', { name: TITLE });
     row.focus();
     // The clock stands still from here: a look that waits for a timer never comes, only one tied to the drawing does.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -281,7 +281,7 @@ describe('a view in front of an open draft', () => {
   it('brings the same draft back when it is opened again from the due list', async () => {
     renderApp();
     await openDraft();
-    await goTo('Due');
+    await goTo('Dates due');
     // Phone round, item 9 (changed on purpose): Continue names the open draft here, so it is the one way back and the
     // "Still open" bar is not drawn on Due.
     expect(screen.queryByText(`Still open: ${TITLE}`)).toBeNull();
@@ -390,18 +390,18 @@ describe('closing the draft', () => {
     expect(opener).toHaveFocus();
   });
 
-  // Phone round, item 8 (changed on purpose): a draft opened from Due goes back to Due, where the row that opened it
-  // still is, so the keyboard returns to that row instead of the Drafts heading.
-  it('returns a draft opened from Due to Due, with the focus on the row that opened it', async () => {
+  // Phone round, item 8 (changed on purpose): a draft opened from Dates due goes back to Dates due, where the row that
+  // opened it still is, so the keyboard returns to that row instead of the Drafts heading.
+  it('returns a draft opened from Dates due to Dates due, with the focus on the row that opened it', async () => {
     renderApp();
     await screen.findByRole('button', { name: 'Connect Google Drive' });
-    await goTo('Due');
+    await goTo('Dates due');
     const row = await screen.findByRole('button', { name: TITLE });
     await userEvent.click(row);
     await screen.findByLabelText('Bare facts');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Due' }));
-    const heading = await screen.findByRole('heading', { name: 'Due' });
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Dates due' }));
+    const heading = await screen.findByRole('heading', { name: 'Dates due' });
     expect(heading).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Drafts' })).toBeNull();
     await waitFor(() => expect(screen.getByRole('button', { name: TITLE })).toHaveFocus());
@@ -423,7 +423,7 @@ describe('closing the draft', () => {
     expect(opener.isConnected).toBe(false);
 
     // Continue brings the same draft back; its Back still returns to Drafts.
-    await goTo('Due');
+    await goTo('Dates due');
     expect(screen.getByRole('button', { name: 'Continue · Brief' })).toHaveAccessibleDescription(TITLE);
     await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     await screen.findByLabelText('Bare facts');

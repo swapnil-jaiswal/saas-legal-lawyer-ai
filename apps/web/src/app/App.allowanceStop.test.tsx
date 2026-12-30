@@ -350,7 +350,7 @@ describe('Request more answer after a stop changes', () => {
     const fetchImpl = vi.fn(async () =>
       new Response(JSON.stringify({ state: 'open', askedMs: 1 }), { status: 200 })) as unknown as typeof fetch;
     renderWith({ fetchImpl });
-    expect(await screen.findByRole('button', { name: 'Due' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Dates due' })).toBeInTheDocument();
     act(() => {
       publishLimitStop({ limit: 'day_drafts', untilMs: null });
     });
@@ -404,7 +404,7 @@ describe('Request more answer after a stop changes', () => {
     const response = deferred<Response>();
     const fetchImpl = vi.fn(() => response.promise) as unknown as typeof fetch;
     renderWith({ fetchImpl });
-    expect(await screen.findByRole('button', { name: 'Due' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Dates due' })).toBeInTheDocument();
     act(() => {
       publishLimitStop({ limit: 'day_drafts', untilMs: null });
     });

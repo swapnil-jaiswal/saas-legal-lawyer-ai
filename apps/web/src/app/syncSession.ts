@@ -15,6 +15,7 @@
 // or stop, never by a fresh connect, which may reopen the same shared source.
 import { DriveAccountError, DrivePermissionError, type CreateSyncSession, type DriveApi, type DraftStore, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
 import { answerOnWayUntil, papersWithAnswerOnWay, subscribeAnswersOnWay } from './useMatterAutosave';
+import { isSampleMatter } from '@arzi/core/sampleCase';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
@@ -295,9 +296,10 @@ export const createSyncSession: CreateSyncSession = (d) => {
       ...active,
       listRemote: async () => (await active.listRemote()).filter((file) => !heldAtRun.has(file.draftId)),
     };
-    const runStore: DraftStore = heldAtRun.size === 0 ? store : {
+    const runStore: DraftStore = {
       ...store,
-      all: async () => (await store.all()).filter((record) => !heldAtRun.has(record.meta.id)),
+      all: async () => (await store.all()).filter((record) => !heldAtRun.has(record.meta.id)
+        && !isSampleMatter(record.meta) && !isSampleMatter(record.body)),
     };
     if (onComingBack) document.addEventListener('input', onTyping, true);
     publish({ state: 'syncing', lastSyncedAt: snapshot.lastSyncedAt, message: null, pending: false });

@@ -100,7 +100,10 @@ describe('runExtract', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toMatch(PARTS);
     const req = JSON.parse(sent[0] ?? '{}') as ExtractRequest;
-    expect(Object.keys(req).sort()).toEqual(['maskedText', 'matterId', 'requestId', 'task']);
+    // Today's date in India is the one field added to this body since 1c58e15f (1109c87c): the app's own day, no
+    // word of the matter in it. The test's own name stays: one extract body, masked, and nothing else of the paper.
+    expect(Object.keys(req).sort()).toEqual(['maskedText', 'matterId', 'requestId', 'task', 'today']);
+    expect(req.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(req.task).toBe('extract');
     expect(req.maskedText).toContain('[[PARTY_1]] shall vacate the shop');
     expect(req.maskedText).toContain('[[PARTY_2]] sealed the shop on 2026-01-09');

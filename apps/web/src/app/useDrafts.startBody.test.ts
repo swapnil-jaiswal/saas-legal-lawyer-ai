@@ -40,18 +40,18 @@ describe('createDraft with a starting body', () => {
     const { id, written } = await make({ startBody: START });
     expect(id).toBe('new-1');
     expect(written.meta).toMatchObject({ id: 'new-1', docType: 'stay', revision: 1, status: 'in_progress', dueDate: null, nextDate: null });
-    expect(written.body).toEqual({ ...START, docTypeId: 'stay' });
+    expect(written.body).toEqual({ ...START, docTypeId: 'stay', paperLayout: 2 });
     expect(readMatter(written.body)).toEqual({ ok: true, matter: written.body });
   });
 
   it('adds the language, the numerals, the template and the page values of the form', async () => {
     const { written } = await make({ startBody: START, docType: 'petition', draftLanguage: 'hi', draftNumerals: 'devanagari', templateId: 'delhi-hc' });
-    expect(written.body).toEqual({ ...START, docTypeId: 'petition', templateId: 'delhi-hc', draftLanguage: 'hi', draftNumerals: 'devanagari', groundsNumbering: 'roman' });
+    expect(written.body).toEqual({ ...START, docTypeId: 'petition', templateId: 'delhi-hc', draftLanguage: 'hi', draftNumerals: 'devanagari', groundsNumbering: 'roman', paperLayout: 2 });
   });
 
   it('keeps no type, template, language or numerals that only the starting body holds', async () => {
     const stray: MatterBodyV1 = { ...START, docTypeId: 'petition', templateId: 'delhi-hc', draftLanguage: 'hi', draftNumerals: 'devanagari' };
-    expect((await make({ startBody: stray, draftLanguage: 'en' })).written.body).toEqual({ ...START, docTypeId: 'stay' });
+    expect((await make({ startBody: stray, draftLanguage: 'en' })).written.body).toEqual({ ...START, docTypeId: 'stay', paperLayout: 2 });
   });
 
   it('never changes the starting body', async () => {

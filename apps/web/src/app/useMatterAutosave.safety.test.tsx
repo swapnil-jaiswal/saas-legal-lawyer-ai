@@ -526,6 +526,10 @@ describe('a late answer after another tab saved', () => {
     ['caseRegister', { caseRegister: { version: 1, state: 'in', links: [] } }],
     ['groundsNumbering', { groundsNumbering: 'roman' }],
     ['pdf-filing', { 'pdf-filing': { kind: 'arzi-pdf-filing', version: 1 } }],
+    // Fields added to the body by this branch, each a setting in BODY_CHANGE (useMatterAutosave.ts).
+    ['myDetailsFields', { myDetailsFields: ['advocateName'] }],
+    ['sample', { sample: true }],
+    ['paperLayout', { paperLayout: 2 }],
   ];
 
   // One valid stored change for every field that can change the words a section answer was written from.

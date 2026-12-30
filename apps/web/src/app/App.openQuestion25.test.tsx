@@ -236,7 +236,7 @@ describe('a draft opened from the Drafts list keeps its kept stage (review 25, o
     expect(workspaceOf('d1')).not.toBeNull();
     expect(window.localStorage.getItem(key)).toBe('authorities');
     fireEvent.click(screen.getByRole('button', { name: 'Close the draft' }));
-    fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
+    fireEvent.click(within(nav()).getByRole('button', { name: /^Dates due$/ }));
     const go = await screen.findByRole('button', { name: 'Continue · Authorities' });
     expect(go).toHaveAccessibleDescription(FIRST_TITLE);
     fireEvent.click(go);
@@ -262,7 +262,7 @@ describe('a draft opened from the Drafts list keeps its kept stage (review 25, o
     expect(window.localStorage.getItem(key)).toBe('draft');
     // Continue, with the draft closed, names the kept stage in this session too.
     fireEvent.click(screen.getByRole('button', { name: 'Close the draft' }));
-    fireEvent.click(within(nav()).getByRole('button', { name: /^Due/ }));
+    fireEvent.click(within(nav()).getByRole('button', { name: /^Dates due$/ }));
     expect(await screen.findByRole('button', { name: 'Continue · Draft' })).toBeVisible();
     // A stage the advocate then picks is kept as before.
     fireEvent.click(within(nav()).getByRole('button', { name: 'Drafts' }));

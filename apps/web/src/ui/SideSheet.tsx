@@ -3,7 +3,8 @@
 // takes the focus, Escape closes while focus is inside the sheet and not during IME composition, and on close the
 // focus goes back to the element that had it before opening.
 // Below 1024 px the sheet is modal: aria-modal is true, everything behind it is inert, Tab stays inside, and a sheet
-// whose opener becomes hidden closes. On a wide screen it is not modal and the page behind stays reachable.
+// whose opener was on screen and becomes hidden closes. On a wide screen it is not modal and the page behind stays
+// reachable.
 // Below 1024 px the sheet also covers the whole screen, so it adds one history entry: the phone's Back closes it as its
 // Close button does, and the page behind stays as it was.
 // A sheet has a foot outside its scrolling body: content that must stay in reach (the send sheet's buttons) is drawn
@@ -11,6 +12,7 @@
 import { createContext, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { pushSheetEntry } from '../app/navHistory';
+import { isTopModalLayer, pushModalLayer } from './modalStack';
 import { useWide } from './useWide';
 import './sideSheet.css';
 
@@ -23,6 +25,8 @@ export interface SideSheetProps {
   onClose(): void;
   /** Width on a wide screen, in px. Default 480. */
   width?: number;
+  /** The id of the sheet itself, so a trigger can point at it with aria-controls. */
+  id?: string;
   closeLabel: string;
   children: ReactNode;
 }
@@ -70,12 +74,15 @@ const openerIsHidden = (opener: HTMLElement): boolean => {
   return layoutExists && opener.getClientRects().length === 0;
 };
 
-export function SideSheet({ open, title, onClose, width = 480, closeLabel, children }: SideSheetProps) {
+export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, children }: SideSheetProps) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const inertedRef = useRef<HTMLElement[]>([]);
+  // Whether the opener was on screen when the sheet opened. An opener already hidden then is the control of the page
+  // this action left behind (a check button on Check and download that opened the sheet on Brief): nothing is lost,
+  // so that opener never closes the sheet; only one that was shown and then goes away does.
+  const openerShown = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const wide = useWide();
@@ -91,58 +98,56 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
     return pushSheetEntry(() => onCloseRef.current());
   }, [open, wide]);
 
-  // The element that held the focus before the sheet opened gets it back when the sheet closes or unmounts.
-  // This runs before the inert effect below: a browser blurs the focused element when its ancestor turns inert, so
-  // the opener must be read while it still holds the focus.
+  // On a wide screen the sheet is not a modal layer: its heading takes the focus and the opener gets it back when
+  // the sheet closes or unmounts. Below 1024 px the sheet joins the modal stack: only the top layer is reachable, the
+  // stack inerts everything behind the sheet, the heading takes the focus and the opener gets it back on close.
+  // The opener is read before the inert effect: a browser blurs the focused element when its ancestor turns inert,
+  // so the opener must be read while it still holds the focus.
   useEffect(() => {
     if (!open) return undefined;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    openerRef.current = opener;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openerRef.current = active;
+    openerShown.current = active !== null && !openerIsHidden(active);
     const bar = document.querySelector('.app-layout__header');
     const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
     setTop(Math.max(0, bottom));
-    headingRef.current?.focus();
-    return () => {
-      // The background must be focusable again before the focus returns to the opener.
-      for (const element of inertedRef.current) element.removeAttribute('inert');
-      inertedRef.current = [];
-      if (opener !== null && document.contains(opener)) returnFocus(opener);
-      openerRef.current = null;
-    };
-  }, [open]);
-
-  // Below 1024 px everything behind the modal sheet is inert: every sibling branch from the sheet up to <body>.
-  // A branch that was already inert is left alone.
-  useEffect(() => {
-    if (!open || wide) return undefined;
+    if (wide) {
+      headingRef.current?.focus();
+      return () => {
+        if (active !== null && document.contains(active)) returnFocus(active);
+        openerRef.current = null;
+      };
+    }
     const sheet = sheetRef.current;
     if (sheet === null) return undefined;
-    const changed: HTMLElement[] = [];
-    let node: HTMLElement | null = sheet;
-    while (node !== null && node !== document.body && node.parentElement !== null) {
-      const parent: HTMLElement = node.parentElement;
-      for (const sibling of Array.from(parent.children)) {
-        if (sibling === node || !(sibling instanceof HTMLElement)) continue;
-        if (!sibling.hasAttribute('inert')) {
-          sibling.setAttribute('inert', '');
-          changed.push(sibling);
-        }
-      }
-      node = parent;
-    }
-    inertedRef.current = changed;
+    // A modal dialog outside this stack that already holds the focus stands in front: this sheet opens behind it and
+    // comes to the top when it closes. A name card stays in front of anything opened while it is open (modalStack).
+    const inFront = active !== null && active !== document.body
+      && active.closest('[role="dialog"][aria-modal="true"]') !== null
+      && active.closest('.side-sheet') === null;
+    const handle = pushModalLayer({
+      element: sheet,
+      heading: () => headingRef.current,
+      behindTop: inFront,
+      restoreFocus: (opener) => {
+        if (opener !== null && document.contains(opener)) returnFocus(opener);
+      },
+    });
+    openerRef.current = handle.opener();
     return () => {
-      for (const element of changed) element.removeAttribute('inert');
-      inertedRef.current = [];
+      handle.close();
+      openerRef.current = null;
     };
   }, [open, wide]);
 
-  // A sheet whose opener becomes hidden closes: the anchor on the page is gone, so the sheet cannot return to it.
+  // A sheet whose opener was on screen when it opened and then becomes hidden closes: the anchor on the page is
+  // gone, so the sheet cannot return to it. An opener already hidden at open (the check button on the page the
+  // repair left) is no anchor the sheet ever had: it stays open.
   useEffect(() => {
     if (!open) return undefined;
     const check = (): void => {
       const opener = openerRef.current;
-      if (opener !== null && openerIsHidden(opener)) onCloseRef.current();
+      if (opener !== null && openerShown.current && openerIsHidden(opener)) onCloseRef.current();
     };
     const observer = new MutationObserver(check);
     observer.observe(document.body, {
@@ -167,6 +172,7 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
     const onKeyDown = (event: KeyboardEvent): void => {
       const sheet = sheetRef.current;
       if (sheet === null) return;
+      if (!wide && !isTopModalLayer(sheet)) return;
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && sheet.contains(active);
       if (event.key === 'Escape') {
@@ -205,6 +211,7 @@ export function SideSheet({ open, title, onClose, width = 480, closeLabel, child
   return (
     <div
       ref={sheetRef}
+      id={id}
       role="dialog"
       aria-modal={wide ? 'false' : 'true'}
       aria-labelledby={headingId}

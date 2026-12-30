@@ -16,6 +16,7 @@ import type { FC, ReactNode, RefObject } from 'react'
 import type { DictationLanguage } from '@arzi/core/apiDictation'
 import type { MaskMap } from '@arzi/core/masking'
 import { useT, useUiLang } from '../../i18n/language'
+import { HINDI_SHUSHA_SETTLE_EVENT } from '../../contractHindiShusha'
 import { createDictationClient } from './dictationClient'
 import { DICTATION_NOTICE_KEY, stripFailedMarkers } from './dictationText'
 import { insertDictatedText } from './BoxDictation'
@@ -1222,6 +1223,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const toInsert = textToInsert(textRef.current)
     if (toInsert.trim() === '') return
     const el = r.ref.current ?? entry.element
+    // A word typed and still waiting is converted before the dictated text is written after it.
+    if (el !== null) el.dispatchEvent(new Event(HINDI_SHUSHA_SETTLE_EVENT, { bubbles: true }))
     const current = el !== null ? el.value : r.value
     const kept = caretRef.current.get(currentTarget.boxKey)
     const at = kept !== undefined && kept.value === current ? kept : { start: current.length, end: current.length }

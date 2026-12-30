@@ -47,7 +47,7 @@ it('shows the court, date, reference, finality and state of a changed order on b
     paperWords: order({ court: 'Court A', date: '2031-01-05', reference: 'Ref 1', finality: 'interim', state: 'stayed' }),
     registerWords: order({ court: 'Court B', date: '2031-02-06', reference: 'Ref 2', finality: 'final', state: 'set_aside' }) }));
   const text = container.textContent ?? '';
-  for (const word of ['Court A', 'Court B', '2031-01-05', '2031-02-06', 'Ref 1', 'Ref 2']) expect(text).toContain(word);
+  for (const word of ['Court A', 'Court B', '5 Jan 2031', '6 Feb 2031', 'Ref 1', 'Ref 2']) expect(text).toContain(word);
   expect(text).toContain(t('case_register.order_finality.interim'));
   expect(text).toContain(t('case_register.order_finality.final'));
   expect(text).toContain(t('case_register.order_state.stayed'));

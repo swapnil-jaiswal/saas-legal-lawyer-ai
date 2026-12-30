@@ -41,6 +41,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.status.pass': { en: 'Pass', hi: 'ठीक' },
   'export_panel.status.warn': { en: 'Warning', hi: 'चेतावनी' },
   'export_panel.status.block': { en: 'Blocked', hi: 'रुका हुआ' },
+  // translator: check
+  'export_panel.status.not_checked': { en: 'Not checked', hi: 'जाँचा नहीं गया' },
 
   // What each check looks at, in the words a clerk reads: one name for every id the gate can report, so no row of
   // the list is left without words. A name never repeats the id it is filed under.
@@ -49,20 +51,37 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.appeal_particulars': { en: 'Court fee and particulars', hi: 'न्यायालय शुल्क और विवरण' },
   'export_panel.check.revision_missing': { en: 'Chosen version of each section', hi: 'हर खंड का चुना हुआ संस्करण' },
   'export_panel.check.impugned_order_missing': { en: 'Impugned order or decree', hi: 'आक्षेपित आदेश या डिक्री' },
-  'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
+  'export_panel.check.annexures': { en: 'Annexures', hi: 'संलग्नक' },
   'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
+  'export_panel.check.required_date_missing': { en: 'Required dates', hi: 'ज़रूरी तिथियाँ' }, // translator: check
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
+  // translator: check
+  'export_panel.check.party_side_missing': { en: 'First and second party', hi: 'पहला और दूसरा पक्षकार' },
   'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
   'export_panel.check.verification_missing': { en: 'Verification', hi: 'सत्यापन' },
   'export_panel.check.verification_numbers': { en: 'Verification paragraph numbers', hi: 'सत्यापन के अनुच्छेद नंबर' },
+  // translator: check
+  'export_panel.check.counter_paragraphs_unanswered': { en: 'Counter affidavit paragraphs answered', hi: 'प्रति शपथपत्र के अनुच्छेदों के उत्तर' },
   'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },
   'export_panel.check.dates_not_printed': { en: 'Entered dates found in the text', hi: 'दर्ज तारीखें पाठ में' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
   'export_panel.check.import_pending': { en: 'Imported text', hi: 'आयातित पाठ' },
   // translator: check
+  'export_panel.check.cheque_demand_missing': { en: 'Demand for payment within 15 days', hi: '15 दिन के भीतर भुगतान की माँग' },
+  // translator: check
+  'export_panel.check.cheque_demand_unclear': { en: 'Demand for payment within 15 days (check)', hi: '15 दिन के भीतर भुगतान की माँग (जाँचें)' },
   'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
+  'export_panel.message.enter_cheque_amount': { en: 'Enter the cheque amount', hi: 'चेक की राशि भरें' }, // translator: check
+  // translator: check
+  'export_panel.message.cheque_demand_unclear': { en: 'Check that the notice demands the cheque amount within 15 days of its receipt', hi: 'जाँचें कि नोटिस में चेक की राशि की माँग उसकी प्राप्ति के 15 दिन के भीतर की गई है' }, // translator: check
+  // translator: check
+  'export_panel.message.demand_amount_blank': { en: 'The demand paragraph leaves the amount blank. Fill in the cheque amount in that paragraph, then export again.', hi: 'माँग वाले अनुच्छेद में राशि खाली है। उस अनुच्छेद में चेक की राशि भरें, फिर दोबारा निर्यात करें।' },
+  'export_panel.action.add_demand': { en: 'Add the demand', hi: 'माँग जोड़ें' }, // translator: check
+  'export_panel.action.open_demand_days': { en: 'Go to the paragraph that names the 15 days', hi: '15 दिन वाले अनुच्छेद पर जाएँ' }, // translator: check
+  'export_panel.action.open_notice_body': { en: 'Open the notice body', hi: 'नोटिस का मुख्य भाग खोलें' }, // translator: check
+  'export_panel.message.cheque_demand_other': { en: 'The demand paragraph names Rs. {other} while the cheque amount is Rs. {cheque}.', hi: 'माँग वाले अनुच्छेद में रु. {other} लिखा है, जबकि चेक की राशि रु. {cheque} है।' }, // translator: check
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },
@@ -89,12 +108,14 @@ export const exportPanelWords: UiCatalogue = {
   // not_attached, which is said of an annexure the text does name.
   'export_panel.annexure_not_attached_unreferenced': {
     en: 'The annexure is on the list, but no file is attached and the text does not name it. Add the file and mention it in the text.',
-    hi: 'अनुलग्नक सूची में है, पर कोई फ़ाइल संलग्न नहीं है और पाठ में उसका ज़िक्र नहीं है। फ़ाइल जोड़ें और पाठ में उसका ज़िक्र करें।',
+    hi: 'संलग्नक सूची में है, पर कोई फ़ाइल संलग्न नहीं है और पाठ में उसका ज़िक्र नहीं है। फ़ाइल जोड़ें और पाठ में उसका ज़िक्र करें।',
   },
 
   // The name each list of places is read aloud as. The places themselves are labels from the matter, never words.
   'export_panel.places.citations': { en: 'Where each citation stands', hi: 'हर हवाले की स्थिति' },
   'export_panel.places.details_missing': { en: 'Case details still to fill in', hi: 'मुकदमे की जो जानकारी अभी भरनी है' },
+  // translator: check
+  'export_panel.places.party_side_missing': { en: 'The missing side', hi: 'जो पक्षकार छूटा है' },
   'export_panel.places.refs_missing': {
     en: 'Where a reference will print a blank line',
     hi: 'जहाँ संदर्भ की जगह खाली पंक्ति छपेगी',
@@ -115,6 +136,12 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Questions still to answer',
     hi: 'जिन प्रश्नों के उत्तर अभी देने हैं',
   },
+  'export_panel.places.required_date_missing': {
+    en: 'Dates still to fill in',
+    hi: 'जिन तिथियों को अभी भरना है',
+  }, // translator: check
+  // The link on the citations check that opens the open question a citation taken out left behind.
+  'export_panel.open_citation_question': { en: 'Open the question', hi: 'प्रश्न खोलें' }, // translator: check
   'export_panel.places.verification_numbers': {
     en: 'Numbers the paragraphs now have',
     hi: 'अनुच्छेदों के अभी के नंबर',
@@ -128,6 +155,15 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.detail.amount_check_same': {
     en: 'Check that both amounts are the same',
     hi: 'जाँचें कि दोनों राशियाँ एक ही हैं',
+  },
+  'export_panel.detail.amount_check_demand': {
+    en: 'Check the amount in the demand yourself',
+    hi: 'माँग में लिखी राशि स्वयं जाँचें',
+  }, // translator: check
+  // translator: check
+  'export_panel.detail.counter_not_answered': {
+    en: 'Counter paragraph {n} is not answered',
+    hi: 'प्रति शपथपत्र का पैरा {n} का उत्तर नहीं दिया गया है',
   },
   'export_panel.detail.preliminary_numbers': {
     en: 'Preliminary submissions: {numbers}',
@@ -161,11 +197,15 @@ export const exportPanelWords: UiCatalogue = {
     en: '{place}: a placeholder is still in the text here. Write the words out, or remove it.',
     hi: '{place}: यहाँ पाठ में अब भी एक रिक्त-चिह्न है। शब्द पूरे लिखें, या इसे हटा दें।', // translator: check
   },
+  'export_panel.detail.unknown_placeholder': {
+    en: '{place}: this placeholder is not one the page fills, so it prints as a blank line. Write the words out, or use a placeholder the page fills.',
+    hi: '{place}: यह रिक्त-चिह्न उस तरह का नहीं है जिसे पन्ना भरता है, इसलिए यह खाली पंक्ति बनकर छपता है। शब्द पूरे लिखें, या ऐसा रिक्त-चिह्न लगाएँ जिसे पन्ना भरता है।', // translator: check
+  },
   // The place a check line names. The English is the check's own phrase, word for word (printedTexts.ts, annexures.ts
   // and exportGate.ts); the numbers and the section names are parameters.
   'export_panel.place.facts_row': { en: 'Facts, row {n}', hi: 'तथ्य, पंक्ति {n}' }, // translator: check
   'export_panel.place.list_dates_row': { en: 'List of dates, row {n}', hi: 'तारीखों की सूची, पंक्ति {n}' }, // translator: check
-  'export_panel.place.annexure_list_row': { en: 'Annexure list, row {n}', hi: 'अनुलग्नक सूची, पंक्ति {n}' }, // translator: check
+  'export_panel.place.annexure_list_row': { en: 'Annexure list, row {n}', hi: 'संलग्नक सूची, पंक्ति {n}' }, // translator: check
   'export_panel.place.earlier_row': { en: 'Earlier proceedings, row {n}', hi: 'पूर्व कार्यवाही, पंक्ति {n}' }, // translator: check
   'export_panel.place.answered_question': { en: 'Answered questions, row {n}, question', hi: 'उत्तर दिए गए प्रश्न, पंक्ति {n}, प्रश्न' }, // translator: check
   'export_panel.place.answered_answer': { en: 'Answered questions, row {n}, answer', hi: 'उत्तर दिए गए प्रश्न, पंक्ति {n}, उत्तर' }, // translator: check

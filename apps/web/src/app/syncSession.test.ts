@@ -20,8 +20,8 @@ const local: DraftRecord = {
   body: {},
 };
 
-const fakeStore = (): DraftStore => {
-  const rows = new Map([[local.meta.id, local]]);
+const fakeStore = (extra: readonly DraftRecord[] = []): DraftStore => {
+  const rows = new Map([local, ...extra].map((record) => [record.meta.id, record]));
   return {
     list: vi.fn(async () => [...rows.values()].map((r) => r.meta)),
     get: vi.fn(async (id: string) => rows.get(id) ?? null),
@@ -29,6 +29,8 @@ const fakeStore = (): DraftStore => {
     replaceIf: vi.fn(async () => false),
     remove: vi.fn(async () => true),
     all: vi.fn(async () => [...rows.values()]),
+    storedBody: vi.fn(async (id: string) => rows.get(id)?.body ?? null),
+    unreadable: vi.fn(async () => []),
   };
 };
 
@@ -47,8 +49,8 @@ afterEach(() => {
   for (const s of createdSessions.splice(0)) s.session.stop();
 });
 
-const setup = (o: { driveEmail?: string; syncDrafts?: SyncDrafts } = {}) => {
-  const store = fakeStore();
+const setup = (o: { driveEmail?: string; syncDrafts?: SyncDrafts; extra?: readonly DraftRecord[] } = {}) => {
+  const store = fakeStore(o.extra);
   const drive = fakeDrive(o.driveEmail);
   const revoke = vi.fn();
   const openDrive = vi.fn((_loginHint: string) => ({ drive, revoke }));
@@ -102,7 +104,18 @@ describe('createSyncSession', () => {
     await session.connect();
     expect(syncDrafts).toHaveBeenCalledTimes(1);
     const [s, d, merge, , , opts] = syncDrafts.mock.calls[0] ?? [];
-    expect(s).toBe(store);
+    expect(s).toBeDefined();
+    if (s === undefined) return;
+    // The run reads and writes the real store itself: every method is that store's own function, and with nothing
+    // left out the records it hands over are the store's own.
+    expect(s.list).toBe(store.list);
+    expect(s.get).toBe(store.get);
+    expect(s.put).toBe(store.put);
+    expect(s.remove).toBe(store.remove);
+    expect(s.replaceIf).toBe(store.replaceIf);
+    expect(s.storedBody).toBe(store.storedBody);
+    expect(s.unreadable).toBe(store.unreadable);
+    expect(await s.all()).toEqual(await store.all());
     expect(d).toBe(drive);
     // The session's own device id goes with the run, so a local record its own counter is ahead of is not dropped.
     expect(opts?.deviceId).toBe('device-test-1');
@@ -111,6 +124,21 @@ describe('createSyncSession', () => {
     expect(onSynced).toHaveBeenCalledTimes(1);
     expect(states.map((x) => x.state)).toContain('syncing');
     expect(session.snapshot()).toMatchObject({ state: 'idle', lastSyncedAt: '2026-12-12T10:00:00.000Z' });
+  });
+
+  it('leaves the sample case out of the records a sync run hands over', async () => {
+    const sample: DraftRecord = {
+      ...local,
+      meta: { ...local.meta, id: 'sample1', title: 'Sample: writ petition', sample: true },
+    };
+    const { session, syncDrafts, store } = setup({ extra: [sample] });
+    await session.connect();
+    const [s] = syncDrafts.mock.calls[0] ?? [];
+    expect(s).toBeDefined();
+    if (s === undefined) return;
+    const ids = (await s.all()).map((record) => record.meta.id);
+    expect(ids).toEqual([local.meta.id]);
+    expect((await store.all()).map((record) => record.meta.id)).toContain('sample1');
   });
 
   it('never runs two syncs at once', async () => {

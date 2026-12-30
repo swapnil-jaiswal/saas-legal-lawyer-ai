@@ -95,7 +95,7 @@ export function HearingSheetPanel(props: HearingSheetPanelProps): ReactElement {
 
   return (
     <section className="card hearing-sheet-panel">
-      <h2>{t('hearing_sheet.open')}</h2>
+      <h2 tabIndex={-1}>{t('hearing_sheet.open')}</h2>
       <p>{t('hearing_sheet.intro')}</p>
       <fieldset>
         <legend>{t('hearing_sheet.choose', { count: HEARING_DATES_MAX })}</legend>

@@ -60,7 +60,51 @@ describe('buildDocRequest: the dates the advocate entered (part B finding 1)', (
     // The preview of the body is the masked request, so the advocate reads the dates with the rest of it.
     const json = sent(request);
     expect(json).toContain('Date on the cheque: 13 October 2026.');
-    expect(json).toContain('Date of the return memo: 17 November 2026.');
+    expect(json).toContain("Date of the bank's return memo: 17 November 2026.");
+  });
+
+  it('sends the day it is given, so a preview made before midnight keeps that day after it', () => {
+    const given = buildDocRequest({ matter: matter(), matterId: 'd1', docType: 'notice_ni_138',
+      sectionId: 'notice_subject', instruction: null, requestId: 'r-1', passageText: () => null, today: '2026-12-30' })
+    expect((given as unknown as { today?: string }).today).toBe('2026-12-30')
+  })
+  it.each(['en', 'hi'] as const)('carries the demand, exact amount, cheque particulars and dates as facts in the request sent (%s)', (lang) => {
+    const m = matter({
+      draftLanguage: lang,
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'ra', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      dateValues: {
+        cheque_date: '2026-10-01', presentation_date: '2026-10-20', return_memo_date: '2026-10-22',
+        notice_date: '2026-11-10', bank_information_date: '2026-10-22', notice_received_date: '2026-11-14',
+      },
+      docAnswers: {
+        cheque_particulars: 'Invented cheque number 000123 of Invented Bank drawn by Zorvan Quillfeather',
+        cheque_amount: 'Rs. 1,50,000', demand_amount: 'Rs. 1,50,000',
+      },
+    });
+    const request = build(m, 'notice_ni_138', 'notice_body');
+    const ids = request.matter.facts.map((fact) => fact.id);
+    expect(ids).toEqual(expect.arrayContaining(['answer:cheque_amount', 'answer:demand_amount', 'answer:cheque_particulars',
+      'date:cheque_date', 'date:presentation_date', 'date:return_memo_date', 'date:notice_date',
+      'date:bank_information_date', 'date:notice_received_date']));
+    const json = sent(request);
+    for (const expected of ['2026-10-01', '2026-10-20', '2026-10-22', '2026-11-10', '2026-11-14']) {
+      expect(json, expected).not.toContain(expected);
+    }
+    expect(json).toContain('Rs. 1,50,000');
+    expect(json).toContain('Invented cheque number 000123 of Invented Bank');
+    const facts = request.matter.facts.map((fact) => fact.text).join('\n');
+    expect(facts).toContain('Invented cheque number 000123 of Invented Bank');
+    expect(facts).toContain('Rs. 1,50,000');
+    expect(facts).toMatch(lang === 'hi' ? /1 अक्टूबर 2026/ : /1 October 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /20 अक्टूबर 2026/ : /20 October 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /22 अक्टूबर 2026/ : /22 October 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /10 नवंबर 2026/ : /10 November 2026/);
+    expect(facts).toMatch(lang === 'hi' ? /14 नवंबर 2026/ : /14 November 2026/);
+    expect(json).not.toContain('Zorvan Quillfeather');
+    expect(json).toContain('[[PARTY_1]]');
   });
 
   it('adds no fact for a date that was not entered, and stores none in the matter', () => {
@@ -75,5 +119,12 @@ describe('buildDocRequest: the dates the advocate entered (part B finding 1)', (
     const built = buildOutgoing('model', build(m) as unknown as ModelRequest, MAP);
     if (!built.ok) throw new Error(`refused: ${built.code}`);
     expect(built.body.json).not.toContain('Zorvan Quillfeather');
+  });
+});
+
+describe('buildDocRequest: the notice section note', () => {
+  it('tells the model in neutral words that the builder prints the notice opening and closing lines', () => {
+    const request = build(matter({ docTypeId: 'notice_ni_138' }), 'notice_ni_138', 'notice_body');
+    expect(JSON.stringify(request.matter.answers)).toContain('Do not write those lines again in this section.');
   });
 });

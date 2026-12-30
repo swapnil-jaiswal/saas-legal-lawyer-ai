@@ -157,8 +157,10 @@ describe('grounding: nothing new is sent for this check', () => {
       revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
         paragraphs: [{ id: 'p1', text: 'The petitioner deposited the fee.', factIds: ['f1'], basis: null }] }] } },
   });
+  // The day is fixed: the request carries `today` (1109c87c: the India calendar day it is asked on).
+  const TODAY = '2031-04-05'
   const request = (instruction: string | null) => buildSectionRequest({ m: matter(), matterId: 'mat-1', sectionId: 'facts',
-    instruction, requestId: 'req-1', passageText: () => null });
+    instruction, requestId: 'req-1', passageText: () => null, today: TODAY });
 
   it('carries every text the check reads in the request the relay already gets, and nothing besides', () => {
     // The same texts the grounding check now reads are the ones this request has carried all along, so the check needs
@@ -167,10 +169,11 @@ describe('grounding: nothing new is sent for this check', () => {
       const bytes = JSON.stringify(request(instruction));
       for (const text of texts) expect(bytes).toContain(text);
       // The shape of the request is the one the contract names, key for key: no field was added for grounding.
+      // `today` (1109c87c) is the day the draft is asked on, carried by every draft and revision request.
       expect(Object.keys(request(instruction)).sort()).toEqual(
         instruction === null
-          ? ['authorities', 'context', 'matter', 'matterId', 'requestId', 'sectionId', 'task']
-          : ['authorities', 'context', 'current', 'instruction', 'matter', 'matterId', 'requestId', 'sectionId', 'task']);
+          ? ['authorities', 'context', 'matter', 'matterId', 'requestId', 'sectionId', 'task', 'today']
+          : ['authorities', 'context', 'current', 'instruction', 'matter', 'matterId', 'requestId', 'sectionId', 'task', 'today']);
       expect(Object.keys(request(instruction).matter).sort()).toEqual(['annexures', 'answers', 'chronology', 'facts',
         'impugnedOrder', 'interview', 'parties', 'reliefSought', 'stay']);
     }
@@ -179,7 +182,7 @@ describe('grounding: nothing new is sent for this check', () => {
   it('gives the same bytes for the same inputs, so the request never depends on the check', () => {
     const first = JSON.stringify(request(null));
     const second = JSON.stringify(buildSectionRequest({ m: matter(), matterId: 'mat-1', sectionId: 'facts',
-      instruction: null, requestId: 'req-1', passageText: () => null }));
+      instruction: null, requestId: 'req-1', passageText: () => null, today: TODAY }));
     expect(second).toBe(first);
     // The grounding check reads its texts from the matter, and the request is not touched by it.
     const out: SectionOutput = { paragraphs: [{ id: 'p1', text: 'The fee was Rs 2,50,000.', factIds: ['f1'] }],

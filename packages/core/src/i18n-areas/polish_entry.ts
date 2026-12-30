@@ -8,6 +8,17 @@ export const polishEntryWords: UiCatalogue = {
   'polish_entry.overview.review_facts': { en: 'Review Facts', hi: 'तथ्य जाँचें' },
   'polish_entry.status.needed': { en: 'Needed for drafting', hi: 'मसौदे के लिए ज़रूरी' },
   'polish_entry.status.optional': { en: 'Optional', hi: 'वैकल्पिक' },
+  // Questions about the case is not called Optional: an answer here (delay, another remedy) can defeat a writ, so it
+  // must be checked before filing even though a draft can be written without it.
+  // translator: check
+  'polish_entry.status.check_before_filing': {
+    en: 'Not needed to draft; check before filing',
+    hi: 'मसौदे के लिए ज़रूरी नहीं; दायर करने से पहले जाँचें',
+  },
+  // The Court and counsel step's heading word: the Word file prints the court and counsel, a draft without it can
+  // still be written.
+  // translator: check
+  'polish_entry.status.word_file': { en: 'Needed for the Word file', hi: 'Word फ़ाइल के लिए ज़रूरी' },
   'polish_entry.step.facts': { en: 'Check facts and dates', hi: 'तथ्य और तारीखें जाँचें' },
   'polish_entry.continue_to': { en: 'Continue to {step}', hi: '{step} पर आगे बढ़ें' },
   'polish_entry.upload_order': { en: 'Upload the order', hi: 'आदेश अपलोड करें' },

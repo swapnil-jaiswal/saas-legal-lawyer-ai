@@ -63,7 +63,7 @@ beforeEach(() => { vi.restoreAllMocks(); });
 
 const panel = (a: ReturnType<typeof setup>['hook']['result']['current']['authorities']) => render(
   <CitationCheckPanel checks={a.checks} status={() => 'not_checked'} states={a.states} passageText={a.passageText}
-    gate={a.gate} hasLocatableText={a.hasLocatableText} onConfirm={a.onConfirm} onRecheck={a.onRecheck} busy={false}
+    gate={a.gate} manualCoveredKeys={a.manualCoveredKeys} hasLocatableText={a.hasLocatableText} onConfirm={a.onConfirm} onRecheck={a.onRecheck} busy={false}
     selfCheck={{ outcomeOf: a.outcomeOf, recordOf: a.recordOf, onOpenForm: () => undefined }} />);
 
 const selfChecked = async () => {
@@ -77,9 +77,13 @@ const selfChecked = async () => {
 
 describe('citation panel after the advocate’s own check', () => {
   it('does not claim an unlisted, self-checked citation is on the list and confirmed', async () => {
+    // Decision gs7: a self-checked citation whose support check did not pass is a gap, so no "Every citation ..." note
+    // and no clearance sentence appear; the panel warns not checked instead.
     panel(await selfChecked());
     expect(screen.queryByText(/on the authorities list and confirmed/)).toBeNull();
-    expect(screen.getByText(/The app did not check the ones you checked yourself/)).toBeInTheDocument();
+    expect(screen.queryByText(/The app did not check the ones you checked yourself/)).toBeNull();
+    expect(screen.queryByText('Citation checks passed')).toBeNull();
+    expect(screen.getByText(/could not check whether the passage supports it/)).toBeInTheDocument();
   });
 
   it('does not tell him to replace a plain citation he checked, for want of a passage it never had', async () => {
@@ -103,5 +107,23 @@ describe('citation panel after the advocate’s own check', () => {
         date: null, fetchedAt: AT } }]));
     panel(s.hook.result.current.authorities);
     expect(screen.getByText(/cannot locate this passage/)).toBeInTheDocument();
+  });
+
+  it('names a plain-text citation confirmed by hand in the download gate as not checked, never as passed', async () => {
+    const s = setup(matterFor(`Relied on ${CITE} here.`));
+    const a = () => s.hook.result.current.authorities;
+    await act(async () => { await a().confirmManually(CITE, { passage: 'An invented passage.', paragraphNumber: '12',
+      sourceUrl: 'https://example.com/judgment/1', affirmed: true }); });
+    await waitFor(() => expect(a().gate.allowed).toBe(true));
+    expect(a().gate.supportGaps).toEqual([{ kind: 'not_checked', count: 1, keys: ['g-1:plain:0'] }]);
+    panel(a());
+    expect(screen.queryByText('Citation checks passed')).toBeNull();
+    expect(screen.queryByText('No citation needs attention')).toBeNull();
+    expect(screen.getByText(/could not check whether the passage supports it/)).toBeInTheDocument();
+  });
+
+  it('puts a self-checked plain-text citation in the download gate gaps, not only in the panel', async () => {
+    const a = await selfChecked();
+    expect(a.gate.supportGaps).toEqual([{ kind: 'not_checked', count: 1, keys: ['g-1:plain:0'] }]);
   });
 });

@@ -1,4 +1,5 @@
 import type { Party } from './matter';
+import { MARK_SPAN, markDigits } from './markText';
 import { replacePageLines } from './pageLines';
 import { allPublicBodyWords, isReadablePhrase, publicBodyAnchor, PUBLIC_BODY_ALSO_NAMES } from './publicBodies';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
@@ -25,9 +26,9 @@ const insideBraces = (text: string, at: number): boolean => {
 };
 const TOKEN_PREFIX = '[[PARTY_';
 const TOKEN_SUFFIX = ']]';
-const TOKEN_EXACT = /^\[\[PARTY_\d+\]\]$/;
-const TOKEN_REFERENCE = /\[\[PARTY_\d+\]\]/g;
-const TOKEN_NAME = /PARTY_(\d+)/gi;
+const TOKEN_EXACT = /^\[\[PARTY_[0-9\u0966-\u096f]+\]\]$/;
+const TOKEN_REFERENCE = /\[\[PARTY_[0-9\u0966-\u096f]+\]\]/g;
+const TOKEN_NAME = /PARTY_([0-9\u0966-\u096f]+)/gi;
 const POSSESSIVE_TAIL = /['’]s$/i;
 // One ending of the closed list may follow a hidden word written against it, and stays outside the token:
 // "सागरने कहा" becomes "[[PARTY_2]]ने कहा" and comes back exactly. Only a hidden word takes one.
@@ -1486,7 +1487,7 @@ const AFTER_TOKEN = /^[^\p{L}\p{N}]{0,12}([\p{L}\p{M}]+)/u;
 
 // Tokens with nothing typed between them but marks, spaces, line ends as a request writes them, and tags.
 const BETWEEN_TOKENS = '(?:\\\\(?:u[0-9a-fA-F]{4}|[bfnrt"\\\\/])|</?[a-zA-Z][^<>\\[\\]]{0,200}>|&nbsp;|\\[(?!\\[PARTY_)|[^\\p{L}\\p{N}\\[\\\\])*';
-const TOKENS_TOGETHER = new RegExp(`\\[\\[PARTY_\\d+\\]\\](?:${BETWEEN_TOKENS}\\[\\[PARTY_\\d+\\]\\])*`, 'gu');
+const TOKENS_TOGETHER = new RegExp(`\\[\\[PARTY_[0-9\\u0966-\\u096f]+\\]\\](?:${BETWEEN_TOKENS}\\[\\[PARTY_[0-9\\u0966-\\u096f]+\\]\\])*`, 'gu');
 
 /**
  * A run of tokens with each stretch that holds the whole name taken out, and only that stretch: the shortest one, so a
@@ -1818,7 +1819,8 @@ export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'a
   // then the hidden words, in the order they were hidden, whatever order number one is stored with, and last the
   // aliases that are a proper part of a party's main name. A hidden word therefore takes a number past every party and
   // every relative, so hiding a word never moves a real party's token: the numbers the model reads stay the same.
-  const ordered = parties.slice().sort((a, b) => (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0) || a.order - b.order);
+  const ordered = parties.slice().sort((a, b) => (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0)
+    || a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const real = ordered.filter((party) => party.hidden !== true);
   const entries: MaskEntry[] = [];
   const seen = new Set<string>();
@@ -1967,21 +1969,14 @@ export function findUnknownTokens(text: string, map: MaskMap): string[] {
   return unknown;
 }
 
-// A token that would print as it stands, whatever the register holds: 'PARTY_<digits>' in any letter case and with
-// any spaces, in one pair of double brackets, in two or in none, plus a pair of double brackets whose words are
-// shaped like a token of any other kind ("[[RESPONDENT_2]]"). The register makes no difference here: nothing in the
-// export puts a name back, so a token on the page is a name missing from the page, and scrubExportText would leave
-// "PARTY_1" printed where the name should be. Words in double brackets that read as words ("[[the note]]") are not
-// tokens: the export drops the brackets and the words stand as the advocate wrote them.
-const SPACED_TOKEN_NAME = /PARTY[ \t\u00A0]*_[ \t\u00A0]*(\d+)/gi;
-const BRACKET_WORDS = /\[\[([^\n[\]]{0,60})\]\]/g;
-const TOKEN_WORDS = /^[A-Za-z0-9_]+(?: [A-Za-z0-9_]+){0,2}$/;
-// A shape a token has and a name does not: an underscore anywhere, or capitals and digits throughout. "Zorvan
-// Quillfeather", "the note" and "Annexure 1" are words, so the export drops their brackets and they print as written.
-const tokenShaped = (words: string): boolean => {
-  const trimmed = words.trim();
-  return TOKEN_WORDS.test(trimmed) && (trimmed.includes('_') || /^[A-Z0-9][A-Z0-9 ]*$/.test(trimmed));
-};
+// A token that would print as it stands, whatever the register holds: 'PARTY_<digits>' or 'RESPONDENT_<digits>' in
+// any letter case, spacing or digits, in two pairs of brackets, in one or in none. The register makes no difference
+// here: nothing in the export puts a name back, so a token on the page is a name missing from the page, and
+// scrubExportText would leave "PARTY_1" printed where the name should be. Words in double brackets that read as
+// words ("[[the note]]", "[[Annexure 1]]") are not tokens: the export drops the brackets and the words stand as the
+// advocate wrote them. A mark is read through the one normalisation in markText.ts.
+// A mark in any shape: a pair of double brackets, a pair of single brackets or bare, with the word before the number
+// after normaliseMarks. A word that is not one the app uses for a mark is ordinary text.
 
 export function findPrintedTokens(text: string): string[];
 export function findPrintedTokens(text: string): string[] {
@@ -1996,6 +1991,16 @@ export function findPrintedTokens(text: string): string[] {
     }
     found.push(piece);
   };
+  // 50aecd18's scan, kept as it was: 'PARTY_<digits>' in any letter case with spaces around the underscore, in one
+  // pair of double brackets, in two or in none, plus a pair of double brackets whose words are shaped like a token
+  // ("[[RESPONDENT_2]]", "[[PARTY9]]").
+  const SPACED_TOKEN_NAME = /PARTY[ \t\u00A0]*_[ \t\u00A0]*(\d+)/gi;
+  const BRACKET_WORDS = /\[\[([^\n[\]]{0,60})\]\]/g;
+  const TOKEN_WORDS = /^[A-Za-z0-9_]+(?: [A-Za-z0-9_]+){0,2}$/;
+  const tokenShaped = (words: string): boolean => {
+    const trimmed = words.trim();
+    return TOKEN_WORDS.test(trimmed) && (trimmed.includes('_') || /^[A-Z0-9][A-Z0-9 ]*$/.test(trimmed));
+  };
   for (const match of text.matchAll(new RegExp(SPACED_TOKEN_NAME.source, 'gi'))) {
     const at = match.index ?? 0;
     let open = 0;
@@ -2006,6 +2011,23 @@ export function findPrintedTokens(text: string): string[] {
   }
   for (const match of text.matchAll(BRACKET_WORDS)) {
     if (tokenShaped(match[1] ?? '')) add(match[0]);
+  }
+  // Plus what the one shared reading of a mark finds (markText.ts).
+  for (const match of text.matchAll(MARK_SPAN)) {
+    if (markDigits(match[0]) === null) continue;
+    const at = match.index ?? 0;
+    const piece = match[0];
+    if (piece.startsWith('[') || piece.startsWith('［')) {
+      add(piece);
+      continue;
+    }
+    let open = 0;
+    while (open < 2 && text[at - open - 1] === '[') open += 1;
+    let close = 0;
+    while (close < 2 && text[at + piece.length + close] === ']') close += 1;
+    // A bare mark inside a bracket span that is not itself a mark ([[Note: PARTY_1]]) is reported as the token only,
+    // not with the closing brackets that belong to the note around it.
+    add(text.slice(at - open, at + piece.length + (open > 0 ? close : 0)));
   }
   return found;
 }

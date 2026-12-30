@@ -56,7 +56,7 @@ import {
 import type { DraftQuotationIndex, QuotationFindingRecord } from '@arzi/core/checks';
 import {
   citationOutcome, gateWithSelfChecks, ikSideOf, plainCitationOccurrences, recordSelfCheck as makeSelfCheckRecord,
-  sanitizeSelfChecks, selfCheckFingerprint, selfCheckPlace, selfCheckState,
+  sanitizeSelfChecks, selfCheckFingerprint, selfCheckPlace, selfCheckState, citationGapKinds,
 } from '@arzi/core/selfCheck';
 import type {
   CitationOutcome, IkSide, PlainCiteOccurrence, SelfCheckEntry, SelfCheckRecord,
@@ -156,6 +156,8 @@ export interface Authorities {
   ikNotConnected: boolean;
   /** The places whose own fingerprint a self-check makes current: what the export gate may lift. */
   selfCheckedCitations: readonly string[];
+  /** The keys of citations that pass only because the advocate confirmed the judgment by hand. */
+  manualCoveredKeys: readonly string[];
   /** What the self-check rules say about one occurrence: the badge's status and whether it may be recorded. */
   outcomeOf(key: string): CitationOutcome;
   recordOf(key: string): SelfCheckRecord | null;
@@ -303,6 +305,23 @@ interface Snapshot {
 }
 
 /** Said of a row whose passage has not been read in this session yet: nothing is decided. */
+// One row per plain citation of a body: no Indian Kanoon checks, the proposition is the sentence it stands in.
+const plainChecksOf = (plain: readonly PlainCiteOccurrence[], matter: MatterBodyV1, core: ChecksCore): CitationCheck[] => {
+  const paragraphs = new Map(allParagraphs(matter).map((paragraph) => [paragraph.id, paragraph]));
+  return plain.flatMap((occurrence): CitationCheck[] => {
+    const paragraph = paragraphs.get(occurrence.paragraphId);
+    if (paragraph === undefined) return [];
+    return [{
+      occurrence: { key: occurrence.key, paragraphId: occurrence.paragraphId, authorityId: '', passageId: '',
+        start: occurrence.start, end: occurrence.end },
+      proposition: core.propositionFor(paragraph.text, occurrence.start),
+      identity: 'not_checked', quotation: 'not_checked', support: 'not_checked', laterTreatment: 'not_checked',
+      differingFields: [], firstDifferenceAt: null, supportReason: null, supportOutcome: 'not_run',
+      passageStatus: 'available',
+    }];
+  });
+};
+
 const CHECKING = 'Checking the stored passages. This citation is decided once they are read.';
 
 /** Said of a marker whose passage is no longer in the register: nothing can be read for it and the gate stays shut. */
@@ -702,6 +721,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     [matter],
   );
 
+  // One row per plain citation the advocate has in the text, beside the markers: a plain row carries no Indian Kanoon
+  // checks, because nothing about it was looked up or sent; its proposition is the sentence it stands in.
+  const plainChecks = useMemo((): CitationCheck[] => plainChecksOf(plainOccurrences, matter, core),
+    [plainOccurrences, matter, core]);
+
   // A digest is never computed twice for the same text in one session: the checks, the fingerprints and the
   // prints all ask for the same few strings, and a hash is the slowest thing here.
   const digests = useRef<Map<string, Promise<string>>>(new Map());
@@ -1054,12 +1078,24 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const gateOccurrences = occurrences.filter((occurrence) => !manualIds.has(occurrence.authorityId));
       const base = downloadGate(rows.filter((row) => !manualIds.has(row.occurrence.authorityId)), states,
         Math.max(0, unlistedRemaining - manualPlain.length), gateOccurrences);
+      const gated = gateWithSelfChecks({ base, sides, plain: plainForGate, selfStates, enabled: selfCheckSetting.enabled });
+      const selfCheckedKeys = new Set(gated.selfChecked);
+      const manualPlainKeys = new Set(manualPlain.map((occurrence) => occurrence.key));
+      const plainRows = plainChecksOf(plain, matter, core);
       const next: Snapshot = {
         body: matter,
         passages,
         states,
         checks: rows,
-        gate: gateWithSelfChecks({ base, sides, plain: plainForGate, selfStates, enabled: selfCheckSetting.enabled }),
+        // Every citation of the body, marker, plain and confirmed by hand, through the one core rule: a citation
+        // standing on the advocate's word whose support check did not pass is named by its kind and its count.
+        gate: { ...gated, supportGaps: citationGapKinds([...rows, ...plainRows], (check) => {
+          const key = check.occurrence.key;
+          return check.occurrence.authorityId === ''
+            ? selfStates.get(key) === 'current' || manualPlainKeys.has(key)
+            : states.get(key) === 'current' || selfCheckedKeys.has(key)
+              || manualIds.has(check.occurrence.authorityId);
+        }) },
         reads,
         selfStates,
         sides,
@@ -1187,15 +1223,26 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const manualPlainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId)
       && coveredByManual(occurrence.text));
     const base = downloadGate(rows, states, Math.max(0, markers + plain - manualPlainHere.length), mine);
-    return gateWithSelfChecks({
+    const gated = gateWithSelfChecks({
       base,
       sides: live === null ? NO_SIDES : live.sides,
       plain: plainHere,
       selfStates: live === null ? NO_SELF_STATES : live.selfStates,
       enabled: selfCheckSetting.enabled,
     });
+    const selfCheckedKeys = new Set(gated.selfChecked);
+    const manualPlainKeys = new Set(manualPlainHere.map((occurrence) => occurrence.key));
+    const selfStatesHere = live === null ? NO_SELF_STATES : live.selfStates;
+    const here = [...displayChecks, ...plainChecks].filter((check) => holds(check.occurrence.paragraphId));
+    return { ...gated, supportGaps: citationGapKinds(here, (check) => {
+      const key = check.occurrence.key;
+      return check.occurrence.authorityId === ''
+        ? selfStatesHere.get(key) === 'current' || manualPlainKeys.has(key)
+        : states.get(key) === 'current' || selfCheckedKeys.has(key)
+          || manualIds.has(check.occurrence.authorityId);
+    }) };
   }, [entries, matter, occurrences, sectionsOfParagraph, displayChecks, states, plainOccurrences, live,
-    selfCheckSetting]);
+    selfCheckSetting, plainChecks]);
 
   /** The read state of the passage a key points at, from this session. */
   const readStateOf = useCallback((key: string): PassageRead => {
@@ -1274,7 +1321,10 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       date: hit.date,
       fetchedAt: at,
     };
-    const entry: AuthorityEntry = { authority, source: 'search', addedAt: at, identity: 'pending', passages: [] };
+    const entry: AuthorityEntry = { authority, source: 'search', addedAt: at,
+      // No lookup has answered for a hit yet: the badge says Not checked yet, like a manual entry, and the button
+      // that opens the judgment runs the check that decides it. Never Found without a lookup.
+      identity: 'not_checked', passages: [] };
     editWith((current) => (alreadyListed(current.authorities, authority.ikDocId) ? current
       : { ...current, authorities: [...current.authorities, entry] }));
   }, [now, newId, editWith, matter]);
@@ -1827,25 +1877,6 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     void checkSupport(key, confirmed);
   }, [checkSupport]);
 
-  // One row per citation the advocate has in the text: the markers above, and every plain citation with them, so the
-  // citation he typed himself can be checked himself. A plain row carries no Indian Kanoon checks, because nothing
-  // about it was looked up or sent; its proposition is the sentence it stands in.
-  const plainChecks = useMemo((): CitationCheck[] => {
-    const paragraphs = new Map(allParagraphs(matter).map((paragraph) => [paragraph.id, paragraph]));
-    return plainOccurrences.flatMap((occurrence): CitationCheck[] => {
-      const paragraph = paragraphs.get(occurrence.paragraphId);
-      if (paragraph === undefined) return [];
-      return [{
-        occurrence: { key: occurrence.key, paragraphId: occurrence.paragraphId, authorityId: '', passageId: '',
-          start: occurrence.start, end: occurrence.end },
-        proposition: core.propositionFor(paragraph.text, occurrence.start),
-        identity: 'not_checked', quotation: 'not_checked', support: 'not_checked', laterTreatment: 'not_checked',
-        differingFields: [], firstDifferenceAt: null, supportReason: null, supportOutcome: 'not_run',
-        passageStatus: 'available',
-      }];
-    });
-  }, [matter, plainOccurrences, core]);
-
   const reads = live === null ? NO_READS : live.reads;
 
   // ---- the advocate's own checks -------------------------------------------------------------------------------
@@ -1976,10 +2007,22 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return { ok: true };
   }, [matter.authorities, newId, now, editWith, stopped]);
 
+  // The keys of citations the advocate confirmed by hand (a marker of one of those authorities, or the same citation
+  // typed as plain text): the panel counts them with the ones confirmed or self-checked through the core rule.
+  const manualCoveredKeys = useMemo((): string[] => {
+    const covered = manualCitationCover(entries);
+    const ids = manualAuthorityIds(entries);
+    return [
+      ...occurrences.filter((occurrence) => ids.has(occurrence.authorityId)).map((occurrence) => occurrence.key),
+      ...plainOccurrences.filter((occurrence) => covered(occurrence.text)).map((occurrence) => occurrence.key),
+    ];
+  }, [entries, occurrences, plainOccurrences]);
+
   return {
     entries,
     attribution,
     checks: [...displayChecks, ...plainChecks],
+    manualCoveredKeys,
     checksBusy,
     supportBusy,
     checksError,

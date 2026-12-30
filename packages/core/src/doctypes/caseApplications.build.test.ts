@@ -15,7 +15,7 @@ import type { DocTypeDefinition } from '../doctype'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { AnnexureReport, ExportGateInput, PartValues } from '../export'
 import { BLANK_PROVISION_TEXTS, TYPED_PROVISION_TEXTS } from '../../test-support/provisionBlanks'
-import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from '../matter'
+import type { MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '../matter'
 import type { CaseDocument } from '../document'
 
 const NOW = '2031-04-05T09:00:00.000Z'
@@ -46,7 +46,14 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
   }
   const docAnswers = Object.fromEntries(d.questions.filter((q) => q.required === true).map((q) => [q.key, 'Invented answer.']))
   const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
-  return { ...emptyMatter(), docTypeId: d.id, sections, docAnswers, interview, ...over }
+  const dateValues = Object.fromEntries(d.dateFields.filter((f) => f.required === true).map((f) => [f.key, '2031-01-01']))
+  // A paper with a first and a second party blocks while either side has no named party (e7ef79ae), so a filled
+  // matter names both sides.
+  const parties: Party[] = [
+    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ]
+  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, interview, dateValues, parties, ...over }
 }
 
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }

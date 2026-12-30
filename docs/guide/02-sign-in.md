@@ -7,9 +7,10 @@ The app opens on a sign-in screen. It works for the accounts the office has appr
 The heading is "Sign in to Arzi". Below it you see, in this order:
 
 - "Use the Google account the office has approved for you."
+- "Arzi drafts court papers from your order and facts. You check every line, then download the Word file."
 - The button "Continue with Google", with the line "Arzi can see and save only its own files in your Google Drive.". One screen of Google's signs you in and connects your Drive.
 - "Save on this device only", for signing in without Drive.
-- "Party names you enter are masked before your text is sent to the AI model."
+- "The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices."
 
 If the office has not switched that sign-in on, Google's own sign-in button stands there instead.
 
@@ -51,7 +52,7 @@ Once you are in, the header shows three things.
 
 On a phone the header leaves the address out, and inside an open draft the header is not shown. The address and "Sign out" are then under "Settings".
 
-The views are "Due", "Drafts", "Backup" and "Settings". They stand in a column on the left of a laptop and in a bar at the foot of a phone. The one you are on is marked for a screen reader as the current page.
+The views are "Dates due", "Drafts", "Backup" and "Settings". They stand in a column on the left of a laptop and in a bar at the foot of a phone. The one you are on is marked for a screen reader as the current page.
 
 ## Which account to use
 

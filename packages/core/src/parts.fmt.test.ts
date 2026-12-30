@@ -181,6 +181,44 @@ describe('FM1 point 10: the declaration on an earlier petition follows the advoc
       expect(run('earlier_proceedings', { m }).blocks).toEqual([])
     }
   })
+
+  it('says "the petitioner" for a single petitioner, in English and in a Hindi draft, and keeps "the petitioners" for two', () => {
+    const single = matter({
+      paperLayout: 2,
+      parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('p2', 'petitioner', 2, '   '),
+        party('r1', 'respondent', 1, 'Invented First Respondent')],
+      caseDetails: { earlierPetition: 'none_filed' },
+    })
+    expect(texts(run('earlier_proceedings', { m: single }).blocks)).toEqual([
+      "No earlier petition on this cause has been filed by the petitioner in this Hon'ble Court or in any other court."])
+    const two = matter({ caseDetails: { earlierPetition: 'none_filed' } })
+    expect(texts(run('earlier_proceedings', { m: two }).blocks)).toEqual([
+      "No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court."])
+    const hindi = matter({
+      paperLayout: 2,
+      parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Invented First Respondent')],
+      caseDetails: { earlierPetition: 'none_filed' }, draftLanguage: 'hi',
+    })
+    expect(texts(run('earlier_proceedings', { m: hindi }).blocks)).toEqual([
+      "No earlier petition on this cause has been filed by the petitioner in this Hon'ble Court or in any other court."])
+  })
+
+  it('counts one row that names several petitioners as several, but not a firm or a ministry with "and"', () => {
+    const single = (name: string) => matter({
+      paperLayout: 2,
+      parties: [party('p1', 'petitioner', 1, name), party('r1', 'respondent', 1, 'Invented First Respondent')],
+      caseDetails: { earlierPetition: 'none_filed' },
+    })
+    const several = ['Zorvan Quillfeather and others', 'Zorvan Quillfeather & Ors.',
+      'Zorvan Quillfeather and Ors.', 'Zorvan Quillfeather and another',
+      'Zorvan Quillfeather and Mirel Tandakar', 'ज़ोरवन क्विलफ़ेदर व अन्य', 'ज़ोरवन क्विलफ़ेदर एवं अन्य']
+    for (const name of several)
+      expect(texts(run('earlier_proceedings', { m: single(name) }).blocks), name).toEqual([
+        "No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court."])
+    for (const name of ['Quill and Sons', 'Ministry of Health and Family Welfare'])
+      expect(texts(run('earlier_proceedings', { m: single(name) }).blocks), name).toEqual([
+        "No earlier petition on this cause has been filed by the petitioner in this Hon'ble Court or in any other court."])
+  })
 })
 
 // ---------------------------------------------------------------------------------------------------------------

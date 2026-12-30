@@ -13,15 +13,17 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsBenchLine, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
+import { sectionPrintsOnlyWithText } from './doctypes/pleadings';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { causeTitleQuestionsFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
-import { readStayTitleOverride } from './stayTitle';
+import { readStayTitleOverride, stayTitleHasBody } from './stayTitle';
+import { BLANK_DETAIL } from './parts';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
@@ -29,6 +31,8 @@ import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
 import { hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
+import { noticePrintedTexts } from './noticeParties';
+import { isNewPaperLayout } from './paperLayout';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -97,7 +101,8 @@ export const DETAIL_LABELS: readonly { field: keyof NonNullable<MatterBodyV1['ca
 // refsResolved false marks a place the builder prints without resolving paragraph or citation markers (a heading it
 // writes as it stands), so a marker there is reported as a leftover instead of being taken for a settled one.
 export interface PrintedText { readonly place: string; readonly section: string; readonly text: string;
-  readonly sectionId: string; readonly itemId: string; readonly checked: boolean; readonly refsResolved?: boolean }
+  readonly sectionId: string; readonly itemId: string; readonly checked: boolean; readonly refsResolved?: boolean
+  readonly unfilledPlaceholder?: boolean }
 
 // The field of the matter each column of a table prints. One record for every reader: the writer builds its cells from
 // it and the gate reads exactly the fields it names, so a column a template leaves out is neither printed nor checked.
@@ -182,7 +187,7 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
   const dayNumber = String(day);
   const monthNumber = String(month);
-  const monthWord = `(?:${[...MONTH_NAMES[month - 1] ?? [], ...MONTH_NAMES_HI[month - 1] ?? []].join('|')})\\.?`;
+  const monthWord = `(?:${[...MONTH_NAMES[month - 1] ?? [], ...MONTH_NAMES_HI[month - 1] ?? []].map((name) => name.normalize('NFD')).join('|')})\\.?`;
   // One or two digits, with the ordinary ordinal marks after the day: '13', '3rd', '03'.
   const dayPart = `0?${dayNumber}(?:st|nd|rd|th)?`;
   const forms = [
@@ -194,6 +199,28 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
     `${year}-0?${monthNumber}-0?${dayNumber}`,            // 2026-10-13
   ];
   // A digit on either side would make a longer number: '113 October 2026' states no thirteenth of October.
+  return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text).normalize('NFD'));
+};
+
+/**
+ * True when the text states any full date in the forms an advocate writes: a day and a month beside a four-digit year,
+ * in figures, English or Hindi month words, or Devanagari digits. The same forms holdsWrittenDate looks for, for a
+ * reader that has no date to look for: the body of a paper whose date box was left empty.
+ */
+export const holdsAnyWrittenDate = (text: string): boolean => {
+  const monthWords = MONTH_NAMES.map((names, at) => [...names, ...MONTH_NAMES_HI[at] ?? []]).flat().join('|');
+  const monthWord = `(?:${monthWords})\\.?`;
+  const monthNumber = '(?:0?[1-9]|1[0-2])';
+  const dayNumber = '(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?)';
+  const yearNumber = '(?:\\d{4}|\\d{2})';
+  const forms = [
+    `${dayNumber}\\s+(?:of\\s+)?${monthWord}[\\s,]+${HINDI_ERA}${yearNumber}`,            // 5 January 2030, 5 Jan 30
+    `${dayNumber}-${monthWord}-${yearNumber}`,                                           // 5-Jan-2030
+    `${dayNumber}\\s+day\\s+of\\s+${monthWord}[\\s,]+${HINDI_ERA}${yearNumber}`,         // 5th day of January, 2030
+    `${monthWord}\\s+${dayNumber}[\\s,]+${HINDI_ERA}${yearNumber}`,                      // January 5, 2030
+    `${dayNumber}[./-]${monthNumber}[./-]${yearNumber}`,                                 // 5.1.2030, 5.1.30
+    `${yearNumber}-${monthNumber}-${dayNumber}`,                                         // 2030-01-05
+  ];
   return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text));
 };
 
@@ -225,6 +252,45 @@ const deponentFromRegister = (typed: CaseDetails): boolean =>
 // True when one of the template's own block lines holds a placeholder. The block is read as data, never as wording.
 export const holdsPlaceholder = (block: BlockSpec | undefined, name: string): boolean =>
   (block?.lines ?? []).some((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
+
+const linesHoldPlaceholder = (lines: readonly string[] | undefined, name: string): boolean =>
+  (lines ?? []).some((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
+
+/**
+ * True when this document's own layout prints one of the three cause-title details (the court, the bench or the
+ * case number) through a placeholder the template actually holds. A fixed court heading that carries no
+ * {{court}} or {{bench}} placeholder prints neither detail, so a value typed there reaches no page. A template
+ * without the part's data stays conservative: a part the template does not describe is read as before.
+ */
+export const templatePrintsCaseDetail = (
+  m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  field: 'court' | 'bench' | 'caseNumber',
+): boolean => {
+  const definition = definitionFor(document);
+  if (definition === null) return false;
+  // The type's own cause-title questions print the court and suit number in place of the template's details: only
+  // when this draft really asks them. An old draft without stored answers (or an old evidence affidavit, whose
+  // questions it did not ask on 50aecd18) prints them through the template, so the checks read them there.
+  if (causeTitleQuestionsFor(definition, m, definition.causeTitleQuestions) !== undefined) return false;
+  const slots = resolveSlots(definition);
+  const holdsPart = (...parts: string[]): boolean =>
+    slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
+  const name = field === 'caseNumber' ? 'case_number' : field;
+  if (holdsPart('cause_title')) {
+    const cause = template?.causeTitle;
+    if (cause === undefined) return true;
+    const lines = [...(cause.courtLines ?? []), ...(cause.caseNumberLine ? [cause.caseNumberLine] : [])];
+    if (linesHoldPlaceholder(lines, name)) return true;
+  }
+  if (holdsPart('stay_title')) {
+    const override = readStayTitleOverride(m);
+    const spec = template?.parts?.stayTitle;
+    if (spec === undefined && override === null) return true;
+    const lines = override !== null && stayTitleHasBody(override.lines) ? override.lines : spec?.lines;
+    if (lines === undefined || linesHoldPlaceholder(lines, name)) return true;
+  }
+  return false;
+};
 
 // The 1-based line of the block that holds a placeholder, or null when the block holds none: the place a reader names
 // is a fixed phrase and a number, never a value from the matter.
@@ -269,6 +335,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // The register in register order, without hidden words: what the party parts print.
   const register = [...realParties(m.parties)].sort(byRegisterOrder);
   const printedRoles = printedRolesFor(document);
+  // A notice prints its fixed opening and closing blocks (date, addressees, opening sentence, signature):
+  // their matter text is read here, beside the sections, so the checks see what the builder prints.
+  out.push(...noticePrintedTexts(m, definition));
   const LIST_LINE = /^\{\{\s*(parties|petitioners|respondents)\s*\}\}$/;
   const sideHas = (which: 'parties' | 'petitioners' | 'respondents'): boolean => {
     const roles: readonly string[] = which === 'petitioners' ? ['petitioner']
@@ -318,12 +387,18 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // stands, including an unknown placeholder, which the builder does not fill.
   if (holdsPart('stay_title')) {
     const knownPlaceholder = new RegExp(`\\{\\{\\s*(?:${TEMPLATE_PLACEHOLDERS.map((token) => token.slice(2, -2)).join('|')})\\s*\\}\\}`, 'g');
-    const lines = readStayTitleOverride(m)?.lines ?? template?.parts?.stayTitle.lines ?? [];
+    const override = readStayTitleOverride(m);
+    const lines = override !== null && stayTitleHasBody(override.lines) ? override.lines
+      : template?.parts?.stayTitle.lines ?? [];
     lines.forEach((line, at) => {
-      const text = line.replace(knownPlaceholder, ' ').trim();
+      const withoutKnown = line.replace(knownPlaceholder, ' ');
+      const unknownTokens = withoutKnown.match(/\{\{[^{}]*\}\}/g) ?? [];
+      const hasMalformed = unknownTokens.some((token) => !/^\{\{\s*[a-z_]+\s*\}\}$/.test(token));
+      const text = (hasMalformed ? withoutKnown.replace(/\{\{[^{}]*\}\}/g, BLANK_DETAIL) : withoutKnown).trim();
       if (!hasVisibleText(text)) return;
       out.push({ place: `Stay title, line ${String(at + 1)}`, section: 'Stay title', text,
-        sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false });
+        sectionId: 'stay_title', itemId: `stay_title_line_${String(at + 1)}`, checked: false,
+        ...(hasMalformed ? { unfilledPlaceholder: true } : {}) });
     });
   }
 
@@ -336,7 +411,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
     if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
-    if (definition.titleHeading === true && definition.answersTable === undefined
+    if (titleHeadingPrintsFor(definition, m) && definition.answersTable === undefined
       && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
       return null;
     }
@@ -366,7 +441,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       const revision = revisionInForce(m.sections[sectionId]);
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
-        printed = revision !== null && ((section.required === true && section.printOnlyWithText !== true)
+        printed = revision !== null && ((section.required === true && !sectionPrintsOnlyWithText(definition, section, m))
           || revision.paragraphs.some(paragraphPrints));
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
@@ -397,7 +472,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
     // A type that prints its own title in the body (titleHeading) prints the heading the builder chooses: the
     // variant when an answer selects one, else the Hindi catalogue title for a Hindi draft, else the definition title.
-    if (definition.titleHeading === true) {
+    if (titleHeadingPrintsFor(definition, m)) {
       const title = documentTitleHeadingFor(definition, m);
       if (title.trim() !== '') {
         out.push({ place: 'Document title, heading', section: 'Headings', text: title,
@@ -412,13 +487,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   // The typed court line and suit number of a type that asks for its own (the injunction application) print in the
   // cause title. They are the advocate's own text, so the checks read them like any other printed text.
-  const causeTitleQuestions = definition?.causeTitleQuestions;
+  const causeTitleQuestions = definition !== null
+    ? causeTitleQuestionsFor(definition, m, definition.causeTitleQuestions) : undefined;
   if (causeTitleQuestions !== undefined && holdsPart('cause_title')) {
     for (const [key, label] of [[causeTitleQuestions.court, 'court line'], [causeTitleQuestions.suitNumber, 'suit number']] as const) {
       const value = docAnswerOf(m.docAnswers, key);
       if (typeof value === 'string' && hasVisibleText(value)) {
         const text = key === causeTitleQuestions.court
-          ? (suitCourtHeading(value, printLanguageOf(m)) ?? value) : value;
+          ? (suitCourtHeading(value, printLanguageOf(m), isNewPaperLayout(m)) ?? value) : value;
         out.push({ place: `Cause title, ${label}`, section: 'Cause title', text,
           sectionId: 'cause_title', itemId: key, checked: false });
       }
@@ -448,19 +524,27 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // prints the deponent. A detail no part of this document prints is no text of the file, so no check reads it: a
   // notice, which leaves the sender and reaches the addressee, prints no court, and a date standing only in that field
   // is not in the notice.
-  const printsCourt = holdsPart('cause_title', 'stay_title');
   const printsAdvocate = holdsPart('advocate_block');
   const printsVerification = holdsPart('verification_block');
+  const notice = definition?.family === 'notice';
   // An affidavit's opening line names the deponent, and every affidavit section that carries it (see SECTION_LINES and
   // SHARED_OPENING in buildDocument) prints it. The verification's closing signature alone does not name anyone.
   const printsAffidavitOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id));
   const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
     switch (field) {
-      // A type that asks the court and the suit number itself prints those answers, never these three details.
-      case 'court': case 'bench': case 'caseNumber': return printsCourt && causeTitleQuestions === undefined;
+      // Only the parts that print the detail through their own placeholders read it: a fixed court heading that
+      // never places {{court}} or {{bench}} does not read a value typed in those boxes.
+      case 'court': case 'caseNumber':
+        return templatePrintsCaseDetail(m, document, template, field);
+      // A bench line prints for a High Court or tribunal paper alone: the bench of any other paper is not printed text.
+      // An old draft printed its bench line in every paper, as parts.ts still does for it (50aecd18 printed any
+      // filled bench), so the checks read it there too.
+      case 'bench': return templatePrintsCaseDetail(m, document, template, 'bench')
+        && (!isNewPaperLayout(m) || printsBenchLine(definition));
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
       case 'deponent': return printsAffidavitOpening;
-      case 'place': case 'date': return printsAdvocate || printsVerification;
+      case 'date': return notice && isNewPaperLayout(m) ? false : printsAdvocate || printsVerification;
+      case 'place': return printsAdvocate || printsVerification;
       default: return false;
     }
   };
@@ -479,7 +563,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const prayerLeadPrints = sectionsOf(document).some((id) => id === 'prayer') && draftedText('prayer');
   // Only a block the builder really prints contributes its heading: a block with no printed body leaves its heading
   // out. Every block here is printed through the builder's part route, which resolves references in its text.
-  const stayTitleLines = readStayTitleOverride(m)?.lines ?? parts?.stayTitle?.lines ?? [];
+  const overrideStayLines = readStayTitleOverride(m)?.lines;
+  const stayTitleLines = overrideStayLines !== undefined && stayTitleHasBody(overrideStayLines) ? overrideStayLines
+    : parts?.stayTitle?.lines ?? [];
   const stayTitlePrints = holdsPart('stay_title') && linesHaveBody(stayTitleLines);
   const verificationHeadingPrints = printsVerification && verificationPrintsHere();
   const earlierSlot = holds('earlier_proceedings');
@@ -527,11 +613,23 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
 
   for (const { field, label } of DETAIL_LABELS) {
+    // A new notice prints its one date at the head (noticePrintedTexts) and never the signature date box, so no date
+    // typed in the case details is printed text of a notice; an old notice printed it as on 50aecd18.
+    if (notice && field === 'date' && isNewPaperLayout(m)) continue;
     if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
     const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     if (typeof value === 'string' && hasVisibleText(value)) {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
+  }
+
+  // A paper date the file prints on its date line is text of the file, in the same form the builder writes it.
+  // A new draft prints the paper date line; an old draft prints as on 50aecd18, with no such line.
+  const paperDate = definition === null || definition.family === 'notice' || !isNewPaperLayout(m)
+    ? null : requiredPaperDate(m, definition);
+  if (paperDate?.text !== null && paperDate?.text !== undefined) {
+    out.push({ place: 'Advocate block, date line', section: 'Case details', text: paperDate.text,
+      sectionId: 'advocate_block', itemId: paperDate.key, checked: false });
   }
 
   // The stay application's own number prints in the stay title alone, and only when the template's title asks for it by
@@ -653,8 +751,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     if (definition?.family === 'notice' && sectionId === 'notice_subject') {
       revision.paragraphs.forEach((paragraph, at) => {
         if (!hasVisibleText(paragraph.text)) return;
+        const text = noticeSubjectTextFor(paragraph.text, isNewPaperLayout(m));
+        if (!hasVisibleText(text)) return;
         out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`,
-          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${noticeSubjectTextFor(paragraph.text)}`,
+          section: titleOf(document, sectionId), text: `${noticeSubjectLabelFor(m)} ${text}`,
           sectionId, itemId: paragraph.id, checked: true });
       });
       continue;

@@ -159,7 +159,7 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.msg.left_out.citation_not_listed': {
     en: 'A paragraph was left out because its citation is not on the authorities list. See the questions in the Draft stage.',
-    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसका हवाला प्राधिकार सूची में नहीं है। मसौदा चरण के प्रश्न देखें।',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसका हवाला नज़ीरों की सूची में नहीं है। मसौदा चरण के प्रश्न देखें।',
   },
   'workspace.msg.left_out.citation_marker': {
     en: 'A paragraph was left out because its citation could not be checked. See the questions in the Draft stage.',
@@ -183,11 +183,11 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.export.citation_question_one': {
     en: 'A citation was taken out and its question is still open in the Draft stage. Add the judgment to the authorities list or take the reference out.',
-    hi: 'एक हवाला हटाया गया और उसका प्रश्न अब भी मसौदा चरण में खुला है। निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
+    hi: 'एक हवाला हटाया गया और उसका प्रश्न अब भी मसौदा चरण में खुला है। निर्णय को नज़ीरों की सूची में जोड़ें या उसका उल्लेख हटाएँ।',
   },
   'workspace.export.citation_question_many': {
     en: '{count} citations were taken out and their questions are still open in the Draft stage. Add each judgment to the authorities list or take the reference out.',
-    hi: '{count} हवाले हटाए गए और उनके प्रश्न अब भी मसौदा चरण में खुले हैं। हर निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
+    hi: '{count} हवाले हटाए गए और उनके प्रश्न अब भी मसौदा चरण में खुले हैं। हर निर्णय को नज़ीरों की सूची में जोड़ें या उसका उल्लेख हटाएँ।',
   },
   // The two ways to ask for another try, and the line that says the questions came back with no new draft. Each one is
   // a whole sentence, so they join under a line without being cut into words a language cannot follow.
@@ -308,7 +308,7 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.contradiction.annexure_unknown': {
     en: 'This paragraph calls the document {label}, which is not an annexure label under this template.',
-    hi: 'यह अनुच्छेद उस दस्तावेज़ को {label} कहता है, जो इस प्रारूप में अनुलग्नक का चिह्न नहीं है।',
+    hi: 'यह अनुच्छेद उस दस्तावेज़ को {label} कहता है, जो इस प्रारूप में संलग्नक का चिह्न नहीं है।',
   },
   'workspace.contradiction.para_ref_unknown': {
     en: 'This paragraph refers to paragraph {ref}, which does not exist in the matter.',
@@ -331,15 +331,18 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.annexure.referenced_not_listed': {
     en: 'The text refers to {label}, which is not on the annexure list. Add it to the list with its copy, or take the reference out of the text.',
-    hi: 'पाठ में {label} का उल्लेख है, जो अनुलग्नक सूची में नहीं है। उसे उसकी प्रति के साथ सूची में जोड़ें, या पाठ से उसका उल्लेख हटा दें।',
+    hi: 'पाठ में {label} का उल्लेख है, जो संलग्नक सूची में नहीं है। उसे उसकी प्रति के साथ सूची में जोड़ें, या पाठ से उसका उल्लेख हटा दें।',
   },
   'workspace.annexure.listed_not_referenced': {
     en: '{label} is on the annexure list, but no section refers to it. Refer to it in the text, or take it off the list.',
-    hi: '{label} अनुलग्नक सूची में है, पर किसी खंड में उसका उल्लेख नहीं है। पाठ में उसका उल्लेख करें, या उसे सूची से हटा दें।',
+    hi: '{label} संलग्नक सूची में है, पर किसी खंड में उसका उल्लेख नहीं है। पाठ में उसका उल्लेख करें, या उसे सूची से हटा दें।',
   },
 
   // The app's own frame: the navigation landmark that every screen goes from page to page through, and its notices.
   'workspace.citation_unknown': { en: 'citation not on the list', hi: 'यह हवाला सूची में नहीं है' },
+  // A party's stand-in mark still in double brackets in a stored paragraph: shown as words, never as raw code.
+  'workspace.hidden_name': { en: 'Hidden name {n}', hi: 'छिपा नाम {n}', // translator: check
+  },
   'workspace.nav.main': { en: 'Main', hi: 'मुख्य' },
   'workspace.app.usage_unavailable': {
     en: 'The relay cannot check your usage right now. Your drafts are safe on this device.',

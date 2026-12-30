@@ -2,7 +2,7 @@
 // switches off nothing of them is drawn. Switched on, each opens on the page, closes the menu and reads the draft as it
 // stands; the Word check reads it through the real file writer. Every name and number is invented.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
@@ -53,14 +53,14 @@ const editedFile = async (): Promise<File> => {
   return made;
 };
 
-const mount = async (draftTools?: readonly DraftTool[]) => {
+const mount = async (draftTools?: readonly DraftTool[], onClose: () => void = () => undefined) => {
   const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented writ' }, matter('Rs. 5,000/-'))]);
   const fetchImpl = vi.fn(async () => new Response('{}', { status: 500 }));
   let n = 0;
   render(<MatterWorkspace draftId="d1" store={store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
     relayBaseUrl="https://relay.example.com" getIdToken={() => 'fake-id-token'} accountKey="sub-0001"
     fetchImpl={fetchImpl as unknown as typeof fetch} now={() => NOW} newId={() => `id-${++n}`} onRelayCall={() => undefined}
-    onClose={() => undefined} headerActions={<button type="button">Another action</button>}
+    onClose={onClose} headerActions={<button type="button">Another action</button>}
     {...(draftTools === undefined ? {} : { draftTools })} />);
   await screen.findByRole('button', { name: 'More' });
   return { rows, fetchImpl };
@@ -95,13 +95,15 @@ describe('the small tools of an open draft', () => {
     const before = JSON.stringify(rows.get('d1')?.body);
     const sheet = await openTool('Hearing sheet');
     expect(screen.queryByRole('button', { name: 'Another action' })).toBeNull();
-    expect(sheet).toHaveFocus();
+    // The opened tool's heading has the focus.
+    expect(within(sheet).getByRole('heading', { name: 'Hearing sheet' })).toHaveFocus();
     // The next date and the last order come from the hearing diary of the draft on screen.
     expect(sheet).toHaveTextContent(/15 January 2027|15\.01\.2027/);
     expect(sheet).toHaveTextContent('Time to file a reply.');
 
     const questions = await openTool('Questions for my client');
     expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);
+    expect(within(questions).getByRole('heading', { name: 'Questions for my client' })).toHaveFocus();
     expect(questions).toHaveTextContent('On which date was the shop sealed?');
     fireEvent.click(within(questions).getByRole('button', { name: /close/i }));
     expect(screen.queryByTestId('draft-tool')).toBeNull();
@@ -114,13 +116,37 @@ describe('the small tools of an open draft', () => {
   it('takes the reader back to a tool chosen again from the menu, for every tool', async () => {
     await mount(ALL);
     const sheet = await openTool('Hearing sheet');
-    expect(sheet).toHaveFocus();
+    expect(within(sheet).getByRole('heading', { name: 'Hearing sheet' })).toHaveFocus();
     (document.activeElement as HTMLElement).blur();
-    expect(await openTool('Hearing sheet')).toHaveFocus();
+    expect(within(await openTool('Hearing sheet')).getByRole('heading', { name: 'Hearing sheet' })).toHaveFocus();
     const questions = await openTool('Questions for my client');
-    expect(questions).toHaveFocus();
+    expect(within(questions).getByRole('heading', { name: 'Questions for my client' })).toHaveFocus();
     (document.activeElement as HTMLElement).blur();
-    expect(await openTool('Questions for my client')).toHaveFocus();
+    expect(within(await openTool('Questions for my client')).getByRole('heading', { name: 'Questions for my client' }))
+      .toHaveFocus();
+  });
+
+  it('keeps the ticks and the typed first line across a reload of the same draft', async () => {
+    window.localStorage.clear();
+    try {
+      await mount(['client_questions']);
+      const first = await openTool('Questions for my client');
+      const box = within(first).getByRole('checkbox', { name: 'On which date was the shop sealed?' });
+      expect(box).toBeChecked();
+      fireEvent.click(box);
+      expect(box).not.toBeChecked();
+      fireEvent.change(within(first).getByLabelText('First line of the message'), { target: { value: 'Namaste, please tell me:' } });
+      fireEvent.click(within(first).getByRole('button', { name: /close/i }));
+      cleanup();
+
+      // A reload: the workspace is made again for the same account and draft, with nothing in memory.
+      await mount(['client_questions']);
+      const again = await openTool('Questions for my client');
+      expect(within(again).getByRole('checkbox', { name: 'On which date was the shop sealed?' })).not.toBeChecked();
+      expect(within(again).getByLabelText('First line of the message')).toHaveValue('Namaste, please tell me:');
+    } finally {
+      window.localStorage.clear();
+    }
   });
 
   it('sets the chosen Word file beside the file this draft would print now, and downloads nothing', async () => {
@@ -143,23 +169,103 @@ describe('the small tools of an open draft', () => {
 
 describe('the scans tool among them', () => {
   const NAME = 'Prepare scans for filing';
-  it('is fetched when it is opened, stays open with its pages when another tool is chosen, and closes alone', async () => {
+  const ASK = 'The scans you prepared are not saved yet.';
+  // A PNG header with its size: enough for the tool to take one page, with no drawing of it in a test.
+  const scanFile = (): File => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 100, 0, 0, 0, 150, 8, 6, 0, 0, 0, 0, 0, 0, 0])], 'scan.png', { type: 'image/png' });
+
+  it('opens one tool at a time: choosing another closes the scans, and the new heading takes the focus', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
-    const input = await screen.findByLabelText('Add photos or PDFs');
+    expect(await screen.findByRole('heading', { name: NAME })).toHaveFocus();
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
-    // The same box, not a new one: a new one would have lost the pages.
-    expect(screen.getByLabelText('Add photos or PDFs')).toBe(input);
-    expect(screen.getAllByTestId('draft-tool')).toHaveLength(2);
-    const [scans, sheet] = screen.getAllByTestId('draft-tool');
-    expect(sheet).toHaveFocus();
-    openMenu();
-    fireEvent.click(screen.getByRole('button', { name: NAME }));
-    expect(screen.getByLabelText('Add photos or PDFs')).toBe(input);
-    expect(scans).toHaveFocus();
-    fireEvent.click(within(scans!).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByLabelText('Add photos or PDFs')).toBeNull();
     expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Hearing sheet' })).toHaveFocus();
+    expect(screen.queryByLabelText('Add photos or PDFs')).toBeNull();
+  });
+
+  it('asks before closing scans that hold pages, stays when told, and loses them when told', async () => {
+    await mount([...ALL, 'scans']);
+    await openTool(NAME);
+    fireEvent.change(await screen.findByLabelText('Add photos or PDFs'), { target: { files: [scanFile()] } });
+    await waitFor(() => expect(screen.getAllByTestId('scan-page').length).toBeGreaterThan(0));
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    // Stay here takes the focus and keeps the scans and their pages open, and opens no other tool.
+    expect(screen.getByRole('button', { name: 'Stay here' })).toHaveFocus();
+    expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: 'Hearing sheet' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stay here' }));
+    expect(screen.queryByText(ASK)).toBeNull();
+    expect(screen.getByLabelText('Add photos or PDFs')).toBeInTheDocument();
+    // Asked again, the other answer closes the scans and lets the chosen tool open.
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close and lose them' }));
+    expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Hearing sheet' })).toHaveFocus();
+    expect(screen.queryByLabelText('Add photos or PDFs')).toBeNull();
+  });
+
+  it('asks the scans leave question before the draft closes, and closes once the pages are let go', async () => {
+    const onClose = vi.fn();
+    await mount([...ALL, 'scans'], onClose);
+    await openTool(NAME);
+    fireEvent.change(await screen.findByLabelText('Add photos or PDFs'), { target: { files: [scanFile()] } });
+    await waitFor(() => expect(screen.getAllByTestId('scan-page').length).toBeGreaterThan(0));
+    // Back to drafts would lose the pages: the question comes first and the draft stays.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    // Stay here keeps both the draft and the scans, question gone.
+    fireEvent.click(screen.getByRole('button', { name: 'Stay here' }));
+    expect(screen.queryByText(ASK)).toBeNull();
+    expect(screen.getByLabelText('Add photos or PDFs')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    // Asked again from Close, the other answer lets the pages go and the draft closes.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close and lose them' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('lets a draft Close pressed during the scans ask win over a tool chosen from the menu, and uses both up', async () => {
+    const onClose = vi.fn();
+    await mount([...ALL, 'scans'], onClose);
+    await openTool(NAME);
+    fireEvent.change(await screen.findByLabelText('Add photos or PDFs'), { target: { files: [scanFile()] } });
+    await waitFor(() => expect(screen.getAllByTestId('scan-page').length).toBeGreaterThan(0));
+    // The menu chose the Hearing sheet first; then the draft's own Close was pressed while the ask stood.
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close and lose them' }));
+    // The draft's pending Close wins: the draft closes and no other tool opens.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('heading', { name: 'Hearing sheet' })).toBeNull();
+    // The flag was used up: scans opened again with nothing chosen close alone and never close the draft.
+    await openTool(NAME);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a leave ask once: scans opened again after another tool was chosen once stay open', async () => {
+    await mount([...ALL, 'scans']);
+    await openTool(NAME);
+    // Choosing another tool with nothing chosen closes the scans at once: the leave is honoured and used up.
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    expect(await screen.findByRole('heading', { name: 'Hearing sheet' })).toBeInTheDocument();
+    // The scans opened again must not honour that old leave on the way in: the panel stays on the screen.
+    await openTool(NAME);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
+    expect(screen.getByRole('heading', { name: NAME })).toBeInTheDocument();
+    expect(screen.getByLabelText('Add photos or PDFs')).toBeInTheDocument();
   });
 });

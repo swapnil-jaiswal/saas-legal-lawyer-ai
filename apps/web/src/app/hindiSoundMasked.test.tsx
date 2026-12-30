@@ -78,6 +78,8 @@ const typeInto = async (field: HTMLTextAreaElement, text: string): Promise<void>
 /** Opens the draft, turns the switch on and types the invented name into the facts by sound. */
 const typeTheName = async (): Promise<HTMLTextAreaElement> => {
   await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }))
+  const typing = await screen.findByRole('button', { name: 'Typing in Hindi' })
+  if (typing.getAttribute('aria-expanded') === 'false') await userEvent.click(typing)
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Type Hindi with English letters' }))
   const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement
   await typeInto(facts, `${ROMAN} `)

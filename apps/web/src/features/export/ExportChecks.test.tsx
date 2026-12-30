@@ -8,10 +8,11 @@ import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/ex
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { PaperSize } from '@arzi/core/types'
 import { englishLeft, renderHindi } from '../../i18n/testing'
-import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
+import { DownloadAction, ExportChecks, ExportLayoutNote, PLACES, PaperField, repairOf } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'required_date_missing',
   'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
   'placeholder_left',
   // C6b: the two case register items, added at the end of the gate list.
@@ -91,7 +92,7 @@ describe('the checks of an export', () => {
     expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under. The count includes
     // the two case register items of C6b, which passed here and are folded with the rest.
-    await userEvent.click(screen.getByRole('button', { name: 'Show 19 passed checks' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 20 passed checks' }))
     for (const id of ALL_IDS) {
       const row = rowOf(id)
       expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()
@@ -158,7 +159,7 @@ describe('the repair link of a blocked check', () => {
     ])} gateText={gateText} onRepair={onRepair} />)
     await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Brief' }))
     await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Draft' }))
-    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections', undefined, undefined, 'sworn:Facts']])
   })
 
   it('opens the Questions step of Brief and focuses the first empty required answer', async () => {
@@ -179,6 +180,37 @@ describe('the repair link of a blocked check', () => {
     pane.remove()
   })
 
+  it('opens the court step of Brief and focuses the first empty required date', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    pane.innerHTML = '<div><label for="d-order">Date of the order</label><input id="d-order" type="date" value=""></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of the order'])])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('required_date_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'd-order']])
+    await waitFor(() => expect(document.getElementById('d-order')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
+  it('counts a shaped non-date as empty for the focus, as the gate does', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    // A box holding 31 February is no date: it takes the focus, not the next box past it.
+    pane.innerHTML = '<div><label for="d-order">Date of the order</label><input id="d-order" type="text" value="2030-02-31"></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of the order'])])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('required_date_missing')).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'd-order']])
+    await waitFor(() => expect(document.getElementById('d-order')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
   it('finds the empty answer while the whole Brief stage is hidden, and opens the step when no box is found', async () => {
     const onRepair = vi.fn()
     const stage = document.createElement('div')
@@ -194,6 +226,68 @@ describe('the repair link of a blocked check', () => {
     await press()
     expect(onRepair.mock.calls).toEqual([['entry', undefined, 'q-suit'], ['entry', 'questions']])
     view.unmount()
+  })
+
+  it('names the required date in Hindi and opens the Court step at its field', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    const label = UI_CATALOGUE['doctype.date.decree_date']?.hi ?? ''
+    pane.innerHTML = `<div><label for="date-decree">${label}</label><input id="date-decree" type="date" value=""></div>`
+    document.body.appendChild(pane)
+    const view = renderHindi(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of the decree'])])} gateText={gateText} onRepair={onRepair} />)
+    const heading = UI_CATALOGUE['export_panel.check.required_date_missing']?.hi ?? ''
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement
+    expect(within(row).getByText(label)).toBeInTheDocument()
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
+    const tab = UI_CATALOGUE['workspace.tab.entry']?.hi ?? ''
+    await userEvent.click(within(row).getByRole('button', { name: fixIn.replace('{tab}', tab) }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'date-decree']])
+    await waitFor(() => expect(document.getElementById('date-decree')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
+  it('finds the date box on a Hindi screen even while its label still reads English', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    pane.innerHTML = '<div><label for="date-filing">Date of filing</label><input id="date-filing" type="date" value=""></div>'
+    document.body.appendChild(pane)
+    const view = renderHindi(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of filing'])])} gateText={gateText} onRepair={onRepair} />)
+    const heading = UI_CATALOGUE['export_panel.check.required_date_missing']?.hi ?? ''
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
+    const tab = UI_CATALOGUE['workspace.tab.entry']?.hi ?? ''
+    await userEvent.click(within(row).getByRole('button', { name: fixIn.replace('{tab}', tab) }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'date-filing']])
+    await waitFor(() => expect(document.getElementById('date-filing')).toHaveFocus())
+    view.unmount()
+    pane.remove()
+  })
+
+  it('maps the required dates check to its detail label and to the Court step of Brief', () => {
+    expect(PLACES.required_date_missing).toBe('export_panel.places.required_date_missing')
+    expect(repairOf(item('required_date_missing', 'block', ['Date of filing']))).toEqual({ target: 'entry', fold: 'case' })
+  })
+
+  it('lists the missing date in English and opens the Court step at its field', async () => {
+    const onRepair = vi.fn()
+    const pane = document.createElement('div')
+    pane.id = 'step-court'
+    pane.innerHTML = '<div><label for="date-filing">Date of filing</label><input id="date-filing" type="date" value=""></div>'
+    document.body.appendChild(pane)
+    const view = render(<ExportChecks gate={gateOf([item('required_date_missing', 'block',
+      ['Date of filing'])])} gateText={gateText} onRepair={onRepair} />)
+    const row = rowOf('required_date_missing')
+    expect(within(row).getByText('Date of filing')).toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Fix this in Brief' }))
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', 'date-filing']])
+    await waitFor(() => expect(document.getElementById('date-filing')).toHaveFocus())
+    view.unmount()
+    pane.remove()
   })
 
   it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {
@@ -238,9 +332,10 @@ describe('the repair link of a blocked check', () => {
     await fix('sworn_basis', 'Draft')
     // The Entry checks say which fold holds their fix, so the workspace can open it and put the focus there.
     expect(onRepair.mock.calls).toEqual([
-      ['sections'], ['sections'],
-      ['entry', 'import'], ['entry', 'parties'], ['entry', 'facts'],
-      ['export'], ['authorities'], ['sections'],
+      ['sections', undefined, undefined, 'revision:Facts'],
+      ['sections', undefined, undefined, 'place:Grounds, paragraph 1'],
+      ['entry', 'import'], ['entry', 'parties', undefined, 'place:Party register, row 2, name'], ['entry', 'facts'],
+      ['export'], ['authorities'], ['sections', undefined, undefined, 'sworn:Facts'],
     ])
   })
 
@@ -265,7 +360,7 @@ describe('the repair link of a blocked check', () => {
     expect(within(row).getByText('Blocked')).toBeInTheDocument()
     expect(within(row).getByText('Choose a role for Zorvan Quillfeather')).toBeInTheDocument()
     await userEvent.click(within(row).getByRole('button', { name: 'Fix this in Brief' }))
-    expect(onRepair.mock.calls).toEqual([['entry', 'parties']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties', undefined, 'partyrole:Choose a role for Zorvan Quillfeather']])
     view.unmount()
     // The screen speaks its own words around the party's name.
     const hi = UI_CATALOGUE['design_k3.choose_role_for']?.hi ?? ''
@@ -480,5 +575,35 @@ describe('the block on the court fee of an appeal', () => {
       gateText={gateText} onRepair={onRepair} />)
     await userEvent.click(within(rowOf('appeal_particulars')).getByRole('button', { name: 'Fix this in Brief' }))
     expect(onRepair.mock.calls).toEqual([['entry', 'case']])
+  })
+})
+
+describe('the notice demand row buttons (gf230)', () => {
+  it('offers the way to the notice body on the missing row when no demand can be added', async () => {
+    const onOpen = vi.fn()
+    render(<ExportChecks gate={gateOf([item('cheque_demand_missing', 'warn')])} gateText={gateText}
+      onOpenDemandParagraph={onOpen} />)
+    const row = rowOf('cheque_demand_missing')
+    expect(within(row).queryByRole('button', { name: 'Add the demand' })).toBeNull()
+    await userEvent.click(within(row).getByRole('button', { name: 'Open the notice body' }))
+    expect(onOpen.mock.calls).toHaveLength(1)
+  })
+
+  it('shows Add the demand only when the parent says it adds something', async () => {
+    const onAdd = vi.fn()
+    render(<ExportChecks gate={gateOf([item('cheque_demand_missing', 'warn')])} gateText={gateText}
+      onAddDemand={onAdd} onOpenDemandParagraph={vi.fn()} />)
+    const row = rowOf('cheque_demand_missing')
+    await userEvent.click(within(row).getByRole('button', { name: 'Add the demand' }))
+    expect(onAdd.mock.calls).toHaveLength(1)
+    expect(within(row).queryByRole('button', { name: 'Open the notice body' })).toBeNull()
+  })
+
+  it('never offers Add the demand on the unclear row, where a press adds nothing', () => {
+    render(<ExportChecks gate={gateOf([item('cheque_demand_unclear', 'warn')])} gateText={gateText}
+      onAddDemand={vi.fn()} onOpenDemandParagraph={vi.fn()} />)
+    const row = rowOf('cheque_demand_unclear')
+    expect(within(row).queryByRole('button', { name: 'Add the demand' })).toBeNull()
+    expect(within(row).getByRole('button', { name: 'Go to the paragraph that names the 15 days' })).toBeInTheDocument()
   })
 })

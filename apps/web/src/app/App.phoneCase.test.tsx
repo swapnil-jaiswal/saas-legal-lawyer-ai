@@ -81,7 +81,7 @@ const openFromDrafts = async (title = TITLE): Promise<void> => {
   await screen.findByLabelText('Bare facts');
 };
 const openFromDue = async (title = TITLE): Promise<void> => {
-  await goTo('Due');
+  await goTo('Dates due');
   await userEvent.click(await screen.findByRole('button', { name: title }));
   await screen.findByLabelText('Bare facts');
 };
@@ -139,7 +139,7 @@ afterEach(() => {
 describe('body[data-draft-front] follows the draft in front', () => {
   it('is "on" only while the draft is the page in front, and "off" while a view is in front of it', async () => {
     renderApp();
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     expect(document.body.dataset.draftFront).toBe('off');
 
     await openFromDrafts();
@@ -150,7 +150,7 @@ describe('body[data-draft-front] follows the draft in front', () => {
     await goTo('Settings');
     expect(document.body.dataset.draftFront).toBe('off');
     expect(document.body.matches('[data-draft-front="on"]')).toBe(false);
-    await goTo('Due');
+    await goTo('Dates due');
     expect(document.body.dataset.draftFront).toBe('off');
 
     // Brought back by Continue: the mark is "on" again.
@@ -181,9 +181,9 @@ describe('body[data-draft-front] follows the draft in front', () => {
     const watch = new MutationObserver(() => { seen.push(document.body.getAttribute('data-draft-front')); });
     watch.observe(document.body, { attributes: true, attributeFilter: ['data-draft-front'] });
     renderApp();
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     await openFromDrafts();
-    await goTo('Due');
+    await goTo('Dates due');
     await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByRole('heading', { name: 'Drafts' });
@@ -196,7 +196,7 @@ describe('body[data-draft-front] follows the draft in front', () => {
 describe('the frame inside a draft (item 8)', () => {
   it('marks the frame app-layout--draft-front only while the draft is in front, and keeps the bar in the code', async () => {
     renderApp();
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     expect(frame()).not.toHaveClass('app-layout--draft-front');
     await openFromDrafts();
     expect(frame()).toHaveClass('app-layout--draft-front');
@@ -230,13 +230,15 @@ describe('the frame inside a draft (item 8)', () => {
 });
 
 describe('Back returns to the list the draft was opened from (item 8)', () => {
-  it('returns to Due from a draft opened on Due, and says so', async () => {
+  it('returns to Dates due from a draft opened on Dates due, and says so', async () => {
     renderApp();
     await openFromDue(OTHER);
-    const back = screen.getByRole('button', { name: 'Back to Due' });
+    const back = screen.getByRole('button', { name: 'Back to Dates due' });
+    expect(back).toHaveTextContent('Dates due');
+    expect(back).not.toHaveTextContent('Back to Dates due');
     expect(screen.queryByRole('button', { name: 'Back to drafts' })).toBeNull();
     await userEvent.click(back);
-    expect(await screen.findByRole('heading', { name: 'Due' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Dates due' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Drafts' })).toBeNull();
   });
 
@@ -262,7 +264,7 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     await openFromDrafts();
     await userEvent.click(stageTab('Draft'));
     expect(selectedStage()).toBe('Draft');
-    await goTo('Due');
+    await goTo('Dates due');
     // Continue names the open draft: it is the one way back, so the bar is not drawn on Due.
     expect(screen.getByRole('button', { name: 'Continue · Draft' })).toBeVisible();
     // Review 20: the card shows the draft's title, and the button is described by it.
@@ -281,7 +283,7 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     await openFromDrafts();
     const field = screen.getByLabelText('Bare facts');
     fireEvent.change(field, { target: { value: TYPED } });
-    await goTo('Due');
+    await goTo('Dates due');
     await userEvent.click(screen.getByRole('button', { name: 'Continue · Brief' }));
     expect(screen.getByLabelText('Bare facts')).toBe(field);
     expect(screen.getByLabelText('Bare facts')).toHaveValue(TYPED);
@@ -293,7 +295,7 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     await openFromDrafts(OTHER);
     await goTo('Settings');
     expect(screen.getByText(`Still open: ${OTHER}`)).toBeVisible();
-    await goTo('Due');
+    await goTo('Dates due');
     // Continue names the most recently edited draft, not the open one: the bar stays the way back.
     expect(screen.getByRole('button', { name: 'Continue · Brief' })).toBeVisible();
     // Review 20: the card shows that draft's title, not the open one's, and the button is described by it.
@@ -310,18 +312,18 @@ describe('Continue is the one resume control on Due (item 9)', () => {
     expect(selectedStage()).toBe('Draft');
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByRole('heading', { name: 'Drafts' });
-    await goTo('Due');
+    await goTo('Dates due');
     await userEvent.click(await screen.findByRole('button', { name: 'Continue · Draft' }));
     await waitFor(() => expect(document.getElementById('workspace-heading')).toBeVisible());
     expect(selectedStage()).toBe('Draft');
     // Opened from Due by Continue: Back returns to Due.
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Due' }));
-    expect(await screen.findByRole('heading', { name: 'Due' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Dates due' }));
+    expect(await screen.findByRole('heading', { name: 'Dates due' })).toBeVisible();
   });
 
   it('opens a draft never opened in this session on Brief', async () => {
     renderApp(fakeStore([record({ id: 'd1', title: TITLE }, {})]));
-    await goTo('Due');
+    await goTo('Dates due');
     await userEvent.click(await screen.findByRole('button', { name: 'Continue · Brief' }));
     await screen.findByLabelText('Bare facts');
     expect(selectedStage()).toBe('Brief');

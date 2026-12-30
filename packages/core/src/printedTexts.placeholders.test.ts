@@ -26,7 +26,7 @@ const sec = (sectionId: SectionId, text: string): SectionDraft => ({
     paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis: 'records' }] }],
 })
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '', paperLayout: 2,
   stay: { sought: true, interimRelief: '' },
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
@@ -102,7 +102,7 @@ describe('placeholder forms in the builder and the checks', () => {
       docAnswers: { court: '{{ court }}', suit_number: 'Suit No. { court }' } })
     expect(item(gate(m, 'injunction_application'), 'placeholder_left')?.status).toBe('block')
     expect(printedTexts(m, 'injunction_application', tpl()).map((one) => one.text))
-      .toEqual(expect.arrayContaining(['{{ court }}', 'Suit No. { court }']))
+      .toEqual(expect.arrayContaining(['BEFORE THE COURT OF {{ court }}', 'Suit No. { court }']))
   })
 
   it('reports a placeholder-like text in a paragraph of a drafted section', () => {

@@ -122,7 +122,8 @@ test('item 13: the touch and type floor on the sign-in screen, the settings radi
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Arzi' })).toBeVisible();
 
   // "this device" in place of "this computer".
-  await expect(page.getByText('Party names you enter are masked before your text is sent to the AI model.')).toBeVisible();
+  await expect(page.getByText('The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.')).toBeVisible();
+  await expect(page.getByText('Arzi drafts court papers from your order and facts. You check every line, then download the Word file.')).toBeVisible();
 
   // About and Privacy are 48 px targets and stand 12 px under the sign-in button.
   const about = page.getByRole('link', { name: 'About Arzi' });

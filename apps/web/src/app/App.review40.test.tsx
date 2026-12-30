@@ -137,9 +137,9 @@ describe('Back and Forward announce and start reading at the right place', () =>
 
     // Back once more to Due: its heading takes the focus and the view is announced.
     await historyGo('back');
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Due' })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Dates due' })).toBeVisible());
     await waitFor(() => expect(document.getElementById('due-heading')).toHaveFocus());
-    await waitFor(() => expect(announcerText()).toBe('Due'));
+    await waitFor(() => expect(announcerText()).toBe('Dates due'));
   });
 
   it('leaves no ghost when Back lands on a draft that was deleted: it closes it, shows Drafts and puts #/drafts in the address', async () => {
@@ -173,7 +173,7 @@ describe('Back and Forward announce and start reading at the right place', () =>
   it('leaves no ghost when Back lands on a draft that is not in the list', async () => {
     renderApp();
     await openDraft();
-    await goTo('Due');
+    await goTo('Dates due');
     await waitFor(() => expect(window.location.hash).toBe('#/due'));
 
     await act(async () => {

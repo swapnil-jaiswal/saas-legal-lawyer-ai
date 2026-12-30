@@ -2,13 +2,15 @@
 // masked span highlighted at its own offset. The real text is never rendered here.
 // The component is controlled: the workspace owns the preview, the register and the
 // request; every action leaves through a prop.
-import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import type { HiddenWord, MaskPreviewProps } from '../../contract';
+import type { T } from '../../contractNext';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
+import { hiddenPartyMarks } from '@arzi/core/partyMarks';
 import { useT } from '../../i18n/language';
 import { applicationSidesOfParty } from '@arzi/core/causeLabels';
 import { roleLabelKeyFor } from './PartySheet';
@@ -40,7 +42,7 @@ const NO_PARTIES: readonly NamedParty[] = [];
  */
 export const tokenLabels = (parties: readonly NamedParty[], label: (key: string) => string,
   paper?: string, newNames?: boolean): Map<string, string> => {
-  const real = parties.slice().sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+  const real = byRegisterOrder(parties);
   const labels = new Map<string, string>();
   const counts = new Map<PartyRole, number>();
   real.forEach((party, index) => {
@@ -52,14 +54,46 @@ export const tokenLabels = (parties: readonly NamedParty[], label: (key: string)
   });
   return labels;
 };
-/** The masked text with each party token drawn as its readable chip; everything else stays as it is. */
-export const readableNodes = (text: string, labels: ReadonlyMap<string, string>, keyPrefix: string): ReactNode[] => {
-  if (labels.size === 0) return [text];
-  return text.split(/(\[\[PARTY_\d+\]\])/).map((piece, index) => {
+
+const byRegisterOrder = (parties: readonly NamedParty[]): NamedParty[] =>
+  parties.slice().sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+/**
+ * The words for a party mark still in double brackets in the readable view when no role word is known for it: the
+ * app's words for a hidden name, with what the register knows and never the name. A number no party holds says it is
+ * not in Parties; a party whose role is not settled yet is named by its role.
+ */
+export const hiddenMarkWords = (parties: readonly NamedParty[], number: number, t: T, paper?: string): string => {
+  const real = byRegisterOrder(parties);
+  const party = number >= 1 && number <= real.length ? real[number - 1] : undefined;
+  if (party === undefined) return t('masking.hidden_not_in_parties', { n: String(number) });
+  const role = t(roleLabelKeyFor(party.role ?? 'other_person', paper));
+  return t('masking.hidden_party_role', { n: String(number), role });
+};
+
+/** The masked text with each exact party token drawn as its readable chip; any other double-bracketed party mark,
+ *  in another case, with spaces inside or with Devanagari digits, reads as a hidden name, never raw code, and
+ *  everything else stays as it is. */
+export const readableNodes = (text: string, labels: ReadonlyMap<string, string>, keyPrefix: string,
+  hiddenMark: (number: string) => string): ReactNode[] => {
+  if (typeof text !== 'string' || text === '') return [text];
+  const out: ReactNode[] = [];
+  const exact = /\[\[PARTY_\d+\]\]/g;
+  let last = 0;
+  let index = 0;
+  for (const match of text.matchAll(exact)) {
+    const piece = match[0];
     const label = labels.get(piece);
-    if (label === undefined) return piece;
-    return <span key={`${keyPrefix}-${index}`} data-token={piece} style={chipStyle}>{label}</span>;
-  });
+    if (label === undefined) continue;
+    const at = match.index ?? 0;
+    if (at > last) out.push(hiddenPartyMarks(text.slice(last, at), hiddenMark));
+    out.push(<span key={`${keyPrefix}-${index}`} data-token={piece} style={chipStyle}>{label}</span>);
+    index += 1;
+    last = at + piece.length;
+  }
+  if (last < text.length) out.push(hiddenPartyMarks(text.slice(last), hiddenMark));
+  return out;
 };
 
 /** The parts of a name that are still visible, and the way to hide one. */
@@ -430,6 +464,8 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   const newNames = applicationSidesOfParty(partyList[0]);
   const labels = useMemo(() => tokenLabels(partyList, t, docType === '' ? undefined : docType, newNames),
     [partyList, t, docType, newNames]);
+  const hiddenMark = useCallback((number: string): string =>
+    hiddenMarkWords(partyList, Number(number), t, docType === '' ? undefined : docType), [partyList, t, docType]);
 
   // The preview is made again by itself as soon as the text or the register changes, so the usual case needs no
   // press. Only when this same out-of-date preview is still here after that try does "Try again" appear.
@@ -528,7 +564,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
       <section>
         <h3 className="section-title" style={styles.sectionTitle}>{t('polish_q5.readable_heading')}</h3>
         <p role="region" aria-label={t('polish_q5.readable_heading')} style={styles.readable}>
-          {readableNodes(preview.masked, labels, 'readable')}
+          {readableNodes(preview.masked, labels, 'readable', hiddenMark)}
         </p>
       </section>
 

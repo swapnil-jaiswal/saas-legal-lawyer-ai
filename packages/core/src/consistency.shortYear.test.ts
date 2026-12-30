@@ -19,6 +19,21 @@ describe('a two-figure year in the list of dates', () => {
     expect(kinds(dateText, 'The order was passed on 1 February 2024.')).toEqual([])
   })
 
+  it.each([['5 and 6 June 26', '5 June 2026'], ['5 and 6 June 26', '6 June 2026'],
+    ['5 to 7 June 26', '6 June 2026'], ['June 5 and 6 26', '5 June 2026'], ['June 5 and 6 26', '6 June 2026']])(
+    'a day list or range beside one month with a two-digit year: %s / %s', (dateText, said) => {
+      expect(kinds(dateText, `The order was passed on ${said}.`)).toEqual([])
+    })
+
+  it('reads an ordinal range beside a two-digit year', () => {
+    expect(kinds('5th to 7th June 26', 'The order was passed on 6 June 2026.')).toEqual([])
+  })
+
+  it('reads a comma before the two-digit year as part of the date', () => {
+    expect(kinds('5 June, 26', 'The order was passed on 5 June 2030.')).toEqual(['date_not_in_chronology'])
+    expect(kinds('5 June, 26', 'The order was passed on 5 June 2026.')).toEqual([])
+  })
+
   it('still reports another day', () => {
     expect(kinds('1.2.24', 'The order was passed on 2 February 2024.')).toEqual(['date_not_in_chronology'])
   })

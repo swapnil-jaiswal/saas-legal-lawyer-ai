@@ -38,7 +38,7 @@ const matter = (verification: string, over: Partial<MatterBodyV1> = {}): MatterB
     para_wise_reply: sec('para_wise_reply', ['Invented reply one.', 'Invented reply two.']),
     verification: sec('verification', [verification]),
   },
-  docTypeId: 'counter_affidavit', ...over,
+  docTypeId: 'counter_affidavit', dateValues: { filing_date: '2026-02-02' }, ...over,
 })
 const gate = (m: MatterBodyV1, document: DocumentId = 'counter_affidavit') => exportGate({
   matter: m, template: tpl(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
@@ -47,6 +47,23 @@ const gate = (m: MatterBodyV1, document: DocumentId = 'counter_affidavit') => ex
 const item = (g: ReturnType<typeof gate>, id: string) => g.items.find((one) => one.id === id)
 
 describe('counter affidavit verification paragraph numbers', () => {
+  it('warns when a range stops before the last printed paragraph, in the counter and the rejoinder affidavit', () => {
+    for (const text of ['The contents of paragraphs 1 to 3 are true.', 'The contents of paras 1 to 2 are true.',
+      'अनुच्छेद १ से ३ सही हैं।'])
+      expect(item(gate(matter(text)), 'verification_numbers')?.status, text).toBe('warn')
+    const rejoinder = (text: string) => matter(text, {
+      sections: {
+        rejoinder_preliminary: sec('rejoinder_preliminary', ['Invented rejoinder one.', 'Invented rejoinder two.']),
+        rejoinder_para_wise: sec('rejoinder_para_wise', ['Invented rejoinder three.', 'Invented rejoinder four.']),
+        verification: sec('verification', [text]),
+      },
+    })
+    for (const text of ['The contents of paragraphs 1 to 3 are true.', 'The contents of paras 1 to 2 are true.'])
+      expect(item(gate(rejoinder(text), 'writ_rejoinder_affidavit'), 'verification_numbers')?.status, text).toBe('warn')
+    expect(item(gate(matter('The contents of paragraphs 1 to 4 are true.')), 'verification_numbers')?.status)
+      .toBe('pass')
+  })
+
   it('warns, never blocks, when a typed verification names a paragraph outside the para-wise reply', () => {
     const m = matter('I verify paragraph 1 of the para-wise reply and the contents of the reply.')
     const before = JSON.stringify(m)

@@ -11,6 +11,7 @@
 import type { MatterBodyV1 } from './matter';
 import { ALL_DEFINITIONS } from './doctypes';
 import { hasVisibleText } from './visibleText';
+import { isNewPaperLayout } from './paperLayout';
 
 const ENGLISH_KIND_WORDS = new Set([
   'writ', 'petition', 'criminal', 'civil', 'miscellaneous', 'misc', 'bail', 'anticipatory', 'application', 'appeal',
@@ -357,7 +358,10 @@ export const caseNumberFor = (matter: unknown, document?: string): string => {
   const definition = ALL_DEFINITIONS.find((one) => one.id === doc) ?? null
   const details = recordOf(m.caseDetails)
   const answers = recordOf(m.docAnswers)
-  const suitKey = definition?.causeTitleQuestions?.suitNumber
+  // An old draft of the evidence affidavit had no cause-title questions on 50aecd18: its typed suit number answer is
+  // not read.
+  const oldEvidence = definition?.id === 'evidence_affidavit' && !isNewPaperLayout(m as { paperLayout?: unknown })
+  const suitKey = oldEvidence ? undefined : definition?.causeTitleQuestions?.suitNumber
   const suit = suitKey === undefined ? '' : textOf(answers[suitKey])
   if (hasVisibleText(suit)) return suit
   const typed = textOf(details.caseNumber)

@@ -15,7 +15,7 @@ import type { ComponentType } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls } from './supportControls';
 import type { CitationCheck, ConfirmationState } from '@arzi/core/citations';
-import { withRowContext } from '@arzi/core/checks';
+import { overallStatus, withRowContext } from '@arzi/core/checks';
 
 const modPath = './CitationCheckPanel';
 const { CitationCheckPanel } = (await import(/* @vite-ignore */ modPath)) as {
@@ -249,5 +249,104 @@ describe('CitationCheckPanel', () => {
     const p = setup({ checks: [{ ...check, quotation: 'not_checked' }] });
     await userEvent.click(item().getByRole('button', { name: 'Confirm' }));
     expect(p.onConfirm).toHaveBeenCalledWith(key);
+  });
+
+  // ---- Task gs4: a confirmed citation the app says does not support never reads as passed ----------
+
+  it('warns, never passed, when the advocate confirmed a citation whose passage does not support it', () => {
+    setup({ checks: [{ ...check, support: 'unsupported', supportOutcome: 'does_not_support' }],
+      gate: { allowed: true, blocking: [], unlisted: 0 } }, [[key, 'current']]);
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.queryByText('Citation checks passed')).not.toBeInTheDocument();
+    expect(gate.getByText("1 citation confirmed by you; the app's check says the passage does not support it")).toBeInTheDocument();
+    expect(gate.getByRole('button', { name: 'A transfer without reasons is arbitrary.' })).toBeInTheDocument();
+  });
+
+  it('counts several citations the app says do not support and names a partly supporting one', () => {
+    const second: CitationCheck = { ...check, occurrence: { ...check.occurrence, key: 'p2:au1#ps1:0', paragraphId: 'p2' },
+      proposition: 'Second point.', support: 'unsupported', supportOutcome: 'does_not_support' };
+    const third: CitationCheck = { ...check, occurrence: { ...check.occurrence, key: 'p3:au1#ps1:0', paragraphId: 'p3' },
+      proposition: 'Third point.', support: 'not_checked', supportOutcome: 'unclear' };
+    setup({ checks: [{ ...check, support: 'unsupported', supportOutcome: 'does_not_support' }, second, third],
+      gate: { allowed: true, blocking: [], unlisted: 0 } },
+    [[key, 'current'], ['p2:au1#ps1:0', 'current'], ['p3:au1#ps1:0', 'current']]);
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.queryByText('Citation checks passed')).not.toBeInTheDocument();
+    expect(gate.getByText("2 citations confirmed by you; the app's check says the passages do not support them")).toBeInTheDocument();
+    expect(gate.getByText("1 citation confirmed by you; the app's check says the passage only partly supports it")).toBeInTheDocument();
+  });
+
+  it('names a partly supporting passage as partial in its row and overall, never plain Found', () => {
+    const partly: CitationCheck = { ...check, identity: 'found', quotation: 'exact',
+      supportOutcome: 'unclear', support: 'not_checked' };
+    setup({ checks: [partly], status: () => overallStatus(partly),
+      gate: { allowed: true, blocking: [], unlisted: 0 } }, [[key, 'current']]);
+    expect(row('Identity')).toHaveTextContent('Found');
+    expect(row('Support for the point')).toHaveTextContent('Partly supports');
+    expect(row('Support for the point')).not.toHaveTextContent('Not checked');
+    expect(item().getByText('Overall: Found, passage only partly supports')).toBeInTheDocument();
+    expect(item().queryByText('Overall: Found')).not.toBeInTheDocument();
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.getByText("1 citation confirmed by you; the app's check says the passage only partly supports it")).toBeInTheDocument();
+    expect(gate.queryByText('Citation checks passed')).not.toBeInTheDocument();
+  });
+
+  it('names a partly supporting passage the same way when the citation is not confirmed', () => {
+    const partly: CitationCheck = { ...check, supportOutcome: 'unclear', support: 'unclear' };
+    setup({ checks: [partly], status: () => overallStatus(partly) });
+    expect(row('Support for the point')).toHaveTextContent('Partly supports');
+    expect(item().getByText('Overall: Found, passage only partly supports')).toBeInTheDocument();
+    expect(item().queryByText('Overall: Found')).not.toBeInTheDocument();
+  });
+
+  it('does not read as passed when a confirmed citation could not be checked', () => {
+    setup({ checks: [{ ...check, support: 'not_checked', supportOutcome: 'not_run', supportReason: null }],
+      gate: { allowed: true, blocking: [], unlisted: 0 } }, [[key, 'current']]);
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.queryByText('Citation checks passed')).not.toBeInTheDocument();
+    expect(gate.getByText('1 citation confirmed by you; the app could not check whether the passage supports it')).toBeInTheDocument();
+  });
+
+  // ---- One list of gap kinds: every mix of two kinds is named with its own count, and no clearance sentence ----
+  const GAP_OUTCOME = {
+    does_not_support: { support: 'unsupported', supportOutcome: 'does_not_support' },
+    unclear: { support: 'not_checked', supportOutcome: 'unclear' },
+    not_checked: { support: 'not_checked', supportOutcome: 'not_run' },
+  } as const;
+  type GapKindName = keyof typeof GAP_OUTCOME;
+  const GAP_WORDS: Record<GapKindName, string> = {
+    does_not_support: "1 citation confirmed by you; the app's check says the passage does not support it",
+    unclear: "1 citation confirmed by you; the app's check says the passage only partly supports it",
+    not_checked: '1 citation confirmed by you; the app could not check whether the passage supports it',
+  };
+  const GAP_PAIRS: [GapKindName, GapKindName][] = [
+    ['does_not_support', 'unclear'], ['does_not_support', 'not_checked'], ['unclear', 'not_checked'],
+  ];
+  it.each(GAP_PAIRS)('names %s and %s each with its count and shows no clearance sentence', (first, second) => {
+    const secondKey = 'p2:au1#ps1:0';
+    setup({ checks: [
+      { ...check, ...GAP_OUTCOME[first] },
+      { ...check, ...GAP_OUTCOME[second], occurrence: { ...check.occurrence, key: secondKey, paragraphId: 'p2' },
+        proposition: 'Second point.' },
+    ], gate: { allowed: true, blocking: [], unlisted: 0 } }, [[key, 'current'], [secondKey, 'current']]);
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.getByText(GAP_WORDS[first])).toBeInTheDocument();
+    expect(gate.getByText(GAP_WORDS[second])).toBeInTheDocument();
+    expect(gate.queryByText('Citation checks passed')).not.toBeInTheDocument();
+    expect(gate.queryByText('No citation needs attention')).not.toBeInTheDocument();
+    expect(gate.queryByText(/Every citation/)).not.toBeInTheDocument();
+  });
+
+  it('warns not checked for a plain-text citation of a judgment confirmed by hand', () => {
+    const plainRef = 'p1:plain:0';
+    const plain: CitationCheck = { ...check, occurrence: { key: plainRef, paragraphId: 'p1', authorityId: '', passageId: '',
+      start: 0, end: 10 }, support: 'not_checked', supportOutcome: 'not_run' };
+    const props = setup({ checks: [plain], gate: { allowed: true, blocking: [], unlisted: 0 },
+      manualCoveredKeys: [plainRef] }, []);
+    expect(props).toBeDefined();
+    const gate = within(screen.getByRole('region', { name: 'Citation checks' }));
+    expect(gate.queryByText('Citation checks passed')).not.toBeInTheDocument();
+    expect(gate.getByText(GAP_WORDS.not_checked)).toBeInTheDocument();
+    expect(gate.queryByText('No citation needs attention')).not.toBeInTheDocument();
   });
 });

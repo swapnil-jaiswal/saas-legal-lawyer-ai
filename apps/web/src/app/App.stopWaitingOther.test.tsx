@@ -131,8 +131,8 @@ describe('a document reading that is never answered', () => {
   const send = async () => {
     const rows = mount();
     await until(() => screen.queryByRole('tab', { name: 'Brief' }) !== null);
-    await until(() => screen.queryByRole('button', { name: 'Read a document' }) !== null);
-    await press(button('Read a document'));
+    await until(() => screen.queryByRole('button', { name: 'Summarise a document' }) !== null);
+    await press(button('Summarise a document'));
     await act(async () => {
       fireEvent.change(screen.getByLabelText('Document to read'),
         { target: { files: [new File([PAGE_TEXT], 'notice.txt', { type: 'text/plain' })] } });

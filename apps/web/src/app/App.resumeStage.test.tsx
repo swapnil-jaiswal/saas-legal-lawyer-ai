@@ -80,7 +80,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
     const fake = fakeStore([record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z' }, {})]);
     const sync = fakeStartSync();
     renderApp(fake, sync);
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     await userEvent.click(await screen.findByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
     const before = structuredClone(fake.rows.get('d1')?.meta);
@@ -112,7 +112,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
   it('Continue opens the draft at the stage kept on this device after a reload', async () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z' }, {})]);
     const first = renderApp(fake);
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     await userEvent.click(await screen.findByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
     await userEvent.click(screen.getByRole('tab', { name: 'Draft' }));
@@ -124,7 +124,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
     // A reload: a fresh App on the same store, opened at the root so it starts on Due, not from the old address.
     window.history.replaceState(null, '', '/');
     renderApp(fake);
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     const go = await screen.findByRole('button', { name: 'Continue · Draft' });
     expect(go).toBeVisible();
     // The card names the draft it opens.
@@ -138,7 +138,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
     localStorage.setItem(STAGE_KEY, 'authorities');
     const fake = fakeStore([record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z' }, {})]);
     renderApp(fake);
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     expect(await screen.findByRole('button', { name: 'Continue · Authorities' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: TITLE }));
     await waitFor(() => expect(document.getElementById('workspace-heading')).toBeVisible());
@@ -148,7 +148,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
   it('opens old drafts with no kept stage at Brief, from Continue and from the Due row, as before', async () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z' }, {})]);
     renderApp(fake);
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     expect(await screen.findByRole('button', { name: 'Continue · Brief' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
@@ -156,8 +156,8 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
     // Opening an old draft never writes the draft.
     expect(fake.store.replaceIf).not.toHaveBeenCalled();
     expect(fake.store.put).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Due' }));
-    await screen.findByRole('heading', { name: 'Due' });
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Dates due' }));
+    await screen.findByRole('heading', { name: 'Dates due' });
     await userEvent.click(await screen.findByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
     expect(selectedStage()).toBe('Brief');
@@ -168,7 +168,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
       localStorage.setItem(STAGE_KEY, bad);
       const fake = fakeStore([record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z' }, {})]);
       const view = renderApp(fake);
-      await screen.findByRole('heading', { name: 'Due' });
+      await screen.findByRole('heading', { name: 'Dates due' });
       expect(await screen.findByRole('button', { name: 'Continue · Brief' })).toBeVisible();
       await userEvent.click(screen.getByRole('button', { name: TITLE }));
       await screen.findByLabelText('Bare facts');
@@ -182,7 +182,7 @@ describe('a draft resumes at the stage it was last on, kept on this device', () 
     const old = record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z' }, {});
     const fake = fakeStore([{ ...old, meta: { ...old.meta, lastStage: 'check' } as typeof old.meta }]);
     renderApp(fake);
-    await screen.findByRole('heading', { name: 'Due' });
+    await screen.findByRole('heading', { name: 'Dates due' });
     expect(await screen.findByRole('button', { name: 'Continue · Brief' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
@@ -257,7 +257,7 @@ describe('the kept stage belongs to the account that opened the draft', () => {
       // A's own kept stage is as A left it.
       expect(localStorage.getItem(STAGE_KEY)).toBe('check');
       // B's Continue card resumes B's d1 where B left it.
-      await goTo('Due');
+      await goTo('Dates due');
       expect(await screen.findByRole('button', { name: 'Continue · Authorities' })).toBeVisible();
       expect(localStorage.getItem(keyB)).toBe('authorities');
     } finally {

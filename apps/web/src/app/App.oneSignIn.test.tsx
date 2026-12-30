@@ -234,7 +234,7 @@ const openDraftAndStepBack = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
   await findDeleteButton();
   // A view in front of the open draft is where SyncStatus is shown; the draft itself stays mounted behind it.
-  await goTo('Due');
+  await goTo('Dates due');
 };
 
 const openDraftInFront = async () => {

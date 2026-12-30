@@ -33,13 +33,13 @@ The highest allowed is fixed in the office's settings on the server. This form c
 
 ## Above your own Indian Kanoon limit
 
-A value for Indian Kanoon above the office's own monthly limit shows a warning. It says "This is above your own limit" and then "Indian Kanoon will charge you more than you planned.".
+A value for Indian Kanoon above the office's own monthly limit shows a warning. It says that this is above your own limit, and then "Indian Kanoon will charge you more than you planned.".
 
 A box under the warning must be ticked before "Change limit" works.
 
-If each advocate's own allowance for Indian Kanoon is 0, the form says "Indian Kanoon limit is 0, so lookups stay off.".
+If each advocate's own allowance for Indian Kanoon is 0, the form says "Each advocate's own Indian Kanoon limit is 0, so lookups stay off.".
 
-The Drafting form carries a note of its own about the AI provider's console. Its own usage limit there "must be at least this high too, or drafting stops there first.".
+The Drafting form carries a note of its own about the AI provider's console. It says "The usage limit in your AI provider's own console must be at least this high too, or drafting stops there first.".
 
 ## Back to the default
 
@@ -204,7 +204,7 @@ The reset sets that one counter back to zero. "Dollars on one document" sets eve
 
 ### Extra for this month
 
-The side panel also has a part headed "Extra for this month" (it was headed "Limits" before). It holds the advocate's own extra drafting allowance for the month: the drafts a month, the reviews a month and the Indian Kanoon spend a month. It is not the "Safety limits" form. A line under the heading gives how many times the base limit an extra may be and how many advocates may hold one.
+The side panel also has a part headed "Extra for this month" (it was headed Limits before). It holds the advocate's own extra drafting allowance for the month: the drafts a month, the reviews a month and the Indian Kanoon spend a month. It is not the "Safety limits" form. A line under the heading gives how many times the base limit an extra may be and how many advocates may hold one.
 
 ## Spending
 
@@ -216,7 +216,7 @@ Press "Refresh" to read the figures again while the section is open.
 
 ### The table by advocate
 
-The first table is named "By advocate". Each row is one advocate. The columns are "Advocate", "Spent this month", "Calls", "Drafts", "Average per draft", "Drafts per" the current allowance, "Days" and "Limit reached". The last row, "All advocates", adds the rows up.
+The first table is named "By advocate". Each row is one advocate. The columns are "Advocate", "Spent this month", "Calls", "Drafts", "Average per draft", "Drafts per allowance", "Days" and "Limit reached". The last row, "All advocates", adds the rows up.
 
 Press a column head to sort the table by that column. Press it again to reverse the order. The sorted head shows an arrow. A cell with no figure shows a dash.
 

@@ -8,7 +8,7 @@ export const annexureRulesWords: UiCatalogue = {
   // The plain name of each rule, as the settings list and the panel show it.
   'annexure_rules.rule.number_duplicate': {
     en: 'Two annexures carry one number',
-    hi: 'दो अनुलग्नकों पर एक ही अंक है',
+    hi: 'दो संलग्नकों पर एक ही अंक है',
   },
   'annexure_rules.rule.number_skipped': {
     en: 'A number is missing from the list',
@@ -24,7 +24,7 @@ export const annexureRulesWords: UiCatalogue = {
   },
   'annexure_rules.rule.pages_overlap': {
     en: 'Two annexures are recorded on the same page',
-    hi: 'दो अनुलग्नक एक ही पृष्ठ पर दर्ज हैं',
+    hi: 'दो संलग्नक एक ही पृष्ठ पर दर्ज हैं',
   },
   'annexure_rules.rule.pages_index_step': {
     en: 'Page numbers do not rise with the index',
@@ -84,21 +84,21 @@ export const annexureRulesWords: UiCatalogue = {
   // One line for the whole draft while no annexure records the detail at all.
   'annexure_rules.not_recorded.pages': {
     en: 'No page numbers are recorded for any annexure in this draft.',
-    hi: 'इस मसौदे के किसी भी अनुलग्नक के पृष्ठ दर्ज नहीं हैं।',
+    hi: 'इस मसौदे के किसी भी संलग्नक के पृष्ठ दर्ज नहीं हैं।',
   },
   'annexure_rules.not_recorded.translation': {
     en: 'No language or translation is recorded for any annexure in this draft.',
-    hi: 'इस मसौदे के किसी भी अनुलग्नक की भाषा या अनुवाद दर्ज नहीं है।',
+    hi: 'इस मसौदे के किसी भी संलग्नक की भाषा या अनुवाद दर्ज नहीं है।',
   },
   'annexure_rules.not_recorded.true_copy': {
     en: 'No true copy marking is recorded for any annexure in this draft.',
-    hi: 'इस मसौदे के किसी भी अनुलग्नक पर सत्य प्रतिलिपि का अंकन दर्ज नहीं है।',
+    hi: 'इस मसौदे के किसी भी संलग्नक पर सत्य प्रतिलिपि का अंकन दर्ज नहीं है।',
   },
 
   // The panel: its own chrome only. Labels, warning lines and rule names come from the data above.
-  'annexure_rules.panel.heading': { en: 'Annexure warnings', hi: 'अनुलग्नक की चेतावनियाँ' },
-  'annexure_rules.panel.show': { en: 'Show annexure warnings', hi: 'अनुलग्नक की चेतावनियाँ दिखाएँ' },
-  'annexure_rules.panel.hide': { en: 'Hide annexure warnings', hi: 'अनुलग्नक की चेतावनियाँ छिपाएँ' },
+  'annexure_rules.panel.heading': { en: 'Annexure warnings', hi: 'संलग्नक की चेतावनियाँ' },
+  'annexure_rules.panel.show': { en: 'Show annexure warnings', hi: 'संलग्नक की चेतावनियाँ दिखाएँ' },
+  'annexure_rules.panel.hide': { en: 'Hide annexure warnings', hi: 'संलग्नक की चेतावनियाँ छिपाएँ' },
   'annexure_rules.panel.none': {
     en: 'Nothing to warn about in this draft.',
     hi: 'इस मसौदे में चेतावनी देने जैसा कुछ नहीं है।',
@@ -118,7 +118,7 @@ export const annexureRulesWords: UiCatalogue = {
     en: 'These defaults are not confirmed by a lawyer. Change them for this court in the settings.',
     hi: 'ये मानक किसी वकील से पुष्ट नहीं हैं। इस न्यायालय के लिए इन्हें सेटिंग में बदलें।',
   },
-  'annexure_rules.panel.records_heading': { en: 'Annexure details', hi: 'अनुलग्नक का विवरण' },
+  'annexure_rules.panel.records_heading': { en: 'Annexure details', hi: 'संलग्नक का विवरण' },
   'annexure_rules.panel.records_note': {
     en: 'What you record here is used by these checks only. Nothing is sent anywhere.',
     hi: 'यहाँ दर्ज किया गया केवल इन जाँचों के लिए है। कहीं कुछ नहीं भेजा जाता।',

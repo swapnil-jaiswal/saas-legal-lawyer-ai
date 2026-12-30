@@ -30,7 +30,7 @@ The body keeps the file's name, its fingerprint (SHA-256), the number of pages, 
 | On a shared computer | nothing of the paper is left after the tab closes | the text stays until it is cleared | the text stays |
 | Work for the advocate | chooses the file again after a reload | none on the same device | none |
 
-Reasons: the app already promises for "Read a document" that the text is never stored, a second store would need its own clearing at sign-out and account change, and a body with page text would make every save heavy. The cost is one more step after a reload. If that proves tiresome, a store on the device can be added later behind `ReadPaperFile` without changing the stored data.
+Reasons: the app already promises for "Summarise a document" that the text is never stored, a second store would need its own clearing at sign-out and account change, and a body with page text would make every save heavy. The cost is one more step after a reload. If that proves tiresome, a store on the device can be added later behind `ReadPaperFile` without changing the stored data.
 
 The file name and the fingerprint do go to the advocate's Drive and backups. The fingerprint can't be turned back into the file, but anyone who has the same file can tell that it matches.
 

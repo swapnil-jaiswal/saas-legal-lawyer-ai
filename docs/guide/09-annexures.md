@@ -55,7 +55,7 @@ Each row has an "Annexure", a "Status" and a "Query". The advice you may read is
 
 When the office has supplied a list of registry defects, a second panel headed "Registry defects" appears under the annexure check. Each line is a defect the registry may raise, with the answer from your matter.
 
-The "Settings" view has a panel for registry defect checks where you can change this list. Every built-in check has a switch, so you can turn off one that does not apply to your practice. You can also add checks of your own. Give a check a short title and a description. You can edit it, switch it off or delete it.
+The "Settings" view has a panel for registry defect checks where you can change this list. It sits inside the fold "Court formats (advanced)". That fold is closed at first, so open it to see the panel. Every built-in check has a switch, so you can turn off one that does not apply to your practice. You can also add checks of your own. Give a check a short title and a description. You can edit it, switch it off or delete it.
 
 "Your own checks" appear at the end of the checklist before download, with a tag that says they are your own. They are reminders you tick yourself. They are never automatic checks and they never hold a download back. They are kept on this device and they travel in your backup file.
 

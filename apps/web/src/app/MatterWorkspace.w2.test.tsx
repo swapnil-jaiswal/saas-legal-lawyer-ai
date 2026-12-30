@@ -113,22 +113,27 @@ describe('W2: the Brief in steps', () => {
     expect(screen.queryByRole('button', { name: 'Check what will be sent' })).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Party register' })).toBeTruthy();
     expect(screen.getByText('No parties yet')).toBeTruthy();
-    // The Hindi switch stays in sight and its help folds behind "How it works" (final design check, item 6: once
-    // one quiet line under the order box, its hint and example behind the disclosure).
+    // The Hindi switches sit in one quiet line, "Typing in Hindi", under the order box; for an English draft it is
+    // closed at first, and its opening shows the switch, its help still behind "How it works" (final design check,
+    // item 6: once one quiet line under the order box, its hint and example behind the disclosure).
+    const typing = screen.getByRole('button', { name: 'Typing in Hindi' });
+    expect(typing.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeNull();
+    fireEvent.click(typing);
     const hindi = screen.getByRole('checkbox', { name: 'Type Hindi with English letters' });
     expect(hindi).toBeTruthy();
     expect(screen.getByRole('button', { name: 'How it works' }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByText(/Type a Hindi word in English letters/)).not.toBeVisible();
-    // Review 24, Sol 3: the one-line switch is the very next block under the order field, before the bare facts.
+    // Review 24, Sol 3: the quiet line is the very next block under the order field, before the bare facts.
     const orderBox = screen.getByLabelText('Impugned order');
     const factsBox = screen.getByLabelText('Bare facts');
-    const toggle = hindi.closest('section') as HTMLElement;
+    const toggle = typing.closest('section') as HTMLElement;
     const orderField = orderBox.closest('div') as HTMLElement;
     expect(orderField.nextElementSibling).toContainElement(toggle);
     expect(orderField.nextElementSibling?.nextElementSibling).toContainElement(factsBox);
-    // "Read a document" stands in the same column as "Check what will be sent" (item 8).
+    // "Summarise a document" stands in the same column as "Check what will be sent" (item 8).
     const check = screen.getByRole('button', { name: 'Check what will be sent' });
-    const read = screen.getByRole('button', { name: 'Read a document' });
+    const read = screen.getByRole('button', { name: 'Summarise a document' });
     expect(read.parentElement).toBe(check.parentElement);
     expect((check.parentElement as HTMLElement).style.gap).toBe('8px');
     const before = (first: HTMLElement, second: HTMLElement): boolean =>

@@ -1,6 +1,7 @@
 // C5b: "From the case register". Controlled: a tick goes out through onChange and nothing is stored here. A tick
 // counts only for the version it was made on, so a tick on words that have changed since shows as unticked.
 import { useEffect, useRef, useState } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { FC } from 'react';
 import type { PaperOffer } from '@arzi/core/caseEntries';
 import type { Take, TakeRefusal, TakeRow } from '@arzi/core/caseTaking';
@@ -70,7 +71,7 @@ const Row: FC<RowProps> = ({ t, row, value, changed, heldOrder, onChange }) => {
           ? t('case_register.source_paper', { title: version.source.title })
           : version.source.document}
       </p>
-      {asOn === null ? null : <p className="take-list__as-on">{t('case_register.take_as_on', { date: asOn })}</p>}
+      {asOn === null ? null : <p className="take-list__as-on">{t('case_register.take_as_on', { date: screenDateBy(asOn, t) })}</p>}
     </>
   );
 

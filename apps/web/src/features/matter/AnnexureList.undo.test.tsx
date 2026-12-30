@@ -109,7 +109,7 @@ describe('Undo of a removed annexure', () => {
   it('speaks Hindi', async () => {
     render(<UiLangProvider value="hi"><Harness start={[row(1)]} /></UiLangProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'हटाएँ' }));
-    expect(within(screen.getByRole('status')).getByText('अनुलग्नक हटा दिया गया।')).toBeInTheDocument();
+    expect(within(screen.getByRole('status')).getByText('संलग्नक हटा दिया गया।')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'हटाना वापस लें' })).toBeInTheDocument();
   });
 });

@@ -31,11 +31,13 @@ import { messageFor } from '@arzi/core/messages';
 import { useMessage, useT } from '../i18n/language';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
 import { PAPER_OPTIONS } from '@arzi/core/template';
-import { exportFileName } from '../export/download';
+import { exportFileName, sampleExportFileName } from '../export/download';
+import { isSampleMatter, withSampleHeader } from '@arzi/core/sampleCase';
 import { caseNumberFor } from '@arzi/core/caseNumber';
 import { indiaDay } from '../features/export/indiaDay';
 import { runExport } from '../export/runExport';
 import { browserDownload, createExportDeps } from './exportDeps';
+import { supportGapKey } from '../features/authorities/supportGapWords';
 
 // A build fault is a client-side refusal with no relay code, so it has no key of its own in messages.ts: its words are
 // the catalogue's `workspace.export.build_failed`, and the index note that leaves the page column blank is
@@ -214,7 +216,14 @@ export const useExport = (o: ExportOptions): ExportState => {
     // here is the one above unchanged, so the file prints byte-for-byte as before.
     return { ...laid, overrideDropped, template: applyStayTitleOverride(withPaper, readStayTitleOverride(matter)) };
   }, [laid, matter, marginOverride, marginDefaults]);
-  const printed = applied?.template ?? null;
+  const sampleDraft = isSampleMatter(matter);
+  const printedBase = applied?.template ?? null;
+  // The sample case prints its own line in the header of every page, in its own language, and it cannot be switched
+  // off. Every other paper's template is left exactly as it was.
+  const printed = useMemo(
+    () => (printedBase !== null && sampleDraft ? withSampleHeader(printedBase, matter.draftLanguage === 'hi' ? 'hi' : 'en') : printedBase),
+    [printedBase, sampleDraft, matter.draftLanguage],
+  );
   // The margins of the template the file prints with, in mm, for the build; null when there is no accepted override.
   // Read from the effective template, so the sides that kept their exact millimetres are not re-converted from inches.
   const effectiveMargins = useMemo(() => {
@@ -253,7 +262,9 @@ export const useExport = (o: ExportOptions): ExportState => {
     }
   }, [defectSettings]);
 
-  const unconfirmed = useMemo(() => (printed === null ? [] : unconfirmedPaths(printed)), [printed]);
+  // The sample case is not for filing: the office's unconfirmed court values are not a note for it. Every other
+  // draft keeps its own list exactly as before.
+  const unconfirmed = useMemo(() => (printed === null || sampleDraft ? [] : unconfirmedPaths(printed)), [printed, sampleDraft]);
 
   const report = useMemo<E.AnnexureReport>(
     () => (printed === null ? noAnnexures : checkAnnexures(matter, printed, formatNumber)),
@@ -275,16 +286,37 @@ export const useExport = (o: ExportOptions): ExportState => {
   // check that passed, so a passing list says "Pass" and not a warning it does not have.
   const gateText = useCallback((id: E.ExportGateItemId): string => {
     const item = gate.items.find((entry) => entry.id === id);
-    if (item === undefined || item.status === 'pass') return '';
+    if (item === undefined || item.status === 'pass' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
     if (id === 'citations' && item.status === 'warn') {
+      // A citation standing on the advocate's word whose support check did not pass: the warning names every kind
+      // the core list holds, each with its own count, in the language of the screen.
+      const gaps = citationGate.supportGaps ?? [];
+      if (gaps.length > 0) {
+        return gaps.map((group) => t(supportGapKey(group.kind, group.count), { count: group.count })).join(' ');
+      }
       const open = matter.questions.filter((question) => question.origin === 'citation' && question.status === 'open').length;
       if (open > 0) return t(open === 1 ? 'workspace.export.citation_question_one' : 'workspace.export.citation_question_many',
         { count: open });
     }
+    if (id === 'cheque_demand_unclear') return t('export_panel.message.cheque_demand_unclear');
+    if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail[0] === 'enter_cheque_amount') {
+      return t('export_panel.message.enter_cheque_amount');
+    }
+    if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail[0] === 'demand_amount_blank') {
+      return t('export_panel.message.demand_amount_blank');
+    }
+    if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 2
+      && !(item.detail[0] ?? '').startsWith('Cheque amount:')) {
+      return t('export_panel.message.cheque_demand_other', { cheque: String(item.detail[0] ?? ''),
+        other: String(item.detail[1] ?? '') });
+    }
+    if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 1) {
+      return t('export_panel.detail.amount_check_demand');
+    }
     return message(id);
-  }, [gate, message, t, importWaiting, matter.questions]);
+  }, [gate, message, t, importWaiting, matter.questions, citationGate]);
 
   // A page field is printed only where this file really carries an index with a page column, and only a field index
   // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to
@@ -295,7 +327,10 @@ export const useExport = (o: ExportOptions): ExportState => {
     : noteKey === 'index_pages_by_field' ? message(noteKey) : t('workspace.export.index_blank');
 
   const today: IsoDate = indiaDay(now());
-  const fileNamePreview = exportFileName(title, documentId, today);
+  const fileNameFor = useCallback((titleNow: string, atDay: IsoDate): string => (sampleDraft
+    ? sampleExportFileName(titleNow, documentId, atDay)
+    : exportFileName(titleNow, documentId, atDay)), [sampleDraft, documentId]);
+  const fileNamePreview = fileNameFor(title, today);
 
   const inputAt = useCallback((at: IsoDateTime): Parameters<RunExport>[0] | null => {
     if (printed === null) return null;
@@ -324,10 +359,10 @@ export const useExport = (o: ExportOptions): ExportState => {
         // without an accepted override builds exactly as before.
         ...(effectiveMargins === null ? {} : { margins: effectiveMargins }),
       },
-      fileName: exportFileName(title, documentId, indiaDay(at)),
+      fileName: fileNameFor(title, indiaDay(at)),
     };
   }, [printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback, printedPaper,
-    title, labels, newId, selfCheckedCitations, registerBlocks, effectiveMargins]);
+    title, labels, newId, selfCheckedCitations, registerBlocks, effectiveMargins, fileNameFor]);
   const draftInput = useCallback(() => inputAt(now()), [inputAt, now]);
 
   const onExport = useCallback((): void => {

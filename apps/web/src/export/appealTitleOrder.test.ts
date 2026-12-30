@@ -53,6 +53,7 @@ const matter = (id: DocumentId, extra: readonly string[], order: readonly string
   const choices = order === undefined ? {} : { order }
   return {
     kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+    paperLayout: 2,
     stay: { sought: false, interimRelief: '' }, docTypeId: id, draftLanguage: lang,
     parties: [
       { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
@@ -82,6 +83,37 @@ const blockText = (b: DocBlock): string => b.kind === 'paragraph' || b.kind === 
 const sectionTexts = (s: CaseDocument['sections'][number]): string[] =>
   s.blocks.map(blockText).filter((text) => text.trim() !== '')
 const titleText = (lang: 'en' | 'hi'): string => lang === 'hi' ? 'अपील का ज्ञापन' : 'MEMO OF APPEAL'
+
+describe('the appeal index follows the printed order of the parts', () => {
+  it('lists the memo of parties and the memo of appeal in the order the paper prints them', () => {
+    for (const order of ORDERS) {
+      const label = order === undefined ? 'default' : order.join('>')
+      const doc = build('first_appeal', [], order, 'en')
+      const headingOf = (section: CaseDocument['sections'][number]): string | null => {
+        const heading = section.blocks.find((block) => block.kind === 'heading')
+        return heading === undefined || heading.kind === 'pageBreak' ? null : blockText(heading)
+      }
+      const printed = doc.sections.map(headingOf)
+      const memoAt = printed.indexOf('MEMO OF PARTIES')
+      const appealAt = printed.indexOf('MEMO OF APPEAL')
+      expect(memoAt, `${label} memo prints`).toBeGreaterThanOrEqual(0)
+      expect(appealAt, `${label} appeal title prints`).toBeGreaterThanOrEqual(0)
+      const index = doc.sections.find((section) => section.part === 'index')
+      const table = index?.blocks.find((block) => block.kind === 'table')
+      expect(table?.kind, `${label} index table`).toBe('table')
+      if (table?.kind !== 'table') continue
+      const rows = table.rows.slice(1).map((row) => {
+        const cell = row.cells[1]?.value
+        return cell !== undefined && 'text' in cell ? cell.text : ''
+      })
+      const rowMemo = rows.indexOf('MEMO OF PARTIES')
+      const rowAppeal = rows.indexOf('MEMO OF APPEAL')
+      expect(rowMemo, `${label} memo row`).toBeGreaterThanOrEqual(0)
+      expect(rowAppeal, `${label} appeal row`).toBeGreaterThanOrEqual(0)
+      expect(rowMemo < rowAppeal, `${label} index order`).toBe(memoAt < appealAt)
+    }
+  })
+})
 
 describe('the appeal title moves with the cause title', () => {
   for (const { id, extra } of APPEALS) {

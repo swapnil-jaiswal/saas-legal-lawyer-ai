@@ -51,6 +51,19 @@ describe('the address parameter', () => {
     expect(replace).toHaveBeenCalledWith('/drafts?keep=2');
   });
 
+  it('leaves every other value exactly as written when it takes the parameter out', () => {
+    const replace = vi.fn();
+    window.history.replaceState(null, '', '/drafts?keep=a%20b&try=1&q=x+y&odd=%2F&flag#top');
+    expect(applyTryParam(window.location.search, replace)).toBe(true);
+    expect(localStorage.getItem(TRY_KEY)).toBe('1');
+    expect(replace).toHaveBeenCalledWith('/drafts?keep=a%20b&q=x+y&odd=%2F&flag#top');
+    localStorage.clear();
+    replace.mockClear();
+    window.history.replaceState(null, '', '/drafts?try=0&semi=a;b&eq=a%3Db');
+    expect(applyTryParam(window.location.search, replace)).toBe(true);
+    expect(replace).toHaveBeenCalledWith('/drafts?semi=a;b&eq=a%3Db');
+  });
+
   it('leaves the mark and the address alone without the parameter', () => {
     const replace = vi.fn();
     window.history.replaceState(null, '', '/drafts?keep=1');

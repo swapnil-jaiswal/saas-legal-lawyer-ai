@@ -38,9 +38,21 @@ const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NO
 const questionKey = (text: string): string =>
   text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.।]$/u, '').trim()
 
-/** The open questions, each wording once, in the order asked. */
+/** The open questions, each wording once, in the order asked. A wording already answered in the draft is not offered. */
 export const clientQuestions = (questions: readonly Question[]): ClientQuestion[] => {
   if (!Array.isArray(questions)) return []
+  const answered = new Set<string>()
+  for (const question of questions) {
+    try {
+      if (typeof question !== 'object' || question === null) continue
+      if (question.status !== 'answered') continue
+      const text = typeof question.text === 'string' ? question.text.replace(/[^\S\p{Cf}]+/gu, ' ').trim() : ''
+      if (!hasVisibleText(text)) continue
+      answered.add(questionKey(text))
+    } catch {
+      // A damaged item is ignored here as it is below.
+    }
+  }
   const found = new Map<string, ClientQuestion>()
   for (const question of questions) {
     try {
@@ -52,6 +64,7 @@ export const clientQuestions = (questions: readonly Question[]): ClientQuestion[
       // The app's own notes and a question that still holds a stand-in for a name are not.
       const fact = (question.origin === 'model' || question.origin === 'extraction') && !question.leftOutReason && !forAdvocate(text)
       const key = questionKey(text)
+      if (answered.has(key)) continue
       const one = found.get(key)
       if (one === undefined) {
         found.set(key, { id: question.id, text, suggested: fact })
