@@ -123,13 +123,16 @@ describe('applicant and opposite party labels for the five general applications'
   it('keeps the full built text of every excluded paper and a writ petition exactly as at 0f1c21db', () => {
     // SHA-256 of the full built text (every section's text joined with newlines) at 0f1c21db for the same fixture.
     const BASELINE: Readonly<Record<string, { en: string; hi: string }>> = {
+      // Changed in 29ad40172 "Hindi index and titles: words the app already prints": a Hindi draft prints
+      // "अनुक्रमणिका" as the index heading instead of "INDEX".
       petition: {
         en: 'd3c124e0f766cd38e8cbd7376c571e3916ba8756d98c38c6fc86582d95fbd73e',
-        hi: '1b6302479743479a43de31371278d0cf5e9b9f5251d0e409037cf78a4327bd9b',
+        hi: '619fd9d589233059defd914e600d98bd070f6782d2d2b20b1ea539e0f0eba96a',
       },
+      // Changed in 29ad40172 for the Hindi index heading, as for the petition.
       stay: {
         en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',
-        hi: '9eafaa9ce2c8f7725b7b1871ee64dba83a719884661a601169063261abe4b770',
+        hi: '793fca2908bdac3f65d51a99de78427bb0382085b550a2e0fac0b2d7a8ddf155',
       },
       // Changed in 187a831c "Notice, counter affidavit, application and appeal headings": the paper now prints
       // its own title heading, "Interim relief application" / "अंतरिम राहत आवेदन".
