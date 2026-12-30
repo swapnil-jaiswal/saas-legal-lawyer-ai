@@ -121,6 +121,20 @@ describe('useDrafting: one section', () => {
     expect(t.result.current.preview?.sectionId).toBe('verification');
   });
 
+  it('names the reply paragraph that still lacks a basis when the rejoinder verification is pressed', () => {
+    const matter = sent({
+      docTypeId: 'writ_rejoinder_affidavit',
+      sections: { rejoinder_preliminary: { sectionId: 'rejoinder_preliminary', status: 'approved',
+        currentRev: 1, staleBecause: null, revisions: [{ ...revision(1, 'p1', 'Invented preliminary paragraph.'),
+          paragraphs: [{ id: 'p1', text: 'Invented preliminary paragraph.', factIds: [], basis: null }] }] } },
+    })
+    const t = setup({ matter, docType: 'writ_rejoinder_affidavit' });
+    act(() => t.result.current.generate('verification'));
+    expect(t.result.current.preview).toBeNull();
+    expect(t.result.current.error).toContain('Reply to the preliminary submissions, paragraph 1');
+    expect(t.result.current.error).toContain('Choose a basis for each paragraph');
+  })
+
   it('a cancel sends nothing and drops the preview', () => {
     const t = setup();
     act(() => t.result.current.generate('facts'));
