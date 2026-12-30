@@ -9,6 +9,19 @@ import { restoreBackup } from './restoreBackup';
 
 const PASSWORD = 'correct ' + 'horse 1';
 const NOW = '2026-12-21T10:00:00.000Z';
+// The diary mark release 1.47 wrote: a tuple under the entry id, with the device, save count and entry stamp.
+const OLD_DIARY_ENTRY = {
+  id: 'e1',
+  hearingDate: '2026-12-19',
+  orderNote: 'Invented order note.',
+  nextDate: null,
+  courtOrJudge: '',
+  toDo: '',
+  createdAt: '2026-12-19T09:00:00.000Z',
+  updatedAt: '2026-12-19T09:00:00.000Z',
+  removedAt: null,
+};
+const OLD_DIARY_BY = { e1: ['dev-backup', 2, '2026-12-19T09:00:00.000Z'] };
 // The defect settings release 1.30 and 1.47 wrote: kind, version, own checks and disabled built-ins.
 const OLD_DEFECT_CHECKS = {
   kind: 'arzi-defect-checks',
@@ -82,6 +95,7 @@ for (const [version, payload] of shapes) {
       if (version === '1.17') expect((read as unknown as Record<string, unknown>).defectChecks).toBeUndefined();
       else expect((read as unknown as Record<string, unknown>).defectChecks).toEqual(OLD_DEFECT_CHECKS);
       expect((read as unknown as Record<string, unknown>).settings).toEqual(payload.settings);
+      if (version === '1.47') expect((read.drafts[0].meta as unknown as Record<string, unknown>).diaryBy).toEqual(OLD_DIARY_BY);
       const store = await openDraftStore(freshKey());
       const restore = async () => {
         let n = 0;
@@ -104,12 +118,19 @@ for (const [version, payload] of shapes) {
       expect(stored?.body.unknownBodyField).toEqual(['kept']);
       expect((stored as unknown as Record<string, unknown>).futureDraftField).toEqual({ a: 1 });
       expect((stored?.meta as unknown as Record<string, unknown>).unknownMetaField).toBe('kept');
+      if (version === '1.47') {
+        expect(stored?.meta.diaryBy).toEqual(OLD_DIARY_BY);
+        expect(stored?.body.diary).toEqual([OLD_DIARY_ENTRY]);
+      } else {
+        expect(stored?.meta.diaryBy).toBeUndefined();
+      }
       const afterFirst = await store.all();
 
       const second = await restore();
 
       expect(second).toMatchObject({ imported: 0, conflictCopies: 0, failed: 0 });
       expect(await store.all()).toEqual(afterFirst);
+      if (version === '1.47') expect((await store.get(id))?.meta.diaryBy).toEqual(OLD_DIARY_BY);
     });
   });
 }

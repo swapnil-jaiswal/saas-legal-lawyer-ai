@@ -6,6 +6,19 @@ import { decryptBackup, encryptBackup } from './backup';
 
 const PASSWORD = 'correct ' + 'horse 1';
 const NOW = '2026-12-21T10:00:00.000Z';
+// The diary mark release 1.47 wrote: a tuple under the entry id, with the device, save count and entry stamp.
+const OLD_DIARY_ENTRY = {
+  id: 'e1',
+  hearingDate: '2026-12-19',
+  orderNote: 'Invented order note.',
+  nextDate: null,
+  courtOrJudge: '',
+  toDo: '',
+  createdAt: '2026-12-19T09:00:00.000Z',
+  updatedAt: '2026-12-19T09:00:00.000Z',
+  removedAt: null,
+};
+const OLD_DIARY_BY = { e1: ['dev-backup', 2, '2026-12-19T09:00:00.000Z'] };
 // The defect settings release 1.30 and 1.47 wrote: kind, version, own checks and disabled built-ins.
 const OLD_DEFECT_CHECKS = {
   kind: 'arzi-defect-checks',
@@ -83,6 +96,12 @@ describe('backup files of earlier releases', () => {
     const one = read.drafts[0] as unknown as Record<string, unknown>;
     const meta = one.meta as Record<string, unknown>;
     const body = one.body as Record<string, unknown>;
+    if (version === '1.47') {
+      expect(meta.diaryBy).toEqual(OLD_DIARY_BY);
+      expect(body.diary).toEqual([OLD_DIARY_ENTRY]);
+    } else {
+      expect(meta.diaryBy).toBeUndefined();
+    }
     expect(body.bareFacts).toBe(`Invented facts for ${(one.meta as { id: string }).id}`);
     expect(one.futureDraftField).toEqual({ a: 1 });
     expect(meta.futureMetaField).toBe('kept');
