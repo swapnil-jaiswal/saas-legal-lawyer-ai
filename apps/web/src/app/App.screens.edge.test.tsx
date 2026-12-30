@@ -148,7 +148,7 @@ describe('the screens outside an open draft, at their edges', () => {
     for (const definition of others) {
       await userEvent.selectOptions(picker, definition.id);
       expect(picker).toHaveValue(definition.id);
-      const badge = screen.queryByText('Not yet confirmed');
+      const badge = screen.queryByText('Template not yet confirmed');
       if (definition.confirmed) expect(badge).not.toBeInTheDocument();
       else expect(badge).toBeInTheDocument();
     }

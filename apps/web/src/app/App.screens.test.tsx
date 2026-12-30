@@ -182,7 +182,7 @@ describe('the new-draft form and the document type', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
     const picker = await screen.findByLabelText('Document type');
     await userEvent.selectOptions(picker, 'misc_application');
-    expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
+    expect(screen.getByText('Template not yet confirmed')).toBeInTheDocument();
   });
 });
 
