@@ -6,6 +6,13 @@ import { decryptBackup, encryptBackup } from './backup';
 
 const PASSWORD = 'correct ' + 'horse 1';
 const NOW = '2026-12-21T10:00:00.000Z';
+// The defect settings release 1.30 and 1.47 wrote: kind, version, own checks and disabled built-ins.
+const OLD_DEFECT_CHECKS = {
+  kind: 'arzi-defect-checks',
+  version: 1,
+  own: [{ id: 'own_1', title: 'Invented check', description: 'Invented description', enabled: true }],
+  disabledBuiltIn: ['invented_builtin_id'],
+};
 
 const draft = (id: string, over: Partial<DraftRecord['meta']> = {}, body: Record<string, unknown> = {}): DraftRecord => ({
   schemaVersion: 1,
@@ -56,7 +63,7 @@ const shapes: Array<[string, unknown]> = [
 ];
 
 describe('backup files of earlier releases', () => {
-  it.each(shapes)('a %s file opens with every typed word and its unknown fields kept', async (_version, payload) => {
+  it.each(shapes)('a %s file opens with every typed word and its unknown fields kept', async (version, payload) => {
     // A field nobody in this build writes stays where the file put it, and no parser throws on it.
     const withUnknown = {
       ...(payload as Record<string, unknown>),
@@ -79,6 +86,9 @@ describe('backup files of earlier releases', () => {
     expect(body.bareFacts).toBe(`Invented facts for ${(one.meta as { id: string }).id}`);
     expect(one.futureDraftField).toEqual({ a: 1 });
     expect(meta.futureMetaField).toBe('kept');
+    if (version === '1.17') expect((read as unknown as Record<string, unknown>).defectChecks).toBeUndefined();
+    else expect((read as unknown as Record<string, unknown>).defectChecks).toEqual(OLD_DEFECT_CHECKS);
+    expect((read as unknown as Record<string, unknown>).settings).toEqual((payload as Record<string, unknown>).settings);
     expect(read.exportedAt).toBe(NOW);
   });
 });

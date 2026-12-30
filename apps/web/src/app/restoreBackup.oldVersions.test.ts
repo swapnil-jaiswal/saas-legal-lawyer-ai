@@ -9,6 +9,13 @@ import { restoreBackup } from './restoreBackup';
 
 const PASSWORD = 'correct ' + 'horse 1';
 const NOW = '2026-12-21T10:00:00.000Z';
+// The defect settings release 1.30 and 1.47 wrote: kind, version, own checks and disabled built-ins.
+const OLD_DEFECT_CHECKS = {
+  kind: 'arzi-defect-checks',
+  version: 1,
+  own: [{ id: 'own_1', title: 'Invented check', description: 'Invented description', enabled: true }],
+  disabledBuiltIn: ['invented_builtin_id'],
+};
 let account = 0;
 const freshKey = (): string => `old-backup-${Date.now()}-${account++}`;
 
@@ -72,6 +79,9 @@ for (const [version, payload] of shapes) {
       };
       const file = await encryptBackup(withUnknown as unknown as BackupPayload, PASSWORD, { iterations: 1000 });
       const read = await decryptBackup(file, PASSWORD);
+      if (version === '1.17') expect((read as unknown as Record<string, unknown>).defectChecks).toBeUndefined();
+      else expect((read as unknown as Record<string, unknown>).defectChecks).toEqual(OLD_DEFECT_CHECKS);
+      expect((read as unknown as Record<string, unknown>).settings).toEqual(payload.settings);
       const store = await openDraftStore(freshKey());
       const restore = async () => {
         let n = 0;
