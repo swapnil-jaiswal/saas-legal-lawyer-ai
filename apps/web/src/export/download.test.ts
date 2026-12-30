@@ -58,6 +58,49 @@ describe('exportFileName', () => {
     expect(a).toContain('2026-03-04');
     expect(exportFileName('Quillfeather writ', 'petition', '2026-03-04')).toBe(a);
   });
+
+  it('keeps a Hindi party name readable, safe and at most 150 characters', () => {
+    const name = exportFileName('मीरल तंदाकर बनाम जोरवन', 'petition', '2026-03-04');
+    expect(name).toBe('मीरल-तंदाकर-बनाम-जोरवन-2026-03-04.docx');
+    expect(name.length).toBeLessThanOrEqual(150);
+    expect(FORBIDDEN.test(name.slice(0, -'.docx'.length))).toBe(false);
+    const long = exportFileName('मीरल तंदाकर '.repeat(40), 'stay', '2026-03-04');
+    expect(long.length).toBeLessThanOrEqual(150);
+    expect(long.endsWith('-stay-application-2026-03-04.docx')).toBe(true);
+    expect(long).toMatch(/^[\u0900-\u097F a-z-]/);
+  });
+
+  it('cleans odd names: dots, slashes, colons, quotes, trailing spaces and emoji', () => {
+    const odd = '  Zorvan. Quill/feather: "Tandakar"  ';
+    const name = exportFileName(odd, 'petition', '2026-03-04');
+    expect(name).toBe('Zorvan-Quill-feather-Tandakar-2026-03-04.docx');
+    expect(name.endsWith(' .docx') || name.endsWith('..docx')).toBe(false);
+    const emoji = exportFileName('Mirel 😀 Tandakar ✨', 'petition', '2026-03-04');
+    expect(emoji).toContain('😀');
+    expect(emoji.length).toBeLessThanOrEqual(150);
+    const cut = exportFileName(`${'a'.repeat(68)}${'😀'.repeat(10)}`, 'petition', '2026-03-04');
+    expect(cut.length).toBeLessThanOrEqual(150);
+    expect(cut).toBe(cut.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, ''));
+    expect(cut.endsWith('.docx')).toBe(true);
+  });
+
+  it('never produces a reserved Windows device name', () => {
+    for (const title of ['CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM9', 'LPT1', 'LPT9', 'con', 'nul']) {
+      const name = exportFileName(title, 'petition', '');
+      const head = name.slice(0, name.indexOf('.')).toLowerCase();
+      expect(['con', 'prn', 'aux', 'nul', 'com1', 'com9', 'lpt1', 'lpt9']).not.toContain(head);
+      expect(name.toLowerCase()).not.toBe(`${title.toLowerCase()}.docx`);
+      expect(name.length).toBeLessThanOrEqual(150);
+      expect(name.endsWith('.docx')).toBe(true);
+    }
+  });
+
+  it('gives two downloads of one draft the same stable name', () => {
+    const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
+    const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
+    expect(second).toBe(first);
+    expect(first.length).toBeLessThanOrEqual(150);
+  });
 });
 
 describe('saveFile', () => {
