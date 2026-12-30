@@ -94,6 +94,12 @@ export function nextStep(state: NextState): NextStep {
   }
   if (state.basisParagraphs.length > 0) {
     const n = state.basisParagraphs.length;
+    const named = state.basisParagraphs.some((one) => !/^\d+$/u.test(one));
+    if (named) {
+      const paras = state.basisParagraphs.join('; ');
+      return { place: 'basis', stage: 'draft', focus: paras, count: n,
+        key: n === 1 ? 'next_step.basis_place_one' : 'next_step.basis_place_many', params: { paras } };
+    }
     const paras = listOf(state.basisParagraphs);
     return { place: 'basis', stage: 'draft', focus: paras, count: n,
       key: n === 1 ? 'next_step.basis_one' : 'next_step.basis_many', params: { paras } };
