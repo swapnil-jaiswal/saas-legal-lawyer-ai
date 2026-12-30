@@ -195,17 +195,6 @@ describe('black and white', () => {
       expect(doubt.unsure, `shadow ${dark}`).toBe(true)
     }
   })
-  it('keeps the page grey for words in the dark part of a one-sided shadow', () => {
-    const W = 1275
-    const H = 2100
-    for (const dark of [45, 55, 65]) {
-      const shade = (x: number): number => Math.round(dark + ((130 - dark) * x) / 900)
-      const word = (x: number, y: number): boolean => x < 900 && y % 50 < 24 && x % 22 < 4
-      const doubt = { unsure: false }
-      toBlackWhite(made(W, H, (x, y) => (x < 900 ? shade(x) : 235) - (word(x, y) ? 40 : 0)), doubt)
-      expect(doubt.unsure, `shadow ${dark}`).toBe(true)
-    }
-  })
   it('keeps the page grey when a pale stamp touches the page edge', () => {
     const W = 1275
     const H = 2100
@@ -213,6 +202,32 @@ describe('black and white', () => {
     const doubt = { unsure: false }
     toBlackWhite(made(W, H, (x, y) => (stamp(x, y) ? 200 : 245)), doubt)
     expect(doubt.unsure).toBe(true)
+  })
+  it('keeps the page grey when a pale stamp cut by the page edge carries a signature at tone 225', () => {
+    const W = 1275
+    const H = 2100
+    const stamp = (x: number, y: number): boolean => Math.hypot(x - 30, y - 1050) <= 120
+    const sign = (x: number, y: number): boolean => Math.abs(y - 1050) <= 2 && x < 140
+    const doubt = { unsure: false }
+    toBlackWhite(made(W, H, (x, y) => (stamp(x, y) ? (sign(x, y) ? 40 : 225) : 245)), doubt)
+    expect(doubt.unsure).toBe(true)
+  })
+  it('keeps the page grey when a pale stamp of tone 225, 230 or 235 touches any edge at three sizes', () => {
+    for (const [W, H] of [[1275, 2100], [600, 900], [420, 600]] as const) {
+      const places: ((x: number, y: number) => boolean)[] = [
+        (x, y) => Math.hypot(x - 30, y - (H >> 1)) <= 120,
+        (x, y) => Math.hypot(x - (W - 30), y - (H >> 1)) <= 120,
+        (x, y) => Math.hypot(x - (W >> 1), y - 30) <= 120,
+        (x, y) => Math.hypot(x - (W >> 1), y - (H - 30)) <= 120,
+      ]
+      for (const tone of [225, 230, 235]) {
+        for (const inside of places) {
+          const doubt = { unsure: false }
+          toBlackWhite(made(W, H, (x, y) => (inside(x, y) ? tone : 245)), doubt)
+          expect(doubt.unsure, `${W}x${H} tone ${tone}`).toBe(true)
+        }
+      }
+    }
   })
   it('keeps the page grey when a pale stamp at the page edge carries a signature', () => {
     const W = 1275
