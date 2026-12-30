@@ -1,7 +1,7 @@
 // The court and bench chosen when the draft was made (its court template) stand in the Court and counsel fields from
 // the moment the draft opens. Invented names only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
@@ -58,5 +58,18 @@ describe('Court and counsel shows the court and bench chosen when the draft was 
     await waitForState(() => screen.queryByLabelText('Bare facts') !== null);
     expect(screen.getAllByText('Court: Invented Forum').length).toBeGreaterThan(0);
     expect(screen.queryAllByText('Court: Allahabad High Court').length).toBe(0);
+  });
+
+  it('writes no court or bench into an old draft that is opened and edited', async () => {
+    const opened = mount({ ...emptyMatter() });
+    await waitForState(() => screen.queryByLabelText('Bare facts') !== null);
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: 'Invented old words.' } });
+    for (let attempt = 0; attempt < 40 && !opened.store.replaceIf.mock.calls.length; attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+    }
+    expect(opened.store.replaceIf).toHaveBeenCalled();
+    const body = opened.rows.get('d1')?.body as Record<string, unknown>;
+    expect(body.bareFacts).toBe('Invented old words.');
+    expect(body).not.toHaveProperty('caseDetails');
   });
 });

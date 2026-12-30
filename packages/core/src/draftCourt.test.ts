@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyMatter } from './matterOps';
-import { draftCourtOf, withDraftCourt } from './draftCourt';
+import { draftCourtOf, withDraftCourt, withNewDraftCourt } from './draftCourt';
 
 describe('the court and bench picked when a draft was made', () => {
   it('fills a blank Court and Bench from the default (Lucknow Bench) template', () => {
@@ -49,5 +49,45 @@ describe('the court and bench picked when a draft was made', () => {
   it('fills the bench when the court is the template\'s own', () => {
     const own = { ...emptyMatter(), caseDetails: { court: 'Allahabad High Court' } };
     expect(withDraftCourt(own).caseDetails?.bench).toBe('Lucknow Bench');
+  });
+});
+
+describe('the court and bench written into a new draft when it is made', () => {
+  it('writes the chosen High Court and bench into a new writ', () => {
+    const made = withNewDraftCourt({ ...emptyMatter(), docTypeId: 'petition' });
+    expect(made.caseDetails).toEqual({ court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+  });
+
+  it('writes only the court for the Delhi High Court template', () => {
+    const made = withNewDraftCourt({ ...emptyMatter(), docTypeId: 'petition', templateId: 'delhi-hc' });
+    expect(made.caseDetails).toEqual({ court: 'Delhi High Court' });
+  });
+
+  it('writes a court but no bench into a district paper', () => {
+    const made = withNewDraftCourt({ ...emptyMatter(), docTypeId: 'injunction_application' });
+    expect(made.caseDetails).toEqual({ court: 'Allahabad High Court' });
+    expect(made.caseDetails?.bench).toBeUndefined();
+  });
+
+  it('never replaces a court or bench the draft already holds', () => {
+    const typed = { ...emptyMatter(), docTypeId: 'petition', caseDetails: { court: 'Invented Forum', bench: 'Invented Bench' } };
+    expect(withNewDraftCourt(typed)).toBe(typed);
+  });
+
+  it('adds no bench of the default template for a typed court of another forum', () => {
+    const typed = { ...emptyMatter(), docTypeId: 'petition', caseDetails: { court: 'Invented Forum' } };
+    expect(withNewDraftCourt(typed)).toBe(typed);
+  });
+
+  it('writes nothing for a template this build does not know', () => {
+    const other = { ...emptyMatter(), docTypeId: 'petition', templateId: 'a-template-of-the-future' };
+    expect(withNewDraftCourt(other)).toBe(other);
+  });
+
+  it('leaves an old draft without court and bench as it stands when it is only read', () => {
+    const old = { ...emptyMatter() };
+    expect(old.caseDetails).toBeUndefined();
+    expect(withDraftCourt(old).caseDetails).toEqual({ court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    expect(old.caseDetails).toBeUndefined();
   });
 });

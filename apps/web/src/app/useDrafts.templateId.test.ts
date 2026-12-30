@@ -4,6 +4,8 @@ import { readMatter } from './matterBody';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { CourtTemplateId } from '@arzi/core/templateData';
+import { emptyMatter } from '@arzi/core/matterOps';
+import type { MatterBodyV1 } from '@arzi/core/matter';
 import { useDrafts } from './useDrafts';
 import type { NewDraftInput } from './useDrafts';
 import { DEVICE, NOW, fakeStartSync, fakeStore } from './appFakes';
@@ -56,5 +58,49 @@ describe('useDrafts and the chosen court template', () => {
     // @ts-expect-error a template id outside the shipped catalogue is refused by the type checker
     const unknown: NewDraftInput = { title: 'Invented Delhi writ', paperSize: 'A4', templateId: 'delhi' };
     expect(unknown.templateId).toBe('delhi');
+  });
+
+  it('writes the chosen High Court and bench into a new writ at creation', async () => {
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    await act(() => hook.result.current.createDraft({ title: 'Invented Lucknow writ', paperSize: 'legal', docType: 'petition' }));
+    const written = store.put.mock.calls[0]?.[0];
+    if (written === undefined) throw new Error('nothing was stored');
+    expect(written.body).toMatchObject({
+      docTypeId: 'petition', paperLayout: 2,
+      caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' },
+    });
+  });
+
+  it('writes only the court of the Delhi High Court template, with no bench', async () => {
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    await act(() => hook.result.current.createDraft({ title: 'Invented Delhi writ', paperSize: 'A4', docType: 'petition', templateId: 'delhi-hc' }));
+    const written = store.put.mock.calls[0]?.[0];
+    if (written === undefined) throw new Error('nothing was stored');
+    expect(written.body).toMatchObject({ templateId: 'delhi-hc', caseDetails: { court: 'Delhi High Court' } });
+    expect((written.body as { caseDetails?: Record<string, string> }).caseDetails).not.toHaveProperty('bench');
+  });
+
+  it('writes no bench into a new district paper', async () => {
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    await act(() => hook.result.current.createDraft({ title: 'Invented injunction', paperSize: 'legal', docType: 'injunction_application' }));
+    const written = store.put.mock.calls[0]?.[0];
+    if (written === undefined) throw new Error('nothing was stored');
+    const details = (written.body as { caseDetails?: Record<string, string> }).caseDetails;
+    expect(details).toEqual({ court: 'Allahabad High Court' });
+    expect(details).not.toHaveProperty('bench');
+  });
+
+  it('never writes over a court or bench the starting body already holds', async () => {
+    const typed: MatterBodyV1 = { ...emptyMatter(), caseDetails: { court: 'Invented Forum', bench: 'Invented Bench' },
+      bareFacts: 'Invented facts.' };
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    await act(() => hook.result.current.createDraft({ title: 'Invented copy', paperSize: 'legal', docType: 'petition', startBody: typed }));
+    const written = store.put.mock.calls[0]?.[0];
+    if (written === undefined) throw new Error('nothing was stored');
+    expect((written.body as { caseDetails?: unknown }).caseDetails).toEqual({ court: 'Invented Forum', bench: 'Invented Bench' });
   });
 });
