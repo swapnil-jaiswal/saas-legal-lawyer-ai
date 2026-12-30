@@ -13,6 +13,10 @@ import { isNewPaperLayout } from './paperLayout'
 // to it prints the number and does not block); a new draft prints the verification as one clause with no number.
 const OLD_VERIFICATION_NUMBERING: ReadonlySet<string> = new Set(['replication', 'counter_affidavit', 'writ_rejoinder_affidavit'])
 
+/** True for an old draft whose verification paragraph still takes a number with a full stop, as on 50aecd18. */
+export const oldVerificationNumbered = (m: MatterBodyV1, document: DocumentId): boolean =>
+  !isNewPaperLayout(m) && OLD_VERIFICATION_NUMBERING.has(document);
+
 export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   numbering: Partial<CourtTemplate['numbering']> | null | undefined): ReadonlyMap<string, string> => {
   const rules = numbering ?? {}
@@ -31,7 +35,7 @@ export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   for (const section of definition?.sections ?? []) {
     const templateKey = definition === null ? section.key : templateSectionKey(definition, section.key)
     const rule = rules[templateKey as keyof typeof rules] ?? definition?.numbering[section.key]
-      ?? (!isNewPaperLayout(m) && OLD_VERIFICATION_NUMBERING.has(document) && section.key === 'verification'
+      ?? (oldVerificationNumbered(m, document) && section.key === 'verification'
         ? { group: 'verification', style: 'arabic' } : undefined)
     const revision = revisionInForce(m.sections[section.key])
     const paragraphs = revision === null ? [] : revision.paragraphs.filter(paragraphPrints)

@@ -1007,7 +1007,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // missing sender or addressee stops a new draft only, and the old-draft rule above lowers that block to a
     // warning there.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address' || d.startsWith('deponent ')
+      || d === 'sender address' || d === 'addressee address'
+      || (d.startsWith('deponent ') && (hasVisibleText((input.matter.caseDetails?.deponent ?? '').trim())
+        || realParties(input.matter.parties).some((party) => party.role === 'deponent' && party.roleChosen !== false)))
       || (d === 'deponent' && definition !== null
         && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
         && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
@@ -1092,7 +1094,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
   const items: ExportGateItem[] = reported.map((id) => ({
     id,
-    status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id) ? 'warn' : state[id].status,
+    // A blank court or bench heading, the stay vacation's blank cause title and a counter affidavit with no
+    // respondent block an old draft too; the notice sender and addressee keep the old-draft warning.
+    status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id)
+      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle || blankCourtHeading)) ? 'warn' : state[id].status,
     detail: state[id].detail,
   }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);

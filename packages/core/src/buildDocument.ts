@@ -36,6 +36,7 @@ import { documentTitleFor, docAnswerOf, matchingTitleVariant, titleHeadingPrints
 import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperOrder, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
+import { oldVerificationNumbered } from './paragraphLabels';
 import type { PaperChoices } from './paperChoices';
 
 // The shipped definitions, checked once at load. Every layout this file prints comes from the definition of the
@@ -692,6 +693,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (own !== undefined && (own.prefix !== undefined || own.suffix !== undefined)) {
       return `${own.prefix ?? ''}${label}${own.suffix ?? ''}`;
     }
+    // An old draft keeps its numbered verification with the full stop it printed on 50aecd18 (paragraphLabels.ts).
+    if (sectionId === 'verification' && oldVerificationNumbered(m, i.document)) return `${label}.`;
     return label;
   };
 

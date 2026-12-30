@@ -256,8 +256,7 @@ describe('exportGate', () => {
   // The case details a court file prints: named before the download. A blank court line in the cause-title heading
   // stops the file; the other blanks are advised only.
   it('names every empty case detail and blocks a blank court heading', () => {
-    // A draft written in the current layout: an old draft keeps the build it was written in and only warns here.
-    const g = exportGate(input({ matter: { ...matter(), paperLayout: 2, caseDetails: {} } }))
+    const g = exportGate(input({ matter: { ...matter(), caseDetails: {} } }))
     expect(item(g, 'details_missing')?.status).toBe('block')
     expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
       'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
