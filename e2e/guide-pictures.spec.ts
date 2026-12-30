@@ -10,7 +10,7 @@
 //   GUIDE_PICTURES=first-run npx playwright test e2e/guide-pictures.spec.ts --trace off --workers=1
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, fakeWorld, openStep, openTab, selectInJudgment, setCaseDetail, signIn,
   type World,
@@ -32,6 +32,11 @@ const modelCalls = (world: World, task: string): number =>
 /** One picture of the screen as it stands, into the folder named by GUIDE_PICTURES. */
 const shot = async (page: Page, name: string): Promise<void> => {
   await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: 'disabled' });
+};
+
+/** Scrolls the screen so this element sits just under the sticky header. */
+const showUnderHeader = async (locator: Locator): Promise<void> => {
+  await locator.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -96); }");
 };
 
 /** Opens the cards of the Draft stage. */
@@ -168,6 +173,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await draftSection(page, world, 'Verification');
   await setBasis(page, 'Verification');
   const synopsis = page.getByRole('region', { name: 'Synopsis', exact: true });
+  await showUnderHeader(synopsis.getByRole('heading', { name: 'Synopsis', exact: true }));
   await expect(synopsis.getByRole('button', { name: 'Approve', exact: true })).toBeInViewport();
   await shot(page, '13-draft-approved');
   await synopsis.getByLabel('Tell Arzi what to change').fill('Make the sentence shorter.');
@@ -176,6 +182,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
   await expect.poll(() => modelCalls(world, 'revise_section')).toBe(revisionsBefore + 1);
   await expect(synopsis.getByRole('button', { name: 'Earlier versions', exact: true })).toBeVisible();
+  await showUnderHeader(synopsis.getByLabel('Tell Arzi what to change'));
   await expect(synopsis.getByLabel('Tell Arzi what to change')).toBeInViewport();
   await expect(synopsis.getByRole('button', { name: 'Earlier versions', exact: true })).toBeInViewport();
   await shot(page, '14-revise-section');
