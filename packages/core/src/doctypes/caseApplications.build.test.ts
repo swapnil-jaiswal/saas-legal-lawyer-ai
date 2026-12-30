@@ -6,6 +6,7 @@ import { buildCaseDocument } from '../buildDocument'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
 import { resolveExportRefs } from '../exportRefs'
+import { withDateFacts } from '../dateFacts'
 import { buildPart, BLANK_DETAIL } from '../parts'
 import { buildIndexPlan } from '../indexPlan'
 import { hindiDocumentTitle } from '../hindiPrint'
@@ -122,35 +123,21 @@ describe('the two applications build from their own definitions', () => {
     expect(text).toContain('I, Zorvan Quillfeather, aged about')
   })
 
-  it.each([
-    ['en', 'Date of the interim order: 2 November 2026'],
-    ['hi', 'अंतरिम आदेश की तिथि: 2 नवंबर 2026'],
-  ] as const)('prints the interim order date in the %s draft and the gate sees it', (lang, line) => {
+  // The typed date is a statement the advocate made: it travels to the AI with the section request as a confirmed
+  // fact, and the paper never prints it raw as a line of its own.
+  it.each(['en', 'hi'] as const)('leaves the typed interim order date out of the %s paper and in the section request', (lang) => {
     const m = filled(def('interim_order_application'), {
-      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02' },
+      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02', copy_given_date: '2026-11-10' },
     })
     const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
-    expect(text).toContain(line)
-    expect(gate('interim_order_application', m).items.find((item) => item.id === 'dates_not_printed')) 
-      .toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
-  })
-
-  // The paper's own title heading stands above the date line: the heading opens the body, after the cause title.
-  it.each([
-    ['en', 'Date of the interim order: 2 November 2026'],
-    ['hi', 'अंतरिम आदेश की तिथि: 2 नवंबर 2026'],
-  ] as const)('prints the title heading before the interim order date line in the %s draft', (lang, dateLine) => {
-    const m = filled(def('interim_order_application'), {
-      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02' },
-    })
-    const blocks = build({ m, document: 'interim_order_application' }).sections.flatMap((s) => s.blocks)
-      .flatMap((b) => (b.kind === 'heading' || b.kind === 'paragraph'
-        ? [{ kind: b.kind, text: b.runs.map((r) => r.text).join('') }] : []))
-    const title = hindiDocumentTitle('interim_order_application') ?? TITLE.interim_order_application
-    const titleAt = blocks.findIndex((b) => b.kind === 'heading' && b.text === title)
-    const dateAt = blocks.findIndex((b) => b.text === dateLine)
-    expect(titleAt).toBeGreaterThan(-1)
-    expect(dateAt).toBeGreaterThan(titleAt)
+    expect(text).not.toContain('Date of the interim order: 2 November 2026')
+    expect(text).not.toContain('अंतरिम आदेश की तिथि: 2 नवंबर 2026')
+    expect(text).not.toContain('2 November 2026')
+    expect(text).not.toContain('2 नवंबर 2026')
+    const promptMatter = withDateFacts(m, def('interim_order_application'))
+    expect(promptMatter.facts).toContainEqual(expect.objectContaining({
+      id: 'date:interim_order_date', status: 'confirmed',
+    }))
   })
 })
 
