@@ -1,6 +1,6 @@
 # L2 ready pieces
 
-**L2 workers running: 4, waiting: 6 (at 30 Dec 10:28 PM IST).** fv3-up1510hi-n1570b, fv3-up1550en-n1570b, fv3-up1471hib-n1570b, fv3-up1510ena-n1570b
+**L2 workers running: 4, waiting: 14 (at 30 Dec 10:46 PM IST).** fv3-up1550en-n1570b, fv3-up1510ena-n1570b, fv3-up1510enb-n1570b, join-1570c
 
 ## 30 Dec 9:45 PM IST: HOLD l2/ready-next-1570b - do NOT release it yet
 Two things must be done first: (1) basisBeforeExport.check.test.ts 'choosing not set again on a Facts paragraph blocks the download' fails on it: a sworn paper could go out without a basis. This is a HIGH fault from draft-all / one basis, being repaired now as l2/ready-basis-notset. (2) The upgrade rehearsal (1.47.1, 1.51.0, 1.55.0, English and Hindi) is being finished in six parts. A new line here will say when next-1570b may be released.
