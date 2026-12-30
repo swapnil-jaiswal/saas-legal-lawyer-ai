@@ -30,8 +30,10 @@ const DETAILS = { court: 'Zq Invented Court', bench: 'Zq Invented Bench', caseNu
   advocateName: 'Zq Invented Advocate', advocateEnrolment: 'ENR-9-9', counselFor: 'Zq Invented Side',
   deponent: 'Zorvan Quillfeather', place: 'Zq Invented Town', date: 'Zq 1 of Month, 2030' }
 const SIDES: MatterBodyV1['parties'] = [
-  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
-  { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' },
+  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One',
+    age: '40', parentage: 'son of Invented Father', aliases: [], description: '' },
+  { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two',
+    aliases: [], description: '' },
 ]
 // A matter whose case details are filled in and whose two sides are there: everything the gate checks can pass.
 const matter = (sections: MatterBodyV1['sections'] = {}): MatterBodyV1 => ({
@@ -251,14 +253,16 @@ describe('exportGate', () => {
     for (const s of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Please attach', 'made-up page']) expect(all).not.toContain(s)
   })
 
-  // The case details a court file prints: named before the download, advised only, and never in the way.
-  it('names every empty case detail and never blocks', () => {
-    const g = exportGate(input({ matter: { ...matter(), caseDetails: {} } }))
-    expect(item(g, 'details_missing')?.status).toBe('warn')
+  // The case details a court file prints: named before the download. A blank court line in the cause-title heading
+  // stops the file; the other blanks are advised only.
+  it('names every empty case detail and blocks a blank court heading', () => {
+    // A draft written in the current layout: an old draft keeps the build it was written in and only warns here.
+    const g = exportGate(input({ matter: { ...matter(), paperLayout: 2, caseDetails: {} } }))
+    expect(item(g, 'details_missing')?.status).toBe('block')
     expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
       'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
-    expect(g.canExport).toBe(true)
-    expect(g.blockedBy).toEqual([])
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toEqual(['details_missing'])
   })
 
   // A detail that holds nothing but a mark which prints nothing is a blank line on the page, so it is named too.

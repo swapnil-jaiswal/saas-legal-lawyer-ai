@@ -40,6 +40,8 @@ import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
+import { docAnswerOf, docQuestionScreenLabel } from './docAnswers'
+import type { DocQuestion } from './doctype'
 
 import { verificationRefIdsFor } from './buildDocument'
 import { paragraphLabels } from './paragraphLabels'
@@ -57,6 +59,7 @@ export type NoteKind =
   | 'party_address'         // a printed party with no address in the register
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
   | 'capacity_unplaced'       // more than one deponent-role party signs in a capacity
+  | 'typed_answer_unprinted'  // a typed answer to a document-type question appears nowhere in the paper
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
@@ -819,6 +822,47 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
   return out
 }
 
+// A typed answer this paper's own questions ask for that appears nowhere in the printed text. The answer is read from
+// the draft's own answers, and from the interview for an older draft that kept it there. Three words in a row, or a
+// number, count as appearing; a Devanagari word keeps its combining marks.
+const answerWords = (text: string): string[] =>
+  text.toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter((word) => word !== '')
+const answerAppears = (answer: string, printedText: string): boolean => {
+  const haystack = printedText.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+  const numbers = answer.match(/[0-9\u0966-\u096F]+/gu) ?? []
+  if (numbers.some((number) => haystack.includes(number))) return true
+  const words = answerWords(answer)
+  if (words.length < 3) return words.length > 0 && haystack.includes(words.join(' '))
+  for (let at = 0; at + 3 <= words.length; at += 1) {
+    if (haystack.includes(words.slice(at, at + 3).join(' '))) return true
+  }
+  return false
+}
+const typedAnswerFor = (m: MatterBodyV1, question: DocQuestion): string => {
+  const stored = docAnswerOf(m.docAnswers, question.key)
+  if (typeof stored === 'string' && stored.trim() !== '') return stored.trim()
+  const given = m.interview.find((one) => (one.key === question.key
+    || (question.interviewKey !== null && one.key === question.interviewKey))
+    && !one.notApplicable && typeof one.answer === 'string' && one.answer.trim() !== '')
+  return given?.answer.trim() ?? ''
+}
+const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
+  const definition = definitionFor(document)
+  if (definition === null) return []
+  const text = printed.filter((one) => one.section !== 'Headings').map((one) => one.text).join('\n')
+  const out: Draft[] = []
+  for (const question of definition.questions) {
+    const answer = typedAnswerFor(m, question)
+    if (answer === '') continue
+    if (answerAppears(answer, text)) continue
+    const section = definition.sections.find((one) => one.key === question.key) ?? definition.sections[0]
+    const label = docQuestionScreenLabel(definition, question, m.draftLanguage === 'hi' ? 'hi' : 'en')
+    out.push(noteOf(document, 'typed_answer_unprinted', section?.title ?? 'The paper', section?.key ?? 'facts',
+      null, `${label}|${answer}`, `${label}\n${answer}`))
+  }
+  return out
+}
+
 // The deponent's three particulars that print in the affidavit's opening line, each as a blank when the register entry
 // does not hold it. The note points at the register row the blank is filled in at, or at the register where no party
 // matches the deponent's printed name.
@@ -971,9 +1015,9 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
     ...capacityUnplacedNotes(m, input.document),
-
     ...verificationRefNotes(m, input.document, input.template, printed),
     ...noticeOpeningNotes(m, input.document),
+    ...typedAnswerNotes(m, input.document, printed),
   ]
 }
 

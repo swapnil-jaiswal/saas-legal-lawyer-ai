@@ -57,7 +57,8 @@ const fullSections = (over: Record<string, SectionDraft | null> = {}): Record<st
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...emptyMatter(), docTypeId: ID, sections: fullSections(),
   parties: [
-    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', age: '40',
+      parentage: 'son of Invented Father', address: 'Invented Address One', aliases: [], description: '' },
     { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
   ],
   caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',

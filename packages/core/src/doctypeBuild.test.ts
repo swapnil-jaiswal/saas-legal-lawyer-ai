@@ -185,6 +185,9 @@ describe('the export gate of another document type', () => {
     // A required date blocks the download when it is empty, so a clean matter carries a date in each required date field.
     const dateValues = Object.fromEntries(definition.dateFields.filter((field) => field.required === true)
       .map((field) => [field.key, '2031-05-06']))
+    // A court paper's cause-title heading stops the download when its court or bench line would print blank, so a
+    // clean matter names both; a notice prints no cause title and leaves them out.
+    const court = definition.family === 'notice' ? {} : { caseDetails: { court: 'Invented Court', bench: 'Invented Bench' } }
     // Decision (first-parties): a paper that prints a cause title is held back before download while either side has
     // no named party, so a clean matter names both sides. A notice's sides are its sender and its addressee.
     const noticeParties: Partial<Pick<MatterBodyV1, 'parties'>> = {
@@ -200,14 +203,14 @@ describe('the export gate of another document type', () => {
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
       const docAnswers = Object.fromEntries(definition.questions.filter((q) => q.required === true)
         .map((q) => [q.key, 'Invented answer.']))
-      return { ...emptyMatter(), docTypeId: definition.id, sections, docAnswers, dateValues, ...filedUnder, ...noticeParties }
+      return { ...emptyMatter(), docTypeId: definition.id, sections, docAnswers, dateValues, ...filedUnder, ...noticeParties, ...court }
     }
     // Decision (injunction-app-2): the three Order XXXIX conditions block when empty, and the court and suit number
     // are required answers, so a clean injunction matter carries its sections and those two answers.
     if (definition.id === 'injunction_application') {
       const sections = Object.fromEntries(definition.sections.map((one) => [one.key,
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
-      return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues, ...noticeParties,
+      return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues, ...noticeParties, ...court,
         docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
           suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
           act_restrained: 'Invented demolition of the boundary wall' } }
@@ -226,15 +229,14 @@ describe('the export gate of another document type', () => {
     if (definition.sections.some((one) => one.blocksWhenEmpty === true)) {
       const written = Object.fromEntries(definition.sections.map((one) => [one.key,
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
-      return { ...emptyMatter(), docTypeId: definition.id, sections: written, dateValues, ...filedUnder,
-        docAnswers: answers, ...noticeParties }
+      return { ...emptyMatter(), docTypeId: definition.id, sections: written, dateValues, ...filedUnder, docAnswers: answers, ...noticeParties, ...court }
     }
     // A notice prints its sender and addressee in its fixed opening and closing blocks, so a clean notice matter
     // names both sides; the gate blocks a notice that leaves either side empty.
     return suggestedAnnexuresFor(definition.id).length === 0
-      ? { ...emptyMatter(), ...noticeParties, dateValues, ...filedUnder, docAnswers: answers }
-      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...noticeParties,
-        dateValues, ...filedUnder, docAnswers: answers,
+      ? { ...emptyMatter(), ...court, ...noticeParties, ...filedUnder, docAnswers: answers, dateValues }
+      : { ...emptyMatter(), docTypeId: definition.id, fieldValues: { court_fee: 'Rs 5,000' }, ...court, ...noticeParties,
+        ...filedUnder, docAnswers: answers, dateValues,
         annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
           attached: true, scanned: false, impugned: true }] }
   }
@@ -277,8 +279,8 @@ describe('the export gate of another document type', () => {
 
   it('still refuses the export when the matter names no document type at all', () => {
     // The gate defaults to the petition, which this build knows, so a matter with no type is a v1 petition.
-    // A petition prints a cause title, so the clean matter names both sides (decision first-parties).
-    const named = { ...emptyMatter(), parties: [
+    // A petition prints a cause title, so the clean matter names both sides and its court and bench lines.
+    const named = { ...emptyMatter(), caseDetails: { court: 'Invented Court', bench: 'Invented Bench' }, parties: [
       { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Invented Petitioner', aliases: [], description: '' },
       { id: 'r1', role: 'respondent' as const, order: 2, name: 'Invented Respondent', aliases: [], description: '' },
     ] }

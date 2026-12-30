@@ -137,6 +137,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
       const key = `notes_before_download.kind.notice_opening_printed.${note.detail}`
       return t(note.detail !== '' && Object.hasOwn(UI_CATALOGUE, key) ? key : 'notes_before_download.kind.notice_opening_printed')
     }
+    case 'typed_answer_unprinted': {
+      const [label = '', answer = ''] = note.detail.split('|')
+      return t('notes_before_download.kind.typed_answer_unprinted', { label, answer })
+    }
     default:
       return ''
   }

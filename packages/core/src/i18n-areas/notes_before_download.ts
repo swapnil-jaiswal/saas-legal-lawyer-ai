@@ -184,6 +184,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: "The deponent's address is blank in the affidavit's opening line.",
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का पता खाली है।',
   },
+  'notes_before_download.kind.typed_answer_unprinted': {
+    en: 'The answer you typed to "{label}", {answer}, is not in the paper.',
+    hi: 'आपका लिखा उत्तर "{label}", {answer}, कागज़ में नहीं है।',
+  },
   'notes_before_download.kind.capacity_unplaced': {
     en: 'More than one deponent-role party is recorded as signing in a capacity, so no capacity is placed on the signature.',
     hi: 'एक से अधिक शपथकर्ता-भूमिका वाले पक्षकार किसी पद में हस्ताक्षर करते हुए दर्ज हैं, इसलिए हस्ताक्षर पर कोई पद नहीं रखा गया।', // translator: check
