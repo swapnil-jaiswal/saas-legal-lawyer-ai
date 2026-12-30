@@ -1,6 +1,6 @@
 // Two readings of the matter that more than one reader needs, kept in one place so the writer, the parts and the
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
-import type { CaseDetails, DocumentId, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
+import type { CaseDetails, DocumentId, EarlierPetitionChoice, InterviewAnswer, MatterBodyV1, Party } from './matter';
 import type { DocTypeDefinition } from './doctype';
 import { docAnswerOf } from './docAnswers';
 import { realParties } from './hiddenWords';
@@ -24,7 +24,7 @@ const NO_EARLIER_WORDS = /\bnot\s+(?:been\s+)?challenged\b|\bno\s+earlier\s+(?:p
 // interview answer plainly says nothing was filed, that answer fills the none_filed choice; an affirmative answer
 // is never read as a filed choice, because the cases it names must be recorded first.
 export const earlierPetitionChoiceFromInterview = (
-  interview: MatterBodyV1['interview'] | undefined,
+  interview: readonly InterviewAnswer[] | undefined,
 ): EarlierPetitionChoice | null => {
   const given = [...(interview ?? [])].reverse().find((one) =>
     one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));

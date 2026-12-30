@@ -1121,7 +1121,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     return { ok: true, preview: { sectionId, instruction, request, json: built.body.json, body: built.body,
       basedOn: guardedMatter, omitted: omittedReasons(m, passageText, passageState) } };
-  }, [caseBlockedMessage, chosenDocType, core, deps, passageText, passageState, people, requestOf, t]);
+  }, [caseBlockedMessage, chosenDocType, core, deps, passageText, passageState, people, requestOf, t, template.numbering]);
 
   // A section title is a word of the screen: shown in the interface language when the catalogue has it.
   const titleInLang = useCallback((title: string): string => {
