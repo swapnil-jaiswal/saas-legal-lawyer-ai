@@ -133,9 +133,11 @@ interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, numbe
 
 // The letters a number is written in, in the case the text shows them.
 const LETTER_OR_MARK = /[\p{L}\p{M}]/u
-const lettersOf = (text: string): string => [...text].filter((ch) => LETTER_OR_MARK.test(ch)).join('')
-// The letters of the number in a label as the template prints it: its last word, without its marks of case.
-const printedNumberLetters = (label: string): string => lettersOf(label.trim().split(/\s+/u).at(-1) ?? '')
+// The letters at the end of a piece of text (a label or a token as written), after its last separator.
+const trailingLetters = (text: string): string =>
+  (text.trim().replace(/[^\p{L}\p{M}\p{N}]+$/u, '').match(/[\p{L}\p{M}]+$/u) ?? [''])[0]
+// The letters of the number in a label as the template prints it: its last word, after its last separator.
+const printedNumberLetters = (label: string): string => trailingLetters(label)
 // Writes a matched prefix of a label in the case the match was written, keeping the shape of the template's prefix.
 const recasePrefix = (matched: string, shape: string): string => {
   const letters = [...matched].filter((ch) => LETTER_OR_MARK.test(ch))
@@ -190,24 +192,24 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
     item: new RegExp(`^[(\\[${QUOTES}]*${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)[)\\]${QUOTES}]*`, 'u'), full, bare, labelOf }
 }
 
+const hasUpperCase = (text: string): boolean => text !== text.toLowerCase()
+// Common words that a sentence writes after the word Annexure, and that are short letter labels of a long list.
+const ORDINARY_WORDS = new Set(['is', 'in', 'of', 'on', 'or', 'as', 'at', 'be', 'by', 'do', 'to', 'it', 'if',
+  'so', 'my', 'we', 'he', 'me', 'us', 'am', 'an', 'the', 'and', 'are', 'was', 'for', 'not', 'but',
+  'had', 'has', 'his', 'her', 'its', 'our', 'you', 'all', 'any', 'can', 'may', 'who', 'why', 'how'])
 // A number written in letters must keep the case the template prints for it: the word "is" of a sentence is no label IS.
-const tokenCaseKept = (rawToken: string, label: string): boolean => {
-  const letters = lettersOf(rawToken)
-  if (letters.length === 0) return true
+// A template that prints its number in lower case (roman ii) is read in any case, as it always was. A common word
+// that is also a label of a long list counts only when the list of the matter carries that label.
+const caseKept = (rawText: string, label: string, known: ReadonlySet<string>): boolean => {
+  const written = trailingLetters(rawText)
+  if (written.length === 0) return true
   const printed = printedNumberLetters(label)
-  return printed.slice(-letters.length) === letters
-}
-// The same for a whole label read from a text: the fixed words before the number may be written in any case, the
-// letters of the number must be the ones the template prints.
-const matchCaseKept = (rawMatch: string, label: string): boolean => {
-  const letters = lettersOf(rawMatch)
-  const fixed = lettersOf(labelWords(label).slice(0, -1).join(''))
-  if (letters.length < fixed.length) return false
-  if (letters.slice(0, fixed.length).toLowerCase() !== fixed) return false
-  return letters.slice(fixed.length) === printedNumberLetters(label)
+  if (!hasUpperCase(printed) || printed === written) return true
+  if (!ORDINARY_WORDS.has(written)) return true
+  return known.has(labelIdentity(label))
 }
 
-const listedLabels = (text: string, raw: string, scan: ListScan): string[] => {
+const listedLabels = (text: string, raw: string, scan: ListScan, known: ReadonlySet<string>): string[] => {
   const out: string[] = []
   const read = scan.prefixed(text)
   const rawText = scan.prefixedRaw(raw)
@@ -234,11 +236,11 @@ const listedLabels = (text: string, raw: string, scan: ListScan): string[] => {
       const to = whole ?? (pair === null ? undefined : numberOf(pair[2] ?? '') ?? scan.bare.get(pair[2] ?? ''))
       if (from === undefined || to === undefined) break
       if (whole !== undefined) {
-        if (!tokenCaseKept(rawToken, scan.labelOf(whole))) break
+        if (!caseKept(rawToken, scan.labelOf(whole), known)) break
       } else if (pair !== null) {
         const rawPair = /^(.*?\d)-(.+)$/.exec(rawToken) ?? /^(.+?)-([^-]+)$/.exec(rawToken)
-        if (rawPair === null || !tokenCaseKept(rawPair[1] ?? '', scan.labelOf(from))
-          || !tokenCaseKept(rawPair[2] ?? '', scan.labelOf(to))) break
+        if (rawPair === null || !caseKept(rawPair[1] ?? '', scan.labelOf(from), known)
+          || !caseKept(rawPair[2] ?? '', scan.labelOf(to), known)) break
       }
       const start: number = range && previous !== null && previous < from ? previous : from
       for (let n = start; n <= Math.max(from, to); n += 1) out.push(scan.labelOf(n))
@@ -276,7 +278,7 @@ const buildAnnexureWord = (labelOf: (n: number) => string): RegExp => {
 
 // Every label one text names, once each, in the order they are read. The text is read with its Devanagari digits as
 // Latin ones, so a number is matched however it is written, and the text itself is never changed.
-const labelsIn = (text: string, scan: LabelScan): string[] => {
+const labelsIn = (text: string, scan: LabelScan, known: ReadonlySet<string>): string[] => {
   const found = new Set<string>()
   for (const reading of readings(text)) {
     const raw = latinDigits(reading.replace(/[\u2010\u2011]/g, '-'))
@@ -286,9 +288,9 @@ const labelsIn = (text: string, scan: LabelScan): string[] => {
       const label = scan.labelOfText.get(labelKey(match[0]))
       if (label === undefined) continue
       const rawMatch = raw.length === read.length ? raw.slice(match.index, match.index + match[0].length) : match[0]
-      if (matchCaseKept(rawMatch, label)) found.add(label)
+      if (caseKept(rawMatch, label, known)) found.add(label)
     }
-    if (scan.lists !== null) for (const label of listedLabels(read, raw, scan.lists)) found.add(label)
+    if (scan.lists !== null) for (const label of listedLabels(read, raw, scan.lists, known)) found.add(label)
   }
   return [...found]
 }
@@ -493,6 +495,16 @@ const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceT
   return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })
 }
 
+// The text speaks of an annexure unless the word is only followed by an ordinary word of a sentence, as in
+// "The Annexure is filed."; a number, a possessive or another word still shows the place.
+const speaksOfAnnexure = (reading: string, word: RegExp): boolean => {
+  for (const match of reading.matchAll(new RegExp(word.source, 'gu'))) {
+    const next = /^\s+([\p{L}\p{M}]+)/u.exec(reading.slice(match.index + match[0].length))?.[1]?.toLowerCase()
+    if (next === undefined || !ORDINARY_WORDS.has(next)) return true
+  }
+  return false
+}
+
 // The texts of a matter that can name an annexure: every text the documents print, and every text the advocate typed
 // that a draft repeats.
 const referenceTexts = (m: M.MatterBodyV1): ReferenceText[] => {
@@ -511,9 +523,10 @@ export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => st
   const texts = referenceTexts(m)
   const seen = new Set<string>()
   const word = annexureWord(labelOf)
+  const known = new Set(annexureRows(m).map((annexure) => labelIdentity(rowLabel(annexure))))
   for (const text of texts) {
-    const labels = labelsIn(text.text, scan)
-    if (labels.length === 0 && readings(text.text).some((reading) => word.test(reading.toLowerCase()))) labels.push('')
+    const labels = labelsIn(text.text, scan, known)
+    if (labels.length === 0 && readings(text.text).some((reading) => speaksOfAnnexure(reading.toLowerCase(), word))) labels.push('')
     for (const label of labels) {
       const key = `${label}\u0000${text.place}\u0000${text.paragraphId}`
       if (seen.has(key)) continue
