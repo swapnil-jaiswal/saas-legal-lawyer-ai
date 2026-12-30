@@ -110,6 +110,15 @@ describe('answerQuestion', () => {
     expect(m.facts[0]!.text).toContain('03.02.2030')
   })
 
+  it('keeps a typed answer with its surrounding spaces in the question and in the fact it adds', async () => {
+    const { answerQuestion } = await load()
+    for (const typed of ['  Rs 47,500 in cash  ', '  रु. ४७,५०० नकद  ']) {
+      const m = answerQuestion(await base(), 'q1', typed, NOW, () => 'f-new')
+      expect(m.questions[0]?.answer, JSON.stringify(typed)).toBe(typed)
+      expect(m.facts[0]?.text, JSON.stringify(typed)).toBe(typed)
+    }
+  })
+
   it('stales the section that asked and leaves others alone', async () => {
     const { answerQuestion } = await load()
     const m = answerQuestion(await base(), 'q1', 'On 03.02.2030.', NOW, () => 'f-new')
