@@ -20,7 +20,7 @@
 // advocate's words.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
-import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId, DocumentId } from '@arzi/core/matter';
 import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
@@ -41,6 +41,7 @@ import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { draftAllOrder } from './draftAllOrder';
 import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
 import type { DraftAllItem, DraftAllPhase, DraftAllView } from './draftAllStore';
+import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { basisOf } from '@arzi/core/oneBasis';
 import { useT } from '../i18n/language';
@@ -75,7 +76,8 @@ const sectionFaultCode = (code: string, message: string): string =>
 const factsFaultCode = (code: string, message: string): string =>
   code === 'invalid_output' && CUT_OFF_MESSAGE.test(message) ? 'extract_cut_off' : code;
 // The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
-const BASIS_MISSING = 'workspace.msg.basis_missing';
+const BASIS_MISSING_AT = 'workspace.msg.basis_missing_at';
+const BASIS_MISSING_PLACE = 'workspace.msg.basis_missing_place';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
 const NO_REGISTER = 'workspace.msg.no_register';
 const PREVIEW_OUT_OF_DATE = 'workspace.msg.preview_out_of_date';
@@ -697,7 +699,27 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
       setRefused((n) => n + 1);
-      setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
+      const basisPrefix = 'a sworn section needs a basis for every paragraph:';
+      // The paper numbers paragraphs by its numbering runs, so the alert reads the same numbers the paper prints.
+      const printedNumbers = paragraphLabels(basedOn, (typeOfDraft ?? 'petition') as DocumentId, template.numbering);
+      const basisPlaces = said.startsWith(basisPrefix)
+        ? said.slice(basisPrefix.length).trim().split(',').map((part) => part.trim()).filter((part) => part !== '')
+          .map((token) => {
+            const at = token.lastIndexOf('/');
+            const key = at >= 0 ? token.slice(0, at) : token;
+            const id = at >= 0 ? token.slice(at + 1) : '';
+            const fallback = definition?.sections.find((section) => section.key === key)?.title ?? key;
+            const wordKey = `sections.title.${fallback.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+            const named = t(wordKey);
+            const title = named === wordKey ? fallback : named;
+            const revision = revisionInForce(basedOn.sections[key as SectionKey]);
+            const position = revision === null ? -1 : revision.paragraphs.findIndex((p) => p.id === id);
+            const number = printedNumbers.get(id) ?? String(position + 1);
+            return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: number }) : title;
+          }).join('; ')
+        : '';
+      setError(said.startsWith(basisPrefix) ? t(BASIS_MISSING_AT, { places: basisPlaces })
+        : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
     if (guarded.open.length > 0) {
@@ -731,7 +753,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn: guardedMatter,
       omitted: omittedReasons(basedOn, passageText, passageState) });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType,
-    caseBlockedMessage, people, applyGuardedMatter]);
+    caseBlockedMessage, people, applyGuardedMatter, template.numbering]);
   showPreviewRef.current = showPreview;
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
