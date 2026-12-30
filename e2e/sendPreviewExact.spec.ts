@@ -135,7 +135,7 @@ test('a stay section of a writ petition names the stay as shown here only, not s
   const alsoHeading = preview.getByRole('heading', { level: 3, name: 'Also sent' });
   await expect(alsoHeading).toHaveCount(1);
   const also = alsoHeading.locator('xpath=ancestor::section[1]');
-  await expect(also).not.toContainText('Stay application');
-  await expect(also).toContainText(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+  // The whole list, exactly: the date and nothing else.
+  await expect(also.getByRole('listitem')).toHaveText([new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())]);
   expect(world.escaped, 'no real network').toEqual([]);
 });

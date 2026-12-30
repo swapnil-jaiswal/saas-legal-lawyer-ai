@@ -112,6 +112,13 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(foundB).toBeVisible();
   await foundB.getByRole('button', { name: 'Respondent', exact: true }).click();
   await expect(page.getByText(NAME_B, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).last().click();
+  const secondSheet = page.getByRole('dialog');
+  await expect(secondSheet).toBeVisible();
+  await expect(secondSheet.getByLabel('Choose the role')).toHaveValue('respondent');
+  await expect(secondSheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_B);
+  await secondSheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(secondSheet).toBeHidden();
 
   // Questions: one topic at a time, with Not applicable, Answer later and Next topic.
   await openStep(page, 'Questions about the case');

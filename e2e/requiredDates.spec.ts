@@ -126,80 +126,99 @@ test('a notice with no notice date blocks, its repair opens the date box and the
   expect(world.escaped, 'no real network').toEqual([]);
 });
 
-const setupRejoinder = async (page: Page, title: string): Promise<World> => {
+// The rejoinder to a replication is offered to everyone. The writ rejoinder affidavit is a trial paper, offered only
+// with its build switch on, so its two cases run in a build with VITE_NEW_PAPERS=on.
+interface RejoinderCase {
+  readonly name: string; readonly docType: string; readonly date: string; readonly answers: readonly (readonly [string, string])[];
+  readonly sections: readonly (readonly [string, boolean])[]; readonly prints: readonly string[];
+}
+const REJOINDERS: readonly RejoinderCase[] = [
+  { name: 'rejoinder', docType: 'rejoinder', date: 'doctype.date.reply_served_date',
+    answers: [['Which reply this answers', 'Invented reply to the written statement']],
+    sections: [['Reply to the replication', true], ['Affidavit in support of the rejoinder', true]],
+    prints: ['Reply to the replication', 'Affidavit in support of the rejoinder'] },
+  ...((process.env.VITE_NEW_PAPERS ?? '').trim().toLowerCase() === 'on' ? [{
+    name: 'writ rejoinder affidavit', docType: 'writ_rejoinder_affidavit', date: 'doctype.date.filing_date',
+    answers: [['Whose counter affidavit does this answer?', 'Invented counter affidavit of 2026'],
+      ['Does the counter affidavit raise any new fact that must be answered?', 'Invented new fact']],
+    sections: [['Para-wise reply to the counter affidavit', true], ['Verification', true]],
+    prints: ['Rejoinder affidavit', 'Para-wise reply to the counter affidavit'],
+  } as const] : []),
+];
+
+const setupRejoinder = async (page: Page, title: string, paper: RejoinderCase): Promise<World> => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 1800 });
-  // The rejoinder to a replication is offered in the new-draft form; the writ rejoinder affidavit is a trial paper,
-  // offered only with its build switch on.
-  const world = await createDraft(page, title, 'rejoinder');
+  const world = await createDraft(page, title, paper.docType);
   await addSide(page, NAME_A, 'Petitioner');
   await addSide(page, NAME_B, 'Respondent');
   await openStep(page, 'Questions about the case');
-  await page.getByLabel('Which reply this answers', { exact: true }).fill('Invented reply to the written statement');
+  for (const [question, answer] of paper.answers) await page.getByLabel(question, { exact: true }).fill(answer);
   await extractAndConfirm(page, world);
   await openTab(page, 'Sections');
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
-  await draftSection(page, world, 'Reply to the replication', true);
-  await draftSection(page, world, 'Affidavit in support of the rejoinder', true);
+  for (const [section, sworn] of paper.sections) await draftSection(page, world, section, sworn);
   return world;
 };
 
-test('a rejoinder with no date the reply was served blocks, its repair opens the date box and the download works after it is typed', async ({ page }) => {
-  const world = await setupRejoinder(page, 'Invented undated rejoinder');
+for (const paper of REJOINDERS) {
+  test(`${paper.name}: a missing date blocks, its repair opens the date box and the download works after it is typed`, async ({ page }) => {
+    const world = await setupRejoinder(page, 'Invented undated rejoinder', paper);
 
-  await openTab(page, 'Export');
-  const row = exportRow(page, en('export_panel.check.required_date_missing'));
-  await expect(row).toContainText(en('export_panel.status.block'));
-  const places = row.getByRole('list', { name: en('export_panel.places.required_date_missing') });
-  await expect(places).toContainText(en('doctype.date.reply_served_date'));
-  const download = page.getByRole('button', { name: 'Download Word file' });
-  await expect(download).toBeDisabled();
+    await openTab(page, 'Export');
+    const row = exportRow(page, en('export_panel.check.required_date_missing'));
+    await expect(row).toContainText(en('export_panel.status.block'));
+    const places = row.getByRole('list', { name: en('export_panel.places.required_date_missing') });
+    await expect(places).toContainText(en(paper.date));
+    const download = page.getByRole('button', { name: 'Download Word file' });
+    await expect(download).toBeDisabled();
 
-  await row.getByRole('button', { name: en('design_x.export.fix_in', { tab: en('workspace.tab.entry') }) }).click();
-  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
-  const dateBox = page.getByLabel(en('doctype.date.reply_served_date'), { exact: true });
-  await expect(dateBox).toBeFocused();
-  await dateBox.fill('2026-12-01');
+    await row.getByRole('button', { name: en('design_x.export.fix_in', { tab: en('workspace.tab.entry') }) }).click();
+    await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const dateBox = page.getByLabel(en(paper.date), { exact: true });
+    await expect(dateBox).toBeFocused();
+    await dateBox.fill('2026-12-01');
 
-  await openTab(page, 'Export');
-  await expect(download).toBeEnabled();
-  const text = await readWord(page);
-  expect(text).toMatch(/rejoinder/i);
-  expect(world.escaped, 'no real network').toEqual([]);
-});
+    await openTab(page, 'Export');
+    await expect(download).toBeEnabled();
+    const text = await readWord(page);
+    for (const words of paper.prints) expect(text).toContain(words);
+    expect(world.escaped, 'no real network').toEqual([]);
+  });
 
-test('the rejoinder blocked row and repair link read in Hindi', async ({ page }) => {
-  await setupRejoinder(page, 'Invented Hindi undated rejoinder');
-  await page.waitForTimeout(1200);
+  test(`${paper.name}: the blocked row and repair link read in Hindi`, async ({ page }) => {
+    await setupRejoinder(page, 'Invented Hindi undated rejoinder', paper);
+    await page.waitForTimeout(1200);
 
-  await openSettings(page);
-  await page.getByRole('radiogroup').first().getByRole('radio', { name: hi('settings.lang.hi') }).check();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
-  const menu = page.getByRole('button', { name: hi('frame.layout.menu') });
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole('navigation', { name: hi('workspace.nav.main') })
-    .getByRole('button', { name: hi('nav.drafts'), exact: true }).click();
-  await page.getByRole('button', { name: 'Invented Hindi undated rejoinder' }).click();
-  await page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }).click();
-  await expect(page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }))
-    .toHaveAttribute('aria-selected', 'true');
+    await openSettings(page);
+    await page.getByRole('radiogroup').first().getByRole('radio', { name: hi('settings.lang.hi') }).check();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
+    const menu = page.getByRole('button', { name: hi('frame.layout.menu') });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('navigation', { name: hi('workspace.nav.main') })
+      .getByRole('button', { name: hi('nav.drafts'), exact: true }).click();
+    await page.getByRole('button', { name: 'Invented Hindi undated rejoinder' }).click();
+    await page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }).click();
+    await expect(page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }))
+      .toHaveAttribute('aria-selected', 'true');
 
-  const panel = page.locator('#panel-check');
-  const row = panel.getByRole('list', { name: hi('export_panel.checks_label') })
-    .getByRole('listitem').filter({ hasText: hi('export_panel.check.required_date_missing') });
-  await expect(row).toContainText(hi('export_panel.status.block'));
-  const places = row.getByRole('list', { name: hi('export_panel.places.required_date_missing') });
-  await expect(places).toContainText(hi('doctype.date.reply_served_date'));
+    const panel = page.locator('#panel-check');
+    const row = panel.getByRole('list', { name: hi('export_panel.checks_label') })
+      .getByRole('listitem').filter({ hasText: hi('export_panel.check.required_date_missing') });
+    await expect(row).toContainText(hi('export_panel.status.block'));
+    const places = row.getByRole('list', { name: hi('export_panel.places.required_date_missing') });
+    await expect(places).toContainText(hi(paper.date));
 
-  await row.getByRole('button', { name: hi('design_x.export.fix_in', { tab: hi('workspace.tab.entry') }) }).click();
-  const dateBox = page.getByLabel(hi('doctype.date.reply_served_date'), { exact: true });
-  await expect(dateBox).toBeFocused();
-  await dateBox.fill('2026-12-01');
+    await row.getByRole('button', { name: hi('design_x.export.fix_in', { tab: hi('workspace.tab.entry') }) }).click();
+    const dateBox = page.getByLabel(hi(paper.date), { exact: true });
+    await expect(dateBox).toBeFocused();
+    await dateBox.fill('2026-12-01');
 
-  await page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }).click();
-  const download = page.getByRole('button', { name: hi('stagesix_check.download_button') });
-  await expect(download).toBeEnabled();
-  const text = await readWord(page, hi('stagesix_check.download_button'));
-  expect(text).toMatch(/rejoinder/i);
-});
+    await page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }).click();
+    const download = page.getByRole('button', { name: hi('stagesix_check.download_button') });
+    await expect(download).toBeEnabled();
+    const text = await readWord(page, hi('stagesix_check.download_button'));
+    for (const words of paper.prints) expect(text).toContain(words);
+  });
+}

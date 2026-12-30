@@ -87,7 +87,7 @@ const createDraftHi = async (page: Page, title: string): Promise<void> => {
   await expect(page.getByRole('tab', { name: tabHi('entry'), exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: new RegExp(`^${hi('stagesix_brief.step.overview')}`) }).first())
     .toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.draft-header__main').getByText(hi(`doctype.title.${DOCTYPE}`)).first()).toBeVisible();
+  await expect(page.locator('.draft-header__main').getByText(`${hi(`doctype.title.${DOCTYPE}`)} · Allahabad High Court`, { exact: true })).toBeVisible();
 };
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

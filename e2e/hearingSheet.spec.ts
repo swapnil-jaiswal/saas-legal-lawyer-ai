@@ -381,7 +381,7 @@ test.describe('the hearing sheet', () => {
       const root = document.querySelector('[data-testid="draft-tool"]');
       // The Court value is the draft's own court name (filled from the profile: 'Allahabad High Court'), the
       // advocate's data shown as it stands in Hindi too; the sheet's own label for it is Hindi.
-      const text = (root ? root.innerText : '').split('Allahabad High Court').join('');
+      const text = (root ? root.innerText : '').replace('Allahabad High Court', '');
       return ${JSON.stringify(englishPieces())}.filter((piece) => text.includes(piece));
     })()`);
     expect(left, 'English words left on the panel').toEqual([]);
@@ -399,7 +399,7 @@ test.describe('the hearing sheet', () => {
       const root = document.querySelector('[data-testid="draft-tool"]');
       // The Court value is the draft's own court name (filled from the profile: 'Allahabad High Court'), the
       // advocate's data shown as it stands in Hindi too; the sheet's own label for it is Hindi.
-      const text = (root ? root.innerText : '').split('Allahabad High Court').join('');
+      const text = (root ? root.innerText : '').replace('Allahabad High Court', '');
       return ${JSON.stringify(englishPieces())}.filter((piece) => text.includes(piece));
     })()`);
     expect(left, 'English words left on the panel').toEqual([]);
