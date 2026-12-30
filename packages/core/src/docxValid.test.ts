@@ -665,4 +665,17 @@ describe('the Word file of every paper type', () => {
     };
     expect(validate(withHeaderBookmark)).toContain(`${b.key}: placed bookmark BmHeader not in model`);
   });
+
+  it('inherits the complex-script font when a run names only Latin fonts', () => {
+    const b = built[0] as Built;
+    const doc = b.parts.get('word/document.xml') ?? '';
+    const latinOnly = {
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml', doc.replace('</w:body>',
+        '<w:p><w:pPr><w:pStyle w:val="Body"/></w:pPr><w:r><w:rPr>'
+        + '<w:rFonts w:ascii="Invented" w:hAnsi="Invented"/></w:rPr>'
+        + '<w:t>काल्पनिक पंक्ति</w:t></w:r></w:p></w:body>')),
+    };
+    expect(validate(latinOnly).filter((fault) => fault.includes('Hindi run'))).toEqual([]);
+  });
 });
