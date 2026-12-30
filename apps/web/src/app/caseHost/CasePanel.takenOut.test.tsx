@@ -15,7 +15,8 @@ const en = (key: string): string => translate('en', key);
 
 /** The world of a paper taken out of its case: its case id is null, as the host gives it, and the link stays. */
 const takenWorld = (matter: ReturnType<typeof takeOutPaper>, root: string) => {
-  const w = world({ records: [], caseId: null, matter: matter as never, drafts: [paperOf('d1', matter)] });
+  const w = world({ records: [caseRecordOf({ id: root })], caseId: null, matter: matter as never,
+    drafts: [paperOf('d1', matter)] });
   const host = { ...w.host(), takenOutCaseId: root } as CaseHost;
   return { w, host };
 };

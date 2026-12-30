@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { flagsOf } from '@arzi/core/caseFlags';
 import { undoTakeOut } from '@arzi/core/caseMembership';
+import { readCaseRecord } from '@arzi/core/caseState';
 import { offersFromPaper } from '@arzi/core/caseEntries';
 import { hiddenPeople } from '@arzi/core/casePeople';
 import { CheckNamesNotice } from '../../features/caseNames/CheckNamesNotice';
@@ -22,11 +23,15 @@ const quiet = { minHeight: 44 } as const;
 const takenOutCase = (host: CaseHost): string | null =>
   (host as CaseHost & { takenOutCaseId?: string | null }).takenOutCaseId ?? null;
 
+/** True when a case record says the case was deleted. */
+const deletedRecord = (record: CaseHost['state']['record']): boolean =>
+  record !== null && record !== 'missing' && record.deleted;
+
 /** True when the paper is in no live case: standing alone, or in a case that was deleted. */
 const free = (host: CaseHost): boolean => {
   const { record } = host.state;
-  if (takenOutCase(host) !== null) return false;
-  return host.caseId === null || (record !== null && record !== 'missing' && record.deleted);
+  if (takenOutCase(host) !== null) return deletedRecord(record);
+  return host.caseId === null || deletedRecord(record);
 };
 
 export const CaseMenuButton: FC<{ host: CaseHost; onOpen(): void }> = ({ host, onOpen }) => (
@@ -73,7 +78,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   }, [open]);
   const { t } = host;
   const { record, error } = host.state;
-  const live = record !== null && record !== 'missing' && !record.deleted ? record : null;
+  const live = takenOutCase(host) === null && record !== null && record !== 'missing' && !record.deleted ? record : null;
 
   const nameChoices = (host as CaseHost & { nameChoices?: NameChoicesPort }).nameChoices;
 
@@ -98,16 +103,30 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
       </>
     );
   }
-  const joining = !writing && takenOutCase(host) === null && (free(host) || record === 'missing');
+  const joining = !writing && (takenOutCase(host) === null
+    ? (free(host) || record === 'missing')
+    : (deletedRecord(record) || record === 'missing'));
   const isTakenOut = takenOutCase(host) !== null;
+  const takenGone = isTakenOut && (deletedRecord(record) || record === 'missing');
   const putBack = (): void => {
     guard(() => {
       setPutBackFailed(false);
-      const edited = paper.edit(undoTakeOut);
-      if (!edited) { setPutBackFailed(true); return; }
-      void paper.flush().then((stored) => {
-        if (stored) host.reload();
-        else setPutBackFailed(true);
+      const restore = (): void => {
+        const edited = paper.edit(undoTakeOut);
+        if (!edited) { setPutBackFailed(true); return; }
+        void paper.flush().then((stored) => {
+          if (stored) host.reload();
+          else setPutBackFailed(true);
+        }, () => { setPutBackFailed(true); });
+      };
+      const root = takenOutCase(host);
+      if (root === null) { restore(); return; }
+      void host.withStore(async (store) => {
+        const one = readCaseRecord(await store.get(root));
+        return one !== null && !one.deleted;
+      }).then((held) => {
+        if (held) restore();
+        else { setPutBackFailed(true); host.reload(); }
       }, () => { setPutBackFailed(true); });
     });
   };
@@ -128,7 +147,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
           {record === 'missing' ? <p role="status">{t('case_register.missing')}</p> : null}
           {error === null || onlySync ? null : <p role="alert">{error}</p>}
           {onlySync ? <p role="status">{t('case_register.start_without_drive')}</p> : null}
-          {host.caseId === null || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
+          {host.caseId === null && !isTakenOut || record === 'missing' ? null : <p role="status">{t('case_register.deleted')}</p>}
           {/* The paper already names a case whose record is not here: no start form may make an empty one in its place. */}
           {noForm
             ? <button type="button" onClick={() => host.reload()}>{t('case_register.read_again')}</button>
@@ -137,7 +156,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
                 onJoined={() => { setLeft(null); setGiving(true); }} onClose={onClose} />
             )}
         </>
-      ) : isTakenOut ? (
+      ) : isTakenOut && !takenGone ? (
         <>
           <p>{t('case_register.paper.taken_out')}</p>
           <button type="button" style={quiet} onClick={putBack}>{t('case_register.take_out_undo')}</button>

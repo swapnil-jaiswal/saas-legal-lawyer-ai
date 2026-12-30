@@ -87,7 +87,7 @@ export const useCaseHost = (i: {
   const linked = open !== undefined && readCaseLink((open.body as Record<string, unknown>).caseLink) !== null;
   const says = useMemo(() => open !== undefined && saysInCase(kept(open), drafts), [open, drafts]);
 
-  const heldCase = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId: caseId ?? copiedId, drafts, now });
+  const heldCase = useCaseRegister({ deps, accountKey: store === null ? null : accountKey, email: i.email, caseId: caseId ?? copiedId ?? takenOutCaseId, drafts, now });
   // The views of a copy are those of a paper in no case; only the check before sending needs the record.
   const register = useMemo(() => (copiedId === null ? heldCase : { ...heldCase, record: null, papers: [] }), [heldCase, copiedId]);
   const nameChoices = useNameChoices({
