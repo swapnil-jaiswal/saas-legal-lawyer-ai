@@ -38,10 +38,7 @@ export const carryOffers: CarryOffersFn = (source) => {
   const row = (key: CarryKey, ticked: boolean): CarryOffer =>
     ({ key, available: counts[key] > 0, ticked: ticked && counts[key] > 0, locked: false, count: counts[key] })
   const hidden = hiddenWordsOf(source.parties).length
-  // Facts and the list of dates were confirmed in the earlier paper and come along already confirmed, so they are
-  // ticked at the start like the rest of the case; the other offers still start unticked.
-  const startsTicked = new Set<CarryKey>(['facts', 'chronology']);
-  return [...CARRY_KEYS.map((key) => row(key, true)), ...OFFER_KEYS.map((key) => row(key, startsTicked.has(key))),
+  return [...CARRY_KEYS.map((key) => row(key, true)), ...OFFER_KEYS.map((key) => row(key, false)),
     { key: 'hidden_words', available: hidden > 0, ticked: true, locked: true, count: hidden }]
 }
 

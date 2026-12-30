@@ -1,5 +1,5 @@
-// "New paper from this case": Facts and List of dates are ticked at the start, and what is carried over arrives
-// already confirmed (confirmed in the earlier paper), not put to the advocate to confirm again. Invented data only.
+// "New paper from this case": Facts and List of dates start unticked like the other offers, and what is carried over
+// arrives unconfirmed (proposed), marked from the earlier paper, so the advocate confirms it again. Invented data only.
 import { describe, expect, it } from 'vitest';
 import type { ChronologyEntry, Fact, MatterBodyV1 } from './matter';
 import { emptyMatter } from './matterOps';
@@ -13,15 +13,15 @@ const row: ChronologyEntry = { id: 'c1', date: '2031-01-09', dateText: '9 Januar
 const SOURCE: MatterBodyV1 = { ...emptyMatter(), facts: [fact], chronology: [row] };
 
 describe('carried facts and list of dates', () => {
-  it('are ticked at the start while other offers are not', () => {
+  it('start unticked like the other offers', () => {
     const offers = carryOffers(SOURCE);
-    expect(offers.find((one) => one.key === 'facts')).toMatchObject({ ticked: true, count: 1 });
-    expect(offers.find((one) => one.key === 'chronology')).toMatchObject({ ticked: true, count: 1 });
+    expect(offers.find((one) => one.key === 'facts')).toMatchObject({ ticked: false, count: 1 });
+    expect(offers.find((one) => one.key === 'chronology')).toMatchObject({ ticked: false, count: 1 });
     expect(offers.find((one) => one.key === 'bare_facts')).toMatchObject({ ticked: false });
   });
-  it('arrive confirmed, so the advocate is not asked to confirm them again', () => {
+  it('arrive unconfirmed, marked from the earlier paper, so the advocate is asked to confirm them again', () => {
     const { facts, chronology } = carryFacts({ source: SOURCE, picks: { facts: true, chronology: true } });
-    expect(facts[0]).toMatchObject({ status: 'confirmed', carriedFrom: 'earlier_paper' });
-    expect(chronology[0]).toMatchObject({ status: 'confirmed', carriedFrom: 'earlier_paper' });
+    expect(facts[0]).toMatchObject({ status: 'proposed', carriedFrom: 'earlier_paper' });
+    expect(chronology[0]).toMatchObject({ status: 'proposed', carriedFrom: 'earlier_paper', proposedBy: 'model' });
   });
 });
