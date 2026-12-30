@@ -309,6 +309,7 @@ describe('review fixes: sign-only notice subject', () => {
     expect(joined).toContain('Subject: —')
     const gate = gateOf(m, 'notice_tpa_106')
     expect(item(gate, 'sections_missing')?.status).toBe('warn')
-    expect(item(gate, 'sections_missing')?.detail).toContain('notice_subject')
+    expect(item(gate, 'sections_missing')?.detail).toContain('Subject of the notice')
+    expect(item(gate, 'sections_missing')?.detail).not.toContain('notice_subject')
   })
 })

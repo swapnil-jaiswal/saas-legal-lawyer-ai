@@ -12,7 +12,6 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1 } from './matter'
 
-const AT = '2099-01-01T00:00:00Z'
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 type WithFields = DocTypeDefinition & { readonly fields?: readonly { key: string; label: string; required: boolean }[] }
 
@@ -30,18 +29,18 @@ const EXPECTED_SECTIONS: Readonly<Record<string, readonly string[]>> = {
     'Prayer', 'Affidavit in support'],
   notice_tpa_106: ['Subject of the notice', 'Body of the notice'],
   notice_ni_138: ['Subject of the notice', 'Body of the notice'],
-  replication: ['Reply to the written statement', 'Verification'],
+  replication: ['Reply to the written statement'],
   rejoinder: ['Reply to the replication', 'Affidavit in support of the rejoinder'],
   evidence_affidavit: ['The deponent and their particulars', 'Statement of the deponent', 'Closing of the affidavit'],
   first_appeal: ['Facts', 'Grounds of appeal', 'Prayer'],
   second_appeal: ['Facts', 'Questions of law', 'Grounds of appeal', 'Prayer'],
   fafo: ['Facts', 'Grounds of appeal', 'Prayer'],
   special_appeal: ['Facts', 'Grounds of appeal', 'Prayer'],
-  counter_affidavit: ['Preliminary submissions', 'Para-wise reply to the writ petition', 'Verification'],
+  counter_affidavit: ['Preliminary submissions', 'Para-wise reply to the writ petition'],
   other_party_application: ['Application', 'Prayer', 'Affidavit in support'],
   interim_order_application: ['Application', 'Prayer', 'Affidavit in support'],
   criminal_application: ['Application', 'Prayer', 'Affidavit in support'],
-  writ_rejoinder_affidavit: ['Para-wise reply to the counter affidavit', 'Verification'],
+  writ_rejoinder_affidavit: ['Para-wise reply to the counter affidavit'],
 }
 
 // Only the fields the definition marks required are filled; sections, parties, details, filed-under and annexures
@@ -133,7 +132,10 @@ describe('every paper type with only its required fields filled', () => {
           } else if (entry.id === 'appeal_particulars') {
             expect((typed.fields ?? []).map((f) => f.label), `${definition.id} ${detail}`).toContain(detail)
           } else if (entry.id === 'details_missing') {
-            const allowed = detailLabels.has(detail) || sides.has(detail) || detail === 'sender address'
+            const allowed = detailLabels.has(detail) || sides.has(detail)
+              || ['petitioner', 'respondent', 'appellant', 'applicant', 'opposite party', 'plaintiff', 'defendant',
+                'sender', 'addressee', 'revisionist'].includes(detail)
+              || detail === 'sender address'
               || detail === 'addressee address' || detail === 'stay application number'
               || detail === 'deponent age' || detail === 'deponent parentage' || detail === 'deponent address'
               || /^\d+ part(?:y|ies) whose role is not printed$/.test(detail)

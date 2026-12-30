@@ -858,7 +858,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     ...exParteReasonGaps(input.matter, definition)])];
   const sectionsDetail = unstored.map((key) => {
     const section = sectionById.get(key);
-    return section?.blocksWhenEmpty === true ? section.title : key;
+    return section !== undefined && (section.blocksWhenEmpty === true || !oldDraft) ? section.title : key;
   });
   for (const title of blockingTitles) {
     if (!sectionsDetail.includes(title)) sectionsDetail.push(title);
