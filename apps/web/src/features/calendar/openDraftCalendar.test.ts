@@ -6,6 +6,9 @@ import type { DraftMeta } from '@arzi/core/types'
 import { emptyMatter } from '@arzi/core/matterOps'
 import type { MatterBodyV1 } from '@arzi/core/matter'
 import { calendarCasesOfOpenDraft, calendarItemsOfOpenDraft, mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
+import { translate } from '@arzi/core/i18n'
+
+const hiT = (key: string): string => translate('hi', key)
 
 const T1 = '2026-12-01T10:00:00.000Z'
 const T2 = '2026-12-02T10:00:00.000Z'
@@ -145,6 +148,29 @@ describe('calendarCasesOfOpenDraft case number', () => {
       const [item] = calendarCasesOfOpenDraft(meta({ docType: 'other_party_application', title: TITLE }), matter)
       expect(item?.namedReference).toBe(TITLE)
     })
+})
+
+describe('calendarCasesOfOpenDraft paper name', () => {
+  const matterOf = (over: Partial<MatterBodyV1>): MatterBodyV1 => ({ ...emptyMatter(), ...over })
+
+  it('names a paper whose answer selects its title variant by that title, in the screen language and in English in the file', () => {
+    const bail = matterOf({ docTypeId: 'criminal_application', docAnswers: { before_arrest: true } })
+    const [bailCase] = calendarCasesOfOpenDraft(meta({ docType: 'criminal_application', title: ' ', court: '' }), bail, hiT)
+    expect(bailCase?.reference).toBe(`${translate('hi', 'doctype.title_variant.criminal_application.before_arrest.yes')}, case number not entered`)
+    expect(bailCase?.fileReference).toBe('Application for anticipatory bail, case number not entered')
+    expect(bailCase?.namedReference).toBe('Application for anticipatory bail, case number not entered')
+
+    const subst = matterOf({ docTypeId: 'substitution_application', docAnswers: { setting_aside_abatement: true } })
+    const [substCase] = calendarCasesOfOpenDraft(meta({ docType: 'substitution_application', title: ' ', court: '' }), subst)
+    expect(substCase?.reference).toBe('Application for substitution and for setting aside abatement, case number not entered')
+    expect(substCase?.fileReference).toBe('Application for substitution and for setting aside abatement, case number not entered')
+  })
+
+  it('keeps the plain paper name when the variant answer is no or absent', () => {
+    const bail = matterOf({ docTypeId: 'criminal_application', docAnswers: { before_arrest: false } })
+    const [item] = calendarCasesOfOpenDraft(meta({ docType: 'criminal_application', title: ' ', court: '' }), bail)
+    expect(item?.reference).toBe('Bail application, case number not entered')
+  })
 })
 
 describe('calendarCasesOfOpenDraft signing name', () => {

@@ -698,6 +698,28 @@ describe('the court and number a paper asks for as its own questions', () => {
   })
 })
 
+describe('hearingSheet: the two sides of every paper type', () => {
+  it('names the paper sides of every type and no role the type does not have', () => {
+    for (const definition of ALL_DEFINITIONS) {
+      const parties = [
+        party('p1', 'petitioner', 'Asha Verma', { order: 1 }),
+        party('p2', 'respondent', 'Bhanu Rao', { order: 2 }),
+        party('p3', 'proforma_respondent', 'Chand Iqbal', { order: 3 }),
+        party('p4', 'other_person', 'Dev Sen', { order: 4 }),
+        party('p5', 'deponent', 'Ela Nair', { order: 5 }),
+      ]
+      const roles = new Set(definition.parties.map((one) => one.role))
+      const sheet = hearingSheet(input({ parties, docTypeId: definition.id } as never))
+      expect(sheet.sides.first, definition.id).toEqual(['Asha Verma'])
+      expect(sheet.sides.second, definition.id).toEqual([
+        'Bhanu Rao',
+        ...(roles.has('proforma_respondent') ? ['Chand Iqbal'] : []),
+        ...(roles.has('other_person') ? ['Dev Sen'] : []),
+      ])
+    }
+  })
+})
+
 describe('the hearing sheet for an ordinary matter', () => {
   const authorityOf = (id: string, title: string, citation: string, paragraph?: string) => ({
     authority: { id, ikDocId: '', title, citation, court: '', date: null, fetchedAt: '' },

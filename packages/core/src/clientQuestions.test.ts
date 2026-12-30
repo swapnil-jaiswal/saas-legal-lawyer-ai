@@ -148,3 +148,19 @@ describe('clientQuestionText', () => {
     expect(clientQuestionText(held, ['a'], 'Please answer:')).toBe('')
   })
 })
+
+describe('clientQuestions: a RESPONDENT mark for a hidden name', () => {
+  it('holds a RESPONDENT mark in the shapes the app reads, and leaves ordinary respondent words for the client', () => {
+    const marks = ['[[RESPONDENT_2]]', '[RESPONDENT_2]', 'RESPONDENT_2', '[[RESPONDENT 2]]', '[[Respondent_2]]']
+    for (const mark of marks) {
+      const list = clientQuestions([ask('q', `Did ${mark} get the notice?`)])
+      expect(list, mark).toEqual([{ id: 'q', text: `Did ${mark} get the notice?`, suggested: false }])
+      expect(clientQuestionText(list, ['q'], 'Please answer:'), mark).toBe('')
+    }
+    for (const ordinary of ['Was the respondent 2 days late?', 'Is respondent 2 served?', '[Respondent 3]']) {
+      const list = clientQuestions([ask('q', ordinary)])
+      expect(list, ordinary).toEqual([{ id: 'q', text: ordinary, suggested: true }])
+      expect(clientQuestionText(list, ['q'], 'Please answer:'), ordinary).toBe(`Please answer:\n\n1. ${ordinary}`)
+    }
+  })
+})
