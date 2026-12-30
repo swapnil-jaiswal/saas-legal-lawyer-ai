@@ -164,8 +164,9 @@ describe('one basis applied to the paragraphs the advocate selects', () => {
 
   it('shows each paragraph full text, offers no select-all control, previews and applies one basis', async () => {
     const onSetBasis = renderPanel();
-    expect(screen.getByText(longOne)).toBeInTheDocument();
-    expect(screen.getByText(longTwo)).toBeInTheDocument();
+    const sworn = within(screen.getByRole('list', { name: 'Sworn paragraphs in this document' }));
+    expect(sworn.getByText(longOne)).toBeInTheDocument();
+    expect(sworn.getByText(longTwo)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /select all/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /select all/i })).not.toBeInTheDocument();
     await userEvent.click(tick('Invented paragraph one'));
