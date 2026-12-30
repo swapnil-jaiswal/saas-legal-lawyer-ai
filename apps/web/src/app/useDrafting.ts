@@ -1134,7 +1134,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (!built.ok) {
         if (built.kind === 'open' || built.kind === 'added') showPreviewRef.current(sectionId, null);
         else setError(built.message);
-        setDraftAll({ ...IDLE_DRAFT_ALL, message: built.message });
+        const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
+        publishBatch({ phase: 'stopped', order, items: [], previews: new Map(),
+          done: batchRef.current?.done ?? 0, total: order.length,
+          current: null, message: built.message, canGoOn: true, sent, askJudgments: false,
+          judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
         return;
       }
       const title = definition?.sections.find((one) => one.key === sectionId)?.title ?? sectionId;

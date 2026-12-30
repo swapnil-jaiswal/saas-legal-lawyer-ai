@@ -457,6 +457,38 @@ describe('useDrafting: Draft all', () => {
     expect(calls[3]?.[0].sectionId).toBe('prayer');
   });
 
+  it('Go on before a basis is chosen keeps the remaining sections and the Go on control', async () => {
+    const basisCore = {
+      buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
+      buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+        instruction: string | null }) => {
+        if (i.sectionId === 'verification' && i.m.oneBasis === undefined
+          && Object.keys(i.m.sections).length > 0) {
+          throw new Error('a sworn section needs a basis for every paragraph: facts/p-facts');
+        }
+        return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+          parties: i.m.parties.map((party) => party.name),
+          context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })) };
+      },
+    } as unknown as DraftingCore;
+    const t = setup({ core: basisCore });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(getDraftAll().canGoOn).toBe(true);
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().total).toBe(5);
+    expect(getDraftAll().canGoOn).toBe(true);
+    expect(getDraftAll().message).toMatch(/basis/i);
+    t.rerender({ matter: { ...t.current(), oneBasis: 'personal_knowledge' } });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId))
+      .toEqual(['grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+  });
 });
 
 // The plan confirm is wired to the store's own control in the screen; for the hook tests the same press goes through
