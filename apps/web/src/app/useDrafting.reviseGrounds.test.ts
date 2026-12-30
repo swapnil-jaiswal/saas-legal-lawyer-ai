@@ -1,0 +1,49 @@
+// The revise request from a marked passage opens the usual preview of a revision of the Grounds, with the
+// instruction already written; and the hook publishes whether the Grounds exist and what passage is outside them.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { MatterBodyV1 } from '@arzi/core/matter'
+import { DEFAULT_TEMPLATE } from '@arzi/core/template'
+import type { BuildOutgoing, DraftingCore, OutgoingBody } from '../contract'
+import { useDrafting } from './useDrafting'
+import { resetPetitionJudgments, getPetitionJudgmentsSnapshot, requestReviseGrounds } from '../features/authorities/petitionJudgmentsStore'
+
+const AT = '2026-12-30T10:00:00.000Z'
+const core = {
+  buildMaskMapFromParties: () => ({ entries: [] }),
+  buildSectionRequest: (i: { matterId: string; requestId: string; sectionId: string; instruction: string | null }) =>
+    ({ matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction }),
+} as unknown as DraftingCore
+const build: BuildOutgoing = (op, req) => ({ ok: true, body: { op, json: JSON.stringify(req) } as unknown as OutgoingBody<typeof op> })
+
+const matter: MatterBodyV1 = {
+  kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'Invented facts.',
+  reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [],
+  chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [], confirmations: [],
+  authorities: [{ authority: { id: 'a1', ikDocId: '91', title: 'Quillfeather v. Tandakar', citation: '',
+    court: 'Invented Court', date: null, fetchedAt: AT }, source: 'search', addedAt: AT, identity: 'found',
+    passages: [{ id: 'p1', start: 0, end: 8, sha256: 'ab'.repeat(32) }] }],
+  sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'g1', text: 'Invented ground.', factIds: [], basis: 'legal_advice' }] }] } },
+} as unknown as MatterBodyV1
+
+afterEach(() => { resetPetitionJudgments(); vi.restoreAllMocks() })
+
+describe('useDrafting: revise the Grounds from a marked passage', () => {
+  it('publishes the Grounds and the uncited passage, and opens the preview with the instruction written', async () => {
+    let ids = 0
+    const options = {
+      matterId: 'd1', matter, template: DEFAULT_TEMPLATE,
+      runSectionFn: vi.fn(), runExtractFn: vi.fn(), core, client: { call: vi.fn() }, deps: { build, now: () => AT, newId: () => `id-${++ids}` },
+      passageText: () => null, currentLine: () => 'line-1', editLine: async () => 'here' as const,
+    }
+    const hook = renderHook(() => useDrafting(options as never))
+    await waitFor(() => expect(getPetitionJudgmentsSnapshot().outside).toHaveLength(1))
+    expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true)
+    act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
+    expect(hook.result.current.instructions.grounds).toBe('Use the marked passage from Quillfeather v. Tandakar.')
+    expect(hook.result.current.preview?.sectionId).toBe('grounds')
+    expect(hook.result.current.preview?.instruction).toBe('Use the marked passage from Quillfeather v. Tandakar.')
+  })
+})
