@@ -6,7 +6,7 @@ const SUFFIX = '.docx';
 const MAX_BEFORE_SUFFIX = 80;                                   // characters the stem may use, suffix excluded
 const REFUSED = /[/\\:*?"<>|]/g;                                // characters a file system refuses
 const FALLBACK = 'draft';
-const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;  // device names Windows refuses on their own
+const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)$/i;  // Windows device names
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g; // unpaired halves
 
 // Control characters (newline, tab, DEL) would reach the file system as surprises, so each becomes a space.
