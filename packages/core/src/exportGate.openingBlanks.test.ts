@@ -33,6 +33,7 @@ const item = (g: ReturnType<typeof exportGate>, id: string): ExportGateItem | un
 
 const base = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...emptyMatter(),
+  paperLayout: 2,
   parties: [
     party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
     party('r-1', 'respondent', 2, 'Mirel Tandakar'),
