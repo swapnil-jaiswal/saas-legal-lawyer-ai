@@ -28,4 +28,8 @@ export const design6CWords: UiCatalogue = {
     en: 'In Word, press Ctrl+A, then F9 to update the page numbers.',
     hi: 'Word में Ctrl+A दबाएँ, फिर पेज नंबर भरने के लिए F9 दबाएँ।',
   },
+  'stagesix_check.receipt.word_steps': {
+    en: 'Open it in Word, press Ctrl+A and then F9, and read it through.',
+    hi: 'इसे Word में खोलें, Ctrl+A और फिर F9 दबाएँ, और पूरा पढ़ें।',
+  },
 }
