@@ -13,6 +13,7 @@ import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { readDraftTools } from './DraftTools';
 import type { DraftTool } from './DraftTools';
 import { createExportDeps } from './exportDeps';
+import { DownloadReceipt } from '../features/export/DownloadReceipt';
 import { MatterWorkspace } from './MatterWorkspace';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -253,6 +254,16 @@ describe('the scans tool among them', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no tool link on the download receipt before the draft menu has been opened', async () => {
+    await mount(ALL);
+    const { container } = render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />);
+    const receipt = within(container).getByRole('status');
+    expect(receipt).toHaveTextContent('Open it in Word, press Ctrl+A and then F9, and read it through.');
+    expect(within(receipt).queryByRole('button', { name: 'Hearing sheet' })).toBeNull();
+    expect(within(receipt).queryByRole('button', { name: 'Questions for my client' })).toBeNull();
+    expect(within(receipt).queryByRole('button', { name: 'Check my final Word file' })).toBeNull();
   });
 
   it('uses a leave ask once: scans opened again after another tool was chosen once stay open', async () => {
