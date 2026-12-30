@@ -69,8 +69,9 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
     expect(g.blockedBy).toContain('details_missing')
   })
 
-  it('only warns a replication whose court is filled and whose case number is empty', () => {
-    const g = gate('replication', matterFor('replication', { caseDetails: { court: DETAILS.court } }))
+  it('only warns a replication whose court and bench are filled and whose case number is empty', () => {
+    const g = gate('replication', matterFor('replication',
+      { caseDetails: { court: DETAILS.court, bench: DETAILS.bench } }))
     const details = detailsItem(g)
     expect(details?.status).toBe('warn')
     expect(details?.detail).toContain('case number')
