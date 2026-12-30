@@ -225,29 +225,33 @@ export const plainForReading = (text: string): string => text.normalize('NFD')
 // The same reading as plainForReading, with a map back to the text it came from, so a date quoted back to the
 // advocate can keep the digits and spelling they typed.
 const plainForReadingWithMap = (raw: string): { text: string; originalOf: (start: number, end: number) => string } => {
-  let text = ''
-  const starts: number[] = []
-  const ends: number[] = []
-  const drop = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u
-  let at = 0
-  for (const char of raw) {
-    const width = char.length
-    for (const piece of char.normalize('NFD')) {
-      if (drop.test(piece) || piece === '\u093C') continue
-      const out = piece >= '\u0966' && piece <= '\u096F'
-        ? String(piece.charCodeAt(0) - 0x0966) : piece
-      for (let index = 0; index < out.length; index += 1) {
-        text += out.charAt(index)
+  const text = plainForReading(raw)
+  // Plain ASCII has the same text and the same indices; no map is built for it.
+  if (/^[\x00-\x7F]*$/.test(raw)) return { text, originalOf: (start, end) => raw.slice(start, end) }
+  let starts: number[] | null = null
+  let ends: number[] = []
+  const build = (): void => {
+    if (starts !== null) return
+    starts = []
+    ends = []
+    const drop = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u
+    let at = 0
+    for (const char of raw) {
+      const width = char.length
+      for (const piece of char.normalize('NFD')) {
+        if (drop.test(piece) || piece === '\u093C') continue
         starts.push(at)
         ends.push(at + width)
       }
+      at += width
     }
-    at += width
   }
   const originalOf = (start: number, end: number): string => {
-    if (start < 0 || start >= starts.length) return ''
+    build()
+    const from = starts![start]
+    if (from === undefined) return ''
     const last = Math.min(end, ends.length) - 1
-    return raw.slice(starts[start] ?? 0, ends[last] ?? raw.length)
+    return raw.slice(from, ends[last] ?? raw.length)
   }
   return { text, originalOf }
 }
