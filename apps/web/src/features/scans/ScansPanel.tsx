@@ -367,7 +367,7 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
 
   const requestClose = () => {
     const current = outcomeRef.current;
-    const held = storeRef.current.entries.length > 0 || storeRef.current.removed !== null;
+    const held = reading !== null || storeRef.current.entries.length > 0 || storeRef.current.removed !== null;
     const downloaded = current?.kind === 'ready' && current.downloaded;
     if (held && !downloaded) {
       setAsking(true);
