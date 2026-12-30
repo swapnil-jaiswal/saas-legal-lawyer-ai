@@ -8,7 +8,7 @@ The new-draft form asks for "Case title", then a "Document type" as three radio 
 
 Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
-For a writ petition the form also offers the court. It starts on "Lucknow Bench (provisional)" and offers "Delhi High Court" as the other choice. A stay application and every other type keep no court choice.
+For a writ petition the form also asks for the "Court". It starts on "Lucknow Bench" and offers "Delhi High Court" as the other choice. Under the choice it says "Court format. The court’s name is typed in Brief. Lucknow Bench is provisional." A stay application and every other type keep no court choice.
 
 The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
@@ -102,7 +102,7 @@ A new draft for the "Lucknow Bench" starts on "Legal (F.S.)" paper. Under "More 
 
 ## "Delhi High Court"
 
-A new writ petition can be made for the "Lucknow Bench" or for the "Delhi High Court". The form shows the court choice only for a writ petition. It starts on "Lucknow Bench (provisional)".
+A new writ petition can be made for the "Lucknow Bench" or for the "Delhi High Court". The form shows the court choice only for a writ petition. It starts on "Lucknow Bench".
 
 Choose "Delhi High Court" to make the draft with the Delhi High Court format. That format carries its own court heading and its own lines for the stay application. Its paper starts on A4. The format is a placeholder like the other unconfirmed layouts, so the badge "Not yet confirmed" stays on the draft. A saved Lucknow page set is not applied to a Delhi draft.
 

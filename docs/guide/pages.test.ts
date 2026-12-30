@@ -695,7 +695,7 @@ export const PAGES: readonly PageSpec[] = [
       'Paper size',
       'Legal (F.S.)',
       'A4',
-      'Lucknow Bench (provisional)',
+      'Lucknow Bench',
       'Delhi High Court',
       'Check and download',
       'Export',
