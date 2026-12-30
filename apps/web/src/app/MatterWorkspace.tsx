@@ -215,7 +215,7 @@ import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
-import { EntrySteps, NEEDED } from '../features/entry/EntrySteps';
+import { EntrySteps } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
 import { DraftOverview } from '../features/entry/DraftOverview';
 import type { ContinueTarget } from '../features/entry/DraftOverview';
@@ -3663,8 +3663,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const continueTo = useMemo<ContinueTarget>(() => {
     // Only the steps a draft cannot be written without hold up the next action: the optional steps (annexures,
     // diary) and the questions never do.
-    const nextStepId = ENTRY_STEPS.find((entry) => NEEDED.includes(entry.id)
-      && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
+    const nextStepId = (['order', 'parties', 'facts'] as const).find((id) =>
+      stepStatusOf(id, matter, extraStatus).kind !== 'done');
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
   const onContinueOverview = useCallback((target: ContinueTarget): void => {
