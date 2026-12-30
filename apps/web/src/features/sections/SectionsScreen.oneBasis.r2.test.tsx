@@ -1,0 +1,52 @@
+// Behaviour of the panel that gives one basis to the paragraphs the advocate ticks, on the Draft screen.
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
+import type { SectionsScreenProps } from '../../contract';
+import { renderHindi } from '../../i18n/testing';
+import { SectionsScreen } from './SectionsScreen';
+
+const AT = '2030-01-01T10:00:00.000Z';
+const factsSpec: SectionSpec = { id: 'facts', document: 'petition', title: 'Facts', source: 'model',
+  requiresFacts: false, contextFrom: [] };
+type Paragraph = SectionDraft['revisions'][number]['paragraphs'][number];
+const withParagraphs = (paragraphs: Paragraph[]): SectionDraft => ({ sectionId: 'facts', status: 'drafted',
+  currentRev: 1, staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null,
+    promptVersion: null, paragraphs }] });
+const facts = withParagraphs([{ id: 'f1', text: 'Invented fact paragraph.', factIds: ['fact-1'], basis: null }]);
+const mixed = withParagraphs([
+  { id: 'f1', text: 'Invented paragraph one.', factIds: ['fact-1'], basis: null },
+  { id: 'f2', text: 'Invented paragraph two.', factIds: [], basis: 'legal_advice' },
+  { id: 'f3', text: 'Invented paragraph marked not set.', factIds: [], basis: null, basisNotSet: true },
+]);
+const labels = new Map([['f1', '1'], ['f2', '2'], ['f3', '3']]);
+
+function screenProps(over: Partial<SectionsScreenProps> = {}): SectionsScreenProps & Record<string, unknown> {
+  return { catalogue: [factsSpec], document: 'petition', onDocument: vi.fn(), sections: { facts: mixed },
+    labels, render: (text) => text, baseParagraphs: () => [], busy: null, error: null,
+    onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
+    onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), ...over };
+}
+
+describe('section title in the selected-paragraphs list', () => {
+  it('shows the section title as text and in the checkbox name in English', () => {
+    render(<SectionsScreen {...screenProps()} />);
+    const group = screen.getByRole('group', { name: 'Give selected paragraphs one basis' });
+    expect(within(group).getByText('Facts')).toBeInTheDocument();
+    expect(within(group).getByRole('checkbox', { name: /Facts/ })).toBeInTheDocument();
+  });
+
+  it('shows the section title as text and in the checkbox name in Hindi', () => {
+    renderHindi(<SectionsScreen {...screenProps()} />);
+    const group = screen.getByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' });
+    expect(within(group).getByText('तथ्य')).toBeInTheDocument();
+    expect(within(group).getByRole('checkbox', { name: /तथ्य/ })).toBeInTheDocument();
+  });
+
+  it('names the section for a paragraph with no label', () => {
+    render(<SectionsScreen {...screenProps({ labels: new Map() })} />);
+    const group = screen.getByRole('group', { name: 'Give selected paragraphs one basis' });
+    expect(within(group).getByRole('checkbox', { name: /Facts.*Invented paragraph one\./ })).toBeInTheDocument();
+  });
+});
