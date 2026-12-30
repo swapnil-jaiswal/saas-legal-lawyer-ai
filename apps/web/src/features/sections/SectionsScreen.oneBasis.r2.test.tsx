@@ -70,3 +70,31 @@ describe('verification preview when only not-set paragraphs are ticked', () => {
     expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
   });
 });
+
+describe('after one basis is applied to the selected paragraphs', () => {
+  it('clears the ticks and the chosen basis and disables Apply in English', async () => {
+    const onSetBasis = vi.fn();
+    render(<SectionsScreen {...screenProps({ sections: { facts: mixed }, onSetBasis })} />);
+    const box = screen.getByRole('checkbox', { name: /Invented paragraph one\./ });
+    await userEvent.click(box);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' }), 'records');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply to selected paragraphs' }));
+    expect(onSetBasis).toHaveBeenCalledTimes(1);
+    expect(box).not.toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Apply to selected paragraphs' })).toBeDisabled();
+  });
+
+  it('clears the ticks and the chosen basis and disables Apply in Hindi', async () => {
+    const onSetBasis = vi.fn();
+    renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed }, onSetBasis })} />);
+    const box = screen.getByRole('checkbox', { name: /Invented paragraph one\./ });
+    await userEvent.click(box);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
+    await userEvent.click(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' }));
+    expect(onSetBasis).toHaveBeenCalledTimes(1);
+    expect(box).not.toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
+  });
+});
