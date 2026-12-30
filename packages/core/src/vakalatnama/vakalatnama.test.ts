@@ -41,7 +41,13 @@ describe('the fields', () => {
     expect(readVakalatnamaFields(draft).date).toBe('2026-12-02')
     expect(readVakalatnamaFields({ ...draft, fieldValues: { 'vakalatnama.date': '' } }).date).toBe('')
     expect(readVakalatnamaFields({ ...draft, fieldValues: { 'vakalatnama.date': '2026-12-24' } }).date).toBe('2026-12-24')
-    expect(readVakalatnamaFields({ ...draft, caseDetails: { ...draft.caseDetails, date: '2 December 2026' } }).date).toBe('')
+    expect(readVakalatnamaFields({ ...draft, caseDetails: { ...draft.caseDetails, date: '2 December 2026' } }).date).toBe('2026-12-02')
+  })
+  it('reads a written, numeric or Hindi draft date into the date box', () => {
+    const base = matter().caseDetails
+    for (const written of ['2 December 2026', '02/12/2026', '2 दिसंबर 2026']) {
+      expect(readVakalatnamaFields(matter({ caseDetails: { ...base, date: written } })).date).toBe('2026-12-02')
+    }
   })
   it('prints the date from the draft in English and Hindi', () => {
     const draft = matter({ caseDetails: { ...matter().caseDetails, date: '2026-12-02' } })
