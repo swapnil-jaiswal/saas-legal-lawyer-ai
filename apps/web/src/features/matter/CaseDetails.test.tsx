@@ -384,9 +384,9 @@ describe('CaseDetails: case details by document type', () => {
       }
       view.unmount();
     }
-    // gf40: a district court has no bench, so its paper asks no bench; the evidence affidavit asks its own court
-    // and suit number as the injunction application does, so none of the three case details is asked for it.
-    const replication = render(<CaseDetails docType="replication" details={{}} onChange={vi.fn()} />);
+    // gf40: a district court has no bench, so its new-draft paper asks no bench; the evidence affidavit asks its own
+    // court and suit number as the injunction application does, so none of the three case details is asked for it.
+    const replication = render(<CaseDetails docType="replication" details={{}} onChange={vi.fn()} paperLayout={2} />);
     expect(screen.getByRole('textbox', { name: 'Court' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Case number' })).toBeInTheDocument();
     // The bench of a district court paper is not needed and kept apart under the words that say it does not print.
