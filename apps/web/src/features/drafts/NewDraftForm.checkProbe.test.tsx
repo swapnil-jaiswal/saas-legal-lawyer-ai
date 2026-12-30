@@ -22,7 +22,7 @@ describe('NewDraftForm check probes', () => {
     expect(onCreate).toHaveBeenCalledWith({
       title: 'Invented Delhi draft', paperSize: 'A4', docType: 'petition', draftLanguage: 'en', templateId: 'delhi-hc',
     });
-    expect(screen.getByRole('radio', { name: 'Lucknow Bench (provisional)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Lucknow Bench' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'More choices' }));
     expect(screen.getByRole('radio', { name: 'Legal (F.S.)' })).toBeChecked();
     await userEvent.type(screen.getByRole('textbox', { name: 'Case title' }), 'Invented next draft');

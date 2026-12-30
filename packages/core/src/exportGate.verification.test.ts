@@ -87,6 +87,23 @@ describe('an affidavit with text and an empty verification blocks the download',
   })
 })
 
+describe('a sworn paragraph with no basis is reported once, not as an empty verification too', () => {
+  const withoutBasis = (sectionId: string): SectionDraft => ({ sectionId, status: 'approved', currentRev: 1,
+    staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: `${sectionId}-p`, text: 'Zorvan Quillfeather states the facts.', factIds: [], basis: null }] }] }) as SectionDraft
+
+  it('misc application: reports sworn_basis for Application and Affidavit in support and passes verification_missing', () => {
+    const g = gate('misc_application', {
+      application: withoutBasis('application'),
+      application_affidavit: withoutBasis('application_affidavit'),
+    }, courtTemplate())
+    expect(g.items.find((one) => one.id === 'sworn_basis')).toMatchObject({
+      status: 'block', detail: ['Application', 'Affidavit in support'] })
+    expect(item(g)).toMatchObject({ status: 'pass', detail: [] })
+    expect(g.blockedBy).not.toContain('verification_missing')
+  })
+})
+
 describe('a paragraph holding only leftover placeholder marks is skipped like an empty one', () => {
   it.each(['}}', '[[]]'])('stay: a closing verification over a %j-only paragraph passes', (mark) => {
     const g = gate('stay', {

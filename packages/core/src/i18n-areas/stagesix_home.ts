@@ -10,10 +10,18 @@ export const design6HWords: UiCatalogue = {
   'stagesix_home.type.petition': { en: 'Writ petition', hi: 'रिट याचिका' },
   'stagesix_home.type.stay': { en: 'Stay application only', hi: 'केवल स्थगन प्रार्थना-पत्र' },
   'stagesix_home.type.other': { en: 'Other document types', hi: 'अन्य प्रकार के दस्तावेज़' },
+  'stagesix_home.type.other_hint': {
+    en: 'Applications to vacate an interim order are under Other document types.',
+    hi: 'अंतरिम आदेश निरस्त करने के आवेदन अन्य प्रकार के दस्तावेज़ के अंतर्गत हैं।',
+  },
   'stagesix_home.form.create': { en: 'Create and open draft', hi: 'मसौदा बनाकर खोलें' },
   // Court choice for a new writ petition; the default is the Lucknow Bench template.
   'stagesix_home.court.label': { en: 'Court', hi: 'न्यायालय' },
-  'stagesix_home.court.lucknow': { en: 'Lucknow Bench (provisional)', hi: 'लखनऊ बेंच (अनंतिम)' },
+  'stagesix_home.court.format_hint': {
+    en: 'Court format. The court’s name is typed in Brief. Lucknow Bench is provisional.',
+    hi: 'न्यायालय प्रारूप। न्यायालय का नाम संक्षेप में लिखा जाता है। लखनऊ बेंच अनंतिम है।',
+  },
+  'stagesix_home.court.lucknow': { en: 'Lucknow Bench', hi: 'लखनऊ बेंच' },
   'stagesix_home.court.delhi_hc': { en: 'Delhi High Court', hi: 'दिल्ली उच्च न्यायालय' },
   // Lists as a cause list (item 13): when a draft was last edited, in relative words.
   'stagesix_home.edited.today': { en: 'Edited today', hi: 'आज संपादित' },

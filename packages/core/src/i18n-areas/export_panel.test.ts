@@ -10,7 +10,7 @@ import { ALL_DEFINITIONS } from '../doctypes';
 // Every id the type holds, written out once here: a test cannot read a union, and a change to the union is meant to
 // fail this list.
 const IDS: readonly ExportGateItemId[] = [
-  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing', 'sections_missing',
+  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'earlier_petition', 'party_role_missing', 'party_side_missing', 'sections_missing',
   'verification_missing', 'verification_numbers',
   'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_amount', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'counter_paragraphs_unanswered',
@@ -78,6 +78,28 @@ describe('the other words of the export panel', () => {
       expect(entry?.[lang]).toContain('{template_name}');
       expect(entry?.[lang]).toContain('{template_revision}');
     }
+  });
+
+  it('says the general layout is used for a district court paper in both languages', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    expect(entry?.en).toMatch(/district court/i);
+    expect(entry?.hi).toContain('जिला न्यायालय');
+  });
+
+  it('does not say a named high court layout is the general district court format', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    expect(entry?.en).not.toMatch(/It is the general format/i);
+    expect(entry?.en).not.toMatch(/used for a district court paper too/i);
+    expect(entry?.hi).not.toContain('यह सामान्य प्रारूप है');
+    expect(entry?.hi).not.toContain('जिला न्यायालय के कागज़ के लिए भी लिया जाता है');
+  });
+
+  it('names the Brief tab by its Hindi label in the layout note', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    const brief = UI_CATALOGUE['workspace.tab.entry'];
+    expect(brief?.hi).toBeDefined();
+    expect(entry?.hi).toContain(brief?.hi ?? '');
+    expect(entry?.hi).not.toContain('संक्षेप में');
   });
 
   it('counts the passed checks, one and many, and the layout settings it shows', () => {

@@ -5,6 +5,7 @@ import type { UiCatalogue } from '../signaturesNext'
 export const design6RWords: UiCatalogue = {
   'stagesix_brief.step.overview': { en: 'Overview', hi: 'एक नज़र में' },
   'stagesix_brief.step.order': { en: 'The order and the facts', hi: 'आदेश और तथ्य' },
+  'stagesix_brief.step.order_reply': { en: 'The petition and the facts', hi: 'याचिका और तथ्य' },
   'stagesix_brief.step.parties': { en: 'Parties', hi: 'पक्षकार' },
   'stagesix_brief.step.questions': { en: 'Questions about the case', hi: 'मामले के प्रश्न' },
   'stagesix_brief.step.court': { en: 'Court and counsel', hi: 'न्यायालय और अधिवक्ता' },
@@ -24,6 +25,8 @@ export const design6RWords: UiCatalogue = {
   'stagesix_brief.overview.sections_drafted': { en: '{done} of {total} sections drafted', hi: '{total} में से {done} खंड तैयार' },
   'stagesix_brief.overview.continue': { en: 'Continue: {target}', hi: 'आगे बढ़ें: {target}' },
   'stagesix_brief.overview.empty_order': { en: 'Give the order and the facts.', hi: 'आदेश और तथ्य दीजिए।' },
+  'stagesix_brief.overview.empty_document': { en: 'Give the document and the facts.', hi: 'दस्तावेज़ और तथ्य दीजिए।' },
+  'stagesix_brief.overview.empty_order_reply': { en: 'Give the petition and the facts.', hi: 'याचिका और तथ्य दीजिए।' },
   'stagesix_brief.overview.empty_work': { en: 'Arzi drafts each section; you correct it.', hi: 'Arzi हर खंड तैयार करता है; आप सुधारते हैं।' },
   'stagesix_brief.overview.empty_download': { en: 'Download the Word file.', hi: 'Word फ़ाइल डाउनलोड करें।' },
 }

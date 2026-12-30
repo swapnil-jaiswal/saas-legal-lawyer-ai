@@ -19,7 +19,8 @@
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
-import { namesParty, PARTY_NAME_REASON } from './staleReasons';
+import { BASIS_STALE_REASON, namesParty, PARTY_NAME_REASON, withReason } from './staleReasons';
+import { basisOf, ONE_BASIS_SECTION, setOneBasis } from './oneBasis';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
@@ -232,26 +233,34 @@ export const afterSnapshotOf = (m: MatterBodyV1, sectionId: SectionId): NonNulla
  */
 export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null,
   basis: Basis | null): MatterBodyV1 => {
+  // The screens carry the draft-wide choice through the one existing basis callback, with no paragraph; it writes the
+  // top-level field only and never a paragraph.
+  if (sectionId === ONE_BASIS_SECTION) return paragraphId === null ? setOneBasis(m, basis) : m;
   const draft = m.sections[sectionId];
   if (draft === undefined) return m;
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
-  return {
-    ...m,
-    sections: {
-      ...m.sections,
-      [sectionId]: {
-        ...draft,
-        revisions: draft.revisions.map((revision, index) => index !== target ? revision : {
-          ...revision,
-          paragraphs: revision.paragraphs.map((paragraph) =>
-            (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId)
-              ? { ...paragraph, basis } : paragraph),
-        }),
-      },
-    },
-  };
+  let changed = false;
+  let effectiveChanged = false;
+  const revisions = draft.revisions.map((revision, index) => index !== target ? revision : {
+    ...revision,
+    paragraphs: revision.paragraphs.map((paragraph) => {
+      const targetParagraph = paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
+      if (!targetParagraph || paragraph.basis === basis) return paragraph;
+      changed = true;
+      const next = { ...paragraph, basis };
+      // Only a change in the basis the paragraph is actually sworn on lapses an approval: a stored basis that reads
+      // the same draft-wide choice as the one it replaces leaves the words sworn on the same basis as before.
+      if (basisOf(m, paragraph) !== basisOf(m, next)) effectiveChanged = true;
+      return next;
+    }),
+  });
+  if (!changed) return m;
+  const nextDraft = draft.status === 'approved' && effectiveChanged
+    ? withReason({ ...draft, revisions }, BASIS_STALE_REASON)
+    : { ...draft, revisions };
+  return { ...m, sections: { ...m.sections, [sectionId]: nextDraft } };
 };
 
 /**

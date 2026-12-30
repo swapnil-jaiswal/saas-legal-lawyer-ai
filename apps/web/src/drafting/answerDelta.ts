@@ -10,6 +10,7 @@ import type { Party, ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Questi
 import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
+import { basisOf } from '@arzi/core/oneBasis';
 import { capRevisions, revisionInForce, SECTION_CATALOGUE, toPromptMatter, v1DefinitionOf } from '@arzi/core/sections';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
@@ -207,7 +208,7 @@ const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: 
     const rev = revisionInForce(m.sections[id]);
     if (rev === null) return [];
     return [{ sectionId: id, paragraphs: rev.paragraphs.map((p) => ({
-      id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })) }];
+      id: p.id, text: p.text, factIds: [...p.factIds], basis: basisOf(m, p) })) }];
   });
   // Only the passages the request builder would carry: one whose text is not verified is left out, and an
   // authority left with no passage never reaches the request, so its changes never mark an answer out of date.

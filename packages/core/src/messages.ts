@@ -42,7 +42,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   invalid_output: 'The draft that came back could not be used. Try again, or make the section shorter.',
 
   // Warnings about the document being built.
-  template_unconfirmed: 'Part of the court format is not confirmed. Check the printed file against your court\'s format before you export.',
+  template_unconfirmed: 'Part of the court format is not confirmed. Check the printed file carefully before you file it.',
   template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
   index_pages_by_field: 'The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.',
   annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',
@@ -51,6 +51,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   section_missing: 'A section of the draft is empty. Write it, or remove it, before you export.',
   earlier_petition_unset: 'Choose whether an earlier petition on this cause was filed. Until you do, the file prints the cases you recorded and declares nothing else.',
   earlier_petition_conflict: 'Your answer on an earlier petition does not match the earlier cases recorded, so the file states nothing about it.',
+  earlier_petition: 'Choose whether an earlier petition on this cause was filed, and match it to the earlier cases recorded.',
   verification_empty: 'Nothing sworn is held for the verification of this file, so no verification prints. Add one before you file if the court needs it.',
   annexures_not_listed: 'This file has no index, so it does not list the annexures you entered. Name them in the text, or attach a list yourself.',
   section_not_printed: 'Part of the draft has no place in this file. Move it into a section this file prints, or remove it.',
@@ -61,9 +62,9 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   sworn_basis: 'A paragraph that is sworn to has no basis. Open the Draft stage and choose one for every paragraph that still shows "Choose…" in the sections named here.',
   revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
-  impugned_order_missing: 'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.',
+  impugned_order_missing: 'Add an annexure first if the list is empty: the suggested one is "Impugned order". Tick it as the impugned order or decree with Attached, then export again.',
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
-  format_unconfirmed: 'The format has not been confirmed. Check the printed file against your court\'s format before you export.',
+  format_unconfirmed: 'The format has not been confirmed by an advocate yet. Check the printed file carefully before you file it.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   cheque_demand_missing: 'The notice does not ask the drawer to pay within 15 days of receiving it. Without that demand a notice under the Act fails. Add the demand paragraph.',
   cheque_demand_unclear: 'Check that the notice demands the cheque amount within 15 days of its receipt.',

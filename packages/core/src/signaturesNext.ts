@@ -42,7 +42,8 @@ export type TrackerOptionsFn = (drafts: readonly TrackedMeta[]) => TrackerOption
 // Date fields (dateFields.ts). The app shows the dates a document type asks for and never computes a period, a last
 // day or a count of days from them. When the definition asks for it, the limitation notice is shown instead.
 export type DateFieldStatus = 'empty' | 'ok' | 'not_a_date' | 'after_today'
-export interface DateFieldRow { key: string; label: string; required: boolean; value: string; status: DateFieldStatus }
+export interface DateFieldRow { key: string; label: string; required: boolean; group?: 'more_details';
+  value: string; status: DateFieldStatus }
 export interface DateFieldsView { rows: DateFieldRow[]; missingRequired: string[]; showLimitationNotice: boolean }
 // value is trimmed. 'not_a_date' unless it is a real YYYY-MM-DD date (isIsoDate). 'after_today': a real date later
 // than today, which no order or notice can carry; it is a typing check and says nothing about limitation.

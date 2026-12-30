@@ -41,6 +41,7 @@ describe('the rejoinder affidavit in a writ petition', () => {
     expect(d().questions.map((q) => [q.key, q.label, q.interviewKey, q.kind ?? 'text', q.required ?? false])).toEqual([
       ['reply_being_answered', 'Whose counter affidavit does this answer?', null, 'text', true],
       ['deponent_authority', 'Is the deponent the petitioner or a person authorised by the petitioner?', 'deponent_authority', 'text', false],
+      ['delay', 'Is this reply being filed late? If so, why?', 'delay', 'text', false],
       ['new_facts', 'Does the counter affidavit raise any new fact that must be answered?', null, 'text', false],
     ])
     expect(d().dateFields).toEqual([

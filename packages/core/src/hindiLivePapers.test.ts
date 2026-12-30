@@ -70,7 +70,7 @@ const linesOf = (definition: (typeof LIVE)[number], numerals: 'latin' | 'devanag
     matter: m, document: definition.id, template: t, usedFallback: false, unconfirmed: [],
     paperSize: 'A4', title: 'काल्पनिक फ़ाइल', labels,
     values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
-    now: NOW, newId: () => `id-${++n}`,
+    now: NOW, newId: () => `id-${++n}`, hindiLines: true,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
   const outLabels: string[] = []
   const lines: string[] = []
@@ -112,7 +112,7 @@ describe('the nineteen live papers in Hindi', () => {
         expect(dev.lines.join('\n'), definition.id).toContain('दिनांक: १३ अक्टूबर २०२६')
         expect(dev.lines.some((line) => line.startsWith('Date:')), definition.id).toBe(false)
       } else {
-        expect(dev.lines.join('\n'), definition.id).toContain('Date: १३ अक्टूबर २०२६')
+        expect(dev.lines.join('\n'), definition.id).toContain('दिनांक: १३ अक्टूबर २०२६')
       }
       const lat = linesOf(definition, 'latin')
       for (const label of lat.labels) expect(label, `${definition.id}: ${label}`).toMatch(/^[^०-९]*$/)
@@ -120,7 +120,7 @@ describe('the nineteen live papers in Hindi', () => {
         expect(lat.lines.join('\n'), definition.id).toContain('दिनांक: 13 अक्टूबर 2026')
         expect(lat.lines.some((line) => line.startsWith('Date:')), definition.id).toBe(false)
       } else {
-        expect(lat.lines.join('\n'), definition.id).toContain('Date: 13 अक्टूबर 2026')
+        expect(lat.lines.join('\n'), definition.id).toContain('दिनांक: 13 अक्टूबर 2026')
       }
     }
   })

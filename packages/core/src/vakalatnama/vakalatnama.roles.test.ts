@@ -46,19 +46,23 @@ describe('one role word throughout the vakalatnama', () => {
     const doc = build(m, { clients: ['p1'] }, 'replication')
     expect(causeOf(doc)).toContain('Plaintiff')
     expect(causeOf(doc)).toContain('Defendant')
+    expect(causeOf(doc)).not.toContain('Petitioner')
+    expect(causeOf(doc)).not.toContain('Respondent')
     expect(openingOf(doc)).toContain('the plaintiff in the above case')
     expect(openingOf(doc)).not.toContain('the petitioner')
   })
 
-  it('names a Hindi replication वादी and प्रतिवादी in cause title and sentence, never याचिकाकर्ता', () => {
+  it('names a Hindi replication with its वादी and प्रतिवादी labels, never याचिकाकर्ता', () => {
     const m: MatterBodyV1 = { ...emptyMatter(), paperLayout: 2, docTypeId: 'replication', draftLanguage: 'hi', parties: [P1, R1] }
     const doc = build(m, { clients: ['p1'] }, 'replication')
-    expect(causeOf(doc)).toContain('वादी')
-    expect(causeOf(doc)).toContain('प्रतिवादी')
+    expect(causeOf(doc)).toContain('…वादी(गण)')
+    expect(causeOf(doc)).toContain('…प्रतिवादी(गण)')
     expect(causeOf(doc)).not.toContain('याचिकाकर्ता')
     expect(openingOf(doc)).toContain('वादी')
     expect(openingOf(doc)).not.toContain('याचिकाकर्ता')
-    expect(causeOf(doc)).not.toMatch(/Plaintiff|Defendant|Petitioner|Respondent|Applicant|Opposite party/)
+    expect(causeOf(doc)).not.toContain('Plaintiff')
+    expect(causeOf(doc)).not.toContain('Defendant')
+    expect(causeOf(doc)).not.toMatch(/Petitioner|Respondent|Applicant|Opposite party/)
   })
 
   it('names a Hindi bail application आवेदक and प्रत्यर्थी in cause title and sentence, never याचिकाकर्ता', () => {

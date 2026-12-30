@@ -54,8 +54,8 @@ const orderHeadStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', align
 const sendNoteStyle: CSSProperties = { margin: '0 0 4px', fontSize: 14 };
 
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
-// workspace alone decides what a review means. The review button is offered only when there is a
-// party to name and the preview in hand still matches the text.
+// workspace alone decides what a review means. A missing party shows as an info line with Add a
+// party and does not disable the review; the preview in hand must still match the text.
 // A slot handed in under the order field (the Brief's one-line Hindi typing switch) stands between the order box and
 // the bare facts, before every button of the card (review 24, Sol 3 and DeepSeek m1).
 // orderBoxId: the id a note before the download brings the keyboard to.
@@ -67,7 +67,7 @@ type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void; orderFile?: R
   onAddNameRole?(name: string, role: PartyRole): void };
 
 // A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
-// named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
+// named yet counts for nothing, so the same Add a party line shows as for an empty register.
 export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
   parties.some((party) => party.name.trim() !== '');
 
@@ -78,9 +78,19 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   // one is pressed. Only one name is asked about at a time.
   const [askingName, setAskingName] = useState<string | null>(null);
   const definition = paper === undefined ? null : definitionFor(paper);
-  // A notice challenges no order, so its box asks for whatever document it rests on.
+  // A notice challenges no order, so its box asks for whatever document it rests on. A reply names the paper it answers.
   const notice = paper !== undefined && definitionFor(paper)?.family === 'notice';
-  const orderLabel = notice ? 'facts.notice_document' : 'facts.impugned_order';
+  const reply = paper === 'replication' || paper === 'rejoinder';
+  const counterReply = paper === 'writ_rejoinder_affidavit';
+  const counterPetition = paper === 'counter_affidavit';
+  const orderLabel = notice ? 'facts.notice_document'
+    : counterReply ? 'facts.counter_affidavit_document'
+    : counterPetition ? 'facts.petition_answered'
+    : reply ? 'facts.reply_document' : 'facts.impugned_order';
+  const intro = notice ? 'facts.paste_intro_notice'
+    : counterReply ? 'facts.paste_intro_counter_affidavit'
+    : counterPetition ? 'facts.paste_intro_petition'
+    : reply ? 'facts.paste_intro_reply' : 'facts.paste_intro';
   const fieldId = useId();
   const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -127,16 +137,18 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
     setPickRequest((request) => request + 1);
   };
 
-  const canSend = registerHasParty && !busy && !stalePreview;
+  // A missing party is a step later in the rail (Parties), so it never holds the check on this step: the info line
+  // offers Add a party while the advocate can read what will be sent.
+  const canSend = !busy && !stalePreview;
   const describedBy = [noteId, registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
   return (
     <div className="card entry-flush-phone" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="copy" size={18} />
-        {t('stagesix_entry.heading')}
+        {t(reply || counterPetition ? 'stagesix_entry.heading_reply' : 'stagesix_entry.heading')}
       </h2>
-      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(notice ? 'facts.paste_intro_notice' : 'facts.paste_intro')}</p>
+      <p className="muted" style={{ margin: '0 0 12px', fontSize: 17 }}>{t(intro)}</p>
 
       {!registerHasParty ? (
         <div id={hintId} role="status" className="callout callout--info" style={infoStyle}>
@@ -162,7 +174,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
             <button type="button" className="btn-quiet" style={linkButtonStyle} aria-expanded={uploadOpen}
               aria-controls={uploadId} onClick={uploadPress}>
               <Icon name="upload" size={16} />
-              {t(notice ? 'facts.upload_document' : 'polish_entry.upload_order')}
+              {t(notice ? 'facts.upload_document' : counterPetition ? 'facts.upload_petition' : 'polish_entry.upload_order')}
             </button>
           )}
         </div>

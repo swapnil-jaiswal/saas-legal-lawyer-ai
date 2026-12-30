@@ -63,7 +63,6 @@ test('a failed call counts no draft, and the meter is read again with no reload'
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByRole('button', { name: 'Not applicable' }).click();
-  await page.getByRole('button', { name: 'Next topic' }).click();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   // Stage 6 shows the confirmation as the "Check what will be sent" sheet, not a tab.

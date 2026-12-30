@@ -168,6 +168,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',
   },
+  'notes_before_download.kind.deponent_particulars.name': {
+    en: "The deponent's name is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का नाम खाली है।',
+  },
   'notes_before_download.kind.deponent_particulars.age': {
     en: "The deponent's age is blank in the affidavit's opening line.",
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता की आयु खाली है।',

@@ -46,7 +46,7 @@ const NUMBERED = ['1. Zorvan Quillfeather', '2. Mirel Tandakar', '\u2026Petition
 describe('FM1 point 4: numbered parties with the side named once at the right', () => {
   it('prints the cause title as numbered parties, the side label after each side and VERSUS between', () => {
     const out = run('cause_title')
-    expect(texts(out.blocks)).toEqual(['__________', '__________', 'Invented Case 1', ...NUMBERED])
+    expect(texts(out.blocks)).toEqual(['Court: __________', 'Bench: __________', 'Invented Case 1', ...NUMBERED])
     expect(out.warnings).toEqual([])
     expect(texts(out.blocks).some((x) => /Petitioner:|Respondent:/.test(x))).toBe(false)
   })
@@ -263,7 +263,7 @@ describe('FM1: the party block numbers what prints, and nothing else', () => {
 
   it('prints no side label and no VERSUS for a matter with no party at all', () => {
     expect(texts(run('cause_title', { m: matter({ parties: [] }) }).blocks))
-      .toEqual(['__________', '__________', 'Invented Case 1'])
+      .toEqual(['Court: __________', 'Bench: __________', 'Invented Case 1'])
   })
 
   it('prints no VERSUS when the data has no word for it, and no petitioner label without a petitioner', () => {
@@ -466,11 +466,12 @@ describe('FM1: the declaration on an earlier petition follows the choice alone',
       .toEqual([])   // a choice written with a space is no choice at all
   })
 
-  it('never prints the cases recorded or the answer written when the advocate chose none_filed', () => {
+  it('never prints the cases recorded when the advocate chose none_filed, and keeps the answer written', () => {
     const m = matter({ caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Zq case 1'],
       interview: [{ key: 'earlier_proceedings', answer: 'Zq answer', notApplicable: false, answeredAt: AT }] })
     const printed = texts(run('earlier_proceedings', { m }).blocks).join('\n')
-    expect(printed).not.toMatch(/Zq case 1|Zq answer/)
+    expect(printed).not.toMatch(/Zq case 1/)
+    expect(printed).toContain('Zq answer')
   })
 
   it('prints the template lines alone when the template carries no statement for none_filed', () => {

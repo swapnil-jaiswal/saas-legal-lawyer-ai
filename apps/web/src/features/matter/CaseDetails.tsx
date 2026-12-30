@@ -323,8 +323,12 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
     if (editing?.field === field) return !editing.inGroup;
     return !isBlank(field);
   });
+  // A counter affidavit's heading and opening name the deponent, and the impleadment application's affidavit names
+  // its deponent from the added-party answer or register row, so that field is needed for those papers.
+  const neededGroup = docType === 'counter_affidavit' || docType === 'other_party_application'
+    ? new Set<keyof CaseDetailsValue>([...NEEDED, 'deponent']) : NEEDED;
   const groupFields = (isNeeded: boolean) => fields.filter(({ field }) => !unprinted.has(field)
-    && (NEEDED.has(field) && needed.has(field)) === isNeeded && inGroup(field));
+    && (neededGroup.has(field) && needed.has(field)) === isNeeded && inGroup(field));
   const neededFields = groupFields(true);
   const laterFields = groupFields(false);
   const unprintedFields = fields.filter(({ field }) => unprinted.has(field) && inGroup(field));

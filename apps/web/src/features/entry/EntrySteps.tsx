@@ -6,8 +6,8 @@
 // Below 640 px (phone rules) only Overview and the first step still to be done open at first; every other fold
 // starts closed and keeps its text. Each open step ends with "Next: <step>", and the last step a draft cannot be
 // written without ends with "Next: Draft", not the optional Hearing diary.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
 import { useT } from '../../i18n/language';
@@ -49,11 +49,29 @@ export interface EntryStepsProps {
 }
 
 // The facts step reads as the task it is: "Check facts and dates" (final polish, rail).
-export const labelKeyOf = (id: EntryStep): string =>
-  id === 'facts' ? 'polish_entry.step.facts' : ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
+// A counter affidavit answers a petition: its order step is named for the petition and the facts.
+export const labelKeyOf = (id: EntryStep, paper?: string): string =>
+  id === 'facts' ? 'polish_entry.step.facts'
+    : id === 'order' && paper === 'counter_affidavit' ? 'stagesix_brief.step.order_reply'
+      : ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
+
+// The paper named by the step content (the paste screen carries its paper prop), so the rail uses the same wording.
+const paperInNode = (node: unknown): string | undefined => {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = paperInNode(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement(node)) return undefined;
+  const props = node.props as Record<string, unknown>;
+  if (typeof props.paper === 'string') return props.paper;
+  return paperInNode((node as ReactElement<{ children?: unknown }>).props.children);
+};
 
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
-const NEEDED: readonly EntryStep[] = ['parties', 'order', 'facts'];
+export const NEEDED: readonly EntryStep[] = ['parties', 'order', 'facts'];
 /** Steps a draft does without; until done the rail says "Optional". Questions carries its own word below. */
 export const OPTIONAL: readonly EntryStep[] = ['questions', 'annexures', 'diary'];
 /** Steps not needed to draft but to check before filing: delay or another remedy can defeat a writ. */
@@ -92,6 +110,9 @@ export const lastStepNeedingDraft = (steps: readonly EntryStepPane[]): EntryStep
 export const railStatusOf = (id: EntryStep, status: StepStatus): StepStatus | null => {
   if (id === 'overview') return null;
   if (status.kind === 'done' || status.kind === 'attention') return status;
+  // A step whose own status carries its word (the court heading step says it is needed while every detail is blank)
+  // shows that word even though it is not one of the steps a draft cannot be written without.
+  if (status.messageKey === 'polish_entry.status.needed') return status;
   if (NEEDED.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
   if (CHECK_BEFORE_FILING.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.check_before_filing' };
   if (OPTIONAL.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.optional' };
@@ -159,6 +180,8 @@ function firstVisibleControl(body: HTMLElement | null): HTMLElement | null {
 export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, revealNonce = 0,
   revealFocus = 'target', revealField = null, openNonce }: EntryStepsProps) {
   const t = useT();
+  const paper = steps.map((pane) => paperInNode(pane.content)).find((found) => found !== undefined);
+  const stepLabel = (id: EntryStep): string => t(labelKeyOf(id, paper));
   // The phone rules apply below 640 px only: a tablet or a laptop keeps every fold open and its own foot bar.
   const phoneWidth = usePhone();
   const phone = !wide && phoneWidth;
@@ -296,7 +319,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
           {steps.map((pane) => (
             <button key={pane.id} type="button" className="entry-steps__rail-row"
               aria-current={pane.id === step ? 'step' : undefined} onClick={() => onStep(pane.id)}>
-              <span className="entry-steps__rail-name">{t(labelKeyOf(pane.id))}</span>
+              <span className="entry-steps__rail-name">{stepLabel(pane.id)}</span>
               <StatusMark id={pane.id} status={pane.status} />
             </button>
           ))}
@@ -307,7 +330,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
           const current = pane.id === step;
           const previous = steps[index - 1];
           const next = steps[index + 1];
-          const title = t(labelKeyOf(pane.id));
+          const title = stepLabel(pane.id);
           if (wide) {
             return (
               <section key={pane.id} id={`step-${pane.id}`} className="entry-steps__pane form-pane"
@@ -329,17 +352,18 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                       {previous === undefined ? null : (
                         <button type="button" onClick={() => onStep(previous.id)}>{t('stagesix_brief.back')}</button>
                       )}
-                      {next === undefined ? (
+                      {next === undefined || pane.id === lastNeededId ? (
+                        // The last step a draft needs ends with Draft; the optional diary never is a next step.
                         <button type="button" className="btn-primary" onClick={onFinish}>{finishLabel}</button>
                       ) : pane.id === 'order' ? (
                         // On the order step the filled button is the one that checks what will be sent; moving on
                         // without sending is the outlined one beside it.
                         <button type="button" onClick={() => onStep(next.id)}>
-                          {t('polish_entry.continue_to', { step: t(labelKeyOf(next.id)) })}
+                          {t('polish_entry.continue_to', { step: stepLabel(next.id) })}
                         </button>
                       ) : (
                         <button type="button" className="btn-primary" onClick={() => onStep(next.id)}>
-                          {t('stagesix_brief.next', { step: t(labelKeyOf(next.id)) })}
+                          {t('stagesix_brief.next', { step: stepLabel(next.id) })}
                         </button>
                       )}
                     </div>
@@ -401,7 +425,7 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                         // without sending is outlined beside it, as it is on a laptop.
                         <button type="button" className={pane.id === 'order' ? undefined : 'btn-primary'}
                           onClick={() => revealNext(next!.id)}>
-                          {t('stagesix_brief.next', { step: t(labelKeyOf(next!.id)) })}
+                          {t('stagesix_brief.next', { step: stepLabel(next!.id) })}
                         </button>
                       )}
                     </div>

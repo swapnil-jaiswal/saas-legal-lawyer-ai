@@ -64,10 +64,19 @@ describe('PasteEntry', () => {
     expect(p.onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks the review while the register has no party and offers Add a party in a calm info line', async () => {
+  // The order step comes before Parties in the rail: a first-time lawyer who has typed the facts is not held on this
+  // step until a later step is filled. The info line still offers Add a party.
+  it('lets the order step be checked before a party is added on the Parties step', async () => {
+    const p = setup({ registerHasParty: false });
+    expect(review()).toBeEnabled();
+    await userEvent.click(review());
+    expect(p.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the Add a party line while the register has no party and still checks what will be sent', async () => {
     const onAddParty = vi.fn();
     const p = setup({ registerHasParty: false, onAddParty });
-    expect(review()).toBeDisabled();
+    expect(review()).toBeEnabled();
     const line = screen.getByText(/add at least one party to the register/i).closest('.callout');
     expect(line).not.toBeNull();
     expect(line!.className).toContain('callout--info');
@@ -77,7 +86,7 @@ describe('PasteEntry', () => {
     await userEvent.click(addParty);
     expect(onAddParty).toHaveBeenCalledTimes(1);
     await userEvent.click(review());
-    expect(p.onSubmit).not.toHaveBeenCalled();
+    expect(p.onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('blocks the review while busy', () => {
@@ -325,10 +334,10 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(screen.getByRole('textbox', { name: 'Impugned order' })).toHaveValue('Typed order kept across choices');
   });
 
-  it('explains the disabled review in words and puts the Add a party link beside it', () => {
+  it('names the missing party with the Add a party link beside the ready review', () => {
     setup({ registerHasParty: false });
     const button = review();
-    expect(button).toBeDisabled();
+    expect(button).toBeEnabled();
     const described = button.getAttribute('aria-describedby');
     expect(described).not.toBeNull();
     const ids = described!.split(' ');

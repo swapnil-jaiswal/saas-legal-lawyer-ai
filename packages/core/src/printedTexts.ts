@@ -11,13 +11,13 @@ import { revisionInForce } from './sections';
 import { formatPaperDate, paperChoicesOf } from './paperChoices';
 import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
-import type { ResolvedSlot } from './doctype';
+import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsBenchLine, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
-import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsBenchLine, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, templateSectionKey, verificationPrints } from './buildDocument';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement, otherPartyDeponentIsAdded } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
-import { appealParticularsView } from './doctypes/appeals';
+import { appealDateRows, appealParticularsView } from './doctypes/appeals';
 import { sectionPrintsOnlyWithText } from './doctypes/pleadings';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { causeTitleQuestionsFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
@@ -29,7 +29,7 @@ import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
 import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
-import { hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiDateLabel, hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { noticePrintedTexts } from './noticeParties';
 import { isNewPaperLayout } from './paperLayout';
@@ -41,9 +41,14 @@ export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
 // The roles one document's cause title prints. A document type that names an other_person side (the impleadment
 // application) prints the person to be added in its cause title (parts.ts), so that party is printed text of that
 // file; every other document keeps the standard roles and never prints that role.
-export const printedRolesFor = (document: DocumentId): readonly MatterBodyV1['parties'][number]['role'][] =>
-  definitionFor(document)?.parties.some((side) => side.role === 'other_person') === true
-    ? [...PRINTED_ROLES, 'other_person'] : PRINTED_ROLES;
+export const printedRolesFor = (document: DocumentId,
+  m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] }): readonly MatterBodyV1['parties'][number]['role'][] => {
+  const definition = definitionFor(document);
+  if (definition?.parties.some((side) => side.role === 'other_person') !== true) return PRINTED_ROLES;
+  return definition.id === 'other_party_application'
+    ? [...PRINTED_ROLES, 'other_person', ...(otherPartyDeponentIsAdded(m) ? ['deponent' as const] : [])]
+    : [...PRINTED_ROLES, 'other_person'];
+};
 
 // The sections of one document kind, in definition order: what this file may print and what its pointers must
 // resolve. A type this build does not know has no sections, and the gate refuses it before that empty answer matters.
@@ -316,8 +321,11 @@ const DEPONENT_PARTICULARS: readonly { placeholder: string; field: 'age' | 'pare
 
 // The name the file prints for the deponent: the detail the advocate typed, else the first party with the role
 // 'deponent' in register order, exactly as the export fills it.
-const printedDeponentName = (typed: CaseDetails, register: readonly Party[]): string | null =>
-  deponentFromRegister(typed) ? deponentOnRegister({ parties: [...register] })?.name ?? null : typed.deponent ?? null;
+const printedDeponentName = (typed: CaseDetails, register: readonly Party[],
+  definition: DocTypeDefinition | null, answers: MatterBodyV1['docAnswers']): string | null =>
+  deponentFromRegister(typed)
+    ? deponentOnRegisterFor({ parties: [...register], docAnswers: answers }, definition)?.name ?? null
+    : typed.deponent ?? null;
 
 // The texts of the matter this file really prints, in the order the file prints them. Facts, the bare facts, the
 // impugned order, the relief, the questions and the sections of the other document are never printed here, so a
@@ -334,7 +342,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const holdsPart = (...parts: string[]): boolean => slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
   // The register in register order, without hidden words: what the party parts print.
   const register = [...realParties(m.parties)].sort(byRegisterOrder);
-  const printedRoles = printedRolesFor(document);
+  const printedRoles = printedRolesFor(document, m);
   // A notice prints its fixed opening and closing blocks (date, addressees, opening sentence, signature):
   // their matter text is read here, beside the sections, so the checks see what the builder prints.
   out.push(...noticePrintedTexts(m, definition));
@@ -367,6 +375,13 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       if (row.value === '') continue;
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
         sectionId: 'memo_of_parties', itemId: row.key, checked: false });
+    }
+    for (const row of appealDateRows(document, m.dateValues)) {
+      const written = formatPaperDate(row.date, paperChoicesOf(m).dateStyle ?? 'dmy_words',
+        m.draftLanguage ?? 'en', draftNumerals(m));
+      const label = printLanguageOf(m) === 'hi' ? (hindiDateLabel(row.key) ?? row.label) : row.label;
+      out.push({ place: `Appeal dates, ${row.key}`, section: 'Appeal dates', text: `${label}: ${written}`,
+        sectionId: 'memo_of_parties', itemId: `date_${row.key}`, checked: false });
     }
   }
 
@@ -417,11 +432,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
-    const fromTemplate = template?.sectionTitles?.[sectionId];
+    const fromTemplate = template?.sectionTitles?.[templateSectionKey(definition, sectionId)];
     const english = fromTemplate !== undefined
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definition.sections.find((section) => section.key === sectionId)?.title ?? null);
     if (english === null || english.trim() === '' || !hindiDraft) return english;
+    if (definition.family === 'appeal' && sectionId === 'grounds_of_appeal') {
+      return catalogueHindi('sections.title.grounds_of_appeal') ?? english;
+    }
     return hindiHeading(english, sectionId) ?? english;
   };
   const draftedText = (sectionId: SectionId): boolean => {
@@ -542,7 +560,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       case 'bench': return templatePrintsCaseDetail(m, document, template, 'bench')
         && (!isNewPaperLayout(m) || printsBenchLine(definition));
       case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
-      case 'deponent': return printsAffidavitOpening;
+      case 'deponent': return printsAffidavitOpening || (definition !== null && printsDeponentSignature(definition));
       case 'date': return notice && isNewPaperLayout(m) ? false : printsAdvocate || printsVerification;
       case 'place': return printsAdvocate || printsVerification;
       default: return false;
@@ -575,7 +593,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const earlierBody = earlierStatement === 'filed'
     ? specHasBody(parts?.earlierProceedings) || earlierPetitionRefsPrinted(m).length > 0 || earlierAnswerVisible
     : earlierStatement === 'none_filed'
-      ? specHasBody(parts?.earlierProceedings) || specHasBody(parts?.noEarlierPetition)
+      ? specHasBody(parts?.earlierProceedings) || specHasBody(parts?.noEarlierPetition) || earlierAnswerVisible
       : false;
   const earlierHeadingPrints = earlierSlot && (earlierStatement === 'filed' || earlierStatement === 'none_filed')
     && earlierBody;
@@ -678,7 +696,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // template's own line holds that placeholder. The entry is the one the filing choice names for the deponent the file
   // prints, so a party who is not the deponent never prints them, and a particular the register does not hold prints
   // as the blank (parts.BLANK_DETAIL), never another's.
-  const deponent = deponentEntry(m, printedDeponentName(typed, register));
+  const deponent = deponentEntry(m, printedDeponentName(typed, register, definition, m.docAnswers));
   if (deponent !== null && printsAffidavitOpening) {
     for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
       const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);

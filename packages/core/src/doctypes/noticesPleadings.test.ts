@@ -109,9 +109,11 @@ describe('pleadings and the evidence affidavit', () => {
     expect(sworn(evidence).length).toBeGreaterThanOrEqual(1)
   })
 
-  it('reply paragraph by paragraph: replication and rejoinder ask which reply they answer', () => {
+  it('reply paragraph by paragraph: replication and rejoinder ask which reply they answer, why late and about new facts and leave', () => {
     for (const id of ['replication', 'rejoinder']) {
-      expect(byId(id).questions.map((q) => [q.key, q.interviewKey])).toEqual([['reply_being_answered', null]])
+      expect(byId(id).questions.map((q) => [q.key, q.interviewKey])).toEqual([
+        ['reply_being_answered', null], ['delay', 'delay'], ['new_facts', null], ['leave_of_court', null],
+      ])
     }
   })
 })

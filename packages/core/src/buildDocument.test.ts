@@ -931,6 +931,24 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
       interview: [{ key: 'earlier_proceedings', answer: 'Invented written answer.', notApplicable: false, answeredAt: NOW }] })
     expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')).toEqual([...REFS, 'Invented written answer.'])
   })
+
+  it('prints the interview answer in the earlier proceedings slot when the choice is unset', () => {
+    const m = fullMatter({
+      interview: [{ key: 'earlier_proceedings',
+        answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }],
+    })
+    expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings'))
+      .toEqual(['The order has not been challenged in any earlier proceeding.'])
+  })
+
+  it('prints the interview answer with the none_filed statement and no conflict', () => {
+    const m = fullMatter({ caseDetails: { earlierPetition: 'none_filed' },
+      interview: [{ key: 'earlier_proceedings',
+        answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }] })
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([])
+    expect(partTexts(doc, 'earlier_proceedings')).toContain('The order has not been challenged in any earlier proceeding.')
+  })
 })
 
 // Decision: a date chosen in the calendar is kept in the file. The row prints the words written by hand when that box

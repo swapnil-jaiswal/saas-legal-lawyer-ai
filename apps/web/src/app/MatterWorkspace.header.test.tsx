@@ -152,27 +152,17 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('offers Continue to the next stage at the foot of Draft and Authorities only', async () => {
+  it('keeps one next-step line under the title on every stage, with no quiet Continue foot', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });
-    // Brief has no Continue foot: its steps end with "Next: Draft".
-    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
-    const sequence: readonly (readonly [string, string, string])[] = [
-      ['Draft', 'Continue to Authorities', 'Authorities'],
-      ['Authorities', 'Continue to Check and download', 'Check and download'],
-    ];
-    for (const [from, label, to] of sequence) {
-      fireEvent.click(screen.getByRole('tab', { name: from }));
-      expect(screen.getByRole('tab', { name: from }).getAttribute('aria-selected')).toBe('true');
-      const button = screen.getByRole('button', { name: label });
-      expect(button.className).toContain('btn-quiet');
-      fireEvent.click(button);
-      expect(screen.getByRole('tab', { name: to }).getAttribute('aria-selected')).toBe('true');
+    // One main button on every stage: the next-step line. The old "Continue to" foot buttons are gone.
+    for (const tab of ['Brief', 'Draft', 'Authorities', 'Check and download']) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      expect(screen.getByRole('tab', { name: tab }).getAttribute('aria-selected')).toBe('true');
+      expect(document.querySelectorAll('.next-line')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
     }
-    // Check is the last stage; it has no next stage to continue to.
-    expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
   });
 
   it('moves the focus to the new stage tab when Continue to the next stage is pressed', async () => {

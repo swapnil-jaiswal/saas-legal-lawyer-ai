@@ -55,9 +55,10 @@ const build = (m: MatterBodyV1, document = 'petition', labels = new Map<string, 
     labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
-const part = (id: StandardPartId, m: MatterBodyV1) => {
+const part = (id: StandardPartId, m: MatterBodyV1, hindiLines?: boolean) => {
   let n = 0
-  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES }
+  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES,
+    ...(hindiLines === undefined ? {} : { hindiLines }) }
   return buildPart(id, ctx, () => `id-${++n}`)
 }
 
@@ -217,6 +218,25 @@ describe('Hindi parts', () => {
     expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
   })
 
+  it('prints the fixed template lines in Hindi for a Hindi draft and leaves English unchanged', () => {
+    const hi = matter({ draftLanguage: 'hi' })
+    expect(texts(part('index', hi, true).blocks)).toEqual(expect.arrayContaining(
+      ['अनुक्रमणिका', 'क्रम संख्या', 'विवरण', 'पृष्ठ संख्या']))
+    expect(texts(part('index', hi, true).blocks)).not.toContain('Sl. No.')
+    expect(texts(part('memo_of_parties', hi, true).blocks)[0]).toBe('पक्षकारों का ज्ञापन')
+    expect(texts(part('cause_title', hi, true).blocks)).toContain('बनाम')
+    expect(texts(part('advocate_block', hi, true).blocks)).toEqual(expect.arrayContaining(
+      ['स्थान: Invented Town', 'दिनांक: 2030-01-10']))
+    expect(texts(part('prayer_lead', hi, true).blocks)).toEqual(['अतः माननीय न्यायालय से सविनय प्रार्थना है कि निम्नलिखित आदेश देने की कृपा करें:'])
+    const opening = texts(part('affidavit_opening', hi, true).blocks).join('\n')
+    expect(opening).toContain('शपथकर्ता')
+    expect(opening).not.toContain('do hereby solemnly affirm')
+    const en = matter({ draftLanguage: 'en' })
+    expect(texts(part('memo_of_parties', en).blocks)[0]).toBe('MEMO OF PARTIES')
+    expect(texts(part('prayer_lead', en).blocks))
+      .toEqual(["It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to:"])
+  })
+
   it('keeps the English draft exactly as before', () => {
     const m = matter({ draftLanguage: 'en' })
     expect(texts(part('cause_title', m).blocks)).toContain('…Petitioner(s)')
@@ -268,8 +288,8 @@ describe('Hindi buildDocument', () => {
   })
 
   const EXPECTED_HEADINGS: Readonly<Record<string, readonly string[]>> = {
-    petition: ['INDEX', 'तारीखों की सूची', 'संक्षेप', 'MEMO OF PARTIES', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
-    stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
+    petition: ['अनुक्रमणिका', 'तारीखों की सूची', 'संक्षेप', 'MEMO OF PARTIES', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
+    stay: ['अनुक्रमणिका', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
     misc_application: ['विविध आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     condonation_application: ['विलंब की क्षमा', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     early_hearing_application: ['शीघ्र सुनवाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
@@ -288,10 +308,10 @@ describe('Hindi buildDocument', () => {
     // gf40: the evidence affidavit prints its title heading (English until a translator confirms a Hindi one).
     evidence_affidavit: ['EVIDENCE AFFIDAVIT', 'शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
       'शपथपत्र का समापन', 'सत्यापन'],
-    first_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    second_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
-    fafo: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    special_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    first_appeal: ['अनुक्रमणिका', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    second_appeal: ['अनुक्रमणिका', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
+    fafo: ['अनुक्रमणिका', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    special_appeal: ['अनुक्रमणिका', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     // Decision: two catalogue entries hold the same Hindi for the para-wise heading, so a Hindi counter affidavit
     // prints that Hindi heading.
     counter_affidavit: ['प्रतिवादी संख्या 1 की ओर से प्रति शपथपत्र', 'प्रारंभिक प्रस्तुतियाँ', 'रिट याचिका का पैरा-वार उत्तर', 'सत्यापन'],
@@ -314,7 +334,7 @@ describe('Hindi buildDocument', () => {
     injunction_application: ['वादी', 'प्रतिवादी'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['वादी', 'प्रतिवादी'],
+    replication: ['…वादी(गण)', '…प्रतिवादी(गण)'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     evidence_affidavit: ['वादी', 'प्रतिवादी'],
     first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
@@ -357,7 +377,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|वादी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी|वादी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -382,7 +402,7 @@ describe('Hindi buildDocument', () => {
     // Re-taken for the wider annexure columns of the index and the list of dates: with the old widths put back every
     // digest was the old one.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
+      petition: '297534a345ea37a5f1932c59841bd5115525dd186ada7548e7930dec685b5ff4',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
       misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their
@@ -408,10 +428,11 @@ describe('Hindi buildDocument', () => {
       replication: 'b9859bd907dfdbf336ebe8966be00b420b16510aafb515fc4f882263a7764dc1',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: 'c51e2662ff064c8a5c6f539b866b9487adae645e1be84f2611dcb14661b88963',
+      // Re-taken: appeal grounds print the court template heading and numbering.
       first_appeal: 'b4de3489984d33c3dde79eb8d04b88d251c7abf1786a523dd96ee88e489c9c2f',
-      second_appeal: '718d24132127c0a27aa1f7ee6aeb9dd98fd1040d26a3f27ba1508d683fa79f3d',
+      second_appeal: 'be5c1af0db7532a94280721624963ff473e8779365b251e428f6d30fca679331',
       fafo: 'dd7ec6242c1651274e4deaae8ce6e88951f8454a1ec82cb5338bc9b41fb9937c',
-      special_appeal: 'd70d7942ab16aa85dff6fb112b6954152a238661c55a8edc7e0e367fa872d2ef',
+      special_appeal: 'eec25ca1dfe4676100317279ac79522348aaa5acae129549aaf15c4bbf31114f',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
       counter_affidavit: 'a383bccb1b2e17b3b3ddf1e38650bd50af2a864ad8634b0cb41bba422207674d',

@@ -183,6 +183,9 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   const questionKeys = new Set<string>()
   // The kind each question takes, by key: a title variant may only be selected by a yes/no question of this definition.
   const questionKinds = new Map<string, DocQuestionKind>()
+  // A question's showWhen names another question of this definition; checked once every question is read, so a later
+  // question may be named.
+  const showWhenRefs: { path: string; question: string }[] = []
   if (!Array.isArray(questions)) out.push(fault('questions', 'not a list'))
   else {
     questions.forEach((question, i) => {
@@ -202,15 +205,35 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
         if (!isStr(question.defaultAnswer)) out.push(fault(at(p, 'defaultAnswer'), 'not a string'))
         else if (question.defaultAnswer.trim() === '') out.push(fault(at(p, 'defaultAnswer'), 'empty'))
       }
+      if (question.screenDefault !== undefined) {
+        if (!isStr(question.screenDefault)) out.push(fault(at(p, 'screenDefault'), 'not a string'))
+        else if (question.screenDefault.trim() === '') out.push(fault(at(p, 'screenDefault'), 'empty'))
+      }
       if (question.guidance !== undefined) {
         if (!isStr(question.guidance)) out.push(fault(at(p, 'guidance'), 'not a string'))
         else if (question.guidance.trim() === '') out.push(fault(at(p, 'guidance'), 'empty'))
       }
       if (question.required !== undefined) boolField(out, at(p, 'required'), question.required)
+      if (question.showWhen !== undefined) {
+        if (!isObj(question.showWhen)) out.push(fault(at(p, 'showWhen'), 'not an object'))
+        else {
+          strField(out, at(at(p, 'showWhen'), 'question'), question.showWhen.question)
+          if (isStr(question.showWhen.question)) {
+            showWhenRefs.push({ path: at(at(p, 'showWhen'), 'question'), question: question.showWhen.question })
+          }
+          boolField(out, at(at(p, 'showWhen'), 'answer'), question.showWhen.answer)
+        }
+      }
       if (isStr(question.key) && !questionKinds.has(question.key)) {
         questionKinds.set(question.key, question.kind === 'yes_no' ? 'yes_no' : 'text')
       }
     })
+  }
+
+  for (const ref of showWhenRefs) {
+    const kind = questionKinds.get(ref.question)
+    if (kind === undefined) out.push(fault(ref.path, 'unknown question'))
+    else if (kind !== 'yes_no') out.push(fault(ref.path, 'not a yes/no question'))
   }
 
   // A title variant is taken when one of this definition's yes/no questions is answered with its boolean answer.
@@ -304,6 +327,8 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       strField(out, at(p, 'group'), rule.group)
       // The formatter throws on a style it does not have, so a definition may only name one it does.
       oneOf(out, at(p, 'style'), rule.style, NUMBER_STYLES)
+      if (rule.prefix !== undefined) strField(out, at(p, 'prefix'), rule.prefix)
+      if (rule.suffix !== undefined) strField(out, at(p, 'suffix'), rule.suffix)
     }
   }
 

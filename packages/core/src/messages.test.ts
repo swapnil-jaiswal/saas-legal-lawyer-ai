@@ -12,7 +12,7 @@ const KEYS: Record<MessageKey, true> = {
   upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, annexures_not_listed: true, revision_missing: true,
-  earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
+  earlier_petition_unset: true, earlier_petition_conflict: true, earlier_petition: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
   citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, required_date_missing: true, party_role_missing: true, party_side_missing: true, format_unconfirmed: true,
   import_pending: true, cheque_demand_missing: true, cheque_demand_unclear: true, cheque_demand_amount: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
@@ -25,7 +25,7 @@ const KEYS: Record<MessageKey, true> = {
 }
 const ALL = Object.keys(KEYS) as MessageKey[]
 const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'earlier_petition', 'party_role_missing',
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'verification_numbers',
   // C6b: the two case register items, added at the end of the gate list.
@@ -34,7 +34,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(87) // 86 after the notice-demand join + party_side_missing + counter_paragraphs_unanswered (rejoinder)
+    expect(ALL.length).toBe(88) // 87 from 1.56.0 (notice-demand join, party_side_missing, counter_paragraphs_unanswered) plus earlier_petition from the joined piece
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')
@@ -77,6 +77,35 @@ describe('messageFor', () => {
       expect(t.replace(/\b(export|download|is|are|was|blocked|the|file)\b|[^a-z]/gi, '').length).toBeGreaterThan(8)
     }
   })
+
+  it('asks for a check of the printed file when part of the court format is unconfirmed, in English and Hindi', () => {
+    const en = messageFor('template_unconfirmed');
+    expect(en).not.toMatch(/confirm it in the template/i);
+    expect(en).toMatch(/check the printed file/i);
+    const hi = messageIn('hi', 'template_unconfirmed');
+    expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
+    expect(hi).toContain('छपी हुई फ़ाइल');
+  });
+
+  it('asks the advocate to check the printed file when the format is not confirmed, in English and Hindi', () => {
+    const en = messageFor('format_unconfirmed');
+    expect(en).not.toMatch(/confirm it in the template/i);
+    expect(en).toMatch(/check the printed file/i);
+    const hi = messageIn('hi', 'format_unconfirmed');
+    expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
+    expect(hi).toContain('छपी हुई फ़ाइल');
+  });
+
+  it('asks to add the annexure first when the annexure list is empty, in English and Hindi', () => {
+    expect(messageFor('impugned_order_missing')).toMatch(/add an annexure/i);
+    expect(messageIn('hi', 'impugned_order_missing')).toContain('संलग्नक जोड़ें');
+  });
+
+  it('names the suggested impugned order annexure so the lawyer knows what to add, in English and Hindi', () => {
+    expect(messageFor('impugned_order_missing')).toMatch(/Impugned order/);
+    expect(messageFor('impugned_order_missing')).toMatch(/suggested/i);
+    expect(messageIn('hi', 'impugned_order_missing')).toContain('आक्षेपित आदेश');
+  });
 
   it('the message depends only on the key: one parameter, same text every time', () => {
     expect(messageFor.length).toBeLessThanOrEqual(1)

@@ -60,6 +60,38 @@ describe('the section 138 notice amount', () => {
     expect(other.blockedBy).not.toContain('cheque_demand_amount')
   })
 
+  it('reads the usual Indian amount forms for the cheque and the demand alike', () => {
+    const forms: readonly [string, string, string][] = [
+      ['1,25,000/-', '1,25,000/-', '1,30,000/-'],
+      ['Rs 1,25,000', 'Rs 1,25,000', 'Rs 1,30,000'],
+      ['Rs. 1,25,000', 'Rs. 1,25,000', 'Rs. 1,30,000'],
+      ['₹ 1,25,000', '₹ 1,25,000', '₹ 1,30,000'],
+      ['INR 1,25,000', 'INR 1,25,000', 'INR 1,30,000'],
+      ['रु. 1,25,000', 'रु. 1,25,000', 'रु. 1,30,000'],
+      ['Rupees 1,25,000', 'Rupees 1,25,000', 'Rupees 1,30,000'],
+      ['1,25,000/-', '1,25,000/-', 'Rs 1,30,000'],
+    ]
+    for (const [cheque, same, other] of forms) {
+      const equal = gate(notice({ cheque_amount: cheque, demand_amount: same }))
+      expect(equal.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
+      expect(equal.blockedBy, cheque).not.toContain('cheque_demand_amount')
+      const differs = gate(notice({ cheque_amount: cheque, demand_amount: other }))
+      expect(differs.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('warn')
+      expect(differs.blockedBy, cheque).not.toContain('cheque_demand_amount')
+    }
+  })
+
+  it('passes when the demanded figure equals the cheque amount', () => {
+    expect(gate(notice({ cheque_amount: '1,25,000', demand_amount: '125000' }))
+      .items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('pass')
+  })
+
+  it('warns when the demanded figure differs from the cheque amount', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000', demand_amount: '1,30,000' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
   it('gives the soft note when the body holds no figure, words only, or more than one marked figure', () => {
     const cases = [
       notice({ cheque_amount: '1,25,000', demand_amount: '1,30,000' }),
@@ -83,6 +115,48 @@ describe('the section 138 notice amount', () => {
     expect(bare.blockedBy).not.toContain('filed_under_missing')
   })
 
+  it('warns when the demanded figure is followed by words and differs', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000',
+      demand_amount: '1,30,000/- (Rupees one lakh thirty thousand only)' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
+  it('passes on Indian and plain grouping of one figure', () => {
+    const pairs: readonly [string, string][] = [
+      ['1,25,000', '125000'],
+      ['1,500,000', '15,00,000'],
+      ['5,00,000.00', '500000'],
+    ]
+    for (const [cheque, demand] of pairs) {
+      const result = gate(notice({ cheque_amount: cheque, demand_amount: demand }))
+      expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status, cheque).toBe('pass')
+      expect(result.blockedBy, cheque).not.toContain('cheque_demand_amount')
+    }
+  })
+
+  it('shows the same-amount note when either amount cannot be read', () => {
+    const cases: readonly (readonly [string, string])[] = [['many', '1,00,000'], ['1,00,000', 'many'], ['many', 'more']]
+    for (const [cheque, demand] of cases) {
+      const result = gate(notice({ cheque_amount: cheque, demand_amount: demand }))
+      const item = result.items.find((one) => one.id === 'cheque_demand_amount')
+      expect(item?.status, cheque).toBe('warn')
+      expect(item?.detail, cheque).toEqual(['Check that both amounts are the same'])
+    }
+  })
+
+  it('warns when both amounts are written only in words', () => {
+    const result = gate(notice({ cheque_amount: 'Rupees one lakh', demand_amount: 'Rupees two lakh' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+  })
+
+  it('warns when the demand is written only in words beside a cheque figure', () => {
+    const result = gate(notice({ cheque_amount: '1,25,000',
+      demand_amount: 'Rupees one lakh thirty thousand only' }))
+    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('warn')
+    expect(result.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
   it('states the 15-day period in both languages', () => {
     expect(translate('en', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 days')
     expect(translate('hi', 'doctype.guidance.notice_ni_138.demand_amount')).toContain('15 दिन')
@@ -94,7 +168,10 @@ describe('the section 138 notice amount', () => {
       const question = definition?.questions.find((q) => q.key === key)
       const guide = `doctype.guidance.notice_ni_138.${key}`
       expect(question?.guidance, key).toBeDefined()
-      expect(translate('en', guide), guide).toBe(question?.guidance)
+      // The definition text carries no period; the catalogue's screen guidance adds the period sentence.
+      expect(translate('en', guide), guide).toBe(key === 'demand_amount'
+        ? `${question?.guidance} The notice asks the drawer to pay within 15 days of receiving it.`
+        : question?.guidance)
       expect(translate('hi', guide), guide).toMatch(/[\u0900-\u097F]/)
       expect(translate('hi', guide), guide).not.toBe(translate('en', guide))
     }

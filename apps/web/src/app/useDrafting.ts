@@ -20,7 +20,7 @@
 // advocate's words.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
-import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId, DocumentId } from '@arzi/core/matter';
 import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
@@ -30,20 +30,26 @@ import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
-import { withRequestHidden } from '../drafting/docAnswerNames';
+import { requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
+import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
 import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { draftAllOrder } from './draftAllOrder';
+import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
+import type { DraftAllItem, DraftAllPhase, DraftAllView } from './draftAllStore';
+import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { docLabels } from '@arzi/core/contextLabels';
 import { indiaDay } from '@arzi/core/indiaTime';
 import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
 import { draftNumerals } from '@arzi/core/draftLanguage';
+import { basisOf } from '@arzi/core/oneBasis';
 import { useT } from '../i18n/language';
-import { translate } from '@arzi/core/i18n';
+import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
 import type { UnsavedEdits } from './unsavedEdits';
 import type { KeptInstructionStore } from '../storage/keptInstructions';
@@ -74,7 +80,8 @@ const sectionFaultCode = (code: string, message: string): string =>
 const factsFaultCode = (code: string, message: string): string =>
   code === 'invalid_output' && CUT_OFF_MESSAGE.test(message) ? 'extract_cut_off' : code;
 // The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
-const BASIS_MISSING = 'workspace.msg.basis_missing';
+const BASIS_MISSING_AT = 'workspace.msg.basis_missing_at';
+const BASIS_MISSING_PLACE = 'workspace.msg.basis_missing_place';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
 const NO_REGISTER = 'workspace.msg.no_register';
 const PREVIEW_OUT_OF_DATE = 'workspace.msg.preview_out_of_date';
@@ -166,6 +173,27 @@ const sameApartFromRequestId = (a: string, b: string): boolean => {
   };
   const left = withoutId(a);
   return left !== null && left === withoutId(b);
+};
+
+/**
+ * True when a batch preview built earlier and the body built again before its send say the same thing, apart from the
+ * request id and the context entries that the earlier sections' new text adds.
+ */
+const sameBatchBody = (a: string, b: string): boolean => {
+  const rest = (json: string): string | null => {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+      const copy: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+      delete copy.requestId;
+      delete copy.context;
+      return JSON.stringify(copy);
+    } catch {
+      return null;
+    }
+  };
+  const left = rest(a);
+  return left !== null && left === rest(b);
 };
 
 /**
@@ -347,6 +375,8 @@ export interface Drafting {
   /** Why "Confirm and send" cannot be pressed, in plain words, while another call runs; else null. */
   busyReason: string | null;
   error: string | null;
+  /** The section a refused draft belongs to, so the line can stand at its card; null for any other error. */
+  errorSection: ModelSectionId | null;
   // Counts the presses refused before the preview, so that the same words twice are still shown twice.
   refused: number;
   /**
@@ -433,7 +463,7 @@ const promptSectionOf = (m: MatterBodyV1, key: SectionKey): DocSection | null =>
   const revision = revisionInForce(m.sections[key]);
   if (revision === null) return null;
   return { sectionId: key, paragraphs: revision.paragraphs.map((p) =>
-    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })) };
+    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: basisOf(m, p) })) };
 };
 
 /** Fetched passage text is the only authority text that travels, exactly as the version 1 builder decides it. */
@@ -465,11 +495,11 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   });
   const current = promptSectionOf(i.matter, i.sectionId);
   const adopted = section.key === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
+    ? context.flatMap((c) => c.paragraphs.filter((p) => basisOf(i.matter, p) === null && paragraphPrints(p))
       .map((p) => `${c.sectionId}/${p.id}`))
     : [];
   const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
+    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(i.matter, p) === null && paragraphPrints(p))
       .map((p) => `${i.sectionId}/${p.id}`)
     : [];
   if (adopted.length + own.length > 0) {
@@ -521,7 +551,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorSection, setErrorSection] = useState<ModelSectionId | null>(null);
   const [refused, setRefused] = useState(0);
+  // A section error stands only while there is an error: once it is cleared the card is no longer named.
+  useEffect(() => { if (error === null && errorSection !== null) setErrorSection(null); }, [error, errorSection]);
   // N5: the relay's refusal in the advocate's words. It is cleared by the next action that can replace it.
   const [fault, setFault] = useState<RelayFault | null>(null);
   // The call that caused the fault shown, so Try again repeats that action and no other. A Draft pressed while a call runs
@@ -648,6 +681,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [chosenDocType, core, deps, matterId, passageText]);
 
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
+    // A refusal of this press is shown at this section's card.
+    setErrorSection(sectionId);
     // A new action: the result of the last one is no longer what the advocate is waiting for.
     clearStatus();
     setFault(null);
@@ -684,7 +719,27 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
       setRefused((n) => n + 1);
-      setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
+      const basisPrefix = 'a sworn section needs a basis for every paragraph:';
+      // The paper numbers paragraphs by its numbering runs, so the alert reads the same numbers the paper prints.
+      const printedNumbers = paragraphLabels(basedOn, (typeOfDraft ?? 'petition') as DocumentId, template.numbering);
+      const basisPlaces = said.startsWith(basisPrefix)
+        ? said.slice(basisPrefix.length).trim().split(',').map((part) => part.trim()).filter((part) => part !== '')
+          .map((token) => {
+            const at = token.lastIndexOf('/');
+            const key = at >= 0 ? token.slice(0, at) : token;
+            const id = at >= 0 ? token.slice(at + 1) : '';
+            const fallback = definition?.sections.find((section) => section.key === key)?.title ?? key;
+            const wordKey = `sections.title.${fallback.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+            const named = t(wordKey);
+            const title = named === wordKey ? fallback : named;
+            const revision = revisionInForce(basedOn.sections[key as SectionKey]);
+            const position = revision === null ? -1 : revision.paragraphs.findIndex((p) => p.id === id);
+            const number = printedNumbers.get(id) ?? String(position + 1);
+            return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: number }) : title;
+          }).join('; ')
+        : '';
+      setError(said.startsWith(basisPrefix) ? t(BASIS_MISSING_AT, { places: basisPlaces })
+        : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
     if (guarded.open.length > 0) {
@@ -718,7 +773,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn: guardedMatter,
       omitted: omittedReasons(basedOn, passageText, passageState), today: fixedToday });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType,
-    caseBlockedMessage, people, applyGuardedMatter]);
+    caseBlockedMessage, people, applyGuardedMatter, template.numbering]);
   showPreviewRef.current = showPreview;
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
@@ -764,10 +819,177 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const giveUp = useRef<(() => void) | null>(null);
   const stopWaiting = useCallback((): void => { giveUp.current?.(); }, []);
 
+  // The send path both one section and a Draft all run take: the body is already built and checked, and only the
+  // call, the write of the answer and the words about it are here. 'ok' means the answer landed on screen, 'stopped'
+  // is a stop, a limit or a closed tab, and 'failed' is a refusal or a broken call.
+  const sendPreview = useCallback(async (sending: SendPreview,
+    inBatch: boolean, onWritten?: (next: MatterBodyV1) => void): Promise<'ok' | 'stopped' | 'failed'> => {
+    // The version the answer belongs to, read now that the request is about to go out.
+    const line = lineOf();
+    setPreview(null);
+    running.current = true;
+    setBusy(sending.sectionId);
+    setError(null);
+    // A preview left open across "Stop waiting" must not be sent beneath that call's notice.
+    setFault(null);
+    const sent = { sent: false };
+    // Once given up, this call touches nothing more: not the matter, and not the state of a call made after it.
+    let givenUp = false;
+    giveUp.current = () => {
+      givenUp = true;
+      giveUp.current = null;
+      abortRequest?.();
+      running.current = false;
+      setBusy(null);
+      // A "wait for the section" line is no longer true.
+      setError(null);
+      // The request may have reached the model, so the notice says the app cannot tell whether it counted.
+      faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
+      setFault(relayFault('model', 'upstream_timeout'));
+      refreshMe?.();
+    };
+    const request = sending.request as ModelRequest | undefined;
+    let result;
+    try {
+      result = await runSectionFn({
+        matterId,
+        matter: sending.basedOn,
+        sectionId: sending.sectionId,
+        instruction: sending.instruction,
+        template,
+        passageText,
+        // The dates the advocate entered stand behind a paragraph only for the type they were entered under.
+        docType: chosenDocType ?? sending.basedOn.docTypeId,
+        people,
+        body: sending.body,
+        request,
+        ...nameOf(),
+        retry: () => { void confirmSendRef.current(); },
+      }, depsOf(sent));
+    } catch {
+      if (givenUp) return 'stopped';
+      giveUp.current = null;
+      if (!stopped()) {
+        if (sent.sent) {
+          faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
+          setFault(relayFault('model', 'internal'));
+          refreshMe?.();
+        } else {
+          setError(t(SECTION_FAILED));
+        }
+      }
+      if (!inBatch) {
+        setBusy(null);
+        running.current = false;
+        dropWaitLine();
+      }
+      return stopped() ? 'stopped' : 'failed';
+    }
+    if (givenUp) return 'stopped';
+    giveUp.current = null;
+    refreshMe?.();
+    if (!inBatch) {
+      running.current = false;
+      setBusy(null);
+      dropWaitLine();
+    }
+    // Closed or another account: the answer is dropped, never written under a body it does not belong to.
+    if (stopped()) return 'stopped';
+    if (result.ok) {
+      const answer = result.matter;
+      const calls: { added: boolean; questions: number; stale: boolean }[] = [];
+      let written: MatterBodyV1 | null = null;
+      const change = (current: MatterBodyV1): MatterBodyV1 => {
+        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, DRAFTED_MEANWHILE_REASON,
+            chosenDocType ?? sending.basedOn.docTypeId, passageText, o.openedParties);
+        if (next === null) {
+          calls.push({ added: false, questions: 0, stale: false });
+          return current;
+        }
+        written = next;
+        const before = current.sections[sending.sectionId]?.currentRev ?? 0;
+        const after = next.sections[sending.sectionId]?.currentRev ?? 0;
+        calls.push({ added: after > before, questions: Math.max(0, next.questions.length - current.questions.length),
+          stale: next.sections[sending.sectionId]?.status === 'stale' });
+        return next;
+      };
+      const where = await editLine(line, change).catch(() => null);
+      if (where === null) {
+        if (!stopped()) setError(t(ANSWER_NOT_WRITTEN));
+        return 'failed';
+      }
+      if (written !== null) onWritten?.(written);
+      if (stopped()) return 'stopped';
+      if (where !== 'gone') publishSectionSuccess(matterId);
+      const last = calls.at(-1) ?? null;
+      const added = last?.added === true;
+      const removedCitations = citationsTakenOut(sending.basedOn, answer);
+      const leftOut = leftOutKeys(sending.basedOn, answer);
+      // The question the answer brought that the Questions line points at: the first new one, else none.
+      const broughtQuestionId = answer.questions.find((question) =>
+        !sending.basedOn.questions.some((held) => held.id === question.id))?.id ?? null;
+      if (where === 'gone') {
+        setStatus(t(ANSWER_GONE));
+      } else if (where === 'copy') {
+        setStatus(t(ANSWER_TO_COPY));
+      } else {
+        setStatusSurface('sections');
+        if (added) {
+          const count = removedCitations;
+          const text = count === 0
+            ? t(last?.stale === true ? SECTION_DRAFTED_STALE : SECTION_DRAFTED)
+            : last?.stale === true
+              ? t(count === 1 ? SECTION_DRAFTED_STALE_CITATION_ONE : SECTION_DRAFTED_STALE_CITATION_MANY,
+                { count })
+              : t(count === 1 ? SECTION_DRAFTED_CITATION_ONE : SECTION_DRAFTED_CITATION_MANY, { count });
+          const parts = leftOutKeys(sending.basedOn, answer, count > 0);
+          setStatus([text, ...parts.map((key) => t(key))].join(' '));
+          setStatusTab(count > 0 || parts.length > 0 ? 'questions' : null);
+          setStatusQuestionId(count > 0 || parts.length > 0 ? broughtQuestionId : null);
+        } else if (leftOut.length > 0) {
+          setStatus(leftOut.map((key) => t(key)).join(' '));
+          setStatusTab('questions');
+          setStatusQuestionId(broughtQuestionId);
+        } else {
+          setStatus(nothingNew(last?.questions ?? 0, sending.instruction !== null, t));
+          setStatusTab(null);
+          setStatusQuestionId(null);
+        }
+      }
+      if (added && where !== 'gone' && sending.instruction !== null) {
+        setInstructions((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
+          ? { ...held, [sending.sectionId]: '' } : held));
+        setKept((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
+          ? { ...held, [sending.sectionId]: '' } : held));
+      }
+      if (where !== 'here') return 'stopped';
+      return 'ok';
+    }
+    if (!stopped()) {
+      if (result.code === 'invalid_output' && result.message === translate('en', CONFIRM_FACT_FIRST)) {
+        setFault(null);
+        setError(t(CONFIRM_FACT_FIRST));
+        return 'failed';
+      }
+      const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
+      if (stop !== null) {
+        setError(null);
+        setFault(null);
+        publishLimitStop(stop);
+        return 'stopped';
+      }
+      faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
+      setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
+    }
+    return 'failed';
+  }, [runSectionFn, matterId, template, passageText, depsOf, editLine, lineOf, refreshMe, stopped, chosenDocType, t,
+    people, abortRequest, dropWaitLine, o.openedParties]);
+
   const confirmSend = useCallback(async (): Promise<void> => {
     clearStatus();
     const sending = preview;
     if (sending === null) return;
+    setErrorSection(sending.sectionId);
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
     if (running.current) {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
@@ -842,176 +1064,334 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
-    // The version the answer belongs to, read now that the request is about to go out.
-    const line = lineOf();
-    setPreview(null);
-    running.current = true;
-    setBusy(sending.sectionId);
-    setError(null);
-    // A preview left open across "Stop waiting" must not be sent beneath that call's notice.
-    setFault(null);
-    const sent = { sent: false };
-    // Once given up, this call touches nothing more: not the matter, and not the state of a call made after it.
-    let givenUp = false;
-    giveUp.current = () => {
-      givenUp = true;
-      giveUp.current = null;
-      abortRequest?.();
-      running.current = false;
-      setBusy(null);
-      // A "wait for the section" line is no longer true.
-      setError(null);
-      // The request may have reached the model, so the notice says the app cannot tell whether it counted.
-      faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
-      setFault(relayFault('model', 'upstream_timeout'));
-      refreshMe?.();
+    await sendPreview(sending, false);
+  }, [preview, previewStale, sendPreview, deps, core, instructionMoved, requestOf, chosenDocType, t, clearStatus,
+    people, caseBlockedMessage, applyGuardedMatter, showPreview]);
+  confirmSendRef.current = confirmSend;
+
+  // ---- Draft all: one plan, one request at a time, a Stop, and a Go on after a stop. ----
+  type BatchBuilt = { ok: true; preview: SendPreview }
+    | { ok: false; kind: 'open' | 'added' | 'refused' | 'error'; message: string };
+  interface BatchState {
+    phase: DraftAllPhase;
+    order: ModelSectionId[];
+    items: DraftAllItem[];
+    previews: Map<ModelSectionId, SendPreview>;
+    done: number;
+    total: number;
+    current: ModelSectionId | null;
+    message: string | null;
+    canGoOn: boolean;
+    sent: Set<ModelSectionId>;
+    judgmentsAsked?: boolean;
+    askJudgments?: boolean;
+    flaggedNames?: readonly string[];
+  }
+  const batchRef = useRef<BatchState | null>(null);
+  const batchStop = useRef(false);
+  const publishBatch = useCallback((b: BatchState): void => {
+    batchRef.current = b;
+    const nextId = b.phase === 'stopped' && b.done > 0
+      ? b.order.find((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id)) ?? null
+      : null;
+    const nextItem = nextId === null ? null : b.items.find((item) => item.sectionId === nextId);
+    const next = nextId === null ? null : { sectionId: nextId, title: nextItem?.title ?? nextId };
+    const view: DraftAllView = {
+      phase: b.phase, items: b.items, current: b.current, done: b.done, total: b.total, message: b.message,
+      canGoOn: b.canGoOn, canStop: b.phase === 'running', next, askJudgments: b.askJudgments === true,
     };
-    let result;
+    setDraftAll(view);
+  }, []);
+  const hasWordsNow = (m: MatterBodyV1, sectionId: ModelSectionId): boolean => {
+    const revision = revisionInForce(m.sections[sectionId]);
+    return revision !== null && revision.paragraphs.some(paragraphPrints);
+  };
+
+  const buildBatchOne = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null,
+    requestId: string): BatchBuilt => {
+    if (caseBlockedMessage !== null) return { ok: false, kind: 'refused', message: caseBlockedMessage };
+    const typeOfDraft = chosenDocType ?? m.docTypeId;
+    const definition = definitionFor(typeOfDraft ?? 'petition');
+    if (sectionRequiresFacts(typeOfDraft ?? 'petition', sectionId)
+      && !withDateFacts(m, definition).facts.some((fact) => fact.status === 'confirmed')) {
+      return { ok: false, kind: 'refused', message: t(CONFIRM_FACT_FIRST) };
+    }
+    let guarded: ReturnType<typeof guardLinkedRequest<ReturnType<typeof requestOf>>>;
     try {
-      result = await runSectionFn({
-        matterId,
-        matter: sending.basedOn,
-        sectionId: sending.sectionId,
-        instruction: sending.instruction,
-        template,
-        passageText,
-        // The dates the advocate entered stand behind a paragraph only for the type they were entered under.
-        docType: chosenDocType ?? sending.basedOn.docTypeId,
-        people,
-        body: sending.body,
-        request,
-        ...nameOf(),
-        retry: () => { void confirmSendRef.current(); },
-      }, depsOf(sent));
-    } catch {
-      if (givenUp) return;
-      giveUp.current = null;
-      if (!stopped()) {
-        if (sent.sent) {
-          // The request reached the client before something on the app side threw: the answer was lost, so the app
-          // cannot tell whether the call counted against the allowance. Try again repeats this section, not an older
-          // fault.
-          faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
-          setFault(relayFault('model', 'internal'));
-          refreshMe?.();
-        } else {
-          setError(t(SECTION_FAILED));
-        }
-      }
-      setBusy(null);
-      running.current = false;
-      dropWaitLine();
+      guarded = guardLinkedRequest({ matter: m, people,
+        build: (one) => requestOf(one, sectionId, instruction, requestId), newId: deps.newId,
+        names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
+    } catch (cause) {
+      const said = cause instanceof Error ? cause.message : '';
+      return { ok: false, kind: 'error',
+        message: said.startsWith('a sworn section needs a basis')
+          ? t(BASIS_MISSING_AT, { places: said.slice('a sworn section needs a basis for every paragraph:'.length).trim() })
+          : said !== '' ? said : t(SECTION_FAILED) };
+    }
+    if (guarded.open.length > 0) return { ok: false, kind: 'open', message: t('case_names.answer_first') };
+    if (guarded.added.length > 0) return { ok: false, kind: 'added', message: t('case_names.answer_first') };
+    const guardedMatter = guarded.matter;
+    const map = withLeaveSkip(core.buildMaskMapFromParties(guardedMatter.parties), guarded.leave);
+    if (map.entries.every((entry) => entry.hidden === true)) {
+      return { ok: false, kind: 'refused', message: t(NO_REGISTER) };
+    }
+    const request = guarded.request;
+    const personalMap = withLeaveSkip(withRequestHidden(map, definition, guardedMatter, request), guarded.leave);
+    const built = deps.build('model', request, personalMap);
+    if (!built.ok) {
+      return { ok: false, kind: 'error', message: built.message === '' ? t(SECTION_FAILED) : built.message };
+    }
+    return { ok: true, preview: { sectionId, instruction, request, json: built.body.json, body: built.body,
+      basedOn: guardedMatter, omitted: omittedReasons(m, passageText, passageState) } };
+  }, [caseBlockedMessage, chosenDocType, core, deps, passageText, passageState, people, requestOf, t]);
+
+  // A section title is a word of the screen: shown in the interface language when the catalogue has it.
+  const titleInLang = useCallback((title: string): string => {
+    const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+    return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : title;
+  }, [t]);
+
+  const noteOf = useCallback((m: MatterBodyV1, definition: ReturnType<typeof definitionFor>,
+    order: ModelSectionId[], sectionId: ModelSectionId): string | null => {
+    const def = definition;
+    const section = def?.sections.find((one) => one.key === sectionId);
+    if (section === undefined) return null;
+    const at = order.indexOf(sectionId);
+    const missing = section.contextFrom.filter((key) =>
+      order.indexOf(key as ModelSectionId) >= 0 && order.indexOf(key as ModelSectionId) < at
+      && revisionInForce(m.sections[key as ModelSectionId]) === null);
+    if (missing.length === 0) return null;
+    const titles = missing.map((key) => def?.sections.find((one) => one.key === key)?.title ?? key);
+    return t('sections.draft_all.note_context', { sections: titles.map(titleInLang).join(', ') });
+  }, [t, titleInLang]);
+
+  const openBatchPreview = useCallback((restrict?: readonly ModelSectionId[]): void => {
+    if (running.current) {
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
       return;
     }
-    if (givenUp) return;
-    giveUp.current = null;
-    refreshMe?.();
-    running.current = false;
-    setBusy(null);
-    dropWaitLine();
-    // Closed or another account: the answer is dropped, never written under a body it does not belong to.
-    if (stopped()) return;
-    if (result.ok) {
-      const answer = result.matter;
-      // What the version the answer was asked for would hold. The change itself writes nothing and answers only the
-      // version it is given, so a store that runs it later, or more than once, is reported by its last call.
-      const calls: { added: boolean; questions: number; stale: boolean }[] = [];
-      const change = (current: MatterBodyV1): MatterBodyV1 => {
-        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, DRAFTED_MEANWHILE_REASON,
-            chosenDocType ?? sending.basedOn.docTypeId, passageText, o.openedParties);
-        if (next === null) {
-          calls.push({ added: false, questions: 0, stale: false });
-          return current;
-        }
-        // The number of the revision in force, not how many are kept: a section keeps only its last twenty.
-        const before = current.sections[sending.sectionId]?.currentRev ?? 0;
-        const after = next.sections[sending.sectionId]?.currentRev ?? 0;
-        calls.push({ added: after > before, questions: Math.max(0, next.questions.length - current.questions.length),
-          stale: next.sections[sending.sectionId]?.status === 'stale' });
-        return next;
-      };
-      const where = await editLine(line, change).catch(() => null);
-      if (where === null) {
-        // The store refused the write itself: nothing was written, and the advocate is told to press again.
-        if (!stopped()) setError(t(ANSWER_NOT_WRITTEN));
-        return;
-      }
-      if (stopped()) return;
-      if (where !== 'gone') publishSectionSuccess(matterId);
-      const last = calls.at(-1) ?? null;
-      const added = last?.added === true;
-      const removedCitations = citationsTakenOut(sending.basedOn, answer);
-      const leftOut = leftOutKeys(sending.basedOn, answer);
-      // The question the answer brought that the Questions line points at: the first new one, else none.
-      const broughtQuestionId = answer.questions.find((question) =>
-        !sending.basedOn.questions.some((held) => held.id === question.id))?.id ?? null;
-      if (where === 'gone') {
-        setStatus(t(ANSWER_GONE));
-      } else if (where === 'copy') {
-        setStatus(t(ANSWER_TO_COPY));
-      } else {
-        // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
-        setStatusSurface('sections');
-        if (added) {
-          const count = removedCitations;
-          const text = count === 0
-            ? t(last?.stale === true ? SECTION_DRAFTED_STALE : SECTION_DRAFTED)
-            : last?.stale === true
-              ? t(count === 1 ? SECTION_DRAFTED_STALE_CITATION_ONE : SECTION_DRAFTED_STALE_CITATION_MANY,
-                { count })
-              : t(count === 1 ? SECTION_DRAFTED_CITATION_ONE : SECTION_DRAFTED_CITATION_MANY, { count });
-          // A part of the answer left out is said beside the part that came: the section is shorter than it was written.
-          // The count of removed citations already speaks of its own kind.
-          const parts = leftOutKeys(sending.basedOn, answer, count > 0);
-          setStatus([text, ...parts.map((key) => t(key))].join(' '));
-          setStatusTab(count > 0 || parts.length > 0 ? 'questions' : null);
-          setStatusQuestionId(count > 0 || parts.length > 0 ? broughtQuestionId : null);
-        } else if (leftOut.length > 0) {
-          // Every paragraph was left out: say the reason that stands on the Questions tab, instead of only that
-          // nothing new came back.
-          setStatus(leftOut.map((key) => t(key)).join(' '));
-          setStatusTab('questions');
-          setStatusQuestionId(broughtQuestionId);
-        } else {
-          setStatus(nothingNew(last?.questions ?? 0, sending.instruction !== null, t));
-          setStatusTab(null);
-          setStatusQuestionId(null);
-        }
-      }
-      // A sent revision leaves the box empty, because those words have been used. Words typed meanwhile are the
-      // advocate's next instruction and are never cleared from under them.
-      if (added && where !== 'gone' && sending.instruction !== null) {
-        setInstructions((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
-          ? { ...held, [sending.sectionId]: '' } : held));
-        setKept((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
-          ? { ...held, [sending.sectionId]: '' } : held));
-      }
-    } else if (!stopped()) {
-      // L3: a refusal before anything was sent (no confirmed fact) is shown as the plain fact-first line, never as
-      // an answer that came back and may have counted. runSection sets this fixed English sentence before the call.
-      if (result.code === 'invalid_output' && result.message === translate('en', CONFIRM_FACT_FIRST)) {
-        setFault(null);
-        setError(t(CONFIRM_FACT_FIRST));
-        return;
-      }
-      const stop = result.code === 'limit_reached' ? stopOfRefusal(result) : null;
-      if (stop !== null) {
-        // A limit stopped the call: the finished sections stay as they are and the banner tells the stop, not the
-        // generic refusal line.
-        setError(null);
-        setFault(null);
-        publishLimitStop(stop);
-      } else {
-        // N5: the code decides the words, and the relay's own message is never shown. A section cut at the output limit
-        // is told in its own words, with the Try again button.
-        faultCause.current = { kind: 'preview', sectionId: sending.sectionId, instruction: sending.instruction };
-        setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
-      }
+    clearStatus();
+    setFault(null);
+    setPreview(null);
+    setError(null);
+    const m = latest.current;
+    const typeOfDraft = chosenDocType ?? m.docTypeId;
+    const definition = definitionFor(typeOfDraft ?? 'petition');
+    if (definition === null) return;
+    let order = draftAllOrder(definition, m);
+    if (restrict !== undefined) order = order.filter((id) => restrict.includes(id));
+    if (order.length === 0) {
+      publishBatch({ phase: 'idle', order: [], items: [], previews: new Map(), done: 0, total: 0, current: null,
+        message: t('sections.draft_all.none'), canGoOn: false, sent: batchRef.current?.sent ?? new Set(),
+        judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
+      return;
     }
-  }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
-    refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus, people, caseBlockedMessage,
-    applyGuardedMatter, abortRequest, dropWaitLine, o.openedParties, showPreview]);
-  confirmSendRef.current = confirmSend;
+    const items: DraftAllItem[] = [];
+    const previews = new Map<ModelSectionId, SendPreview>();
+    for (const sectionId of order) {
+      const built = buildBatchOne(m, sectionId, null, deps.newId());
+      if (!built.ok) {
+        if (built.kind === 'open' || built.kind === 'added') showPreviewRef.current(sectionId, null);
+        else setError(built.message);
+        const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
+        publishBatch({ phase: 'stopped', order, items: [], previews: new Map(),
+          done: restrict !== undefined ? 0 : batchRef.current?.done ?? 0, total: order.length,
+          current: null, message: built.message, canGoOn: true, sent, askJudgments: false,
+          judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
+        return;
+      }
+      const title = definition?.sections.find((one) => one.key === sectionId)?.title ?? sectionId;
+      items.push({ sectionId, title: titleInLang(title), json: built.preview.json,
+        note: noteOf(m, definition, order, sectionId) });
+      previews.set(sectionId, built.preview);
+    }
+    const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
+    publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
+      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked,
+      flaggedNames: batchRef.current?.flaggedNames });
+  }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t, titleInLang]);
+
+  const startDraftAll = useCallback((): void => {
+    batchStop.current = false;
+    if (batchRef.current !== null) batchRef.current = null;
+    openBatchPreview();
+  }, [openBatchPreview]);
+
+  const possibleNamesOf = useCallback((m: MatterBodyV1, definition: ReturnType<typeof definitionFor>,
+    instruction: string | null, request: unknown): string[] => {
+    const texts = requestFreeTexts(request);
+    if (texts.length === 0) return [];
+    const registerNames = m.parties.flatMap((party) => [party.name, ...party.aliases]);
+    const registerMap = core.buildMaskMapFromParties(m.parties);
+    const requestMap = withOutgoingHidden(registerMap, definition, m, instruction, request);
+    return findPossibleNamesIn(texts, {
+      exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],
+    }).names;
+  }, [core]);
+
+  const runBatch = useCallback(async (b: BatchState, sections: ModelSectionId[]): Promise<void> => {
+    batchStop.current = false;
+    running.current = true;
+    let done = b.done;
+    const sent = b.sent;
+    publishBatch({ ...b, phase: 'running', current: sections[0] ?? null, done, message: null, canGoOn: false,
+      askJudgments: false });
+    const stopWith = (message: string, canGoOn: boolean, phase: DraftAllPhase): void => {
+      running.current = false;
+      setBusy(null);
+      publishBatch({ ...b, phase, current: null, done, message, canGoOn, askJudgments: false });
+    };
+    for (const sectionId of sections) {
+      if (batchStop.current || stopped()) {
+        stopWith(t('sections.draft_all.stopped'), true, 'stopped');
+        return;
+      }
+      if (sent.has(sectionId)) continue;
+      if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
+      if (sectionId === 'grounds' || (sectionId as string) === 'grounds_of_appeal') {
+        if (b.judgmentsAsked !== true && authoritiesFor(latest.current, passageText).length === 0) {
+          running.current = false;
+          setBusy(null);
+          publishBatch({ ...b, phase: 'paused', current: null, done, message: t('sections.draft_all.judgments_ask'),
+            canGoOn: false, askJudgments: true, judgmentsAsked: true });
+          return;
+        }
+      }
+      setBusy(sectionId);
+      publishBatch({ ...b, phase: 'running', current: sectionId, done, message: null, canGoOn: false,
+        askJudgments: false });
+      const listed = b.previews.get(sectionId);
+      const built = buildBatchOne(latest.current, sectionId, null, deps.newId());
+      if (!built.ok) {
+        if (built.kind === 'open' || built.kind === 'added') {
+          stopWith(t('sections.draft_all.names'), true, 'paused');
+          showPreviewRef.current(sectionId, null);
+        } else {
+          setError(built.message);
+          stopWith(built.message, true, 'stopped');
+        }
+        return;
+      }
+      if (listed !== undefined) {
+        const typeOfRun = chosenDocType ?? latest.current.docTypeId;
+        const runDefinition = definitionFor(typeOfRun ?? 'petition');
+        const had = new Set(possibleNamesOf(latest.current, runDefinition, null, listed.request)
+          .map((one) => one.toLowerCase()));
+        const flagged = new Set((b.flaggedNames ?? []).map((one) => one.toLowerCase()));
+        const fresh = possibleNamesOf(latest.current, runDefinition, null, built.preview.request)
+          .filter((one) => !had.has(one.toLowerCase()) || flagged.has(one.toLowerCase()));
+        if (fresh.length > 0) {
+          running.current = false;
+          setBusy(null);
+          publishBatch({ ...b, phase: 'paused', current: null, done,
+            message: t('sections.draft_all.possible_name', { names: fresh.join(', ') }), canGoOn: true,
+            askJudgments: false, flaggedNames: Array.from(new Set([...flagged, ...fresh.map((one) => one.toLowerCase())])) });
+          showPreviewRef.current(sectionId, null);
+          return;
+        }
+      }
+      if (listed === undefined || !sameBatchBody(built.preview.json, listed.json)) {
+        stopWith(t('sections.draft_all.changed'), true, 'paused');
+        showPreviewRef.current(sectionId, null);
+        return;
+      }
+      sent.add(sectionId);
+      const outcome = await sendPreview(built.preview, true, (next) => { latest.current = next; });
+      if (outcome === 'ok') {
+        if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
+        sent.delete(sectionId);
+        stopWith(t('sections.draft_all.stopped'), true, 'stopped');
+        return;
+      }
+      sent.delete(sectionId);
+      if (outcome === 'stopped') stopWith(t('sections.draft_all.stopped'), true, 'stopped');
+      else stopWith(t('sections.draft_all.failed'), true, 'stopped');
+      return;
+    }
+    setBusy(null);
+    running.current = false;
+    publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
+      askJudgments: false });
+  }, [buildBatchOne, chosenDocType, deps, passageText, possibleNamesOf, publishBatch, sendPreview, stopped, t]);
+
+  const addJudgmentsDraftAll = useCallback((): void => {
+    const b = batchRef.current;
+    if (b === null || running.current || b.askJudgments !== true) return;
+    publishBatch({ ...b, phase: 'stopped', current: null, message: t('sections.draft_all.add_judgments_first'),
+      canGoOn: true, askJudgments: false, judgmentsAsked: false });
+  }, [publishBatch, t]);
+
+  const withoutJudgmentsDraftAll = useCallback((): void => {
+    const b = batchRef.current;
+    if (b === null || running.current || b.askJudgments !== true) return;
+    const remaining = b.order.filter((id) => !b.sent.has(id) && revisionInForce(latest.current.sections[id]) === null);
+    void runBatch({ ...b, judgmentsAsked: true, askJudgments: false }, remaining);
+  }, [runBatch]);
+
+  const confirmDraftAll = useCallback((): void => {
+    const b = batchRef.current;
+    if (b === null || b.phase !== 'preview' || running.current) return;
+    const sections = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
+    if (sections.length === 0) {
+      publishBatch({ ...b, phase: 'done', message: t('sections.draft_all.done') });
+      return;
+    }
+    void runBatch(b, sections);
+  }, [publishBatch, runBatch, t]);
+
+  const stopDraftAll = useCallback((): void => {
+    batchStop.current = true;
+  }, []);
+
+  const goOnDraftAll = useCallback((): void => {
+    const b = batchRef.current;
+    if (b === null || running.current) return;
+    const remaining = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
+    if (remaining.length === 0) {
+      publishBatch({ ...b, phase: 'done', message: t('sections.draft_all.done'), canGoOn: false });
+      return;
+    }
+    openBatchPreview(remaining);
+  }, [openBatchPreview, publishBatch, t]);
+
+  const cancelDraftAll = useCallback((): void => {
+    batchStop.current = true;
+    if (!running.current) {
+      batchRef.current = null;
+      setDraftAll(IDLE_DRAFT_ALL);
+    }
+  }, []);
+
+  const previewSectionDraftAll = useCallback((sectionId: ModelSectionId): boolean => {
+    if (running.current || stopped()) return false;
+    showPreviewRef.current(sectionId, null);
+    return true;
+  }, [stopped]);
+
+  const draftAllControlRef = useRef({ start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
+    confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
+    previewSection: previewSectionDraftAll });
+  draftAllControlRef.current = { start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
+    confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
+    previewSection: previewSectionDraftAll };
+  useEffect(() => {
+    const off = registerDraftAll({
+      start: () => draftAllControlRef.current.start(),
+      stop: () => draftAllControlRef.current.stop(),
+      goOn: () => draftAllControlRef.current.goOn(),
+      cancel: () => draftAllControlRef.current.cancel(),
+      confirm: () => draftAllControlRef.current.confirm(),
+      addJudgments: () => draftAllControlRef.current.addJudgments(),
+      withoutJudgments: () => draftAllControlRef.current.withoutJudgments(),
+      previewSection: (sectionId) => draftAllControlRef.current.previewSection(sectionId),
+    });
+    return () => {
+      off();
+      batchStop.current = true;
+      batchRef.current = null;
+      setDraftAll(IDLE_DRAFT_ALL);
+    };
+  }, []);
 
   const extract = useCallback(async (): Promise<void> => {
     clearStatus();
@@ -1137,7 +1517,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, fault, retryFault, status, refused,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : busy !== null ? t(WAIT_TO_SEND) : null, error, errorSection, fault, retryFault, status, refused,
     statusTab, statusQuestionId, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),

@@ -92,7 +92,7 @@ An appeal asks for four typed particulars. They are the court fee paid on the me
 
 The particulars print under the memo of parties, each with its label and your words. A blank optional field prints nothing. A missing court fee blocks the download under "Before the file is written".
 
-The file does not print the decree or order under appeal, its date or its court from your boxes by itself. The drafting request carries what you answer to "Which decree is under appeal?" or "Which order is under appeal?" and the date you type. Check that the drafted paragraphs say which court passed it and on what date.
+The file does not print the decree or order under appeal or its court from your boxes by itself. An appeal prints the dates you enter under the memo of parties. The drafting request carries what you answer to "Which decree is under appeal?" or "Which order is under appeal?" and the date you type. Check that the drafted paragraphs say which court passed it and on what date.
 
 An appeal also asks whether it is filed after the limitation period. A yes answer suggests a follow-up draft: an application for condonation of delay. The same panel suggests the impugned decree or the impugned order as the annexure to add. An appeal lists its ticked impugned order or decree first in its index, then every other annexure you enter in your own order; every annexure is listed and none is left out.
 
@@ -110,7 +110,7 @@ Choose "Delhi High Court" to make the draft with the Delhi High Court format. Th
 
 Some types ask for dates. They appear on the "Brief" stage in the step "Court and counsel" under the heading "Dates this document type asks for".
 
-A date is typed as a year, a month and a day, into a field with a calendar. The app stores the date and the drafting request carries it. The Word file does not print these dates by itself. A date appears only where a paragraph of the draft states it, so read the draft and write the date in where the paper needs it.
+A date is typed as a year, a month and a day, into a field with a calendar. The app stores the date and the drafting request carries it. An appeal prints the dates you enter under the memo of parties. For other types the Word file does not print these dates by itself: a date appears only where a paragraph of the draft states it, so read the draft and write the date in where the paper needs it.
 
 The app turns no date into a period. It does not work out a last day, a count of days, or a limitation period. The types that raise limitation say so on the screen, in these words: "The app does not work out limitation. Check the limitation period and any delay yourself before you file."
 

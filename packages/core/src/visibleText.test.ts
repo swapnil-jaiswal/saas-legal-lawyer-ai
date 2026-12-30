@@ -59,7 +59,8 @@ const injectMatter = (over: Partial<MatterBodyV1> = {}, sections: Record<string,
   // draft only warns there (exportGate.ts OLD_BLOCKING_SECTION_KEYS, b75b730d).
   paperLayout: 2,
   docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2 of the Invented Code, 1908',
-    court: 'In the Court of the Civil Judge, Lucknow', suit_number: 'Invented Suit No. 17 of 2031' },
+    court: 'In the Court of the Civil Judge, Lucknow', suit_number: 'Invented Suit No. 17 of 2031',
+    subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition of the boundary wall' },
   ...over,
 })
 function build(m: MatterBodyV1, document: string): CaseDocument {
@@ -213,14 +214,16 @@ describe('filedUnder, the gate and the built document agree on empty text', () =
 
   it.each(BLANKS)('a required Court or Suit number of only %j blocks and prints the blank', (blank) => {
     const courtM = injectMatter({ docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2',
-      court: blank, suit_number: 'Invented Suit No. 17 of 2031' } })
+      court: blank, suit_number: 'Invented Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition' } })
     const cg = gateOf(courtM, ID)
     expect(gateItem(cg, 'required_answer_missing')?.status).toBe('block')
     expect(gateItem(cg, 'required_answer_missing')?.detail).toContain('Court')
     expect(texts(build(courtM, ID))).toContain(BLANK_DETAIL)
     if (blank !== '') expect(texts(build(courtM, ID))).not.toContain(blank)
     const suitM = injectMatter({ docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2',
-      court: 'In the Court of the Civil Judge, Lucknow', suit_number: blank } })
+      court: 'In the Court of the Civil Judge, Lucknow', suit_number: blank, subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition' } })
     const sg = gateOf(suitM, ID)
     expect(gateItem(sg, 'required_answer_missing')?.status).toBe('block')
     expect(gateItem(sg, 'required_answer_missing')?.detail).toContain('Suit number and date of filing')

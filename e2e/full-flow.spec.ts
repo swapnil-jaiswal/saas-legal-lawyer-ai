@@ -36,18 +36,16 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
-  // The interview: one topic answered as not applicable, then the next topic shown.
+  // The interview: one topic answered as not applicable, which shows the next topic.
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   if (width >= 1024) {
     // One topic per screen on a laptop: the two answer buttons and the topic row.
     await page.getByRole('button', { name: 'Not applicable' }).click();
-    await page.getByRole('button', { name: 'Next topic' }).click();
     await expect(page.getByRole('navigation', { name: 'Topics' })
       .getByRole('button', { name: 'Maintainability and alternative remedy' })).toHaveAttribute('aria-current', 'true');
   } else {
-    await page.getByLabel('Not applicable').first().check();
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Not applicable' }).click();
     await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
   }
   await expectNoHorizontalScroll(page, width, 'Entry');

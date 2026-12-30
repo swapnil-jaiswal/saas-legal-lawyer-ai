@@ -1,7 +1,13 @@
-// Reads a typed amount of a section 138 notice. It is read only when the whole text is one figure in digits
-// (Indian or plain grouping), with an optional currency prefix, trailing "/-", at most one "only" word (before or
-// after the bracketed part) and one bracketed part after the figure that holds no letters or digits, which is not
-// read. A bracketed part with words or digits makes the answer unread.
+// Reads the two amounts of a section 138 notice. An answer is read only when the whole text is one figure in
+// digits (Indian or plain grouping), with an optional currency prefix, trailing "/-", at most one "only" word
+// (before or after the bracketed part) and one bracketed part after the figure that holds no letters or digits,
+// which is not read. A bracketed part with words or digits makes the answer unread, so it never counts as
+// agreeing. Both answers read and equal pass; both read and differing warn with the two labels; anything else
+// passes silently when the two texts are identical, and otherwise gives one soft note asking the advocate to
+// check the amounts. It never blocks.
+import { docAnswerOf } from './docAnswers'
+import { UI_CATALOGUE } from './i18n'
+import type { DocumentId, MatterBodyV1 } from './matter'
 
 const PREFIX = /^(?:rupees|rs\.?|inr\.?|₹|रुपये|रु\.?)[^\S\r\n]*/iu
 const FIGURE = /^(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d{1,2}))?/
@@ -35,3 +41,27 @@ export const readAmount = (raw: unknown): AmountRead => {
   return read === null ? { value: null, complete: false } : { value: read.value, complete: true }
 };
 export const amountNumber = (raw: unknown): number | null => readAmount(raw).value;
+
+const catalogueWords = (key: string, amount?: string): string => {
+  const text = UI_CATALOGUE[key]?.en ?? key
+  return amount === undefined ? text : text.replace('{amount}', amount)
+};
+export const SAME_AMOUNT_NOTE = catalogueWords('export_panel.detail.amount_check_same')
+export const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn'; detail: string[] } => {
+  if (document !== 'notice_ni_138') return { status: 'pass', detail: [] }
+  const typed = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : '')
+  const chequeTyped = typed(docAnswerOf(m.docAnswers, 'cheque_amount'))
+  const demandTyped = typed(docAnswerOf(m.docAnswers, 'demand_amount'))
+  if (chequeTyped === '' && demandTyped === '') return { status: 'pass', detail: [] }
+  const cheque = readDigits(chequeTyped)
+  const demand = readDigits(demandTyped)
+  if (cheque !== null && demand !== null) {
+    if (cheque.digits === demand.digits) return { status: 'pass', detail: [] }
+    return { status: 'warn', detail: [
+      catalogueWords('export_panel.detail.cheque_amount', chequeTyped),
+      catalogueWords('export_panel.detail.demand_amount', demandTyped),
+    ] }
+  }
+  if (chequeTyped === demandTyped) return { status: 'pass', detail: [] }
+  return { status: 'warn', detail: [SAME_AMOUNT_NOTE] }
+};

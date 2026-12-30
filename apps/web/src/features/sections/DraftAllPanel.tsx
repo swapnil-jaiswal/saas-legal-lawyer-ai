@@ -1,0 +1,76 @@
+// The Draft all panel: the requests as they stand now, one per section, the count line, progress, and the Stop, Go on
+// and Cancel presses. It reads the module store the drafting hook publishes to.
+import { useSyncExternalStore } from 'react';
+import type { CSSProperties } from 'react';
+import { useT } from '../../i18n/language';
+import { draftAllActions, getDraftAll, subscribeDraftAll } from '../../app/draftAllStore';
+
+const panelStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borderRadius: 8, padding: 12,
+  margin: '0 0 12px', display: 'grid', gap: 8, minWidth: 0 };
+const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8, minWidth: 0 };
+const itemStyle: CSSProperties = { display: 'grid', gap: 4, minWidth: 0 };
+const bodyStyle: CSSProperties = { margin: 0, padding: 8, background: 'var(--surface-2, #f5f5f5)', borderRadius: 6,
+  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 120, overflow: 'auto', fontSize: 12 };
+const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
+const noteStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', color: 'var(--muted, #555)' };
+
+export const DraftAllPanel = () => {
+  const t = useT();
+  const view = useSyncExternalStore(subscribeDraftAll, getDraftAll, getDraftAll);
+  if (view.phase === 'idle' && view.message === null) return null;
+  const running = view.phase === 'running';
+  const showList = view.phase === 'preview' || running || view.phase === 'paused' || view.phase === 'stopped';
+  return (
+    <section aria-label={t('sections.draft_all.title')} style={panelStyle}>
+      <h2 style={{ margin: 0, fontSize: 16 }}>{t('sections.draft_all.title')}</h2>
+      <p style={{ margin: 0 }}>{t('sections.draft_all.sum', { count: view.total })}</p>
+      {view.total > 0 ? (
+        <p style={{ margin: 0 }}>{t('sections.draft_all.progress', { done: view.done, total: view.total })}</p>
+      ) : null}
+      {showList ? (
+        <p style={noteStyle}>{t('sections.draft_all.preview_note')}</p>
+      ) : null}
+      {view.message === null ? null : <p role="status" style={{ margin: 0 }}>{view.message}</p>}
+      {showList && view.items.length > 0 ? (
+        <ul style={listStyle}>
+          {view.items.map((item) => (
+            <li key={item.sectionId} style={itemStyle} data-draft-all-item={item.sectionId}>
+              <strong>{item.title}</strong>
+              <pre style={bodyStyle}>{item.json}</pre>
+              {item.note === null ? null : <p style={noteStyle}>{item.note}</p>}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div style={rowStyle}>
+        {view.phase === 'preview' ? (
+          <button type="button" onClick={() => draftAllActions.confirm()}>{t('sections.draft_all.confirm')}</button>
+        ) : null}
+        {running ? (
+          <button type="button" onClick={() => draftAllActions.stop()}>{t('sections.draft_all.stop')}</button>
+        ) : null}
+        {view.askJudgments && !running ? (
+          <>
+            <button type="button" onClick={() => draftAllActions.addJudgments()}>
+              {t('sections.draft_all.add_judgments')}
+            </button>
+            <button type="button" onClick={() => draftAllActions.withoutJudgments()}>
+              {t('sections.draft_all.without_judgments')}
+            </button>
+          </>
+        ) : null}
+        {view.canGoOn && !running ? (
+          <button type="button" onClick={() => draftAllActions.goOn()}>{t('sections.draft_all.go_on')}</button>
+        ) : null}
+        {view.next !== null && !running ? (
+          <button type="button" onClick={() => draftAllActions.previewSection(view.next!.sectionId)}>
+            {t('sections.draft_all.next_section', { section: view.next.title })}
+          </button>
+        ) : null}
+        {!running ? (
+          <button type="button" onClick={() => draftAllActions.cancel()}>{t('sections.cancel')}</button>
+        ) : null}
+      </div>
+    </section>
+  );
+};

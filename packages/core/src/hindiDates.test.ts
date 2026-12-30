@@ -160,7 +160,7 @@ interface Built {
   readonly xmlText: string;
   readonly labels: ReadonlyMap<string, string>;
 }
-const build = (kind: DocKind, m: MatterBodyV1): Built => {
+const build = (kind: DocKind, m: MatterBodyV1, hindiLines?: boolean): Built => {
   const t = template();
   // The screen, the gate and the file read the same labels (paragraphLabels), and the export hands the writer the
   // draft's language settings (runExport.ts, languageSettingsFor), so this is the export path in memory.
@@ -169,6 +169,7 @@ const build = (kind: DocKind, m: MatterBodyV1): Built => {
   const doc = buildCaseDocument({
     matter: m, document: kind, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented filing',
     labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
+    ...(hindiLines === undefined ? {} : { hindiLines }),
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
   const parts = buildDocxParts(doc, t, languageSettingsFor(m));
   return { doc, template: t, parts, lines: printedLines(doc), xmlLines: xmlParagraphs(parts.get('word/document.xml') ?? ''),
@@ -225,7 +226,8 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     const labels = numbered(built.doc, kind === COUNTER ? 'preliminary_submissions' : 'application').map((p) => p.label as string);
     expect(labels.length).toBeGreaterThan(0);
     for (const label of labels) {
-      expect(label, 'a paragraph label uses Devanagari digits only').toMatch(/^[\u0966-\u096F]+$/u);
+      expect(label, 'a paragraph label uses Devanagari digits only')
+        .toMatch(kind === COUNTER ? /^[\u0966-\u096F]+\.$/u : /^[\u0966-\u096F]+$/u);
       expect(mixedNumber(label), `label ${label} mixes the two scripts`).toBe(false);
     }
   });
@@ -251,10 +253,10 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     const all = [...built.lines, ...built.xmlLines].join('\n');
     expect(all).not.toMatch(/\bundefined\b/i);
     expect(all).not.toMatch(/\bnull\b/i);
-    const dateLines = built.lines.filter((line) => line.startsWith('Date:'));
+    const dateLines = built.lines.filter((line) => line.startsWith('Date:') || line.startsWith('दिनांक:'));
     expect(dateLines.length, 'the Date lines are printed').toBeGreaterThan(0);
     for (const line of dateLines) {
-      const value = line.slice('Date:'.length).trim();
+      const value = line.replace(/^(?:Date:|दिनांक:)/, '').trim();
       expect(value.length, `empty date text in "${line}"`).toBeGreaterThan(0);
       expect(value).not.toBe('__________');
     }
@@ -288,8 +290,9 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     const firstLabels = numbered(built.doc, first).map((p) => p.label as string);
     expect(firstLabels.length).toBe(101);
     // The numbers the file prints beside paragraphs 10, 20 and 100 of the first run.
-    expect([firstLabels[9], firstLabels[19], firstLabels[99]]).toEqual(['१०', '२०', '१००']);
-    expect(firstLabels[100]).toBe('१०१');
+    const dot = kind === COUNTER ? '.' : '';
+    expect([firstLabels[9], firstLabels[19], firstLabels[99]]).toEqual([`१०${dot}`, `२०${dot}`, `१००${dot}`]);
+    expect(firstLabels[100]).toBe(`१०१${dot}`);
     // The second section's run is read from the numbers it prints: a restart at one or a continuation both hold.
     const secondLabels = numbered(built.doc, second).map((p) => p.label as string);
     expect(secondLabels.length).toBe(25);
@@ -298,7 +301,7 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     }
     for (const label of [...firstLabels, ...secondLabels]) {
       expect(label, 'no Latin digit in a Devanagari number').not.toMatch(LATIN_DIGIT);
-      expect(label).toMatch(/^[\u0966-\u096F]+$/u);
+      expect(label).toMatch(kind === COUNTER ? /^[\u0966-\u096F]+\.$/u : /^[\u0966-\u096F]+$/u);
       expect(mixedNumber(label), `label ${label} mixes the two scripts`).toBe(false);
     }
     // The Word XML prints the same labels beside the same paragraphs.
@@ -312,7 +315,9 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     const built = build(kind, m);
     const targetOpening = kind === COUNTER ? 'जवाब का पहला काल्पनिक पैरा' : 'काल्पनिक अंतरिम राहत की प्रार्थना';
     const targetLabel = labelOfText(built.doc, targetOpening);
-    const line = built.lines.find((entry) => entry.includes('देखें') && entry.includes(targetLabel));
+    // A reference names the bare number of the paragraph; the full stop is only printed beside it.
+    const refLabel = kind === COUNTER ? targetLabel.replace(/\.$/u, '') : targetLabel;
+    const line = built.lines.find((entry) => entry.includes('देखें') && entry.includes(refLabel));
     expect(line, `a cross reference prints ${targetLabel}`).toBeDefined();
     expect(line).not.toContain('{{');
     expect(line).not.toContain('}}');
@@ -330,11 +335,12 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
       const own = numbered(built.doc, 'verification').map((p) => p.label as string);
       expect(own.length).toBeGreaterThan(0);
       for (const label of own) {
-        expect(label).toMatch(/^[\u0966-\u096F]+$/u);
+        expect(label).toMatch(/^[\u0966-\u096F]+\.$/u);
         expect(mixedNumber(label)).toBe(false);
       }
-      const ps1 = labelOfText(built.doc, 'काल्पनिक कथन:');
-      const pr1 = labelOfText(built.doc, 'जवाब का पहला काल्पनिक पैरा');
+      const bare = (label: string): string => label.replace(/\.$/u, '');
+      const ps1 = bare(labelOfText(built.doc, 'काल्पनिक कथन:'));
+      const pr1 = bare(labelOfText(built.doc, 'जवाब का पहला काल्पनिक पैरा'));
       const text = built.lines.find((line) => line.includes('सत्यापन करता')) ?? '';
       expect(text).toContain(`पैरा ${ps1} `);
       expect(text).toContain(`पैरा ${pr1} `);
@@ -372,8 +378,8 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
   it('keeps paragraph labels in Latin when a Hindi draft asked for Latin numerals', () => {
     const built = build(kind, matterFor(kind, 'hi', 'latin'));
     const labels = numbered(built.doc, kind === COUNTER ? 'preliminary_submissions' : 'application').map((p) => p.label as string);
-    expect(labels[0]).toBe('1');
-    for (const label of labels) expect(label).toMatch(/^[0-9]+$/);
+    expect(labels[0]).toBe(kind === COUNTER ? '1.' : '1');
+    for (const label of labels) expect(label).toMatch(kind === COUNTER ? /^[0-9]+\.$/ : /^[0-9]+$/);
     expect(built.parts.get('docProps/core.xml')).toContain('<dc:language>hi-IN</dc:language>');
   });
 
@@ -383,8 +389,8 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     expect(built.xmlLines).toEqual(built.lines.map(clean));
     expect(built.parts.get('docProps/core.xml')).toContain('<dc:language>en-IN</dc:language>');
     const labels = numbered(built.doc, kind === COUNTER ? 'preliminary_submissions' : 'application').map((p) => p.label as string);
-    expect(labels[0]).toBe('1');
-    for (const label of labels) expect(label).toMatch(/^[0-9]+$/);
+    expect(labels[0]).toBe(kind === COUNTER ? '1.' : '1');
+    for (const label of labels) expect(label).toMatch(kind === COUNTER ? /^[0-9]+\.$/ : /^[0-9]+$/);
     for (const row of DATE_ROWS) {
       expect(built.lines.join('\n'), `prints ${row.en}`).toContain(row.en);
       expect(built.xmlText).toContain(row.en);
@@ -509,7 +515,7 @@ describe('Hindi dates the app writes itself', () => {
   // locked in Latin digits and was wrong; the release note promises the numerals the draft asks for.
   it('prints a Hindi month and the draft numerals on the Date line of a Hindi draft that asked for dates in words', () => {
     const m = { ...matterFor(COUNTER, 'hi', 'devanagari'), paperChoices: { dateStyle: 'dmy_words' } } as MatterBodyV1;
-    const line = build(COUNTER, m).lines.find((entry) => entry.startsWith('Date:'));
-    expect(line).toBe('Date: १० जनवरी २०३०');
+    const line = build(COUNTER, m, true).lines.find((entry) => entry.startsWith('दिनांक:'));
+    expect(line).toBe('दिनांक: १० जनवरी २०३०');
   });
 });

@@ -57,6 +57,13 @@ describe('application definitions', () => {
       'interim_relief_application', 'injunction_application'])
   })
 
+  it('mark the Filed under question as required on every application', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      const question = d.questions.find((one) => one.key === 'filed_under')
+      expect(question?.required, d.id).toBe(true)
+    }
+  })
+
   it('are well formed, unconfirmed neutral placeholders in a court', () => {
     for (const d of APPLICATION_DEFINITIONS) {
       assertWellFormed(d)
@@ -150,7 +157,7 @@ describe('application definitions', () => {
     expect(d.dateFields).toEqual([])
     // Decision (p2-filed-under): every application asks the provision it is filed under first.
     expect(d.questions).toEqual([
-      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null },
+      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true, notAName: true },
       { key: 'main_case', label: 'In which pending case is this application filed?', interviewKey: null },
       { key: 'interim_relief', label: 'What interim relief is sought?', interviewKey: null },
       { key: 'urgency', label: 'Why is the interim relief urgent?', interviewKey: 'urgency' },
@@ -192,8 +199,9 @@ describe('application definitions', () => {
       'urgency_and_ex_parte_relief']
     for (const d of APPLICATION_DEFINITIONS) {
       for (const s of d.sections.filter((x) => x.source === 'model')) {
-        if (d.id === 'injunction_application' && SHARED_INJUNCTION.includes(s.key)) {
-          expect(d.numbering[s.key]).toEqual({ group: 'application', style: 'arabic' })
+        if (d.id === 'injunction_application') {
+          expect(d.numbering[s.key]).toEqual({ group: SHARED_INJUNCTION.includes(s.key) ? 'application' : s.key,
+            style: 'arabic', prefix: '', suffix: '.' })
         } else {
           expect(d.numbering[s.key]).toEqual({ group: s.key, style: 'arabic' })
         }

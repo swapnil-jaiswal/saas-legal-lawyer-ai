@@ -31,6 +31,7 @@ import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfi
 import { paperChoicesOf } from '@arzi/core/paperChoices';
 import { draftNumerals } from '@arzi/core/draftLanguage';
 import { revisionInForce } from '@arzi/core/sections';
+import { basisOf, oneBasisOfSections } from '@arzi/core/oneBasis';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
@@ -115,6 +116,8 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   wide: boolean;
   onOpenParagraph(sectionId: string, paragraphId: string): void;
   onOpenSection(sectionId: string): void;
+  /** The same step as a card's own Draft: opens the "What will be sent" sheet for that section. */
+  onDraftSection?(sectionId: string): void;
   /** The rows the Word file prints in the List of dates (printedChronology): the paper shows the same rows. */
   chronology?: readonly { id: string; dateText: string; event: string }[];
   /** The List of dates as the file prints it (paperListOfDates); when given it wins over `chronology`. */
@@ -287,12 +290,14 @@ const statusKey = (spec: SectionSpec, draft: SectionDraft | undefined, hasText: 
 };
 
 export function PaperSheet({
-  catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
+  catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, onDraftSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
   onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
   view, onView, onViewCitations, onOpenBriefStep,
 }: PaperSheetProps) {
   const t = useT();
+  // The draft-wide basis the workspace remembered for this sections map; a paragraph without its own shows it.
+  const oneBasis = oneBasisOfSections(sections);
   // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outlineSheetId = useId();
@@ -472,7 +477,7 @@ export function PaperSheet({
               {next === undefined ? null : (
                 <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
                   style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  onClick={() => onOpenSection(next.id)}>
+                  onClick={() => (onDraftSection === undefined ? onOpenSection(next.id) : onDraftSection(next.id))}>
                   {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
                 </button>
               )}
@@ -592,7 +597,7 @@ export function PaperSheet({
                     </label>
                     {/* Round 2, item 7: a 16 px field, 8 px 12 px inside, 44 px on a laptop and 48 px on a phone. */}
                     <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 'var(--tap-target, 44px)' }}
-                      value={paragraph.basis ?? ''} disabled={busy === spec.id}
+                      value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''} disabled={busy === spec.id}
                       onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
                         event.target.value === '' ? null : event.target.value as Basis)}>
                       <option value="">{t('polish_paper.choose_basis')}</option>

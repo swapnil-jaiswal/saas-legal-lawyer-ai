@@ -25,7 +25,7 @@ import { resolveSlots } from './doctypeRegistry'
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
   chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
-import { deponentEntry, deponentOnRegister } from './filingChoices'
+import { deponentEntry, deponentOnRegisterFor } from './filingChoices'
 import { unplacedSigningCapacities } from './parts'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
@@ -789,7 +789,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (!(definitionFor(document)?.family === 'notice' && isNewPaperLayout(m))
     && !printsPartyAddresses(document, template)) return out
   register.forEach((party, at) => {
-    const shown = printedRolesFor(document).includes(party.role) && party.name.trim() !== ''
+    const shown = printedRolesFor(document, m).includes(party.role) && party.name.trim() !== ''
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return
@@ -801,11 +801,14 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   return out
 }
 
-// A notice prints no block of sender or addressee: a party the drafted words never name is named nowhere in the file.
+// A notice prints its sender and addressees in the fixed opening and closing blocks, so a party it names there is
+// named in the file even when the drafted words do not name it.
 const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
   if (definitionFor(document)?.family !== 'notice' || !sectionHasText(m, 'notice_body')) return []
   const text = printed.filter((one) => one.section !== 'Headings'
-    && (one.sectionId === 'notice_subject' || one.sectionId === 'notice_body')).map((one) => one.text).join('\n')
+    && (one.sectionId === 'notice_subject' || one.sectionId === 'notice_body'
+      || one.sectionId === 'notice_opening' || one.sectionId === 'notice_closing'))
+    .map((one) => one.text).join('\n')
   const out: Draft[] = []
   ;[...realParties(m.parties)].sort(byRegisterOrder).forEach((party, at) => {
     if (party.roleChosen === false || (party.role !== 'petitioner' && party.role !== 'respondent')) return
@@ -839,11 +842,15 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
   const typed = m.caseDetails?.deponent
   const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
-    : deponentOnRegister(m)?.name ?? null
+    : deponentOnRegisterFor(m, definitionFor(document))?.name ?? null
   const entry = deponentEntry(m, printedName)
   const row = entry === null ? -1 : register.findIndex((party) => party.id === entry.id)
   const place = row >= 0 ? `Party register, row ${String(row + 1)}` : 'Party register'
   const out: Draft[] = []
+  if (printedName === null || !hasVisibleText(printedName)) {
+    out.push(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null,
+      'name', ''))
+  }
   for (const detail of DEPONENT_PARTICULARS) {
     const value = entry?.[detail]
     if (typeof value === 'string' && hasVisibleText(value)) continue

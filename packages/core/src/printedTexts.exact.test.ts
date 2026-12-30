@@ -152,12 +152,17 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
           const where = `${definition.id} ${variant} ${heading.label}`
           expect(read, `${where}: printedTexts must read it exactly when it prints (prints=${String(prints)})`).toBe(prints)
           expect(placeholders?.status, `${where}: placeholder_left`).toBe(prints ? 'block' : 'pass')
+          // A counter affidavit with no party on the register has no respondent to name, so the download is blocked
+          // on purpose whatever the heading holds (exportGate's details_missing rule); every other file exports
+          // exactly when its heading placeholder does not print it.
+          const noCounterRespondent = definition.id === 'counter_affidavit' && variant === 'no-parties'
           if (variant !== 'invisible') {
             // With no party register the gate blocks the missing first or second party (party_side_missing, e7ef79ae),
-            // or for a notice the missing sender and addressee details: neither is the heading.
+            // or for a notice the missing sender and addressee details: neither is the heading. A counter affidavit
+            // with no printed respondent is blocked too.
             const missingParties = variant === 'no-parties'
               && (definition.family === 'notice' || partySideReport(base, definition).missing.length > 0)
-            expect(gate.canExport, `${where}: canExport`).toBe(!prints && !missingParties)
+            expect(gate.canExport, `${where}: canExport`).toBe(!prints && !missingParties && !noCounterRespondent)
           }
         }
       }

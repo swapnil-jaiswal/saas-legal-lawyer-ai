@@ -27,6 +27,10 @@ import { asksFiledUnder } from './filedUnder'
 
 const NOW = '2031-04-05T09:00:00.000Z'
 const LABEL = 'Filed under (section, order or rule, and the Act)'
+const NOTICE_DEFAULT = {
+  notice_tpa_106: 'Section 106 of the Transfer of Property Act, 1882',
+  notice_ni_138: 'Section 138 of the Negotiable Instruments Act, 1881',
+} as const
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null,
   caseNumber: null, deponent: null }
@@ -73,15 +77,24 @@ describe('the filed_under question and its UNDER line', () => {
   it('is asked with the same key and label on every application, appeal and notice', () => {
     for (const d of [...APPLICATION_DEFINITIONS, ...APPEAL_DEFINITIONS, ...NOTICE_DEFINITIONS]) {
       const question = d.questions.find((q) => q.key === 'filed_under')
-      // The injunction application pre-fills its provision and carries the confirmed Section 151 hint; the section
-      // 138 notice fills its own section from its type; every other type asks a blank box.
+      // The injunction application pre-fills its provision and carries the confirmed Section 151 hint; each notice
+      // pre-fills the section it is issued under and the section 138 notice also fills its answer from its type;
+      // every application, appeal and notice marks the question required.
+
       expect(question, d.id).toEqual(d.id === 'injunction_application'
-        ? { key: 'filed_under', label: LABEL, interviewKey: null, defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
+        ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true, notAName: true,
+          defaultAnswer: INJUNCTION_FILED_UNDER_DEFAULT,
           guidance: 'Section 151 is optional; it asks the court to use its inherent power.' }
         : d.id === 'notice_ni_138'
-          ? { key: 'filed_under', label: LABEL, interviewKey: null,
+          ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true,
+            screenDefault: NOTICE_DEFAULT.notice_ni_138, notAName: true,
             defaultAnswer: 'Section 138 of the Negotiable Instruments Act' }
-          : { key: 'filed_under', label: LABEL, interviewKey: null })
+          : d.family === 'notice'
+            ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true,
+              screenDefault: NOTICE_DEFAULT[d.id as keyof typeof NOTICE_DEFAULT], notAName: true }
+            : d.family === 'application'
+              ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true, notAName: true }
+              : { key: 'filed_under', label: LABEL, interviewKey: null, required: true })
     }
   })
 
@@ -128,6 +141,12 @@ describe('the filed_under question and its UNDER line', () => {
       expect(texts, id).toContain(`UNDER ${BLANK_DETAIL}`)
       expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under'), id).toBe(true)
     }
+    // A saved pre-filled answer prints; clearing it brings the blank back.
+    const saved = build(filled(def('notice_tpa_106'), { docAnswers: { filed_under: NOTICE_DEFAULT.notice_tpa_106 } }), 'notice_tpa_106')
+    expect(parasOf(saved).map(textOf)).toContain(`UNDER ${NOTICE_DEFAULT.notice_tpa_106}`)
+    const cleared = build(filled(def('notice_tpa_106'), { docAnswers: { filed_under: '' } }), 'notice_tpa_106')
+    expect(parasOf(cleared).map(textOf)).toContain(`UNDER ${BLANK_DETAIL}`)
+    expect(cleared.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === 'filed_under')).toBe(true)
   })
 
   it('leaves the writ petition file without any UNDER line', () => {

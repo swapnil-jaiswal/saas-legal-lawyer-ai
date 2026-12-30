@@ -34,7 +34,8 @@ const KNOWLEDGE_DATES: readonly DateFieldDef[] = [{ key: 'knowledge_date', label
 
 // The provision this document is filed under. The reviewing advocate asked for it on every application, appeal
 // and notice; the answer is printed as a centred UNDER line under the case-number line and is never invented.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true,
+  notAName: true }
 const MISC_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER]
 
 const CONDONATION_DATES: readonly DateFieldDef[] = [...ORDER_DATE, ...KNOWLEDGE_DATES,
@@ -110,11 +111,13 @@ const INJUNCTION_QUESTIONS: readonly DocQuestion[] = [
   { key: 'court', label: 'Court', interviewKey: null, required: true, kind: 'court' },
   // Neutral-placeholder rule forbids the word "year"; the example of a suit number includes its year in the value.
   { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null, required: true },
-  { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null },
-  { key: 'act_restrained', label: 'What act is to be restrained?', interviewKey: null },
+  { key: 'subject_matter', label: 'What is the property or subject matter?', interviewKey: null, required: true },
+  { key: 'act_restrained', label: 'What act is to be restrained?', interviewKey: null, required: true },
   { key: 'ex_parte_ad_interim', label: 'Is an ex parte ad interim order sought?', interviewKey: null,
     kind: 'yes_no',
     guidance: 'If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).' },
+  { key: 'ex_parte_reasons', label: 'Reasons for not giving notice before seeking an ex parte order',
+    interviewKey: null, required: true, showWhen: { question: 'ex_parte_ad_interim', answer: true } },
   { key: 'urgency', label: 'Why is the injunction urgent?', interviewKey: 'urgency' },
 ]
 
@@ -139,13 +142,13 @@ const INJUNCTION_SECTIONS = [
 // One numbering run across the five body headings; the prayer and the affidavit are numbered in their own groups, so
 // the verification clause names the affidavit's own paragraphs.
 const INJUNCTION_NUMBERING = {
-  brief_facts: { group: 'application', style: 'arabic' },
-  prima_facie_case: { group: 'application', style: 'arabic' },
-  balance_of_convenience: { group: 'application', style: 'arabic' },
-  irreparable_injury: { group: 'application', style: 'arabic' },
-  urgency_and_ex_parte_relief: { group: 'application', style: 'arabic' },
-  injunction_prayer: { group: 'injunction_prayer', style: 'arabic' },
-  application_affidavit: { group: 'application_affidavit', style: 'arabic' },
+  brief_facts: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  prima_facie_case: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  balance_of_convenience: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  irreparable_injury: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  urgency_and_ex_parte_relief: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+  injunction_prayer: { group: 'injunction_prayer', style: 'arabic', prefix: '', suffix: '.' },
+  application_affidavit: { group: 'application_affidavit', style: 'arabic', prefix: '', suffix: '.' },
 }
 const INJUNCTION_LAYOUT = [
   { kind: 'part', part: 'cause_title', sectionId: null },

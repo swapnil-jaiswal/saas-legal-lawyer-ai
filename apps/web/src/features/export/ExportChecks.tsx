@@ -70,6 +70,8 @@ const DETAIL_WORD_KEY: Readonly<Record<string, string>> = {
 const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   petitioner: 'parties.role.petitioner',
   respondent: 'parties.role.respondent',
+  sender: 'parties.shown.sender',
+  addressee: 'parties.shown.addressee',
   appellant: 'parties.side.appellant',
   applicant: 'doctype.side.criminal_application.applicant',
   'opposite party': 'doctype.side.criminal_application.opposite_party',

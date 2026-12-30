@@ -3,7 +3,7 @@
 // advocate picks travels in what onCreate receives as draftLanguage; everything onCreate received before still
 // travels beside it.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { translate } from '@arzi/core/i18n';
 import type { DocTypeChoice } from '../../contractNext';
@@ -96,6 +96,19 @@ describe('NewDraftForm choices and draft language', () => {
     expect(plain[1]).toHaveAccessibleName('Cancel');
     expect(plain[1]).toHaveAttribute('type', 'button');
     expect(buttons.filter((button) => button.getAttribute('type') === 'submit')).toHaveLength(1);
+  });
+
+  it('says where an application to vacate an interim order is offered, in English and in Hindi', () => {
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
+    expect(translate('en', 'stagesix_home.type.other_hint'))
+      .toBe('Applications to vacate an interim order are under Other document types.');
+    expect(screen.getByText('Applications to vacate an interim order are under Other document types.'))
+      .toBeInTheDocument();
+    cleanup();
+    const hi = (key: string, params?: Record<string, string | number>) => translate('hi', key, params);
+    render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} t={hi} />);
+    expect(translate('hi', 'stagesix_home.type.other_hint')).toMatch(/[\u0900-\u097F]/);
+    expect(screen.getByText(translate('hi', 'stagesix_home.type.other_hint'))).toBeInTheDocument();
   });
 
   it('reads the choices and the draft language in Hindi when the catalogue is bound to Hindi', async () => {

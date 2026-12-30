@@ -4,7 +4,7 @@ import { buildPart } from '../parts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { DocBlock } from '../document'
-import type { MatterBodyV1, Party } from '../matter'
+import type { DocumentId, MatterBodyV1, Party } from '../matter'
 import type { VakalatnamaFields } from './contract'
 import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, writeVakalatnamaField } from './fields'
 import { buildVakalatnama } from './build'
@@ -17,10 +17,10 @@ const P2 = party('p2', 'petitioner', 1, 'Invented Rohan')
 const R1 = party('r1', 'respondent', 1, 'Invented Board of Clerks')
 const HIDDEN = party('h1', 'petitioner', 9, 'Hidden Word', { hidden: true })
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1, HIDDEN],
-  caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
+  caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
 const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 let n = 0
-const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}) => buildVakalatnama({ matter: m, document: 'petition', template,
+const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}, document: DocumentId = 'petition') => buildVakalatnama({ matter: m, document, template,
   usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented draft', labels: new Map(), now: '2026-12-23T09:00:00.000Z',
   values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
   newId: () => `id${(n += 1)}` }, { ...readVakalatnamaFields(m), ...fields }, buildPart)
@@ -34,6 +34,26 @@ describe('the fields', () => {
   it('start from the draft: every named petitioner in register order, the advocate, the place and no date or extra power', () => {
     expect(readVakalatnamaFields(matter())).toEqual({ clients: ['p2', 'p1'], advocates: 'Invented Advocate Mira, UP 0000/2020', address: '',
       mobile: '', email: '', signatory: '', signatoryFor: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false })
+  })
+  it('starts the date from the draft date until the panel stores or clears one', () => {
+    const draft = matter({ caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026',
+      advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow', date: '2026-12-02' } })
+    expect(readVakalatnamaFields(draft).date).toBe('2026-12-02')
+    expect(readVakalatnamaFields({ ...draft, fieldValues: { 'vakalatnama.date': '' } }).date).toBe('')
+    expect(readVakalatnamaFields({ ...draft, fieldValues: { 'vakalatnama.date': '2026-12-24' } }).date).toBe('2026-12-24')
+    expect(readVakalatnamaFields({ ...draft, caseDetails: { ...draft.caseDetails, date: '2 December 2026' } }).date).toBe('2026-12-02')
+  })
+  it('reads a written, numeric or Hindi draft date into the date box', () => {
+    const base = matter().caseDetails
+    for (const written of ['2 December 2026', '02/12/2026', '2 दिसंबर 2026']) {
+      expect(readVakalatnamaFields(matter({ caseDetails: { ...base, date: written } })).date).toBe('2026-12-02')
+    }
+  })
+  it('prints the date from the draft in English and Hindi', () => {
+    const draft = matter({ caseDetails: { ...matter().caseDetails, date: '2026-12-02' } })
+    expect(lines(build(draft, { clients: ['p1'] })).join('\n')).toContain('Signed at Lucknow on 2 December 2026.')
+    const hindi = lines(build(matter({ draftLanguage: 'hi', caseDetails: { ...matter().caseDetails, date: '2026-12-02' } }), { clients: ['p1'] }))
+    expect(hindi.join('\n')).toContain('2 दिसंबर 2026')
   })
   it('start with the respondents when the advocate appears for them', () => {
     expect(readVakalatnamaFields(matter({ caseDetails: { counselFor: 'Respondent No. 1' } })).clients).toEqual(['r1'])
@@ -60,10 +80,45 @@ describe('the fields', () => {
     const m = matter({ fieldValues: { 'vakalatnama.clients': 'p1\ngone', 'vakalatnama.date': '2026-02-31', 'vakalatnama.settle': 'maybe' } })
     expect(readVakalatnamaFields(m)).toMatchObject({ clients: ['p1'], date: '', settle: false })
   })
-  it('name what is still blank', () => {
+  it('names the court, bench and case number lines that print blank', () => {
     const bare = matter({ parties: [], caseDetails: {} })
-    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare))).toEqual(['clients', 'advocates', 'address', 'mobile', 'place', 'date'])
+    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare))).toEqual(['court', 'bench', 'case_number', 'clients', 'advocates', 'address', 'mobile', 'place', 'date'])
     expect(vakalatnamaGaps(matter(), { ...readVakalatnamaFields(matter()), address: 'X', mobile: '1', date: '2026-12-24' })).toEqual([])
+    const answered = matter({ docTypeId: 'injunction_application', caseDetails: {},
+      docAnswers: { court: 'Invented District Court', suit_number: 'Invented Suit 7 of 2026' } })
+    const gaps = vakalatnamaGaps(answered, readVakalatnamaFields(answered))
+    expect(gaps).not.toContain('court')
+    expect(gaps).not.toContain('bench')
+    expect(gaps).not.toContain('case_number')
+  })
+  it('names only the court, bench and case number lines the draft template prints', () => {
+    const delhi = matter({ templateId: 'delhi-hc', parties: [P1, R1],
+      caseDetails: { court: '', bench: '', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Mira', place: 'Invented Town' } })
+    const delhiGaps = vakalatnamaGaps(delhi, readVakalatnamaFields(delhi))
+    expect(delhiGaps).not.toContain('court')
+    expect(delhiGaps).not.toContain('bench')
+    const custom = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
+    custom.causeTitle.caseNumberLine = ''
+    const bare = matter({ parties: [P1, R1], caseDetails: {} })
+    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare), { template: custom })).not.toContain('case_number')
+  })
+  it('names the lines of the document the paper is built for', () => {
+    const answers = { court: 'Invented District Court', suit_number: 'Invented Suit 7 of 2026' }
+    const petitionDraft = matter({ docTypeId: 'petition', parties: [P1, R1], caseDetails: {}, docAnswers: answers })
+    const asApplication = vakalatnamaGaps(petitionDraft, readVakalatnamaFields(petitionDraft), { document: 'injunction_application' })
+    expect(asApplication).not.toContain('court')
+    expect(asApplication).not.toContain('bench')
+    expect(asApplication).not.toContain('case_number')
+    const paperA = lines(build(petitionDraft, {}, 'injunction_application')).join('\n')
+    expect(paperA).toContain('Invented District Court')
+    expect(paperA).toContain('Invented Suit 7 of 2026')
+
+    const applicationDraft = matter({ docTypeId: 'injunction_application', parties: [P1, R1], caseDetails: {}, docAnswers: answers })
+    const asPetition = vakalatnamaGaps(applicationDraft, readVakalatnamaFields(applicationDraft), { document: 'petition' })
+    expect(asPetition).toContain('court')
+    expect(asPetition).toContain('bench')
+    expect(asPetition).toContain('case_number')
+    expect(lines(build(applicationDraft, {}, 'petition')).slice(0, 3)).toEqual(['Court: __________', 'Bench: __________', 'Case number: __________'])
   })
 })
 

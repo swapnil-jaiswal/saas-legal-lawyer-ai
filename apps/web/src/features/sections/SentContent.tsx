@@ -70,6 +70,8 @@ interface Group { heading: string; lines: string[] }
 interface OutgoingParts {
   /** The section the body asks for, by its id; null when the body carries none. */
   sectionId: string | null;
+  /** The document type the body belongs to, when known, so its section names use that type's own words. */
+  docTypeId: string;
   /** Confirmed facts and dates, in the order the body sends them. */
   facts: string[];
   /** The advocate's instruction for a revision; null on a fresh draft. */
@@ -103,8 +105,9 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
   }
 };
 
-const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
-  language: ScreenLanguage, docTypeLine: (id: string) => string, workspaceDocType = '',
+const parseOutgoing = (json: string, sectionName: (id: string, docType?: string) => string,
+  label: (key: string) => string, language: ScreenLanguage, docTypeLine: (id: string) => string,
+  workspaceDocType = '',
   contextLabels: PrintedLabelSource = { get: () => undefined },
 ): OutgoingParts | null => {
   let parsed: unknown;
@@ -200,7 +203,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   for (const [index, section] of listIn(parsed.context).entries()) {
     if (!isRec(section)) continue;
     const name = textIn(section.sectionId);
-    addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name)}`,
+    addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name, typeShown)}`,
       paragraphLines(section, `/context/${index}`, resolveContext));
   }
 
@@ -231,7 +234,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   ];
 
   return {
-    sectionId: sectionId === '' ? null : sectionId, facts, instruction: instruction === '' ? null : instruction, passages,
+    sectionId: sectionId === '' ? null : sectionId, docTypeId: typeShown, facts, instruction: instruction === '' ? null : instruction, passages,
     groups, also, typeNotSent: docTypeShown && !bodyNamesType ? docTypeLine(typeShown) : null,
   };
 };
@@ -242,7 +245,7 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '', contextL
   // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
-  const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
+  const parts = useMemo(() => parseOutgoing(json, (id, type) => sectionName(t, id, type),
     (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`, docType,
     contextLabels),
     [json, t, language, docType, contextLabels]);
@@ -275,7 +278,7 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '', contextL
       {parts.sectionId === null ? null : (
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.section')}</h3>
-          <p style={textStyle}>{sectionName(t, parts.sectionId)}</p>
+          <p style={textStyle}>{sectionName(t, parts.sectionId, parts.docTypeId)}</p>
         </section>
       )}
       {parts.facts.length === 0 ? null : (

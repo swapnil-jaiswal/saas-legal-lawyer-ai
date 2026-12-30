@@ -56,6 +56,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.filed_under_missing': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.required_date_missing': { en: 'Required dates', hi: 'ज़रूरी तिथियाँ' }, // translator: check
+  'export_panel.check.earlier_petition': { en: 'Earlier petition', hi: 'पूर्व याचिका' },
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   // translator: check
   'export_panel.check.party_side_missing': { en: 'First and second party', hi: 'पहला और दूसरा पक्षकार' },
@@ -270,8 +271,8 @@ export const exportPanelWords: UiCatalogue = {
   // behind a quiet button, so no internal setting name is in sight until the advocate asks for it.
   'export_panel.unconfirmed_heading': { en: 'Not confirmed', hi: 'पुष्ट नहीं' },
   'export_panel.unconfirmed_sentence': {
-    en: 'The layout "{template_name}" (revision {template_revision}) has not been confirmed by an advocate yet. Check the printed file against your court\'s format.',
-    hi: 'लेआउट "{template_name}" (संस्करण {template_revision}) को अभी तक किसी अधिवक्ता ने पुष्ट नहीं किया है। छपी फ़ाइल को अपने न्यायालय के प्रारूप से मिलाकर जाँचें।',
+    en: 'The layout "{template_name}" (revision {template_revision}) has not been confirmed by an advocate yet. The default layout is the plain format used for a district court paper; the court name is typed in Brief. Check the printed file against your court\'s format.',
+    hi: 'लेआउट "{template_name}" (संस्करण {template_revision}) को अभी तक किसी अधिवक्ता ने पुष्ट नहीं किया है। डिफ़ॉल्ट लेआउट सादा प्रारूप है और जिला न्यायालय के कागज़ के लिए लिया जाता है; न्यायालय का नाम सार में लिखा जाता है। छपी फ़ाइल को अपने न्यायालय के प्रारूप से मिलाकर जाँचें।',
   },
   'export_panel.show_layout_settings': { en: 'Show the {count} layout settings', hi: '{count} लेआउट सेटिंग दिखाएँ' },
   'export_panel.hide_layout_settings': { en: 'Hide the layout settings', hi: 'लेआउट सेटिंग छिपाएँ' },

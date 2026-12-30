@@ -727,7 +727,7 @@
       <w:bookmarkStart w:id="3" w:name="cause_title_start"/>
       <w:r>
         <w:t>
-          __________
+          Court: __________
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="3"/>
@@ -741,7 +741,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          __________
+          Bench: __________
         </w:t>
       </w:r>
     </w:p>
@@ -754,72 +754,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:left="280" w:hanging="280"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          1. Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="0"/>
-        <w:jc w:val="right"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          …Petitioner(s)
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="0"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          VERSUS
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:left="280" w:hanging="280"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          1. Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="0"/>
-        <w:jc w:val="right"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          …Respondent(s)
+          Case number: __________
         </w:t>
       </w:r>
     </w:p>

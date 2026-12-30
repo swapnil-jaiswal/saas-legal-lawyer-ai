@@ -89,9 +89,9 @@ describe('a broken paragraph reference', () => {
       const printed = doc.sections.flatMap((s) => s.blocks)
         .flatMap((b) => (b.kind === 'paragraph' && b.label !== null
           ? [`${b.label}:${b.runs.map((r) => r.text).join('')}`] : []))
-      expect(printed).toContain('1:Invented first paragraph.')
-      expect(printed).toContain('2:Invented third paragraph.')
-      expect(printed).toContain('3:See __________ and 2.')
+      expect(printed).toContain('1.:Invented first paragraph.')
+      expect(printed).toContain('2.:Invented third paragraph.')
+      expect(printed).toContain('3.:See __________ and 2.')
     }
   })
 })
@@ -102,7 +102,8 @@ describe('headings of empty sections that do not print', () => {
     t.sectionTitles = { ...t.sectionTitles,
       urgency_and_ex_parte_relief: '{{ court }} URGENCY' } as CourtTemplateV1['sectionTitles']
     const m = baseMatter({ docTypeId: 'injunction_application',
-      docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2', court: 'Invented Court', suit_number: 'Invented Suit' },
+      docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2', court: 'Invented Court', suit_number: 'Invented Suit',
+        subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' },
       sections: {
         brief_facts: sec('brief_facts', [para('bf1', 'Invented brief facts.')]),
         prima_facie_case: sec('prima_facie_case', [para('pf1', 'Invented prima facie case.')]),

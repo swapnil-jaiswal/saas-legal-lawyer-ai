@@ -93,6 +93,11 @@ export const causeSideLabelsFor = (
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
     && sameEnglishLabel(explicit.respondent, 'Defendant')) {
     if (matter !== undefined && !isNewPaperLayout(matter)) return undefined;
+    // A pleading (the replication) prints its sides with the court format's ellipsis and plural bracket.
+    if (definition.family === 'pleading') {
+      return { petitioner: side(explicit.petitioner), respondent: side(explicit.respondent),
+        proforma: side(explicit.proforma ?? 'Proforma defendant') };
+    }
     return { ...explicit, proforma: explicit.proforma ?? side('Proforma defendant') };
   }
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
@@ -104,6 +109,14 @@ export const causeSideLabelsFor = (
   }
   if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
     return undefined;
+  }
+  if (definition.family === 'pleading' && explicit !== undefined) {
+    return { petitioner: side(explicit.petitioner), respondent: side(explicit.respondent),
+      ...(explicit.proforma === undefined ? {} : { proforma: side(explicit.proforma) }) };
+  }
+  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
+    && sameEnglishLabel(explicit.respondent, 'Defendant')) {
+    return { ...explicit, proforma: explicit.proforma ?? side('Proforma defendant') };
   }
   return explicit;
 };

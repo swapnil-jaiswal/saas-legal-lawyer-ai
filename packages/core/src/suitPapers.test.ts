@@ -85,8 +85,8 @@ describe('suit papers', () => {
 
   it('prints Plaintiff and Defendant in an English replication cause title', () => {
     const cause = causeTexts(build(replication('en'), 'replication'))
-    expect(cause).toContain('Plaintiff')
-    expect(cause).toContain('Defendant')
+    expect(cause).toContain('…Plaintiff(s)')
+    expect(cause).toContain('…Defendant(s)')
     expect(cause).not.toContain('…Petitioner(s)')
     expect(cause).not.toContain('…Respondent(s)')
   })
@@ -101,10 +101,14 @@ describe('suit papers', () => {
   })
 
   it('prints the Hindi side words for the suit papers in a Hindi draft', () => {
-    for (const [id, m] of [['replication', replication('hi')], ['injunction_application', injunction('hi')]] as const) {
+    const SUIT: readonly (readonly [string, MatterBodyV1, string, string])[] = [
+      ['replication', replication('hi'), '…वादी(गण)', '…प्रतिवादी(गण)'],
+      ['injunction_application', injunction('hi'), 'वादी', 'प्रतिवादी'],
+    ];
+    for (const [id, m, plaintiff, defendant] of SUIT) {
       const all = allTexts(build(m, id))
-      expect(all, id).toContain('वादी')
-      expect(all, id).toContain('प्रतिवादी')
+      expect(all, id).toContain(plaintiff)
+      expect(all, id).toContain(defendant)
       expect(all, id).not.toContain('Plaintiff')
       expect(all, id).not.toContain('Defendant')
     }

@@ -6,6 +6,7 @@ import { buildCaseDocument } from '../buildDocument'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
 import { resolveExportRefs } from '../exportRefs'
+import { withDateFacts } from '../dateFacts'
 import { buildPart, BLANK_DETAIL } from '../parts'
 import { buildIndexPlan } from '../indexPlan'
 import { hindiDocumentTitle } from '../hindiPrint'
@@ -53,7 +54,15 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
     { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
   ]
-  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, interview, dateValues, parties, ...over }
+  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, dateValues, interview,
+    // A completed court file carries the court, the bench and the case number its cause title prints.
+    caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1 of 2026' },
+    parties, ...over }
+}
+// The other required answers of the type, without the provision whose own default and blank the provision tests set.
+const requiredAnswers = (d: DocTypeDefinition): Readonly<Record<string, string | boolean>> => {
+  const { filed_under: _filedUnder, ...rest } = filled(d, { interview: [] }).docAnswers ?? {}
+  return rest
 }
 
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
@@ -115,6 +124,32 @@ describe('the two applications build from their own definitions', () => {
       expect(headingsReading(doc, hindiDocumentTitle(id) ?? TITLE[id])).toBe(1)
     })
   }
+
+  it('the stay vacation names its sole petitioner as the deponent in the affidavit opening line', () => {
+    const m = filled(def('interim_order_application'), { parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ] })
+    const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
+    expect(text).toContain('I, Zorvan Quillfeather, aged about')
+  })
+
+  // The typed date is a statement the advocate made: it travels to the AI with the section request as a confirmed
+  // fact, and the paper never prints it raw as a line of its own.
+  it.each(['en', 'hi'] as const)('leaves the typed interim order date out of the %s paper and in the section request', (lang) => {
+    const m = filled(def('interim_order_application'), {
+      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02', copy_given_date: '2026-11-10' },
+    })
+    const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
+    expect(text).not.toContain('Date of the interim order: 2 November 2026')
+    expect(text).not.toContain('अंतरिम आदेश की तिथि: 2 नवंबर 2026')
+    expect(text).not.toContain('2 November 2026')
+    expect(text).not.toContain('2 नवंबर 2026')
+    const promptMatter = withDateFacts(m, def('interim_order_application'))
+    expect(promptMatter.facts).toContainEqual(expect.objectContaining({
+      id: 'date:interim_order_date', status: 'confirmed',
+    }))
+  })
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'
@@ -132,7 +167,7 @@ describe('the provision line of the two applications', () => {
     const question = definition.questions.find((q) => q.key === 'filed_under')
     expect(question?.defaultAnswer).toBe(IMPLEADMENT_PROVISION)
     // Required answers stay in the fixture so the gate really checks only the provision question.
-    const required = filled(definition, { interview: [] }).docAnswers
+    const required = requiredAnswers(definition)
     // No answer saved: the suggestion still holds its untyped blank, so the paper prints the blank UNDER line and the
     // gate asks for the provision in the same words as for an empty provision.
     const m = filled(definition, { interview: [], docAnswers: required, draftLanguage: lang })
@@ -169,7 +204,7 @@ describe('the provision line of the two applications', () => {
 
   it.each(['en', 'hi'] as const)('a stored provision still holding the blank rule token blocks the download (%s)', (lang) => {
     const definition = def('other_party_application')
-    const required = filled(definition, { interview: [] }).docAnswers
+    const required = requiredAnswers(definition)
     const answered = {
       id: 'q1', origin: 'model' as const, sectionId: null,
       text: 'Filed under (section, order or rule, and the Act)', factKey: 'filed_under',
@@ -199,7 +234,7 @@ describe('the provision line of the two applications', () => {
   it('the stay vacation starts with no provision, prints no line and passes the gate; a typed one prints', () => {
     const definition = def('interim_order_application')
     expect(definition.questions.find((q) => q.key === 'filed_under')?.defaultAnswer).toBeUndefined()
-    const required = filled(definition, { interview: [] }).docAnswers
+    const required = requiredAnswers(definition)
     const m = filled(definition, { interview: [], docAnswers: required })
     const doc = build({ m, document: 'interim_order_application' })
     expect(underLines(doc)).toEqual([])
@@ -228,7 +263,7 @@ describe('the provision line of the two applications', () => {
   it('prints the blank provision line and blocks the download for every blank form in both applications', () => {
     for (const id of ['other_party_application', 'interim_order_application'] as const) {
       const definition = def(id)
-      const required = filled(definition, { interview: [] }).docAnswers
+      const required = requiredAnswers(definition)
       for (const blank of BLANK_PROVISION_TEXTS) {
         const m = filled(definition, { interview: [], docAnswers: { ...required, filed_under: blank } })
         const doc = build({ m, document: id })

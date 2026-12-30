@@ -14,6 +14,7 @@ import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, vakalatnama
 import type { RunExport } from '../contract45';
 import type { T } from '../contractNext';
 import { runExport } from '../export/runExport';
+import { readHindiLinesSetting } from './hindiLinesSetting';
 import { ClientQuestionsPanel } from '../features/clientQuestions/ClientQuestionsPanel';
 import { readClientQuestionsSetting } from '../features/clientQuestions/clientQuestionsSetting';
 import { FinalWordPanel } from '../features/finalWord/FinalWordPanel';
@@ -48,9 +49,6 @@ const ScansPanel = lazy(() => import('../features/scans/ScansPanel').then((m) =>
 
 export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions' | 'scans' | 'vakalatnama';
 
-const VAKALATNAMA_CORE: VakalatnamaCore = { read: readVakalatnamaFields, write: writeVakalatnamaField, gaps: vakalatnamaGaps,
-  clients: vakalatnamaClients };
-
 /**
  * One vakalatnama as a Word file: the draft's own steps, with the paper built in place of the draft. The draft's gate is
  * not asked, because a half-written petition must not stop the client's signature; runExport still refuses a file that
@@ -62,7 +60,8 @@ export const saveVakalatnama = async (matter: MatterBodyV1, input: Parameters<Ru
   if (input === null) return 'no_template';
   const answer = await runExport({ ...input, fileName: `${input.fileName.replace(/\.docx$/i, '')} vakalatnama.docx` }, { ...steps,
     gate: () => ({ canExport: true, items: [], blockedBy: [] }),
-    buildDocument: (build) => buildVakalatnama({ ...build, matter }, readVakalatnamaFields(matter), buildPart) });
+    buildDocument: (build) => buildVakalatnama({ ...build, matter, hindiLines: readHindiLinesSetting().enabled },
+      readVakalatnamaFields(matter), buildPart) });
   if (answer.ok) return 'saved';
   // The refusal the ordinary export gives for a name that was never put back: said in its own words, not as "failed".
   return answer.reason === 'gate_blocked' && answer.blockedBy.includes('token_unknown') ? 'hidden_name' : 'failed';
@@ -93,7 +92,18 @@ const VakalatnamaTool: FC<VakalatnamaToolProps> = ({ t, matter, draftInput, step
     blockedParty !== null && key === 'vakalatnama.failed'
       ? t('vakalatnama.role_not_chosen', { party: blockedParty })
       : t(key, params);
-  return <VakalatnamaPanel t={tForPanel} matter={matter} core={VAKALATNAMA_CORE} onFields={onFieldValues} onClose={onClose} save={save} />;
+  const core: VakalatnamaCore = {
+    read: readVakalatnamaFields,
+    write: writeVakalatnamaField,
+    clients: vakalatnamaClients,
+    // The panel's blank lines are for the paper this download would build: its document and its resolved template.
+    gaps: (m, f) => {
+      const input = draftInput();
+      return vakalatnamaGaps(m, f, input === null ? undefined
+        : { document: input.build.document, template: input.build.template });
+    },
+  };
+  return <VakalatnamaPanel t={tForPanel} matter={matter} core={core} onFields={onFieldValues} onClose={onClose} save={save} />;
 };
 
 /** The tools a draft of this type is offered. A legal notice is no petition or application: it gets no vakalatnama. */

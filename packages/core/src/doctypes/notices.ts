@@ -6,13 +6,19 @@ import { docAnswerOf } from '../docAnswers'
 import type { DocAnswers } from '../docAnswers'
 import { hasVisibleText } from '../visibleText'
 
-// The provision each notice is issued under, asked on every notice and printed under the opening heading.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+// The provision each notice is issued under, asked on every notice, offered in the box for a new draft as its
+// editable starting answer, and printed under the opening heading once saved on the draft.
+const FILED_UNDER_LABEL = 'Filed under (section, order or rule, and the Act)'
+const filedUnderQuestion = (screenDefault: string): DocQuestion =>
+  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, required: true, screenDefault, notAName: true })
+const TPA_106_FILED_UNDER = 'Section 106 of the Transfer of Property Act, 1882'
+const NI_138_FILED_UNDER = 'Section 138 of the Negotiable Instruments Act, 1881'
 // A section 138 notice names its section in its own type and title: the answer is filled from the type, never asked.
-const FILED_UNDER_138: DocQuestion = { ...FILED_UNDER, defaultAnswer: 'Section 138 of the Negotiable Instruments Act' }
+const FILED_UNDER_138: DocQuestion = { ...filedUnderQuestion(NI_138_FILED_UNDER),
+  defaultAnswer: 'Section 138 of the Negotiable Instruments Act' }
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.
 const TPA_NOTICE_MODE: DocQuestion = { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null,
-  guidance: 'Check which tenancy law applies to this property before you send the notice.' }
+  guidance: 'Check which tenancy law applies to this property before you send the notice.', notAName: true }
 
 // What the notice calls the side that sends it. The advocate may edit or clear it; an empty answer still means
 // Sender, and the field is optional so it never holds the download. It is a free-text answer like the other
@@ -23,6 +29,8 @@ export const SENDER_LABEL_DEFAULT = 'Sender'
 // prints (date, addressees, opening, signature) to the builder and writes only the section's own text.
 export const NOTICE_SECTION_NOTE = 'The notice prints its date line, addressee block, opening sentence and signature block itself. Do not write those lines again in this section.'
 
+// The address the notice goes to, asked on the section 106 notice and printed under the addressee's name.
+export const NOTICE_ADDRESS_KEY = 'notice_address'
 const senderLabelQuestion = (examples: string): DocQuestion => ({
   key: SENDER_LABEL_KEY,
   label: "The sender's label",
@@ -59,10 +67,10 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
-      FILED_UNDER,
+      filedUnderQuestion(TPA_106_FILED_UNDER),
       senderLabelQuestion('Landlord or Lessor'),
       TPA_NOTICE_MODE,
-      { key: 'notice_address', label: 'The address the notice goes to', interviewKey: null },
+      { key: NOTICE_ADDRESS_KEY, label: 'The address the notice goes to', interviewKey: null, notAName: true },
     ],
     dateFields: [
       { key: 'tenancy_start_date', label: 'Date the tenancy began', required: false },
@@ -95,16 +103,23 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
     questions: [
       FILED_UNDER_138,
       senderLabelQuestion('Payee or Holder in due course'),
-      { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null },
-      { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null },
+      { key: 'notice_mode', label: 'How the notice is sent', interviewKey: null, hidden: true },
+      { key: 'cheque_number', label: 'The cheque number', interviewKey: null },
+      { key: 'cheque_bank', label: 'The bank the cheque is drawn on', interviewKey: null },
+      { key: 'cheque_branch', label: 'The branch of the bank', interviewKey: null },
+      { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null, hidden: true,
+        showStored: true },
       { key: 'cheque_amount', label: 'The amount of the cheque', interviewKey: null,
         guidance: 'The figure written on the cheque.' },
       { key: 'demand_amount', label: 'The amount demanded in the notice', interviewKey: null,
-        guidance: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.' },
+        defaultFromAnswer: 'cheque_amount',
+        guidance: 'Demand exactly the cheque amount. State interest or costs apart from it.' },
+      { key: 'return_reason', label: 'Why the cheque was returned', interviewKey: null,
+        guidance: 'The reason the bank gave, for example Funds insufficient.' },
     ],
     dateFields: [
       { key: 'cheque_date', label: 'Date on the cheque', required: true },
-      { key: 'presentation_date', label: 'Date the cheque was presented', required: false },
+      { key: 'presentation_date', label: 'Date the cheque was presented', required: false, group: 'more_details' },
       { key: 'return_memo_date', label: "Date of the bank's return memo", required: true },
       { key: 'notice_date', label: 'Date of the notice', required: true },
     ],

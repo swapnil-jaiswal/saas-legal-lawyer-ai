@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildRegistry, validateDefinition } from './doctypeRegistry';
+import { definitionFor } from './buildDocument';
 
 const base = {
   kind: 'arzi-doctype', version: 1, id: 'sample_application', title: 'Sample application', family: 'application',
@@ -37,5 +38,36 @@ describe('a definition whose data cannot be read cleanly', () => {
   it('still accepts a valid definition', () => {
     const result = validateDefinition(base);
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('a question that is shown on another question', () => {
+  const withShowWhen = (showWhen: { question: string; answer: boolean }) => {
+    const definition = JSON.parse(JSON.stringify(definitionFor('injunction_application'))) as {
+      questions: { key: string; showWhen?: { question: string; answer: boolean } }[]
+    };
+    const reasons = definition.questions.find((question) => question.key === 'ex_parte_reasons')!;
+    reasons.showWhen = showWhen;
+    return definition;
+  };
+
+  it('accepts the shipped definition and a real yes/no question', () => {
+    expect(validateDefinition(definitionFor('injunction_application')).ok).toBe(true);
+    const result = validateDefinition(withShowWhen({ question: 'ex_parte_ad_interim', answer: true }));
+    expect(result.ok).toBe(true);
+  });
+
+  it('reports a showWhen that names no question of this definition', () => {
+    const result = validateDefinition(withShowWhen({ question: 'no_such_question', answer: true }));
+    expect(result.ok).toBe(false);
+    const reasons = (result.ok ? [] : (result as unknown as { errors: string[] }).errors);
+    expect(reasons).toContain('invalid doctype: questions.6.showWhen.question (unknown question)');
+  });
+
+  it('reports a showWhen that names a question which is not yes/no', () => {
+    const result = validateDefinition(withShowWhen({ question: 'subject_matter', answer: true }));
+    expect(result.ok).toBe(false);
+    const reasons = (result.ok ? [] : (result as unknown as { errors: string[] }).errors);
+    expect(reasons).toContain('invalid doctype: questions.6.showWhen.question (not a yes/no question)');
   });
 });

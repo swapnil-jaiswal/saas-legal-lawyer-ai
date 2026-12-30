@@ -50,6 +50,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { rememberOneBasis } from '@arzi/core/oneBasis';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
@@ -326,6 +327,7 @@ export const BODY_CHANGE = {
   docTypeId: 'answer', dateValues: 'answer', // withDateFacts adds typed dates to the prompt matter
   groundsNumbering: 'setting', // how the grounds of the petition print; no request carries it
   paperLayout: 'setting', // the saved paper layout mark; app-set, no request carries it
+  oneBasis: 'answer', // the request builders and the verification clause read it
   draftLanguage: 'answer', draftNumerals: 'answer', // the request's language, and Hindi date facts
   fieldValues: 'setting', // printed particulars of an appeal or vakalatnama
   docAnswers: 'answer', // docAnswerLines puts them in the request
@@ -359,6 +361,8 @@ export interface AutosaveOptions {
   retryMs?: number;
   /** Called after every successful write with the record now stored. */
   onSaved?(record: DraftRecord): void;
+  /** Adds the small card answer to the meta of the record about to be written. Absent: meta is written as it is. */
+  onSaveMeta?(meta: DraftRecord['meta'], body: MatterBodyV1): DraftRecord['meta'];
 }
 
 export interface Autosave {
@@ -414,7 +418,7 @@ export interface Autosave {
 }
 
 export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
-  const { store, deviceId, draftId, initial, now, newId, onSaved, retryMs = RETRY_MS } = o;
+  const { store, deviceId, draftId, initial, now, newId, onSaved, onSaveMeta, retryMs = RETRY_MS } = o;
 
   // False once the hook has unmounted, so setState is not called on a hook that has no screen. It starts true: an
   // edit that arrives between the first render and the mount effect (a press right as a draft finishes opening) is
@@ -424,7 +428,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   // The stored body is read once, as the workspace opens. An unreadable one is reported, never opened blank.
   const [opened] = useState(() => readMatter(initial.body));
   const [matter, setMatterState] = useState<MatterBodyV1>(() =>
-    (opened.ok ? withStoredRules(opened.matter, initial.meta) : emptyMatter()));
+    rememberOneBasis(opened.ok ? withStoredRules(opened.matter, initial.meta) : emptyMatter()));
   const [saving, setSavingState] = useState(false);
   const [pending, setPendingState] = useState(false);
   const [notice, setNoticeState] = useState<string | null>(null);
@@ -433,7 +437,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const [unreadable, setUnreadableState] = useState(!opened.ok);
   const [movedToCopy, setMovedToCopyState] = useState(false);
   // State updates from an async write can land after an unmount; each setter is guarded by mountedRef.
-  const setMatter = useCallback((v: MatterBodyV1): void => { if (mountedRef.current) setMatterState(v); }, []);
+  const setMatter = useCallback((v: MatterBodyV1): void => {
+    rememberOneBasis(v);
+    if (mountedRef.current) setMatterState(v);
+  }, []);
   const setSaving = useCallback((v: boolean): void => { if (mountedRef.current) setSavingState(v); }, []);
   const setPending = useCallback((v: boolean): void => { if (mountedRef.current) setPendingState(v); }, []);
   const setNotice = useCallback((v: string | null): void => { if (mountedRef.current) setNoticeState(v); }, []);
@@ -673,8 +680,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // A change back to what is already stored needs no write.
         if (sameBody(snapshot, base.body)) continue;
 
-        const meta = snapshot.applicationSides === 'applicant' ? { ...base.meta, applicationSides: 'applicant' as const } : base.meta;
-        const next = markDiarySave(base, { ...base, meta: bumpVersion(meta, deviceId, now()), body: snapshot }, deviceId);
+        const bumped = bumpVersion(base.meta, deviceId, now());
+        const savedMeta = onSaveMeta === undefined ? bumped : onSaveMeta(bumped, matterRef.current);
+        const meta = snapshot.applicationSides === 'applicant' ? { ...savedMeta, applicationSides: 'applicant' as const } : savedMeta;
+        const next = markDiarySave(base, { ...base, meta, body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
         // second tab sharing this device id. replaceIf compares the counts alone, so a write on these counts would
         // put this editor's words over that one in silence. It is met as another editor's change instead, below.
@@ -841,7 +850,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         void reloadRef.current();
       }
     }
-  }, [noteShown, store, deviceId, now, newId, onSaved, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
+  }, [noteShown, store, deviceId, now, newId, onSaved, onSaveMeta, adopt, takeOther, setConflictCopyId, setCopyUnsaved, setMovedToCopy, setNotice, setPending, setSaving, setUnreadable]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();

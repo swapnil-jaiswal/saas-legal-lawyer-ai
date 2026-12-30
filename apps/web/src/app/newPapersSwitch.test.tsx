@@ -388,7 +388,7 @@ describe('the pickers leave the trial papers out while the switch is off', () =>
       const picker = await screen.findByLabelText('Document type');
       const off = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
       expect(TRIAL.filter((id) => off.includes(id))).toEqual([]);
-      expect([...['petition', 'stay'], ...off]).toEqual(ALL_DEFINITIONS.filter((one) => one.trial !== true).map((one) => one.id));
+      expect([...['petition', 'stay'], ...off]).toEqual(GROUPED_IDS.filter((id) => !ALL_TRIAL.includes(id)));
     } finally {
       cleanup();
       vi.resetModules();
@@ -425,7 +425,7 @@ describe('the pickers leave the trial papers out while the switch is off', () =>
       const picker = await screen.findByLabelText('Document type');
       const on = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
       expect(TRIAL.filter((id) => on.includes(id))).toEqual([...TRIAL]);
-      expect([...['petition', 'stay'], ...on]).toEqual(ALL_DEFINITIONS.map((one) => one.id));
+      expect([...['petition', 'stay'], ...on]).toEqual(GROUPED_IDS);
       const labels = within(picker).getAllByRole('option').map((option) => option.textContent ?? '');
       for (const id of TRIAL) expect(labels.some((one) => one.includes(definitionOf(id).title))).toBe(true);
     } finally {
@@ -437,6 +437,18 @@ describe('the pickers leave the trial papers out while the switch is off', () =>
 
 const ALL_TRIAL = ALL_DEFINITIONS.filter((one) => one.trial === true).map((one) => one.id);
 const READY_IDS = ['other_party_application', 'interim_order_application', 'writ_rejoinder_affidavit', 'criminal_application'];
+
+// The picker lists the papers under the five headings in the agreed order, keeping the registry order inside each
+// heading. These assertions used to expect one flat registry order; the heading list is the rule now.
+const GROUPED_IDS = [
+  'petition',
+  'stay', 'misc_application', 'condonation_application', 'early_hearing_application', 'amendment_application',
+  'substitution_application', 'interim_relief_application', 'injunction_application', 'other_party_application',
+  'interim_order_application', 'criminal_application',
+  'first_appeal', 'second_appeal', 'fafo', 'special_appeal',
+  'replication', 'rejoinder', 'evidence_affidavit', 'counter_affidavit', 'writ_rejoinder_affidavit',
+  'notice_tpa_106', 'notice_ni_138',
+];
 
 describe('the four ready papers can be switched on without the vakalatnama', () => {
   it('keeps every trial paper and the vakalatnama off when no switch is set', () => {
@@ -485,7 +497,7 @@ describe('the four ready papers can be switched on without the vakalatnama', () 
       const picker = await screen.findByLabelText('Document type');
       const offered = within(picker).getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
       expect(offered.filter((id) => ALL_TRIAL.includes(id)).sort()).toEqual([...READY_IDS].sort());
-      expect([...['petition', 'stay'], ...offered]).toEqual(ALL_DEFINITIONS.map((one) => one.id));
+      expect([...['petition', 'stay'], ...offered]).toEqual(GROUPED_IDS);
       expect(readDraftTools({ VITE_READY_PAPERS: READY_IDS.join(',') })).not.toContain('vakalatnama');
     } finally {
       cleanup();

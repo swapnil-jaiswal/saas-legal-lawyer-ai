@@ -91,6 +91,34 @@ describe('theme and global styles', () => {
     expect(print).toMatch(/\.stage-stepper,\s*\.draft-header__menu\s*\{\s*display:\s*none;/);
   });
 
+  it('pins only the 48 px stage strip below 1024 px, screen only, under panels and with room for a focused field', async () => {
+    const theme = await readCss('./theme.css');
+    const stepperCss = await readCss('../app/workspace/stageStepper.css');
+    const block = atBlockBodies(theme, 'screen and (max-width: 1023.98px)')[0] ?? '';
+    expect(block).toMatch(/\.draft-header\s*\{[^}]*position:\s*sticky;/);
+    expect(block).toMatch(/top:\s*calc\(\s*var\(--stage-strip-h, 48px\) \+ env\(safe-area-inset-top, 0px\) - var\(--draft-header-h, 0px\)\s*\);/);
+    expect(block).toMatch(/z-index:\s*3;/);
+    expect(block).toMatch(/html:has\(\.draft-header\)\s*\{[^}]*scroll-padding-top:\s*calc\(var\(--stage-strip-h, 48px\) \+ env\(safe-area-inset-top, 0px\) \+ 12px\);/);
+    expect(block).toMatch(/scroll-margin-top:\s*10000px;/);
+    // A stage tab is pinned on screen: while it has focus the strip's scroll padding is 0, so focusing it keeps the
+    // page where it is.
+    expect(block).toMatch(/html:has\(\.draft-header \.stage-stepper :is\([^)]*\):focus\)\s*\{[^}]*scroll-padding-top:\s*0;/);
+    // A focused title-row control leaves the header sticky, so the stage strip stays pinned.
+    expect(block).not.toMatch(/position:\s*static;/);
+    // The pinned strip's hairline runs the full width of the header, not only as far as the stepper box reaches.
+    expect(block).toMatch(/html \.draft-header\s*\{[^}]*box-shadow:\s*inset 0 -1px 0 var\(--line\);/);
+    // The tall header still flows with the page (the existing tall rule wins) and print still hides the strip.
+    expect(theme).toMatch(/html\[data-draft-header-tall\] \.draft-header\s*\{\s*position:\s*static;/);
+    expect(theme).not.toMatch(/@media\s*\{\s*[\s\S]*max-width: 1023\.98px/);
+    const strip = stepperCss.slice(stepperCss.indexOf('@media screen and (max-width: 1023.98px)'));
+    expect(strip).not.toBe('');
+    // The strip is at least 48 px and grows to hold its labels at a large text size: no fixed height, no clip.
+    expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*min-height:\s*48px;/);
+    expect(strip).not.toMatch(/\.stage-stepper\s*\{[^}]*(?<!min-|max-)height:\s*48px;/);
+    expect(strip).not.toMatch(/max-height/);
+    expect(strip).toMatch(/\.stage-stepper\s*\{[^}]*background:\s*var\(--card\);/);
+  });
+
   it('covers every transition with prefers-reduced-motion', async () => {
     const theme = await readCss('./theme.css');
     const stepperCss = await readCss('../app/workspace/stageStepper.css');

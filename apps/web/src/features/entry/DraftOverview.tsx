@@ -3,6 +3,7 @@
 import type { EntryStep, Stage } from '../../app/stages';
 import { STAGES } from '../../app/stages';
 import { dateInWords } from '@arzi/core/dateWords';
+import { docTypeName } from '../doctype/docTypeName';
 import { labelKeyOf } from './EntrySteps';
 import { useT, useUiLang } from '../../i18n/language';
 import './overview.css';
@@ -23,8 +24,13 @@ export interface DraftOverviewProps {
   empty: boolean;
   /** True when the draft already holds at least one fact; absent means it may (keeps older callers). */
   factsExist?: boolean;
+  /** The paper's type id, when known: a counter affidavit answers a petition, not an impugned order. */
+  paper?: string;
   continueTo: ContinueTarget;
   onContinue(target: ContinueTarget): void;
+  /** Open questions waiting in the draft now; when any are open, a smaller second choice offers them. */
+  openQuestions?: number;
+  onQuestions?(): void;
 }
 
 // The cause title shows in the header alone (final polish); `title` stays a prop so callers need not change.
@@ -37,15 +43,24 @@ export function DraftOverview({
   sectionsTotal,
   empty,
   factsExist = true,
+  paper,
   continueTo,
   onContinue,
+  openQuestions = 0,
+  onQuestions,
 }: DraftOverviewProps) {
   const t = useT();
+  // The header's name is the type's own word; on a counter affidavit it is the reply wording throughout.
+  const replyPaper = paper === 'counter_affidavit'
+    || typeName.trim() === docTypeName('counter_affidavit', t).trim();
   // The date reads in words in the interface language; a value that is not a real date shows no line, as DateWords does.
   const uiLang = useUiLang();
   const nextDateWords = nextDate === null ? null : dateInWords(nextDate, uiLang);
+  // A notice rests on no order, so its empty draft asks for the document and the facts instead.
+  const notice = paper === 'notice_ni_138' || paper === 'notice_tpa_106'
+    || typeName === docTypeName('notice_ni_138', t) || typeName === docTypeName('notice_tpa_106', t);
   const targetLabel = (target: ContinueTarget): string => {
-    if (target.kind === 'step') return t(labelKeyOf(target.step));
+    if (target.kind === 'step') return t(labelKeyOf(target.step, replyPaper ? 'counter_affidavit' : undefined));
     const entry = STAGES.find((stage) => stage.id === target.stage);
     return entry === undefined ? '' : t(entry.labelKey);
   };
@@ -53,7 +68,7 @@ export function DraftOverview({
   // facts"; facts drafted but not all checked say so and offer "Review Facts".
   const factsWaiting = !empty && factsExist && continueTo.kind === 'step' && continueTo.step === 'facts';
   const buttonText = continueTo.kind === 'step' && continueTo.step === 'order'
-    ? t('polish_entry.overview.add_order')
+    ? t(notice ? 'polish_entry.overview.add_document' : replyPaper ? 'polish_entry.overview.add_order_reply' : 'polish_entry.overview.add_order')
     : factsWaiting
       ? t('polish_entry.overview.review_facts')
       : t('stagesix_brief.overview.continue', { target: targetLabel(continueTo) });
@@ -63,7 +78,7 @@ export function DraftOverview({
     <div className="draft-overview form-pane">
       {empty ? (
         <ol className="draft-overview__start">
-          <li>{t('stagesix_brief.overview.empty_order')}</li>
+          <li>{t(replyPaper ? 'stagesix_brief.overview.empty_order_reply' : notice ? 'stagesix_brief.overview.empty_document' : 'stagesix_brief.overview.empty_order')}</li>
           <li>{t('stagesix_brief.overview.empty_work')}</li>
           <li>{t('stagesix_brief.overview.empty_download')}</li>
         </ol>
@@ -82,9 +97,14 @@ export function DraftOverview({
           </p>
         </>
       )}
-      <button type="button" className="btn-primary" onClick={() => onContinue(continueTo)}>
-        {buttonText}
-      </button>
+      <div className="draft-overview__actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <button type="button" className="btn-primary" onClick={() => onContinue(continueTo)}>
+          {buttonText}
+        </button>
+        {openQuestions > 0 && onQuestions !== undefined && continueTo.kind === 'stage' ? (
+          <button type="button" onClick={onQuestions}>{t('stagesix_brief.step.questions')}</button>
+        ) : null}
+      </div>
     </div>
   );
 }
