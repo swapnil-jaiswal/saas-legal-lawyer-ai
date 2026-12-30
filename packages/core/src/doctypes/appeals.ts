@@ -133,7 +133,7 @@ const orderDates = (): DateFieldDef[] => [
 ]
 
 // The provision this appeal is filed under, asked on every appeal and printed under the case-number line.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true }
 
 const decisionQuestion = (what: 'decree' | 'order'): DocQuestion => ({
   key: `${what}_under_appeal`,

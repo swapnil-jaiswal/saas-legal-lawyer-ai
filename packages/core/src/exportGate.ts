@@ -15,12 +15,12 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  verificationPrints } from './buildDocument';
+  swornVerificationScope, verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
-  templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
+  templatePrintsCaseDetail, unconfirmedChronology, AFFIDAVIT_OPENING_SECTIONS } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
@@ -28,12 +28,12 @@ import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 import { docAnswerOf, questionShown } from './docAnswers';
-import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
+import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL, FILED_UNDER_KEY } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
@@ -382,6 +382,16 @@ function swornScope(definition: DocTypeDefinition, verified: string, closing: bo
   return [verified, ...(closing || sworn.length > 0 ? sworn : context)];
 }
 
+// A closing verification is written only where at least one printed paragraph of its scope states a basis. When no
+// printed paragraph states one, the sworn_basis item already stops the file and names the section; reporting the
+// verification empty as well sends the advocate to a verification section the draft does not have. Only that cause is
+// skipped: a missing paragraph label or a section with no printed paragraph still reports the gap.
+function closingScopeHasNoBasis(m: MatterBodyV1, definition: DocTypeDefinition, closes: string): boolean {
+  const printed = swornVerificationScope(definition, closes).flatMap((key) =>
+    (revisionInForce(m.sections[key])?.paragraphs ?? []).filter(paragraphPrints));
+  return printed.length > 0 && printed.every((paragraph) => !paragraph.basis);
+}
+
 // The verification slots of this layout that print nothing while the affidavit text they swear to is drafted. The
 // printing rule is the builder's own (verificationPrints), so the gate and the file cannot disagree. The detail names
 // the document only.
@@ -397,6 +407,7 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
     if (verified === undefined || verified === null) continue;
     if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasVisibleText(m, key))) continue;
     if (verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf)) continue;
+    if (slot.sectionId === null && closingScopeHasNoBasis(m, definition, verified)) continue;
     const line = `${definition.title}: Verification is empty`;
     if (!gaps.includes(line)) gaps.push(line);
   }
@@ -461,6 +472,9 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
   if (definition === null) return [];
   return definition.questions
     .filter((question) => question.required === true)
+    // Filed under has its own item (filed_under_missing), which also names a blank provision and reads the older
+    // places an old draft keeps the answer in. Naming it here too would block the same box twice.
+    .filter((question) => question.key !== FILED_UNDER_KEY)
     .filter((question) => questionShown(question, m.docAnswers))
     .filter((question) => {
       const value = docAnswerOf(m.docAnswers, question.key);
@@ -592,6 +606,39 @@ function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
   const view = appealParticularsView(document, m.fieldValues);
   if (view.missingRequired.length === 0) return [];
   return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
+}
+
+// The deponent's particulars that print in the affidavit's opening line, and the place each is named by.
+const OPENING_PARTICULARS: readonly { placeholder: string; field: 'age' | 'parentage' | 'address'; label: string }[] = [
+  { placeholder: 'deponent_age', field: 'age', label: 'deponent age' },
+  { placeholder: 'deponent_parentage', field: 'parentage', label: 'deponent parentage' },
+  { placeholder: 'deponent_address', field: 'address', label: 'deponent address' },
+]
+
+// A blank particular in the affidavit's opening line of a document-type screen: that screen does not count the
+// notes before the download in its verdict, so the application layer stops the file on these places. The petition
+// and stay screens keep the notes count and are left as they are.
+export function affidavitOpeningBlankPlaces(m: MatterBodyV1, document: DocumentId,
+  template: CourtTemplateV1 | null): string[] {
+  const definition = definitionFor(document);
+  if (definition === null || template === null) return [];
+  if (document === 'petition' || document === 'stay') return [];
+  if (!definition.sections.some((section) => AFFIDAVIT_OPENING_SECTIONS.includes(section.key)
+    && sectionHasVisibleText(m, section.key))) return [];
+  const typed = m.caseDetails?.deponent;
+  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
+    : deponentOnRegisterFor(m, definition)?.name ?? null;
+  const entry = deponentEntry(m, printedName);
+  const lines = template.parts?.affidavitOpening?.lines ?? [];
+  const out: string[] = [];
+  for (const { placeholder, field, label } of OPENING_PARTICULARS) {
+    const at = lines.findIndex((line) => new RegExp(`\\{\\{\\s*${placeholder}\\s*\\}\\}`).test(line));
+    if (at < 0) continue;
+    const value = entry?.[field];
+    if (typeof value === 'string' && hasVisibleText(value)) continue;
+    out.push(`Affidavit opening, line ${String(at + 1)}, ${label}`);
+  }
+  return out;
 }
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many

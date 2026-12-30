@@ -40,7 +40,7 @@ const IMPLEADMENT_SIDES = [
   { role: 'respondent', label: 'Respondent' },
   { role: 'other_person', label: 'Person to be added' },
 ] as const
-const IMPLEADMENT_QUESTIONS: readonly DocQuestion[] = [{ ...FILED_UNDER, defaultAnswer: IMPLEADMENT_FILED_UNDER_DEFAULT }, MAIN_CASE,
+const IMPLEADMENT_QUESTIONS: readonly DocQuestion[] = [{ ...FILED_UNDER, defaultAnswer: IMPLEADMENT_FILED_UNDER_DEFAULT, required: true }, MAIN_CASE,
   { key: 'made_by_new_party', label: 'Is the person to be added making this application?', interviewKey: null, kind: 'yes_no' },
   { key: 'added_as', label: 'Is the person to be added as a petitioner or as a respondent?', interviewKey: null, required: true },
   { key: 'connection', label: 'How is this person connected with the case?', interviewKey: null },

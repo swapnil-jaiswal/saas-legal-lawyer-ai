@@ -35,6 +35,7 @@ import { exportFileName } from '../export/download';
 import { caseNumberFor } from '@arzi/core/caseNumber';
 import { indiaDay } from '../features/export/indiaDay';
 import { runExport } from '../export/runExport';
+import { affidavitOpeningBlankPlaces } from '@arzi/core/exportGate';
 import { browserDownload, createExportDeps } from './exportDeps';
 
 // A build fault is a client-side refusal with no relay code, so it has no key of its own in messages.ts: its words are
@@ -260,12 +261,23 @@ export const useExport = (o: ExportOptions): ExportState => {
     [matter, printed],
   );
 
-  const gate = useMemo(
+  const rawGate = useMemo(
     () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
       documentId, selfCheckedCitations, registerBlocks }),
     [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId,
       selfCheckedCitations, registerBlocks],
   );
+  // The document-type export screen does not count the notes before the download in its verdict, so a blank in the
+  // affidavit's opening line stops the file here and names its place. The petition and stay screens keep the count.
+  const gate = useMemo(() => {
+    const blanks = affidavitOpeningBlankPlaces(matter, documentId, printed);
+    if (blanks.length === 0) return rawGate;
+    const items = rawGate.items.map((item) => item.id === 'details_missing'
+      ? { ...item, status: 'block' as const, detail: [...item.detail, ...blanks] }
+      : item);
+    const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
+    return { ...rawGate, items, blockedBy, canExport: false };
+  }, [rawGate, matter, documentId, printed]);
 
   const paperOptions = useMemo(() => (printed === null
     ? PAPER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))

@@ -10,7 +10,7 @@ import { hasVisibleText } from '../visibleText'
 // editable starting answer, and printed under the opening heading once saved on the draft.
 const FILED_UNDER_LABEL = 'Filed under (section, order or rule, and the Act)'
 const filedUnderQuestion = (screenDefault: string): DocQuestion =>
-  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, screenDefault, notAName: true })
+  ({ key: 'filed_under', label: FILED_UNDER_LABEL, interviewKey: null, required: true, screenDefault, notAName: true })
 const TPA_106_FILED_UNDER = 'Section 106 of the Transfer of Property Act, 1882'
 const NI_138_FILED_UNDER = 'Section 138 of the Negotiable Instruments Act, 1881'
 // The line the section 106 notice shows the advocate on screen only; guidance is never printed in the paper.

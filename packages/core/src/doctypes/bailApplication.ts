@@ -27,7 +27,7 @@ const LAYOUT = [
   { kind: 'part', part: 'advocate_block', sectionId: null },
 ] as const
 
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null,
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true,
   guidance: 'Regular bail: section 483 of the BNSS (earlier section 439 of the CrPC). Anticipatory bail: section 482 of the BNSS (earlier section 438).' }
 
 const BAIL_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,

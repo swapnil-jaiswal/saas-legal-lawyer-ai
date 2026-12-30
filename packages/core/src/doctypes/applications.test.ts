@@ -57,6 +57,13 @@ describe('application definitions', () => {
       'interim_relief_application', 'injunction_application'])
   })
 
+  it('mark the Filed under question as required on every application', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      const question = d.questions.find((one) => one.key === 'filed_under')
+      expect(question?.required, d.id).toBe(true)
+    }
+  })
+
   it('are well formed, unconfirmed neutral placeholders in a court', () => {
     for (const d of APPLICATION_DEFINITIONS) {
       assertWellFormed(d)
@@ -150,7 +157,7 @@ describe('application definitions', () => {
     expect(d.dateFields).toEqual([])
     // Decision (p2-filed-under): every application asks the provision it is filed under first.
     expect(d.questions).toEqual([
-      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, notAName: true },
+      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true, notAName: true },
       { key: 'main_case', label: 'In which pending case is this application filed?', interviewKey: null },
       { key: 'interim_relief', label: 'What interim relief is sought?', interviewKey: null },
       { key: 'urgency', label: 'Why is the interim relief urgent?', interviewKey: 'urgency' },

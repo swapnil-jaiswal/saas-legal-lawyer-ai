@@ -362,9 +362,14 @@ describe('the supporting affidavit, verification and the download gate', () => {
     const noBasis = matter({ sections: fullSections({
       application_affidavit: sec('application_affidavit', [para('a1', 'Invented affidavit text.', null)]),
     }) })
-    expect(gateItem(gateOf(noBasis), 'verification_missing')?.status).toBe('block')
-    expect(gateItem(gateOf(noBasis), 'verification_missing')?.detail)
-      .toEqual(['Application for temporary injunction: Verification is empty'])
+    // The missing basis is named by its own item; the verification is not printed, but the gate does not also say
+    // the verification is empty, because the draft has no verification box to write in.
+    const noBasisGate = gateOf(noBasis)
+    expect(texts(build(noBasis)).some((text) => text.startsWith('I, the deponent above named, do hereby verify'))).toBe(false)
+    expect(gateItem(noBasisGate, 'sworn_basis')?.status).toBe('block')
+    expect(gateItem(noBasisGate, 'verification_missing')).toMatchObject({ status: 'pass', detail: [] })
+    expect(noBasisGate.blockedBy).toContain('sworn_basis')
+    expect(noBasisGate.blockedBy).not.toContain('verification_missing')
   })
 
   it('blocks with the same closing link when the affidavit has text but the verification slot is gone', () => {
@@ -734,35 +739,36 @@ describe('the forum and High Court leftovers', () => {
       stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
       // The six general applications took titleHeading (187a831c "Notice, counter affidavit, application and appeal
       // headings"), so each prints its own title as a heading in the body: the definition now carries titleHeading.
-      misc_application: '597e323ec0efbcab4118f39721897cb40b403f9632b3e0241f3a95960b37a7ed',
-      condonation_application: 'e15706f8b6b5609058f62237099ef0be126778092b7ce85d0e1853c722ad855f',
-      early_hearing_application: '59aa9920c32c866638df2fcd7ec1481100e0583f512fe8bb8640c45aa58bc3c1',
-      amendment_application: '1f019dcce2b2d9ae31d6b91a343edce553bdc3f2793898a72fc757360a208f79',
-      substitution_application: 'c2117a3915d3768e5217f4daad53014e43181f08ad79279ed3650b7be3510547',
-      interim_relief_application: '7cebd24bc8d2b53604cb062090e2998b15d9e37a36af048fce4ccdb967767b85',
+      misc_application: '978b6659be1cce709ef81b8af662d87501b4f572f371fdd29b097c719021b3b0',
+      condonation_application: '3229abab8186a9fcf0bec7138dc262056f5b0efdd24e0ac13a2c18affafd59ee',
+      early_hearing_application: 'f6bab65210b908550185ac950657ca0813bb3b98c5c63ab0b93ce25e28de070e',
+      amendment_application: '9224a7ab04619890b5808639848aad496aa8d59d2c6d8fbdd21df10fd5cdac08',
+      substitution_application: 'e00f63e829a9fff6984c8c0b34667366c96ce771d040fe7ebbc3be7cc5b24aa7',
+      interim_relief_application: 'cb4d329306af97d566870b11126397a93387c76c2bc149e1383f8e50e5a834df',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
       // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
-      // notice gained cheque_amount and demand_amount in bde2abaa.
-      notice_tpa_106: 'b8b24eef13ec0cdabcaf3eb606001698ee77e0da33357fd36e468f79b2a35298',
+      // notice gained cheque_amount and demand_amount in bde2abaa. Both notices, all four appeals and the bail and
+      // impleadment applications mark filed_under required in the fix round.
+      notice_tpa_106: '2d088a72b3b2795aaaa78b9b92ea83497ad937932c2782c34b53dc7007418a6a',
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
-      notice_ni_138: '2c1b34c74386948ad3de0085c7a2e78c5e0a41232d26be69214916a47bbd30bf',
+      notice_ni_138: '0f204de186da181cf9e7a82f57f0a962a4dd88b0809778c77b1fed027a7967de',
       // The three reply papers ask why late and, for replication and rejoinder, new facts and leave of court.
       replication: '8e94bdac7d7df7381493501805e0e65f9225d953facaef9f29c959112594978d',
       rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
       evidence_affidavit: 'd81db32489c931b18c73e5a4499a2a1ce1ce1b2036aefb706e0f43ed16cc6e35',
       // Re-taken: the order or decree under appeal question says the file does not print the answer.
-      first_appeal: 'e4d49994fc3590f60a4ffb88bec9a576cf431d2f6e656c244d31d0c53f28fd55',
-      second_appeal: 'f0dd000c6a28d875e48b3d9a5a6fe7542dfc6d81ef2cb45a7aff7486fa70028b',
-      fafo: 'aab9ccd642547f89aa28ef4951410c4da91c96fb6c27d3922d5ffb1880bead18',
-      special_appeal: '7b01437c5cdfd825595adc69f440cbf4813218eadda85cf67efcbe8fa1b2be16',
+      first_appeal: 'd2e70fe1de331b918d9b145ddbb37767185dd1281379a9ef71496ae58f47446d',
+      second_appeal: '7dd1571f7e7808820661f9c7e3b605bfe258d1606cf77bcecc19ad88c9a324fc',
+      fafo: 'a8dd00660fa4df245b5357bef89ad03fb0809eccc37f4693b3f841b8d439f4ee',
+      special_appeal: 'f6a7d5e0be5d1ea52bb2ed1eafb70649835e51ed77cd0addfc5bff0705d694c2',
       counter_affidavit: 'c209bf7a25ec2d128b594bdf3725bcdec941e3216349ba03d8fdaabee7555297',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
-      other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
+      other_party_application: '2c3eb0c62a857f9725b3a588946d89b3122f7576f1d589b08dfce4d92a33c837',
       interim_order_application: '30f3dbca04b831eed65cc11709fae662e8533cbbd2f7bb17360239ff48d57ffd',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
-      criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
+      criminal_application: 'c81426d94a875dc8f4d9fbba9c3dcf88a8d7ad09fbc569cca5db515bf7c9294d',
       writ_rejoinder_affidavit: '0589ff3857d86de25fa6fbee519a6070860e8dc09f08b7461be4dca9d5dc679b',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label

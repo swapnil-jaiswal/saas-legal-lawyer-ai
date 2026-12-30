@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Annexure, CaseDetails, Fact, InterviewAnswer, MatterBodyV1, Party } from '@arzi/core/matter';
 import type { EntryStep, StepStatus } from '../../app/stages';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { stepStatusOf } from './stepStatus';
 
 const at = '2026-01-05T09:00:00.000Z';
@@ -246,10 +247,10 @@ describe('the Questions step counts what it shows for the document type', () => 
     stepStatusOf('questions', baseMatter(over), { diaryCount: 0, ...(paper === undefined ? {} : { paper }) }).kind;
 
   it('is started once one of the document type\'s own questions is answered', () => {
-    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: 'Decree of the trial court' } }))
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { filed_under: 'Section 1 of the Invented Act', decree_under_appeal: 'Decree of the trial court' } }))
       .toBe('started');
     // "No" is an answer.
-    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { appeal_late: false } })).toBe('started');
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { filed_under: 'Section 1 of the Invented Act', appeal_late: false } })).toBe('started');
     // The stay application of a petition asks its own question on the same step.
     expect(statusOf({ docAnswers: { filed_under: 'Chapter XXII' } }, 'stay')).toBe('started');
   });
@@ -259,11 +260,29 @@ describe('the Questions step counts what it shows for the document type', () => 
     expect(statusOf({ stay: { sought: false, interimRelief: 'Stay the order.' } })).toBe('started');
   });
 
+  it('needs attention while the Filed under question of a misc application is empty', () => {
+    const waiting = baseMatter({ docTypeId: 'misc_application', docAnswers: {} });
+    expect(stepStatusOf('questions', waiting, { diaryCount: 0 }))
+      .toEqual({ kind: 'attention', messageKey: 'polish_entry.status.questions_required' });
+    const answered = baseMatter({ docTypeId: 'misc_application',
+      docAnswers: { filed_under: 'Section 151 of the Invented Code' } });
+    expect(stepStatusOf('questions', answered, { diaryCount: 0 })).toEqual({ kind: 'started' });
+    // A criminal application answers every other required question and still leaves Filed under empty: the rail
+    // must ask for it as the other applications do.
+    const def = definitionFor('criminal_application');
+    const rest = Object.fromEntries((def?.questions ?? [])
+      .filter((question) => question.required === true && question.key !== 'filed_under')
+      .map((question) => [question.key, question.kind === 'yes_no' ? true : 'Invented answer.']));
+    const bailWaiting = baseMatter({ docTypeId: 'criminal_application', docAnswers: rest });
+    expect(stepStatusOf('questions', bailWaiting, { diaryCount: 0 }))
+      .toEqual({ kind: 'attention', messageKey: 'polish_entry.status.questions_required' });
+  });
+
   it('counts no answer the step does not show, and no blank one', () => {
     // Left over from another document type, or from the stay application while the petition is in front.
     expect(statusOf({ docTypeId: 'replication', docAnswers: { decree_under_appeal: 'Decree' } })).toBe('not_started');
     expect(statusOf({ docAnswers: { filed_under: 'Chapter XXII' } })).toBe('not_started');
-    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: ' \u200B ' } })).toBe('not_started');
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: ' \u200B ' } })).toBe('attention');
     expect(statusOf({ stay: { sought: false, interimRelief: '  ' } })).toBe('not_started');
   });
 });

@@ -93,6 +93,7 @@ const hasStoredAnswerText = (question: DocQuestion,
   return typeof value === 'boolean' || (typeof value === 'string' && hasVisibleText(value));
 };
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
+const requiredStyle: CSSProperties = { margin: '0 0 4px', fontSize: 13, fontWeight: 600 };
 
 export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestionsPanelProps) => {
   const t = useT();
@@ -128,12 +129,16 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
           return (
             <fieldset key={question.key} style={fieldStyle}>
               <legend style={legendStyle}>{label}</legend>
+              {question.required === true ? (
+                <p role="note" style={requiredStyle}>{t('doctype.question.required')}</p>
+              ) : null}
               <div style={radioRowStyle}>
                 <label style={radioLabelStyle}>
                   <input
                     type="radio"
                     name={name}
                     style={radioStyle}
+                    aria-required={question.required === true ? true : undefined}
                     checked={held === true}
                     ref={(node) => {
                       if (node === null) firstChoices.current.delete(question.key);
@@ -148,6 +153,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
                     type="radio"
                     name={name}
                     style={radioStyle}
+                    aria-required={question.required === true ? true : undefined}
                     checked={held === false}
                     onChange={() => onChange(question.key, false)}
                   />
@@ -199,9 +205,13 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
               <label style={labelStyle} htmlFor={boxId}>
                 {label}
               </label>
+              {question.required === true ? (
+                <p role="note" style={requiredStyle}>{t('doctype.question.required')}</p>
+              ) : null}
               <select
                 id={boxId}
                 style={controlStyle}
+                aria-required={question.required === true ? true : undefined}
                 value={selectValue}
                 onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                   const picked = event.target.value;
@@ -281,10 +291,14 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
             <label style={labelStyle} htmlFor={boxId}>
               {label}
             </label>
+            {question.required === true ? (
+              <p role="note" style={requiredStyle}>{t('doctype.question.required')}</p>
+            ) : null}
             <textarea
               id={boxId}
               style={controlStyle}
               rows={3}
+              aria-required={question.required === true ? true : undefined}
               value={typeof held === 'string' ? held : (question.defaultAnswer ?? '')}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(question.key, event.target.value)}
             />

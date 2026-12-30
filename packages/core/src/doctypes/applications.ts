@@ -34,7 +34,7 @@ const KNOWLEDGE_DATES: readonly DateFieldDef[] = [{ key: 'knowledge_date', label
 
 // The provision this document is filed under. The reviewing advocate asked for it on every application, appeal
 // and notice; the answer is printed as a centred UNDER line under the case-number line and is never invented.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null,
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true,
   notAName: true }
 const MISC_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER]
 

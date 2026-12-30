@@ -84,7 +84,7 @@ describe('the bail application definition', () => {
 
   it('asks the questions in order, with the kinds and the required answers that the export gate checks', () => {
     expect(definition().questions.map((q) => [q.key, q.label, q.kind ?? 'text', q.required ?? false])).toEqual([
-      ['filed_under', 'Filed under (section, order or rule, and the Act)', 'text', false],
+      ['filed_under', 'Filed under (section, order or rule, and the Act)', 'text', true],
       ['before_arrest', 'Is this an application for bail before arrest (anticipatory bail)?', 'yes_no', false],
       ['which_application', 'Is this the first, second or a later bail application for this FIR?', 'text', true],
       ['fir_number_date', 'FIR number and date', 'text', true],
