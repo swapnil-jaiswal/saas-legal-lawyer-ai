@@ -5,6 +5,7 @@
 // the same Hindi give that word. A catalogue word with its English in brackets is screen text and never prints
 // in a court paper.
 import { UI_CATALOGUE } from './i18n';
+import { hindiFixedLine } from './hindiFixedLines';
 import type { PartyRole } from './matter';
 
 export type PrintLanguage = 'en' | 'hi';
@@ -156,14 +157,18 @@ export const sameEnglishLabel = (a: string, b: string): boolean => {
  * ellipsis and the bracketed plural of the court format are kept, with '(s)' or '(ies)' written as '(गण)' so the
  * label of a side still follows the number of parties.
  */
-export const hindiPartyLabel = (englishLabel: string): string | null => {
+export const hindiPartyLabel = (englishLabel: string, hindiLines = false): string | null => {
   const label = englishLabel.trim();
   if (label === '') return null;
   const plural = /^(.*?)(\s*\([^)]*\))\s*$/.exec(label);
   const stem = (plural === null ? label : (plural[1] ?? '')).trim();
   const lead = /^[\s.\u2026]*/.exec(stem)?.[0] ?? '';
   const word = stem.slice(lead.length).trim();
-  const wordHindi = hindiWordForEnglish(word);
+  const fromTable = hindiLines && word !== ''
+    ? hindiFixedLine(word, { language: 'hi', hindiLines: true })
+    : word;
+  // The fixed-line table is the proposed wording for a Hindi paper and comes before the catalogue's screen word.
+  const wordHindi = fromTable !== word ? fromTable : hindiWordForEnglish(word);
   if (wordHindi === null) return null;
   const bracket = plural === null ? ''
     : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');

@@ -17,6 +17,7 @@ import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
 import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
 import { noticeClosingBlocks } from './noticeParties';
@@ -228,10 +229,15 @@ export function unplacedSigningCapacities(m: MatterBodyV1): SigningCapacity[] {
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
   const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
+  // The fixed English lines (VERSUS, Place, Date, ...) in the proposed Hindi, only for a Hindi draft whose switch is
+  // on through the one function in hindiFixedLines.ts; off, every line is the template's own English.
+  const fixed = (line: string, extra: { petitioners?: number } = {}): string =>
+    hindiFixedLine(line, { language: hindiDraft ? 'hi' : 'en', hindiLines: ctx.hindiLines, ...extra });
   // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
+  const petitionerCount = register.petitioners.filter((p) => p.name.trim() !== '').length;
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
 
@@ -274,7 +280,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   // else all sides print their English label.
   const hindiSides = new Map<string, string | null>();
   if (hindiDraft) {
-    for (const role of languageRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role)));
+    for (const role of languageRoles) hindiSides.set(role, hindiPartyLabel(englishSide(role), ctx.hindiLines === true));
   }
   const sidesHindi = hindiDraft && languageRoles.length > 0
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
@@ -288,7 +294,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (sidesHindi) {
       const held = hindiSides.get(role);
       if (held !== undefined) return held as string;
-      return hindiPartyLabel(englishSide(role)) ?? englishSide(role);
+      return hindiPartyLabel(englishSide(role), ctx.hindiLines === true) ?? englishSide(role);
     }
     // A pair with no Hindi word stays wholly in the document type's own English side labels.
     if (hindiDraft && givenLabel(role) !== undefined) return givenLabel(role) as string;
@@ -352,7 +358,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     const label = (role: SideRole): string => sideLabel(role);
     const last = side(petitioned, label('petitioner'), 0);
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
-      out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
+      out.push(paragraph(fixed(t.causeTitle.versus), t.causeTitle.align));
     }
     const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent'), 0);
     side(which === 'petitioners' ? [] : register.proforma, label('proforma'), lastRespondent);
@@ -374,7 +380,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : [...register.petitioners, ...onTheOtherSide(register)];
       return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
     }
-    const text = fillLine(raw, values, missing);
+    const text = fillLine(fixed(raw, { petitioners: petitionerCount }), values, missing);
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
@@ -388,7 +394,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (body.length === 0) return [];
     const rawHeading = spec.heading;
     const headingText = rawHeading === null ? null
-      : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+      : (hindiDraft ? (hindiHeading(rawHeading) ?? fixed(rawHeading)) : rawHeading);
     const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
     return [...head, ...body];
   };
@@ -405,17 +411,20 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   });
 
   switch (id) {
-    // The index shell: the template's title over the template's columns. The rows come from the index plan.
+    // The index shell: the template's title over the template's columns. The rows come from the index plan. The title
+    // and the column labels pass through the one fixed-line function, so a row a later piece adds to the table prints.
     case 'index': {
       const blocks: DocBlock[] = [];
-      if (t.index.title.trim() !== '') blocks.push(heading(t.index.title, 'heading'));
+      const indexTitle = fixed(t.index.title);
+      if (t.index.title.trim() !== '') blocks.push(heading(indexTitle, 'heading'));
       if (t.index.columns.length > 0) {
         const bold = t.emphasis.bold.includes('index');
+        const labels = t.index.columns.map((c) => fixed(c.label));
         const table: DocTable = {
           kind: 'table',
           id: newId(),
-          columns: t.index.columns.map((c) => ({ label: c.label, widthPct: c.widthPct, align: c.align })),
-          rows: [{ header: true, cells: t.index.columns.map((c) => ({ value: { text: c.label }, bold })) }],
+          columns: t.index.columns.map((c, at) => ({ label: labels[at] as string, widthPct: c.widthPct, align: c.align })),
+          rows: [{ header: true, cells: labels.map((label) => ({ value: { text: label }, bold })) }],
           bookmark: null,
         };
         blocks.push(table);
@@ -458,7 +467,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const both = namedParties(register.petitioners)
         && namedParties([...onTheOtherSide(register), ...(hasOtherPersonSide ? register.otherPerson : [])]);
       group(register.petitioners, 'petitioner');
-      if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
+      if (both && c.versus.trim() !== '') blocks.push(paragraph(fixed(c.versus), c.align));
       group(register.respondents, 'respondent');
       group(register.proforma, 'proforma');
       if (hasOtherPersonSide) group(register.otherPerson, 'otherPerson');
@@ -479,7 +488,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       }
       if (body.length === 0) return done([]);
       const memoTitle = spec.heading === null ? null
-        : (hindiDraft ? (hindiHeading(spec.heading) ?? spec.heading) : spec.heading);
+        : (hindiDraft ? (hindiHeading(spec.heading) ?? fixed(spec.heading)) : spec.heading);
       const head = memoTitle === null || memoTitle.trim() === '' ? [] : [heading(memoTitle, 'heading')];
       return done([...head, ...body]);
     }
@@ -521,13 +530,14 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.stayTitle;
       const rawHeading = spec.heading;
       const headingText = rawHeading === null ? null
-        : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+        : (hindiDraft ? (hindiHeading(rawHeading) ?? fixed(rawHeading)) : rawHeading);
       const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
       const body: DocParagraph[] = [];
       const caseLineAt = spec.lines.findIndex((raw) => /\{\{\s*case_number\s*\}\}/.test(raw));
       const numberLineAt = caseLineAt >= 0 ? caseLineAt : spec.lines.findIndex((raw) => /\{\{\s*application_number\s*\}\}/.test(raw));
       let placed = false;
       for (const [at, raw] of spec.lines.entries()) {
+        // A stay title's numbered line that carries the application number: the number of parties is not in it.
         body.push(...lineParagraphs(raw, spec.align));
         if (!placed && ctx.underLine !== undefined && at === numberLineAt) {
           body.push(paragraph(ctx.underLine, 'center'));

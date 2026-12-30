@@ -16,6 +16,7 @@ import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 import { paragraphPrints } from './paragraphPrints'
 import { basisOf } from './oneBasis'
+import { hindiFixedLine } from './hindiFixedLines'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -208,7 +209,12 @@ export interface VerificationClausePart {
   /** The draft-wide basis of the matter this part comes from; absent means none. */
   oneBasis?: Basis | null
 }
-export const affidavitVerificationClauseOf = (sections: readonly VerificationClausePart[]): string | null => {
+export interface VerificationClauseOptions {
+  language?: 'en' | 'hi'
+  hindiLines?: boolean
+}
+export const affidavitVerificationClauseOf = (sections: readonly VerificationClausePart[],
+  options: VerificationClauseOptions = {}): string | null => {
   // Each printed paragraph keeps its own position in the stored section, so a blank paragraph skipped here never
   // shifts the number a label is asked for. A missing label stops the clause instead of guessing one.
   interface Entry { labelOf: (paragraph: Paragraph, position: number) => string | null; p: Paragraph; position: number
@@ -233,15 +239,22 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   if (runs.length === 0) return null
   const order: Basis[] = []
   for (const run of runs) if (!order.includes(run.basis)) order.push(run.basis)
+  const hindi = options.language === 'hi' && options.hindiLines === true
+  const fixed = (english: string, extra: { from?: string; to?: string } = {}): string =>
+    hindiFixedLine(english, { language: 'hi', hindiLines: true, ...extra })
   const rangeText = (run: Run): string | null => {
     const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null
-    if (run.first === run.last) return `paragraph ${from}`
+    if (run.first === run.last) {
+      return hindi ? fixed('verification.paragraphs_one', { from }) : `paragraph ${from}`
+    }
     const to = run.last.labelOf(run.last.p, run.last.position)
-    return to === null ? null : `paragraphs ${from} to ${to}`
+    if (to === null) return null
+    return hindi ? fixed('verification.paragraphs_range', { from, to }) : `paragraphs ${from} to ${to}`
   }
   const join = (parts: readonly string[]): string => {
     if (parts.length <= 1) return parts.join('')
+    if (hindi) return `${parts.slice(0, -1).join(` ${fixed('and')} `)} ${fixed('and')} ${parts[parts.length - 1]!}`
     return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`
   }
   const clauses: string[] = []
@@ -252,7 +265,15 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
       if (text === null) return null
       own.push(text)
     }
-    clauses.push(`that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`)
+    if (hindi) {
+      clauses.push(`${join(own)} ${fixed(BASIS_PREDICATE[basis])}`)
+    } else {
+      clauses.push(`that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`)
+    }
+  }
+  if (hindi) {
+    const lead = fixed('I, the deponent above named, do hereby verify that the contents of paragraph')
+    return `${lead} ${join(clauses)}।`
   }
   return `I, the deponent above named, do hereby verify ${join(clauses)}.`
 }

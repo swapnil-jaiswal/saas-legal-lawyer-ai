@@ -23,6 +23,7 @@ import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { applyNoticeOpening } from './noticeParties';
@@ -169,12 +170,13 @@ export const verificationScopeLabelsOk = (m: MatterBodyV1, definition: DocTypeDe
 // The clause of a closing verification, over the whole scope. Null when nothing in the scope can be sworn or a label
 // is missing, as the single-section clause was.
 export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDefinition, closesKey: SectionKey,
-  labelOf: (paragraph: Paragraph, position: number) => string | null): string | null => {
+  labelOf: (paragraph: Paragraph, position: number) => string | null,
+  options: { language?: 'en' | 'hi'; hindiLines?: boolean } = {}): string | null => {
   const parts = swornVerificationScope(definition, closesKey).flatMap((key) => {
     const revision = revisionInForce(m.sections[key]);
     return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf, oneBasis: m.oneBasis }];
   });
-  return parts.length === 0 ? null : affidavitVerificationClauseOf(parts);
+  return parts.length === 0 ? null : affidavitVerificationClauseOf(parts, options);
 };
 
 export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,
@@ -345,12 +347,13 @@ function dropIndexColumn(columns: readonly TableColumnSpec[], drop: IndexColumnK
 }
 
 function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean,
-  dateStyle: PaperChoices['dateStyle'], lang: 'en' | 'hi', numerals: 'latin' | 'devanagari'): DocCell {
+  dateStyle: PaperChoices['dateStyle'], lang: 'en' | 'hi', numerals: 'latin' | 'devanagari',
+  fixed: (text: string) => string): DocCell {
   switch (key) {
     case 'serial': return { value: { text: String(row.serial) }, bold };
     case 'description': return { value: { text: row.description }, bold };
     case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle, lang, numerals) }, bold };
-    case 'annexure': return { value: { text: row.annexureLabel ?? '' }, bold };
+    case 'annexure': return { value: { text: fixed(row.annexureLabel ?? '') }, bold };
     // A field only where the file really places a bookmark: Word prints an error over a name it cannot find.
     case 'page': return { value: pageSource === 'field' && row.targetBookmark !== null
       ? { pageRef: row.targetBookmark } : { text: '' }, bold };
@@ -359,10 +362,13 @@ function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pa
 
 /** The title heading a type that prints its own title carries: the variant when an answer selects one, else the
  * Hindi catalogue title for a Hindi draft and the definition title otherwise. Shared by the builder and printedTexts. */
-export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: MatterBodyV1): string => {
+export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: MatterBodyV1,
+  hindiLines = false): string => {
   const titleVariant = matchingTitleVariant(definition, m.docAnswers);
-  return titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
+  const title = titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
     : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
+  // A title the table marks (a row a later piece adds) prints its proposed Hindi through the one function.
+  return hindiFixedLine(title, { matter: m, hindiLines });
 };
 
 // The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title
@@ -446,12 +452,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   if (filedUnderAsked && filedUnder === '' && (filedUnderMust || filedUnderBlank)) {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
+  const hindiDraft = printLanguageOf(m) === 'hi';
+  const fixed = (english: string): string =>
+    hindiFixedLine(english, { matter: m, hindiLines: i.hindiLines === true });
+  const underWord = fixed('UNDER');
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust || filedUnderBlank)
     // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
     // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
-    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, '')}` : undefined;
+    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `${underWord} ${filedUnder === '' ? BLANK_DETAIL : fixed(filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, ''))}` : undefined;
 
-  const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);
 
   // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
@@ -548,7 +557,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // cannot be printed by a looser rule than the parts that stand alone.
   const partBlocks = (part: StandardPartId): DocBlock[] => {
     const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine, document: i.document,
-      ...causeTitleContext }, i.newId);
+      hindiLines: i.hindiLines === true, ...causeTitleContext }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };
@@ -674,7 +683,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
     if (english === null || !hindiDraft) return english;
-    return hindiHeading(english, sectionId) ?? english;
+    return hindiHeading(english, sectionId) ?? fixed(english);
   };
 
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
@@ -774,7 +783,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         return textCell(text, false);
       }
       case 'event': return textCell(referencesOf(entry.event).text, false);
-      case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
+      case 'annexure': return textCell(fixed(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? ''), false);
       case 'page': return textCell('', false);
     }
   };
@@ -791,7 +800,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const title = hindiDraft
       ? (hindiHeading(rawTitle, 'list_of_dates') ?? rawTitle)
       : rawTitle;
-    const columns = t.listOfDates.columns;
+    const columns = t.listOfDates.columns.map((c) => ({ ...c, label: fixed(c.label) }));
     const rows = entries.map((entry, at) => ({
       header: false,
       cells: columns.map((c) => chronologyCell(c.key, entry, at + 1)),
@@ -816,9 +825,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // blanks tells the reader nothing and takes room from the particulars. The widths of the columns that stay are
     // widened in proportion, so the table still fills the text width and no column is silently squeezed. A file whose
     // index never lists an annexure (the stay) keeps the template's own columns, as its file does today.
-    const columns = listsAnnexures(i.document) && !plan.rows.some((row) => (row.annexureLabel ?? '').trim() !== '')
+    const rawColumns = listsAnnexures(i.document) && !plan.rows.some((row) => (row.annexureLabel ?? '').trim() !== '')
       ? dropIndexColumn(t.index.columns, 'annexure')
       : t.index.columns;
+    // The index table is built here, not in the part, so its column labels read the fixed-line table here too.
+    const columns = rawColumns.map((c) => ({ ...c, label: fixed(c.label) }));
     // The note names F9 only where the file really holds page fields. A template whose index carries no page column
     // prints no PAGEREF at all, and a note about a key that fills nothing sends the advocate after a blank.
     if (plan.pageSource === 'field' && columns.some((column) => column.key === 'page')) {
@@ -826,20 +837,22 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     const headerBold = t.emphasis.bold.includes('heading');
     const rowBold = t.emphasis.bold.includes('index');
+    const columnsFixed = columns.map((c) => ({ ...c, label: fixed(c.label) }));
     const rows = [
-      { header: true, cells: columns.map((c) => textCell(c.label, headerBold)) },
+      { header: true, cells: columnsFixed.map((c) => textCell(c.label, headerBold)) },
       ...plan.rows.map((row) => ({
         header: false,
         // A text cell of the index is printed text like a paragraph: a reference in the advocate's own description
         // prints the paragraph number, with the same resolver and the same label map as the body, and one that
         // resolves to nothing is reported before the file is written.
-        cells: columns.map((c) => {
-          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle, m.draftLanguage ?? 'en', numerals);
+        cells: columnsFixed.map((c) => {
+          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle, m.draftLanguage ?? 'en', numerals, fixed);
           return 'text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell;
         }),
       })),
     ];
-    const out = d.part('index', { matter: m, template: t, labels, values: i.values }, i.newId);
+    const out = d.part('index', { matter: m, template: t, labels, values: i.values, hindiLines: i.hindiLines === true },
+      i.newId);
     warnings.push(...out.warnings);
     // The part carries the template's title; its table is an empty shell, so the plan's rows replace it. Printing both
     // would put the title and a header-only table in the file twice.
@@ -849,7 +862,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       sectionId: null,
       part: 'index',
       startOnNewPage: false,
-      blocks: [...shell, ...(columns.length === 0 ? [] : [table(columns, rows)])],
+      blocks: [...shell, ...(columnsFixed.length === 0 ? [] : [table(columnsFixed, rows)])],
     };
   };
 
@@ -920,7 +933,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The slot names the section it verifies (`closes`), never a key suffix: the evidence affidavit's closing key
   // does not end in `_affidavit`. The named section must be a sworn model section of this definition that prints.
   const affidavitVerificationSection = (affidavitKey: SectionKey): DocSection | null => {
-    const clause = closingVerificationClause(m, definition, affidavitKey, (paragraph) => labels.get(paragraph.id) ?? null);
+    const clause = closingVerificationClause(m, definition, affidavitKey, (paragraph) => labels.get(paragraph.id) ?? null,
+      { language: hindiDraft ? 'hi' : 'en', hindiLines: i.hindiLines === true });
     if (clause === null) return null;
     const blocks: DocBlock[] = partBlocks('verification_block');
     const drafted: DocParagraph = {
@@ -1075,7 +1089,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   }
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
   // An answer that renames the paper renames this heading too, so it never disagrees with the rest of the file.
-  const printedTitle = documentTitleHeadingFor(definition, m);
+  const printedTitle = documentTitleHeadingFor(definition, m, i.hindiLines === true);
   if (definition.titleHeading === true && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
