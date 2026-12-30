@@ -87,6 +87,12 @@ export const exportPanelWords: UiCatalogue = {
     en: 'The text has been read. Press "Keep imported text" to keep it, or "Discard imported text" to drop it, then export again.',
     hi: 'पाठ पढ़ा जा चुका है। उसे रखने के लिए "आयात किया पाठ रखें" या हटाने के लिए "आयात किया पाठ हटाएँ" दबाएँ, फिर दोबारा निर्यात करें।',
   },
+  // The case details row when a blank in the affidavit opening line stops the download: the row is blocked, so it
+  // says the file is held and names the party register the deponent's particulars are typed in.
+  'export_panel.gate.details_missing_held': {
+    en: "The download is held until the empty case details named here are filled: the deponent's age, parentage and address are in the party register under Parties.",
+    hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता की आयु, माता-पिता का नाम और पता पक्षकार रजिस्टर में, पक्षकार चरण में भरें।',
+  },
   // The annexure check status when no file is attached and the text never names the annexure: separate from
   // not_attached, which is said of an annexure the text does name.
   'export_panel.annexure_not_attached_unreferenced': {

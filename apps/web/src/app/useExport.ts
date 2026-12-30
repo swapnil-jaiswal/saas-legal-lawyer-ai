@@ -290,6 +290,12 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (item === undefined || item.status === 'pass') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    // The affidavit opening blanks block this row in this hook while the core gate calls it an advisory: a blocked
+    // row says the download is held and where the deponent's particulars are typed, never that a line can be written.
+    if (id === 'details_missing' && item.status === 'block'
+      && item.detail.some((line) => line.startsWith('Affidavit opening, '))) {
+      return t('export_panel.gate.details_missing_held');
+    }
     if (id === 'citations' && item.status === 'warn') {
       const open = matter.questions.filter((question) => question.origin === 'citation' && question.status === 'open').length;
       if (open > 0) return t(open === 1 ? 'workspace.export.citation_question_one' : 'workspace.export.citation_question_many',
