@@ -157,7 +157,9 @@ export const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(swornSectionsOf(V1
 const assertSwornBases = (m: MatterBodyV1, sectionId: SectionId, context: PromptSection[],
   own: SectionRevision | null): void => {
   const adopted = sectionId === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => basisOf(m, p) === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
+    // Context paragraphs already carry the basis they are sworn on (toPromptParagraph applies basisOf once), so an
+    // explicit not set is basis null here and never reads the draft-wide choice again.
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
   const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
     .map((p) => `${sectionId}/${p.id}`)

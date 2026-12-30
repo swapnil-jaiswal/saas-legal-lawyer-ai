@@ -487,11 +487,13 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   });
   const current = promptSectionOf(i.matter, i.sectionId);
   const adopted = section.key === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => basisOf(i.matter, p) === null && paragraphPrints(p))
+    // The context paragraphs already carry the basis basisOf resolved for them; null there is no basis and must not
+    // inherit the draft-wide choice a second time.
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
       .map((p) => `${c.sectionId}/${p.id}`))
     : [];
   const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(i.matter, p) === null && paragraphPrints(p))
+    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
       .map((p) => `${i.sectionId}/${p.id}`)
     : [];
   if (adopted.length + own.length > 0) {
