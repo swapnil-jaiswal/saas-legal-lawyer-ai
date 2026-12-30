@@ -261,6 +261,27 @@ export const sectionsWords: UiCatalogue = {
     // translator: check
     hi: 'शपथकर्ता से इसकी पुष्टि करें',
   },
+  // One basis given to the paragraphs the advocate ticks in the same panel.
+  'sections.basis_selected_title': {
+    en: 'Give selected paragraphs one basis',
+    // translator: check
+    hi: 'चुने पैराग्राफ़ों को एक आधार दें',
+  },
+  'sections.basis_selected_list': {
+    en: 'Sworn paragraphs in this document',
+    // translator: check
+    hi: 'इस दस्तावेज़ के शपथ पैराग्राफ़',
+  },
+  'sections.basis_selected_choose': {
+    en: 'Basis for the selected paragraphs',
+    // translator: check
+    hi: 'चुने पैराग्राफ़ों का आधार',
+  },
+  'sections.basis_selected_apply': {
+    en: 'Apply to selected paragraphs',
+    // translator: check
+    hi: 'चुने पैराग्राफ़ों पर लागू करें',
+  },
   // translator: check
   'sections.basis_verification_words': {
     en: 'Verification will read: {words}',
