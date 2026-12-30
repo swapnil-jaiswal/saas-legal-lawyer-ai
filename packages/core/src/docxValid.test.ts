@@ -1,0 +1,469 @@
+// Every paper type, in English and Hindi, short and long: the Word file is packed, unzipped and its XML read back
+// without Word. Every name, sentence, number and date here is invented for the test.
+import { beforeAll, describe, expect, it } from 'vitest';
+import { ALL_DEFINITIONS } from './doctypes';
+import { buildCaseDocument } from './buildDocument';
+import { paragraphLabels } from './paragraphLabels';
+import { buildPart } from './parts';
+import { buildIndexPlan } from './indexPlan';
+import { resolveExportRefs } from './exportRefs';
+import { languageSettingsFor } from './draftLanguage';
+import { COURT_TEMPLATE_DATA } from './templateData';
+import { buildDocxParts } from '../../../apps/web/src/export/docxXml';
+import { writeDocx } from '../../../apps/web/src/export/docxPackage';
+import { readZipEntry, writeZipStore } from '../../../apps/web/src/export/zip';
+import type { CourtTemplateV1 } from './courtFormat';
+import type { DocTypeDefinition } from './doctype';
+import type { CaseDocument } from './document';
+import type { MatterBodyV1, Paragraph, SectionDraft } from './matter';
+import type { PartValues } from './export';
+
+const AT = '2099-01-01T00:00:00Z';
+const DEMAND = ' You are hereby called upon to pay Rs. 50,000 within 15 days of receipt of this notice.';
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
+const VALUES: PartValues = {
+  advocateName: 'Adv. Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', place: 'Lucknow',
+  date: '2030-01-10', caseNumber: 'Writ Petition No. 7 of 2031', deponent: 'Mirel Tandakar',
+};
+
+interface Variant { readonly id: string; readonly lang: 'en' | 'hi'; readonly size: 'short' | 'long' }
+
+const textFor = (lang: 'en' | 'hi', id: string, n: number): string => (lang === 'hi'
+  ? `काल्पनिक वाक्य ${n}, अभिलेख ${id} के बारे में।`
+  : `Invented sentence ${n} about the fictional record ${id}.`);
+
+const completeMatter = (definition: DocTypeDefinition, lang: 'en' | 'hi', size: 'short' | 'long'): MatterBodyV1 => {
+  const long = size === 'long';
+  const count = long ? 6 : 1;
+  const sections: MatterBodyV1['sections'] = {};
+  for (const one of definition.sections) {
+    const paragraphs: Paragraph[] = Array.from({ length: count }, (_, at) => {
+      const id = `${one.key}-${at + 1}`;
+      let text = textFor(lang, id, at + 1);
+      if (definition.id === 'notice_ni_138' && one.key === 'notice_body' && at === 0) text += DEMAND;
+      return { id, text, factIds: [], basis: 'records' };
+    });
+    const draft: SectionDraft = {
+      sectionId: one.key as never, status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null, paragraphs }],
+    };
+    sections[one.key as keyof MatterBodyV1['sections']] = draft;
+  }
+  const docAnswers: Record<string, string | boolean> = {};
+  for (const question of definition.questions) {
+    docAnswers[question.key] = question.kind === 'yes_no' ? true : (lang === 'hi' ? 'काल्पनिक उत्तर' : 'Invented answer');
+  }
+  if (definition.questions.some((question) => question.key === 'filed_under')) {
+    docAnswers.filed_under = lang === 'hi' ? 'काल्पनिक प्रावधान' : 'Invented provision';
+  }
+  if (definition.causeTitleQuestions !== undefined) {
+    docAnswers[definition.causeTitleQuestions.court] = lang === 'hi' ? 'काल्पनिक न्यायालय, फेबलपुर' : 'Invented Court, Fablepur';
+    docAnswers[definition.causeTitleQuestions.suitNumber] = lang === 'hi' ? 'काल्पनिक वाद संख्या 7 सन् 2030' : 'Invented Suit No. 7 of 2030';
+  }
+  if (definition.id === 'notice_ni_138') docAnswers.cheque_amount = '50,000';
+  const fieldValues: Record<string, string> = {};
+  for (const field of (definition as DocTypeDefinition & { fields?: readonly { key: string; required: boolean }[] }).fields ?? []) {
+    fieldValues[field.key] = lang === 'hi' ? 'काल्पनिक विवरण' : 'Invented particular';
+  }
+  const dateValues = Object.fromEntries(definition.dateFields.map((field) => [field.key, '2026-02-02']));
+  const partyCount = long ? 4 : 2;
+  const parties: MatterBodyV1['parties'] = Array.from({ length: partyCount }, (_, at) => ({
+    id: `p-${at + 1}`,
+    role: at === 0 || at === 2 ? 'petitioner' as const : 'respondent' as const,
+    order: at + 1,
+    name: lang === 'hi'
+      ? (at % 2 === 0 ? `ज़ोरवन क्विलफ़ेदर ${at + 1}` : `मिरेल टंडकर ${at + 1}`)
+      : (at % 2 === 0 ? `Zorvan Quillfeather ${at + 1}` : `Mirel Tandakar ${at + 1}`),
+    address: lang === 'hi' ? `काल्पनिक पता ${at + 1}` : `Invented Address ${at + 1}`,
+    aliases: [], description: lang === 'hi' ? 'काल्पनिक पक्षकार' : 'Invented party',
+  }));
+  const annexureCount = long ? 8 : 1;
+  const annexures: MatterBodyV1['annexures'] = Array.from({ length: annexureCount }, (_, at) => ({
+    id: `an-${at + 1}`,
+    label: lang === 'hi' ? `अनुलग्नक ${at + 1}` : `Annexure No. ${at + 1}`,
+    description: lang === 'hi' ? `काल्पनिक दस्तावेज़ ${at + 1}` : `Invented document ${at + 1}`,
+    date: null, attached: true, scanned: false, impugned: at === 0,
+  }));
+  const chronologyCount = long ? 8 : 1;
+  const chronology: MatterBodyV1['chronology'] = Array.from({ length: chronologyCount }, (_, at) => ({
+    id: `c-${at + 1}`,
+    date: '2030-01-10', dateText: '', factIds: [], quote: null, status: 'confirmed' as const,
+    event: lang === 'hi' ? `काल्पनिक घटना ${at + 1}` : `Invented event ${at + 1}`,
+    annexureId: annexures[0]?.id ?? null,
+  }));
+  return {
+    kind: 'matter', version: 1, entryMode: 'full_form', docTypeId: definition.id, paperLayout: 2,
+    draftLanguage: lang, draftNumerals: lang === 'hi' ? 'devanagari' : 'latin',
+    impugnedOrder: {
+      text: lang === 'hi' ? 'काल्पनिक आदेश पाठ।' : 'Invented impugned order text.',
+      date: '2026-01-01', authority: lang === 'hi' ? 'काल्पनिक प्राधिकारी' : 'Invented Authority', reference: 'INV-1',
+    },
+    bareFacts: lang === 'hi' ? 'काल्पनिक सार तथ्य।' : 'Invented bare facts.',
+    reliefSought: lang === 'hi' ? 'काल्पनिक राहत।' : 'Invented relief.',
+    stay: { sought: false, interimRelief: '' },
+    parties,
+    facts: Array.from({ length: long ? 5 : 2 }, (_, at) => ({
+      id: `f-${at + 1}`, text: textFor(lang, `f-${at + 1}`, at + 1), source: 'bare_facts' as const,
+      status: 'confirmed' as const, quote: null, createdAt: AT,
+    })),
+    chronology, annexures, interview: [], sections, questions: [], earlierProceedingRefs: [], authorities: [],
+    confirmations: [],
+    caseDetails: {
+      court: lang === 'hi' ? 'काल्पनिक न्यायालय' : 'Invented Court',
+      bench: lang === 'hi' ? 'काल्पनिक पीठ' : 'Invented Bench',
+      caseNumber: 'INV-1',
+      advocateName: lang === 'hi' ? 'काल्पनिक अधिवक्ता' : 'Invented Advocate',
+      advocateEnrolment: 'ENR-1',
+      counselFor: lang === 'hi' ? 'काल्पनिक पक्ष' : 'Invented side',
+      deponent: lang === 'hi' ? 'ज़ोरवन क्विलफ़ेदर' : 'Zorvan Quillfeather',
+      place: lang === 'hi' ? 'काल्पनिक नगर' : 'Invented Place',
+      date: '2030-01-10',
+    },
+    docAnswers, fieldValues, dateValues,
+  } as MatterBodyV1;
+};
+
+interface Built {
+  readonly key: string;
+  readonly definition: DocTypeDefinition;
+  readonly variant: Variant;
+  readonly doc: CaseDocument;
+  readonly parts: ReadonlyMap<string, string>;
+  readonly template: CourtTemplateV1;
+}
+
+const VARIANTS: Variant[] = [];
+for (const definition of ALL_DEFINITIONS) {
+  for (const lang of ['en', 'hi'] as const) {
+    for (const size of ['short', 'long'] as const) {
+      VARIANTS.push({ id: definition.id, lang, size });
+    }
+  }
+}
+
+const built: Built[] = [];
+
+const buildOne = (definition: DocTypeDefinition, variant: Variant, t: CourtTemplateV1): Built => {
+  const matter = completeMatter(definition, variant.lang, variant.size);
+  const values: PartValues = variant.lang === 'hi'
+    ? { ...VALUES, advocateName: 'काल्पनिक अधिवक्ता', place: 'काल्पनिक नगर', deponent: 'ज़ोरवन क्विलफ़ेदर' }
+    : VALUES;
+  let n = 0;
+  const doc = buildCaseDocument({
+    matter, document: definition.id, template: t, usedFallback: false, unconfirmed: [], paperSize: 'legal',
+    title: variant.lang === 'hi' ? 'काल्पनिक आवेदन' : 'Invented application',
+    labels: paragraphLabels(matter, definition.id, t.numbering), values, now: AT, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
+  const parts = buildDocxParts(doc, t, languageSettingsFor(matter));
+  return { key: `${definition.id} ${variant.lang} ${variant.size}`, definition, variant, doc, parts, template: t };
+};
+
+const attrsOf = (source: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const match of source.matchAll(/([\w:.-]+)="([^"]*)"/g)) {
+    const key = match[1] as string;
+    out[key] = (match[2] as string).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  }
+  return out;
+};
+const tagsOf = (xml: string, name: string): string[] =>
+  [...xml.matchAll(new RegExp(`<${name}(?:\\s[^<>]*)?/?>`, 'g'))].map((match) => match[0]);
+const blocksOf = (xml: string, name: string): string[] =>
+  [...xml.matchAll(new RegExp(`<${name}(?:\\s[^<>]*)?>[\\s\\S]*?<\\/${name}>`, 'g'))].map((match) => match[0]);
+
+const wellFormed = (xml: string, where: string, faults: string[]): void => {
+  const stack: string[] = [];
+  const re = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*"[^"]*")*)\s*(\/?)>/g;
+  let match: RegExpExecArray | null;
+  let last = 0;
+  while ((match = re.exec(xml)) !== null) {
+    if (match[0] === undefined) continue;
+    if (xml.slice(last, match.index).includes('<')) faults.push(`${where}: stray < outside a tag`);
+    last = re.lastIndex;
+    if (match[0].startsWith('<?') || match[0].startsWith('<!--') || match[0].startsWith('<![CDATA[')) continue;
+    const close = match[1] === '/';
+    const name = match[2] as string;
+    const self = match[4] === '/';
+    if (close) {
+      const open = stack.pop();
+      if (open !== name) faults.push(`${where}: closes ${name} under ${String(open)}`);
+    } else if (!self) stack.push(name);
+  }
+  if (xml.slice(last).includes('<')) faults.push(`${where}: stray < after the last tag`);
+  if (stack.length > 0) faults.push(`${where}: unclosed ${stack.join(',')}`);
+  const rawAmp = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g.exec(xml);
+  if (rawAmp !== null) faults.push(`${where}: raw & in XML`);
+};
+
+const resolveTarget = (base: string, target: string): string => {
+  const parts = `${base}${target}`.split('/');
+  const out: string[] = [];
+  for (const part of parts) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+};
+
+const runHasContent = (run: string): boolean => {
+  const inner = run.replace(/^<w:r(?:\s[^>]*)?>/, '').replace(/<\/w:r>$/, '').replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '');
+  if (/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/.test(inner)) return true;
+  return /<w:(?:tab|br|cr|sym|drawing|pict|object|fldChar|instrText)(?:\s[^>]*)?\/?>/.test(inner);
+};
+
+const validate = (b: Built): string[] => {
+  const faults: string[] = [];
+  const { parts, key } = b;
+  for (const [name, xml] of parts) {
+    if (!name.endsWith('.xml') && !name.endsWith('.rels')) continue;
+    wellFormed(xml, `${key} ${name}`, faults);
+  }
+
+  // Relationships resolve and every r:id names one of them.
+  const required = ['[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/styles.xml', 'word/settings.xml',
+    'word/_rels/document.xml.rels', 'docProps/core.xml', 'docProps/app.xml'];
+  for (const name of required) if (!parts.has(name)) faults.push(`${key}: missing part ${name}`);
+  const rootRels = parts.get('_rels/.rels') ?? '';
+  const docRels = parts.get('word/_rels/document.xml.rels') ?? '';
+  const relIds = new Set<string>();
+  for (const rel of tagsOf(rootRels, 'Relationship')) {
+    const attrs = attrsOf(rel);
+    const id = attrs.Id ?? '';
+    if (relIds.has(`root:${id}`)) faults.push(`${key}: duplicate root relationship ${id}`);
+    relIds.add(`root:${id}`);
+    const target = attrs.Target ?? '';
+    const path = resolveTarget('', target);
+    if (!parts.has(path)) faults.push(`${key}: root relationship ${id} target ${target} missing`);
+  }
+  const docRelIds = new Set<string>();
+  for (const rel of tagsOf(docRels, 'Relationship')) {
+    const attrs = attrsOf(rel);
+    const id = attrs.Id ?? '';
+    if (docRelIds.has(id)) faults.push(`${key}: duplicate document relationship ${id}`);
+    docRelIds.add(id);
+    const target = attrs.Target ?? '';
+    const path = resolveTarget('word/', target);
+    if (!parts.has(path)) faults.push(`${key}: document relationship ${id} target ${target} missing`);
+  }
+  for (const [name, xml] of parts) {
+    if (!/^word\/(?:document|header\d+|footer\d+)\.xml$/.test(name)) continue;
+    for (const match of xml.matchAll(/\br:id="([^"]*)"/g)) {
+      const id = match[1] as string;
+      if (!docRelIds.has(id)) faults.push(`${key} ${name}: r:id ${id} has no relationship`);
+    }
+  }
+  const contentTypes = parts.get('[Content_Types].xml') ?? '';
+  for (const override of tagsOf(contentTypes, 'Override')) {
+    const part = attrsOf(override).PartName ?? '';
+    if (!parts.has(part.replace(/^\//, ''))) faults.push(`${key}: content type points at missing ${part}`);
+  }
+  const defaults = new Set(tagsOf(contentTypes, 'Default').map((tag) => attrsOf(tag).Extension ?? ''));
+  for (const name of parts.keys()) {
+    if (name.endsWith('.rels') && !defaults.has('rels')) faults.push(`${key}: relationship part ${name} has no content type`);
+    if (name.endsWith('.xml') && !defaults.has('xml')
+      && !tagsOf(contentTypes, 'Override').some((tag) => (attrsOf(tag).PartName ?? '').replace(/^\//, '') === name)) {
+      faults.push(`${key}: XML part ${name} has no content type`);
+    }
+  }
+
+  const documentXml = parts.get('word/document.xml') ?? '';
+  const allXml = [documentXml, ...['word/header1.xml', 'word/header2.xml', 'word/footer1.xml', 'word/footer2.xml']
+    .map((name) => parts.get(name) ?? '')].join('\n');
+
+  // Numbering: every numPr names a definition that exists.
+  const numPrs = blocksOf(allXml, 'w:numPr');
+  if (numPrs.length > 0) {
+    const numbering = parts.get('word/numbering.xml') ?? '';
+    for (const block of numPrs) {
+      const numId = /<w:numId[^>]*w:val="([^"]*)"/.exec(block)?.[1] ?? '';
+      if (numId === '' || !new RegExp(`<w:num\\b[^>]*w:numId="${numId}"`).test(numbering)) {
+        faults.push(`${key}: numPr ${numId} has no numbering definition`);
+      }
+    }
+  }
+
+  // Bookmarks: paired ids, unique names, Word-safe and referenced only when placed.
+  const starts = tagsOf(documentXml, 'w:bookmarkStart').map((tag) => attrsOf(tag));
+  const ends = tagsOf(documentXml, 'w:bookmarkEnd').map((tag) => attrsOf(tag));
+  const startIds = new Set<string>();
+  const names = new Set<string>();
+  for (const start of starts) {
+    const id = start['w:id'] ?? '';
+    const name = start['w:name'] ?? '';
+    if (startIds.has(id)) faults.push(`${key}: bookmark id ${id} repeated`);
+    startIds.add(id);
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) faults.push(`${key}: bookmark name ${name} not Word-safe`);
+    if (names.has(name)) faults.push(`${key}: bookmark name ${name} repeated`);
+    names.add(name);
+  }
+  const endIds = new Set<string>();
+  for (const end of ends) {
+    const id = end['w:id'] ?? '';
+    if (endIds.has(id)) faults.push(`${key}: bookmark end ${id} repeated`);
+    endIds.add(id);
+    if (!startIds.has(id)) faults.push(`${key}: bookmark end ${id} has no start`);
+  }
+  for (const id of startIds) if (!endIds.has(id)) faults.push(`${key}: bookmark start ${id} has no end`);
+  for (const name of b.doc.bookmarks) if (!names.has(name)) faults.push(`${key}: model bookmark ${name} not placed`);
+  for (const name of names) if (!b.doc.bookmarks.includes(name)) faults.push(`${key}: placed bookmark ${name} not in model`);
+  for (const start of starts) {
+    const id = start['w:id'] ?? '';
+    const a = documentXml.indexOf(`w:id="${id}" w:name=`);
+    const z = documentXml.indexOf(`<w:bookmarkEnd w:id="${id}"`);
+    if (a >= 0 && z >= 0 && a > z) faults.push(`${key}: bookmark ${id} ends before it starts`);
+  }
+  let pageFields = 0;
+  for (const field of tagsOf(allXml, 'w:fldSimple')) {
+    const instr = attrsOf(field)['w:instr'] ?? '';
+    const trimmed = instr.trim();
+    const pageRef = /^PAGEREF\s+(\S+)\s+\\h$/.exec(trimmed);
+    if (pageRef !== null) {
+      const target = pageRef[1] as string;
+      if (!names.has(target)) faults.push(`${key}: PAGEREF target ${target} is not a bookmark`);
+    } else if (trimmed === 'PAGE') {
+      pageFields += 1;
+    } else if (trimmed.startsWith('TOC')) {
+      if (!/^TOC\b/.test(trimmed)) faults.push(`${key}: malformed TOC field ${instr}`);
+    } else {
+      faults.push(`${key}: unexpected field instruction ${instr}`);
+    }
+    if (/#REF!|Error!/.test(field)) faults.push(`${key}: field result carries error text`);
+  }
+  if (b.template.pageNumbers.show && pageFields === 0) faults.push(`${key}: no PAGE field in the file`);
+
+  // Page size is F.S. 8.5 by 14 inches and the shipped margins.
+  const sectPrs = blocksOf(documentXml, 'w:sectPr');
+  if (sectPrs.length === 0) faults.push(`${key}: no section properties`);
+  const templateSpec = b.template.paper.options.find((option) => option.size === 'legal');
+  if (templateSpec === undefined) faults.push(`${key}: template has no legal paper option`);
+  const marginTwips = (mm: number): number => Math.round((mm / 25.4) * 1440);
+  for (const sect of sectPrs) {
+    const pgSz = attrsOf(/<w:pgSz[^>]*\/?>/.exec(sect)?.[0] ?? '');
+    if (pgSz['w:w'] !== '12240' || pgSz['w:h'] !== '20160') {
+      faults.push(`${key}: page size ${String(pgSz['w:w'])} x ${String(pgSz['w:h'])} is not F.S.`);
+    }
+    const pgMar = attrsOf(/<w:pgMar[^>]*\/?>/.exec(sect)?.[0] ?? '');
+    const m = b.template.margins;
+    const want: Record<string, number> = {
+      'w:top': marginTwips(m.topMm), 'w:bottom': marginTwips(m.bottomMm),
+      'w:left': marginTwips(m.leftMm), 'w:right': marginTwips(m.rightMm),
+      'w:header': marginTwips(m.headerMm), 'w:footer': marginTwips(m.footerMm),
+    };
+    if (want['w:top'] !== 2160 || want['w:bottom'] !== 1440 || want['w:left'] !== 2520
+      || want['w:right'] !== 720 || want['w:header'] !== 720 || want['w:footer'] !== 720) {
+      faults.push(`${key}: shipped margins differ from 1.5, 1, 1.75 and 0.5 inches`);
+    }
+    for (const [name, value] of Object.entries(want)) {
+      if (pgMar[name] !== String(value)) faults.push(`${key}: ${name} ${String(pgMar[name])} not ${value}`);
+    }
+  }
+  const pageWidth = 12240;
+  const textWidth = pageWidth - marginTwips(b.template.margins.leftMm) - marginTwips(b.template.margins.rightMm);
+
+  // Tables fit inside the text width and their columns add up.
+  for (const tbl of blocksOf(documentXml, 'w:tbl')) {
+    const grid = /<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/.exec(tbl)?.[1] ?? '';
+    const widths = [...grid.matchAll(/<w:gridCol\s+w:w="(\d+)"/g)].map((match) => Number(match[1]));
+    if (widths.length > 0) {
+      const sum = widths.reduce((total, one) => total + one, 0);
+      if (sum > textWidth) faults.push(`${key}: table grid ${sum} exceeds text width ${textWidth}`);
+      if (widths.some((w) => w <= 0)) faults.push(`${key}: table has a zero column`);
+      if (Math.abs(sum - textWidth) > widths.length) faults.push(`${key}: table grid ${sum} does not fill ${textWidth}`);
+    }
+    const tblW = attrsOf(/<w:tblW[^>]*\/?>/.exec(tbl)?.[0] ?? '');
+    if (Number(tblW['w:w'] ?? 0) > 5000) faults.push(`${key}: table width ${String(tblW['w:w'])} exceeds 100%`);
+  }
+
+  // Hindi runs resolve to the complex-script font; every font named has one.
+  const styles = parts.get('word/styles.xml') ?? '';
+  const csFont = 'Mangal';
+  for (const font of tagsOf(styles, 'w:rFonts')) {
+    const cs = attrsOf(font)['w:cs'] ?? '';
+    if (cs === '') faults.push(`${key}: styles font has no complex-script name`);
+    else if (cs !== csFont) faults.push(`${key}: styles complex-script font is ${cs}`);
+  }
+  // Map paragraph style to its complex-script font, falling back to the document defaults.
+  const styleFont = new Map<string, string>();
+  const defaultsFont = (() => {
+    const def = /<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(styles)?.[0] ?? '';
+    const font = /<w:rFonts[^>]*>/.exec(def)?.[0] ?? '';
+    return attrsOf(font)['w:cs'] ?? '';
+  })();
+  for (const style of blocksOf(styles, 'w:style')) {
+    const id = attrsOf(/<w:style[^>]*>/.exec(style)?.[0] ?? '')['w:styleId'] ?? '';
+    const font = /<w:rFonts[^>]*>/.exec(style)?.[0] ?? '';
+    styleFont.set(id, attrsOf(font)['w:cs'] ?? defaultsFont);
+  }
+  const paragraphs = blocksOf(allXml, 'w:p');
+  let hindiRuns = 0;
+  for (const para of paragraphs) {
+    const pStyle = attrsOf(/<w:pStyle[^>]*\/?>/.exec(para)?.[0] ?? '')['w:val'] ?? 'Body';
+    for (const run of blocksOf(para, 'w:r')) {
+      if (!/\p{Script_Extensions=Devanagari}/u.test(run)) continue;
+      hindiRuns += 1;
+      const runFont = /<w:rFonts[^>]*>/.exec(run)?.[0] ?? '';
+      const cs = runFont === '' ? (styleFont.get(pStyle) ?? defaultsFont) : (attrsOf(runFont)['w:cs'] ?? '');
+      if (cs === '') faults.push(`${key}: Hindi run has no complex-script font`);
+      else if (cs !== csFont) faults.push(`${key}: Hindi run uses ${cs}`);
+    }
+  }
+  if (b.variant.lang === 'hi' && hindiRuns === 0) faults.push(`${key}: Hindi paper has no Devanagari run`);
+
+  // No empty run and no paragraph whose runs print nothing.
+  const emptyRuns = blocksOf(allXml, 'w:r').filter((run) => !runHasContent(run));
+  if (emptyRuns.length > 0) faults.push(`${key}: ${emptyRuns.length} empty run(s)`);
+  // Table cells may hold a blank cell (an annexure row has no page target), so their paragraphs are not text lines.
+  const withoutCells = documentXml.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, '');
+  const outside = [withoutCells, ...['word/header1.xml', 'word/header2.xml', 'word/footer1.xml', 'word/footer2.xml']
+    .map((name) => parts.get(name) ?? '')].join('\n');
+  for (const para of blocksOf(outside, 'w:p')) {
+    const pPr = /<w:pPr>[\s\S]*?<\/w:pPr>/.exec(para)?.[0] ?? '';
+    const body = para.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, '').replace(/<\/?w:p[^>]*>/g, '');
+    if (body.trim() === '') {
+      // A paragraph that only carries a section break or a rule border is structural, not blank text.
+      if (/<w:sectPr>/.test(pPr) || /<w:pBdr>/.test(pPr)) continue;
+      if (/<w:bookmarkStart[^>]*\/>/.test(para) || /<w:bookmarkEnd[^>]*\/>/.test(para)) continue;
+      faults.push(`${key}: empty paragraph with nothing to print`);
+    }
+  }
+  return faults;
+};
+
+describe('the Word file of every paper type', () => {
+  beforeAll(() => {
+    const t = template();
+    for (const definition of ALL_DEFINITIONS) {
+      for (const variant of VARIANTS.filter((one) => one.id === definition.id)) {
+        built.push(buildOne(definition, variant, t));
+      }
+    }
+  }, 30000);
+
+  it('builds a file for every type in English and Hindi, short and long', () => {
+    expect(ALL_DEFINITIONS.length).toBeGreaterThan(20);
+    expect(built.map((one) => one.key)).toEqual(VARIANTS.map((one) => `${one.id} ${one.lang} ${one.size}`));
+    for (const one of built) {
+      expect(one.parts.keys().next().value, one.key).toBe('[Content_Types].xml');
+      expect(one.doc.sections.length, one.key).toBeGreaterThan(0);
+    }
+  }, 30000);
+
+  it('packs and unzips every part back byte for byte', async () => {
+    for (const one of built) {
+      const bytes = writeDocx(one.parts, { zip: writeZipStore });
+      expect(Array.from(bytes.slice(0, 4)), one.key).toEqual([0x50, 0x4b, 0x03, 0x04]);
+      for (const [name, xml] of one.parts) {
+        const read = await readZipEntry(bytes, name, async () => { throw new Error('unexpected inflate'); });
+        expect(read, `${one.key} ${name}`).not.toBeNull();
+        expect(new TextDecoder().decode(read as Uint8Array), `${one.key} ${name}`).toBe(xml);
+      }
+    }
+  }, 30000);
+
+  it('has well-formed parts, resolved relationships, good bookmarks, fields, tables, fonts, page and margins', () => {
+    const faults = built.flatMap(validate);
+    expect(faults).toEqual([]);
+  }, 30000);
+});
