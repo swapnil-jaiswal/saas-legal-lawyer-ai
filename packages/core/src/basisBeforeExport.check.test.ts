@@ -60,7 +60,7 @@ const selectRevisionLikeScreen = (m: MatterBodyV1, sectionId: SectionId, rev: nu
   if (d === undefined) return m
   return { ...m, sections: { ...m.sections, [sectionId]: { ...d, currentRev: rev, status: 'drafted' } } }
 }
-const setBasisLikeScreen = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null, basis: Basis): MatterBodyV1 => {
+const setBasisLikeScreen = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null, basis: Basis | null): MatterBodyV1 => {
   const d = m.sections[sectionId]
   if (d === undefined) return m
   return { ...m, sections: { ...m.sections, [sectionId]: { ...d,
