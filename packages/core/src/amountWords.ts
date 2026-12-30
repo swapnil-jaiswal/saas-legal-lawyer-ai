@@ -5,7 +5,8 @@
 // agreeing. Both answers read and equal pass; both read and differing warn with the two labels; anything else
 // passes silently when the two texts are identical, and otherwise gives one soft note asking the advocate to
 // check the amounts. It never blocks.
-import { docAnswerOf } from './docAnswers'
+import { docAnswerOf, docQuestionAnswerOf } from './docAnswers'
+import { definitionFor } from './buildDocument'
 import { UI_CATALOGUE } from './i18n'
 import type { DocumentId, MatterBodyV1 } from './matter'
 
@@ -50,8 +51,13 @@ export const SAME_AMOUNT_NOTE = catalogueWords('export_panel.detail.amount_check
 export const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn'; detail: string[] } => {
   if (document !== 'notice_ni_138') return { status: 'pass', detail: [] }
   const typed = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : '')
-  const chequeTyped = typed(docAnswerOf(m.docAnswers, 'cheque_amount'))
-  const demandTyped = typed(docAnswerOf(m.docAnswers, 'demand_amount'))
+  const definition = definitionFor(document)
+  const answerOf = (key: string): string => {
+    const question = definition?.questions.find((one) => one.key === key)
+    return typed(question === undefined ? docAnswerOf(m.docAnswers, key) : docQuestionAnswerOf(question, m.docAnswers))
+  }
+  const chequeTyped = answerOf('cheque_amount')
+  const demandTyped = answerOf('demand_amount')
   if (chequeTyped === '' && demandTyped === '') return { status: 'pass', detail: [] }
   const cheque = readDigits(chequeTyped)
   const demand = readDigits(demandTyped)
