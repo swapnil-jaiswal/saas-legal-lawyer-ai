@@ -1,7 +1,7 @@
 // The receipt under the one Download (decision 6.9): the file name, that the download started and that the document
 // was not filed in court. Every name here is made up for this test.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { englishLeft, renderHindi } from '../../i18n/testing'
 import { registerDraftToolShortcut } from '../../app/draftToolShortcut'
 import { DownloadReceipt } from './DownloadReceipt'
@@ -59,6 +59,17 @@ describe('the download receipt', () => {
     } finally {
       clear()
     }
+  })
+
+  it('follows the open workspace registration as it changes, without a render from above', () => {
+    render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+    const receipt = () => screen.getByRole('status')
+    expect(within(receipt()).queryByRole('button', { name: 'Check my final Word file' })).toBeNull()
+    let clear = (): void => undefined
+    act(() => { clear = registerDraftToolShortcut(vi.fn(), ['hearing_sheet', 'final_word']) })
+    expect(within(receipt()).getByRole('button', { name: 'Check my final Word file' })).toBeInTheDocument()
+    act(() => { clear() })
+    expect(within(receipt()).queryByRole('button', { name: 'Check my final Word file' })).toBeNull()
   })
 
   it('opens a tool through the links the open workspace registered', () => {
