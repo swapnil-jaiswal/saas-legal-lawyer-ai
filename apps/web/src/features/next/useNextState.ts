@@ -5,8 +5,8 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
-import { revisionInForce } from '@arzi/core/sections';
 import { basisOf } from '@arzi/core/oneBasis';
+import { revisionInForce } from '@arzi/core/sections';
 import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';
 

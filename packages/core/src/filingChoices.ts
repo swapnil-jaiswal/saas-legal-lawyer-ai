@@ -34,12 +34,12 @@ const PLAIN_NO_ANSWER = new RegExp(
     'कोई\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+(?:दाखिल\\s+)?नहीं(?:\\s+हुई)?' +
   ')\\s*[.।!?]*\\s*$', 'iu');
 
-// A clause that states a step taken on an earlier petition (filed, challenged, dismissed, moved, preferred,
+// A clause that states a step taken on an earlier petition (filed, pending, challenged, dismissed, moved, preferred,
 // appealed) in English or Hindi. Each step word is affirmative unless a negative word stands right before it
 // (English) or right after it (Hindi); a negative elsewhere in the clause does not cover it, and clauses split
-// on a dash, a colon and the common joiners so "No —" cannot hide the step that follows.
-const CLAUSE_SPLIT = /[;,\n।:—–]+|\b(?:but|however|while|whereas)\b|किंतु|लेकिन|परंतु|परन्तु/iu;
-const AFFIRMATIVE_CLAUSE = /\b(?:filed|filing|challenged|challenge|dismissed|moved|preferred|instituted|presented|appealed|appeal|assailed)\b|चुनौती|दाखिल|दायर|अपील/iu;
+// on a dash, a colon, a sentence end and the common joiners so "No —" cannot hide the step that follows.
+const CLAUSE_SPLIT = /[;,\n।:—–.!?]+|\b(?:and|but|however|while|whereas)\b|और|किंतु|लेकिन|परंतु|परन्तु/iu;
+const AFFIRMATIVE_CLAUSE = /\b(?:filed|filing|pending|challenged|challenge|dismissed|moved|preferred|instituted|presented|appealed|appeal|assailed)\b|चुनौती|दाखिल|दायर|अपील|लंबित/iu;
 const NEGATED_BEFORE = /(?:\b(?:not|never|no|neither|nor|without|cannot|can't|didn't|doesn't|wasn't|isn't|hasn't|haven't|hadn't|won't)\b|नहीं|नही|बिना)(?:\s+[\p{L}\p{M}\d.]+){0,3}\s*$/iu;
 const NEGATED_AFTER = /^\s*(?:नहीं|नही)/u;
 const assertsAffirmative = (text: string): boolean => {

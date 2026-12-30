@@ -161,8 +161,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
   const offerTextId = `${id}-my-details-offer`;
-  const chosen = chosenEarlierPetition(details) || (earlierPetitionChoiceFromInterview(interview) ?? '');
   const [editing, setEditing] = useState<Editing | null>(null);
+  // A press on "Not answered yet" is remembered so the written answer does not fill the radio again over the
+  // advocate's own choice until a choice is stored.
+  const [earlierCleared, setEarlierCleared] = useState(false);
+  const chosen = chosenEarlierPetition(details) || (earlierCleared ? '' : (earlierPetitionChoiceFromInterview(interview) ?? ''));
   // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
   // kept unless Keep is pressed. Not now dismisses the line for this draft only.
   const [typedHere, setTypedHere] = useState(false);
@@ -249,9 +252,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // all and nothing is sworn about an earlier petition that the advocate did not say.
   const setEarlierPetition = (value: string): void => {
     if (value !== '') {
+      setEarlierCleared(false);
       onChange({ ...details, earlierPetition: value });
       return;
     }
+    setEarlierCleared(true);
     const cleared: CaseDetailsValue = { ...details };
     delete cleared.earlierPetition;
     onChange(cleared);
