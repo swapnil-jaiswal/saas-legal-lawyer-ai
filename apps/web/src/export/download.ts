@@ -33,7 +33,7 @@ const fit = (s: string, room: number): string => {
 };
 
 export const exportFileName: ExportFileNameFn = (title, document, date) => {
-  const day = safe(date);
+  const day = fit(safe(date), MAX_BEFORE_SUFFIX);
   const kind = document === 'stay' ? 'stay-application' : '';
   const named = safe(title);
   // A petition and the stay application of one case carry the same title, so the stay file always says what it is
