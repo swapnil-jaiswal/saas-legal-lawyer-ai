@@ -70,7 +70,8 @@ const sectionFaultCode = (code: string, message: string): string =>
 const factsFaultCode = (code: string, message: string): string =>
   code === 'invalid_output' && CUT_OFF_MESSAGE.test(message) ? 'extract_cut_off' : code;
 // The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
-const BASIS_MISSING = 'workspace.msg.basis_missing';
+const BASIS_MISSING_AT = 'workspace.msg.basis_missing_at';
+const BASIS_MISSING_PLACE = 'workspace.msg.basis_missing_place';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
 const NO_REGISTER = 'workspace.msg.no_register';
 const PREVIEW_OUT_OF_DATE = 'workspace.msg.preview_out_of_date';
@@ -664,7 +665,24 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
       setRefused((n) => n + 1);
-      setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
+      const basisPrefix = 'a sworn section needs a basis for every paragraph:';
+      const basisPlaces = said.startsWith(basisPrefix)
+        ? said.slice(basisPrefix.length).trim().split(',').map((part) => part.trim()).filter((part) => part !== '')
+          .map((token) => {
+            const at = token.lastIndexOf('/');
+            const key = at >= 0 ? token.slice(0, at) : token;
+            const id = at >= 0 ? token.slice(at + 1) : '';
+            const fallback = definition?.sections.find((section) => section.key === key)?.title ?? key;
+            const wordKey = `sections.title.${fallback.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+            const named = t(wordKey);
+            const title = named === wordKey ? fallback : named;
+            const revision = revisionInForce(basedOn.sections[key as SectionKey]);
+            const position = revision === null ? -1 : revision.paragraphs.findIndex((p) => p.id === id);
+            return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: String(position + 1) }) : title;
+          }).join('; ')
+        : '';
+      setError(said.startsWith(basisPrefix) ? t(BASIS_MISSING_AT, { places: basisPlaces })
+        : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
     if (guarded.open.length > 0) {
