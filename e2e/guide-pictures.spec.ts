@@ -34,9 +34,26 @@ const shot = async (page: Page, name: string): Promise<void> => {
   await page.screenshot({ path: join(SHOTS, `${name}.png`), animations: 'disabled' });
 };
 
-/** Scrolls the screen so this element sits just under the sticky header. */
+/** Scrolls the screen so this element sits just under the sticky header and tabs. */
 const showUnderHeader = async (locator: Locator): Promise<void> => {
-  await locator.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -96); }");
+  await locator.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -200); }");
+};
+
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+
+/** Waits until the element is on screen and not covered by the sticky header or tabs. */
+const expectOnScreen = async (locator: Locator): Promise<void> => {
+  await expect(locator).toBeVisible();
+  await expect.poll(() => locator.evaluate((el: unknown): boolean => {
+    const here = globalThis as unknown as { innerHeight: number; document: { elementFromPoint(x: number, y: number): unknown } };
+    const node = el as { getBoundingClientRect(): Box; contains(other: unknown): boolean };
+    const r = node.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    if (r.top < 0 || r.bottom > here.innerHeight) return false;
+    const hit = here.document.elementFromPoint(r.left + Math.min(r.width / 2, 60), r.top + Math.min(r.height / 2, 10));
+    const holder = hit as { contains?(other: unknown): boolean } | null;
+    return hit !== null && (hit === node || node.contains(hit) || holder?.contains?.(node) === true);
+  })).toBe(true);
 };
 
 /** Opens the cards of the Draft stage. */
@@ -103,6 +120,9 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await expect(page.getByText('Impugned order', { exact: true })).toBeVisible();
   await page.getByLabel('Impugned order').fill(ORDER);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await expectOnScreen(page.getByText('Impugned order', { exact: true }));
+  await expectOnScreen(page.getByLabel('Impugned order'));
+  await expectOnScreen(page.getByLabel('Bare facts'));
   await shot(page, '06-order-and-facts');
 
   // Parties: the side sheet with a name and another spelling, then the list.
