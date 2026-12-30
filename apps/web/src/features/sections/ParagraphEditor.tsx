@@ -103,7 +103,17 @@ const fitToText = (box: HTMLTextAreaElement): void => {
   // The visual viewport's bottom and the box's top, both from the top of the layout viewport.
   const bottom = (visual?.offsetTop ?? 0) + view;
   const top = box.getBoundingClientRect().top;
-  const room = view > 0 ? Math.min(view, bottom - top) - 24 : want;
+  // The foot bar sticks over the page on a phone, so its top is another floor the box must stop above.
+  let barRoom = Infinity;
+  const bar = typeof document === 'undefined' ? null : document.querySelector('.app-layout__nav');
+  if (bar !== null && typeof window !== 'undefined') {
+    const position = window.getComputedStyle(bar).position;
+    if (position === 'sticky' || position === 'fixed') {
+      const barTop = bar.getBoundingClientRect().top;
+      if (barTop > top) barRoom = barTop - top;
+    }
+  }
+  const room = view > 0 ? Math.min(view, bottom - top, barRoom) - 24 : want;
   box.style.height = `${String(Math.max(floor, Math.min(want, room)))}px`;
 };
 
