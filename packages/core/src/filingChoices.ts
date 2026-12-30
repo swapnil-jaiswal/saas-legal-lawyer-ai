@@ -24,7 +24,7 @@ const NO_EARLIER_WORDS = /\bnot\s+(?:been\s+)?challenged\b|\bno\s+earlier\s+(?:p
 // a wholly negative answer, whatever its first word says.
 const AFFIRMATIVE_CLAUSE = /\b(?:filed|pending|challenged|dismissed)\b|चुनौती\s+दी|दायर\s+(?:की\s+गई|कर\s+दी|हुई)|लंबित/iu;
 const NEGATIVE_IN_CLAUSE = /\b(?:not|never|none|neither|nor)\b|\bno\b(?!\.)|नहीं|नही/iu;
-const CLAUSE_BREAK = /[;,\n।]+|\b(?:and|but)\b|और|लेकिन|परंतु/iu;
+const CLAUSE_BREAK = /[;,\n।.!?]+|\b(?:and|but)\b|और|लेकिन|परंतु/iu;
 const assertsAffirmative = (text: string): boolean =>
   text.split(CLAUSE_BREAK).some((clause) => AFFIRMATIVE_CLAUSE.test(clause) && !NEGATIVE_IN_CLAUSE.test(clause));
 
