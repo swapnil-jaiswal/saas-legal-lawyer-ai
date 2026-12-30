@@ -64,6 +64,7 @@ const FIXED: Readonly<Record<string, readonly string[]>> = {
 const FIXED_CONDITIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   notice_tpa_106: {
     sender_label: 'prints only when Case details counselFor is empty and an advocate is named',
+    notice_address: 'prints only when the addressee party has no address in the party register',
   },
   notice_ni_138: {
     sender_label: 'prints only when Case details counselFor is empty and an advocate is named',
