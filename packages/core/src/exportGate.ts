@@ -14,12 +14,12 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  verificationPrints } from './buildDocument';
+  sectionHasText, verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
-import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
-  templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
+import { AFFIDAVIT_OPENING_SECTIONS, printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+  sectionsOf, templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
@@ -32,7 +32,7 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentOnRegister } from './filingChoices';
+import { deponentEntry, deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { chequeDemand } from './amountWords';
@@ -616,6 +616,20 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
       detail.push(label);
     }
   }
+  // The affidavit's opening line prints the deponent's age, parentage and address from the register entry; a value
+  // the register does not hold prints as the ruled blank, so each one is named here and holds the download.
+  const OPENING_BLOCK_DOCS: readonly DocumentId[] = ['stay', 'rejoinder', 'evidence_affidavit'];
+  const printsOpening = OPENING_BLOCK_DOCS.includes(document)
+    && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(m, id));
+  if (printsOpening) {
+    const typedDeponent = typeof typed.deponent === 'string' && hasVisibleText(typed.deponent) ? typed.deponent : ''
+    const printedName = typedDeponent !== '' ? typedDeponent : deponentOnRegister(m)?.name ?? null
+    const entry = deponentEntry(m, printedName)
+    for (const [field, label] of [['age', 'deponent age'], ['parentage', 'deponent parentage'],
+      ['address', 'deponent address']] as const) {
+      if (entry === null || !hasVisibleText(entry[field])) detail.push(label)
+    }
+  }
   // The stay application's own number is a blank of the stay file alone, and only where the template prints it.
   if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
     && !hasVisibleText(asRead(typed.applicationNumber ?? ''))) detail.push('stay application number');
@@ -735,7 +749,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address') ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
+      || d === 'sender address' || d === 'addressee address' || d.startsWith('deponent ')
+      || (d === 'deponent' && definition !== null && sectionsOf(document).some((id) =>
+        AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(input.matter, id))))
+      ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',

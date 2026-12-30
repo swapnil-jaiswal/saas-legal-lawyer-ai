@@ -95,7 +95,9 @@ describe('exportGate', () => {
       expect(item(g, 'sworn_basis')?.status).toBe('block')
       expect(item(g, 'sworn_basis')?.detail).toEqual([title])
       expect(item(g, 'sworn_basis')?.detail).not.toContain('sworn-9')
-      expect(g.blockedBy).toEqual(sid === 'verification' ? ['sworn_basis'] : ['sworn_basis', 'verification_missing'])
+      expect(g.blockedBy).toEqual(sid === 'verification' ? ['sworn_basis']
+        : sid === 'stay_affidavit' ? ['sworn_basis', 'details_missing', 'verification_missing']
+          : ['sworn_basis', 'verification_missing'])
     })
   }
 
