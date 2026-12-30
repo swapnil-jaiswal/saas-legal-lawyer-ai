@@ -38,7 +38,7 @@ import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
-import { readAmount } from './amountWords';
+import { chequeDemand as typedChequeDemand, readAmount } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
 import { partySideReport } from './partySides';
 import { unansweredCounterParas } from './rejoinderCoverage';
@@ -87,6 +87,29 @@ const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' |
   const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? [];
   if (paragraphs.some((text) => isBlankAppDemand(text))) return { status: 'block', detail: [DEMAND_AMOUNT_BLANK] };
   const figures = markedFigures(paragraphs);
+  // A notice whose body holds no marked figure is compared by its typed answers, as before the demand section was
+  // read, when both answers are typed or the body carries no demand at all (an untouched demand then follows the
+  // cheque amount through its question's fallback). Otherwise the demand section gives the soft note.
+  if (figures.length === 0) {
+    const raw = (key: string): string => {
+      const value = docAnswerOf(m.docAnswers, key)
+      return typeof value === 'string' ? value.trim() : ''
+    }
+    const chequeRaw = raw('cheque_amount')
+    const demandRaw = raw('demand_amount')
+    if (paragraphs.some((text) => hasVisibleText(text)) && demandState(paragraphs) === 'none') {
+      return typedChequeDemand(m, document);
+    }
+    if (chequeRaw !== '' && demandRaw !== '') {
+      const left = readAmount(chequeRaw)
+      const right = readAmount(demandRaw)
+      if (left.complete && left.value !== null && right.complete && right.value !== null) {
+        return left.value === right.value ? { status: 'pass', detail: [] }
+          : { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
+      }
+      return typedChequeDemand(m, document);
+    }
+  }
   const enter = readAmount(docAnswerOf(m.docAnswers, 'cheque_amount'));
   if (figures.length === 1 && figures[0] !== undefined && figures[0].value !== null
       && enter.complete && enter.value !== null) {
