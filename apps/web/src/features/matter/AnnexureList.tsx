@@ -277,7 +277,7 @@ export interface AnnexureListReferencesProps { references?: readonly AnnexureRef
   /** The draft's document type, for the applications the select offers. Absent reads as the main petition. */ docType?: string;
   /** True when the draft holds a saved PDF filing order: the index and the PDF follow it, not the list shown here. */
   filingOrder?: boolean;
-  /** Matter fields for the suggested annexure shown when the list is empty. Absent keeps the list as before. */
+  /** Matter fields for the suggested annexure. Absent, the suggestion is placed from the list and the document type. */
   suggestionMatter?: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers' | 'annexures' | 'impugnedOrder'>;
   onChange(annexures: Annexure[], numberedAgain?: boolean): void }
 
@@ -290,6 +290,11 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     : t(`doctype.title.${docType}`);
   // Only an appeal asks which annexure is the impugned order or decree.
   const askImpugned = requiresImpugnedAnnexure(docType ?? 'petition');
+  // The suggestion names the same list shown here, so the list and the document type are enough to place it. A matter
+  // the caller passes adds its answers; without one the list is the only check the suggestion applies.
+  const suggestionSource: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers' | 'annexures' | 'impugnedOrder'> | null =
+    suggestionMatter ?? (docType === undefined ? null
+      : { interview: [], questions: [], docAnswers: {}, annexures, impugnedOrder: null });
   // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
   const [askedOnce, setAskedOnce] = useState(false);
   // The places whose number now belongs to another annexure than before, kept here rather than in the matter.
@@ -419,8 +424,8 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : null}
-      {annexures.length === 0 && docType !== undefined && suggestionMatter !== undefined ? (
-        <DocSuggestions docTypeId={docType} matter={suggestionMatter} onAddAnnexure={addSuggested} />
+      {annexures.length === 0 && docType !== undefined && suggestionSource !== null ? (
+        <DocSuggestions docTypeId={docType} matter={suggestionSource} onAddAnnexure={addSuggested} />
       ) : null}
       {annexures.length === 0 && removed === null ? null : (
         <ul style={listStyle}>
