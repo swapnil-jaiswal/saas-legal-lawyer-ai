@@ -760,8 +760,12 @@ describe('the forum and High Court leftovers', () => {
       // plain-with-required-sections rule, the verification as a clause without a number, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
       notice_tpa_106: '2d088a72b3b2795aaaa78b9b92ea83497ad937932c2782c34b53dc7007418a6a',
-      notice_ni_138: '8c9afdd9f971756b6e526649279986f5a160962d54dddd514a3fc2c9b9b4c976',
-      replication: '7edb54f2c6a0caa7d5f174eceb3b5fd4c1a23bbd7ce37db86d57e59cd87574df',
+      // Re-taken at the join: the section 138 notice keeps release's pre-filled filed under answer beside the
+      // screen default and required mark from the newer branch, and the bank's return memo label.
+      notice_ni_138: 'fc05d714c3ca21abbb75e25e904757979314f5da33af9d4bcb67bd48b73f8d9c',
+      // Re-taken at the join: the newer branch's late-filing, new-facts and leave questions and its dotted
+      // numbering sit beside release's verification clause without a number.
+      replication: '19dddebeac30f83cad784f64f6c6660292af8fa41fdff337af6b896257794e04',
       rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
       evidence_affidavit: 'fb90a27d666d0632b205698b750ef35bd8f69e902b23695f066c2b22f39bb4e1',
       // Re-taken: the order or decree under appeal question says the file does not print the answer.
@@ -769,13 +773,15 @@ describe('the forum and High Court leftovers', () => {
       second_appeal: '7dd1571f7e7808820661f9c7e3b605bfe258d1606cf77bcecc19ad88c9a324fc',
       fafo: 'a8dd00660fa4df245b5357bef89ad03fb0809eccc37f4693b3f841b8d439f4ee',
       special_appeal: 'f6a7d5e0be5d1ea52bb2ed1eafb70649835e51ed77cd0addfc5bff0705d694c2',
-      counter_affidavit: '69194dd8b6ef27ea3896e6cca7dada25ae89af889da5f6f7c91d7767f82bbf75',
+      // Re-taken at the join: the dotted numbering of the newer branch beside release's verification clause.
+      counter_affidavit: '307344d33322a900fee5272a7a13cbcd7a70394eb7203449ec6833668e59927d',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
       other_party_application: '2c3eb0c62a857f9725b3a588946d89b3122f7576f1d589b08dfce4d92a33c837',
       interim_order_application: '30f3dbca04b831eed65cc11709fae662e8533cbbd2f7bb17360239ff48d57ffd',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
       criminal_application: 'c81426d94a875dc8f4d9fbba9c3dcf88a8d7ad09fbc569cca5db515bf7c9294d',
-      writ_rejoinder_affidavit: 'b3370b891607240eded05b464dc526e04b1ef91630eb5561bff12050054765ab',
+      // Re-taken at the join: the newer branch's late-filing question beside release's verification clause.
+      writ_rejoinder_affidavit: 'e7fc4bed80c0b131072d0037d493c5290defebd63be2b0321b26a667559098d3',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
     // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.
