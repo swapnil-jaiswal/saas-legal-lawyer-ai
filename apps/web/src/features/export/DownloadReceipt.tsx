@@ -1,8 +1,9 @@
 // The receipt under the one Download: the file that was written, that it went to the browser's download folder and
 // that nothing here filed it in court. Role "status" is polite, so it is read after the press without interrupting.
+import { useSyncExternalStore } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import { useT } from '../../i18n/language';
-import { openDraftToolShortcut, registeredReceiptTools, type ReceiptTool } from '../../app/draftToolShortcut';
+import { openDraftToolShortcut, registeredReceiptTools, subscribeDraftToolShortcuts, type ReceiptTool } from '../../app/draftToolShortcut';
 import { readFinalWordSetting } from '../finalWord/finalWordSetting';
 import './checkDownload.css';
 
@@ -45,7 +46,7 @@ const TOOL_KEY: Readonly<Record<ReceiptTool, string>> = {
 
 export const DownloadReceipt: FC<DownloadReceiptProps> = ({ fileName, at, after }) => {
   const t = useT();
-  const registered = registeredReceiptTools();
+  const registered = useSyncExternalStore(subscribeDraftToolShortcuts, registeredReceiptTools, registeredReceiptTools);
   // The hearing sheet and the client questions are offered beside every download; only the Word check keeps to
   // its switch, and is offered when the build or the open workspace has it.
   const finalWordOn = (registered?.includes('final_word') ?? false) || readFinalWordSetting().enabled;
