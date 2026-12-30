@@ -231,6 +231,22 @@ export const doctypeWords: UiCatalogue = {
     en: 'Is setting aside of abatement also sought?',
     hi: 'क्या अभिहिति (abatement) को अपास्त करना भी माँगा गया है? (Is setting aside of abatement also sought?)',
   },
+  'doctype.guidance.first_appeal.decree_under_appeal': {
+    en: 'The Word file does not print this answer. Write the decree and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। डिक्री और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  'doctype.guidance.second_appeal.decree_under_appeal': {
+    en: 'The Word file does not print this answer. Write the decree and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। डिक्री और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  'doctype.guidance.fafo.order_under_appeal': {
+    en: 'The Word file does not print this answer. Write the order and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। आदेश और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  'doctype.guidance.special_appeal.order_under_appeal': {
+    en: 'The Word file does not print this answer. Write the order and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। आदेश और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
   'doctype.question.decree_under_appeal': {
     en: 'Which decree is under appeal?',
     hi: 'किस डिक्री (decree) के विरुद्ध अपील है? (Which decree is under appeal?)',

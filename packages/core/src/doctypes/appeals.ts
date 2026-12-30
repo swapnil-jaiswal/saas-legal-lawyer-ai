@@ -124,6 +124,9 @@ const decisionQuestion = (what: 'decree' | 'order'): DocQuestion => ({
   key: `${what}_under_appeal`,
   label: what === 'decree' ? 'Which decree is under appeal?' : 'Which order is under appeal?',
   interviewKey: null,
+  guidance: what === 'decree'
+    ? 'The Word file does not print this answer. Write the decree and its date in the Facts section.'
+    : 'The Word file does not print this answer. Write the order and its date in the Facts section.',
 })
 const questionsOfLawQuestion = (): DocQuestion => ({
   key: 'questions_of_law', label: 'Which questions of law arise for decision?', interviewKey: null,
