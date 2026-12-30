@@ -58,7 +58,9 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
       if (!sectionAsksBasis(docType as Parameters<typeof sectionAsksBasis>[0], section.key)) continue;
       const paragraphs = revisionInForce(matter.sections[section.key])?.paragraphs ?? [];
       paragraphs.forEach((paragraph, index) => {
-        if (basisOf(matter, paragraph) === null && paragraph.text.trim() !== '') basisParagraphs.push(String(index + 1));
+        if (basisOf(matter, paragraph) === null && paragraph.text.trim() !== '') {
+          basisParagraphs.push(`${section.title}, paragraph ${index + 1}`);
+        }
       });
     }
   }

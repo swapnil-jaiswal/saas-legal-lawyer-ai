@@ -16,6 +16,8 @@ export const nextStepWords: UiCatalogue = {
   'next_step.section': { en: 'Next: draft the {name}', hi: 'आगे: {name} तैयार करें' }, // translator: check
   'next_step.basis_one': { en: 'Next: choose the basis for paragraph {paras}', hi: 'आगे: अनुच्छेद {paras} का आधार चुनें' }, // translator: check
   'next_step.basis_many': { en: 'Next: choose the basis for paragraphs {paras}', hi: 'आगे: अनुच्छेद {paras} के आधार चुनें' }, // translator: check
+  'next_step.basis_place_one': { en: 'Next: choose the basis for {paras}', hi: 'आगे: {paras} का आधार चुनें' }, // translator: check
+  'next_step.basis_place_many': { en: 'Next: choose the basis for {paras}', hi: 'आगे: {paras} के आधार चुनें' }, // translator: check
   'next_step.blocked_one': { en: 'Next: fix {n} thing that stops the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बात ठीक करें' }, // translator: check
   'next_step.blocked_many': { en: 'Next: fix {n} things that stop the download', hi: 'आगे: डाउनलोड रोकने वाली {n} बातें ठीक करें' }, // translator: check
   'next_step.download': { en: 'Next: download the Word file', hi: 'आगे: Word फ़ाइल डाउनलोड करें' }, // translator: check
