@@ -159,8 +159,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   const morePossible = Math.max(0, (possibleNamesTotal ?? possibleNames.length) - shownPossible.length);
   // The top button is there only when asked for and no possible name is listed in either list (the words in the
   // text and the names from the answers): a possible name is a new mark the advocate must pass first, so while one
-  // is listed "Confirm and send" stands at the foot alone.
-  const topShown = topConfirm && shownPossible.length === 0 && suggestedNotInRegister.length === 0;
+  // is listed "Confirm and send" stands at the foot alone. An out-of-date preview (where the foot offers to make it
+  // again) and a running call (whose reason the foot shows) have no top button either.
+  const topShown = topConfirm && shownPossible.length === 0 && suggestedNotInRegister.length === 0
+    && !outOfDate && !busy;
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
