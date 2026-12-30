@@ -39,6 +39,7 @@ import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
 import { docAnswerOf, docQuestionScreenLabel } from './docAnswers'
+import type { DocQuestion } from './doctype'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -670,12 +671,13 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
   return out
 }
 
-// A typed answer this paper's own questions ask for (the questions of law, the decision under appeal, the earlier
-// proceedings) that appears nowhere in the printed text. Three words in a row, or a number, count as appearing.
-const TYPED_ANSWER_KEYS: readonly string[] = ['questions_of_law', 'decree_under_appeal', 'order_under_appeal', 'earlier_proceedings']
-const answerWords = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '')
+// A typed answer this paper's own questions ask for that appears nowhere in the printed text. The answer is read from
+// the draft's own answers, and from the interview for an older draft that kept it there. Three words in a row, or a
+// number, count as appearing; a Devanagari word keeps its combining marks.
+const answerWords = (text: string): string[] =>
+  text.toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter((word) => word !== '')
 const answerAppears = (answer: string, printedText: string): boolean => {
-  const haystack = printedText.toLowerCase().replace(/\s+/g, ' ')
+  const haystack = printedText.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
   const numbers = answer.match(/[0-9\u0966-\u096F]+/gu) ?? []
   if (numbers.some((number) => haystack.includes(number))) return true
   const words = answerWords(answer)
@@ -685,19 +687,24 @@ const answerAppears = (answer: string, printedText: string): boolean => {
   }
   return false
 }
+const typedAnswerFor = (m: MatterBodyV1, question: DocQuestion): string => {
+  const stored = docAnswerOf(m.docAnswers, question.key)
+  if (typeof stored === 'string' && stored.trim() !== '') return stored.trim()
+  const given = m.interview.find((one) => (one.key === question.key
+    || (question.interviewKey !== null && one.key === question.interviewKey))
+    && !one.notApplicable && typeof one.answer === 'string' && one.answer.trim() !== '')
+  return given?.answer.trim() ?? ''
+}
 const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
   const definition = definitionFor(document)
   if (definition === null) return []
   const text = printed.filter((one) => one.section !== 'Headings').map((one) => one.text).join('\n')
   const out: Draft[] = []
-  for (const key of TYPED_ANSWER_KEYS) {
-    const question = definition.questions.find((one) => one.key === key)
-    if (question === undefined) continue
-    const value = docAnswerOf(m.docAnswers, key)
-    if (typeof value !== 'string' || value.trim() === '') continue
-    const answer = value.trim()
+  for (const question of definition.questions) {
+    const answer = typedAnswerFor(m, question)
+    if (answer === '') continue
     if (answerAppears(answer, text)) continue
-    const section = definition.sections.find((one) => one.key === key) ?? definition.sections[0]
+    const section = definition.sections.find((one) => one.key === question.key) ?? definition.sections[0]
     const label = docQuestionScreenLabel(definition, question, m.draftLanguage === 'hi' ? 'hi' : 'en')
     out.push(noteOf(document, 'typed_answer_unprinted', section?.title ?? 'The paper', section?.key ?? 'facts',
       null, `${label}|${answer}`, `${label}\n${answer}`))
