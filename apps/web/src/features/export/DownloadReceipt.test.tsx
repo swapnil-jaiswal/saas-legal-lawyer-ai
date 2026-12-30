@@ -1,11 +1,15 @@
 // The receipt under the one Download (decision 6.9): the file name, that the download started and that the document
 // was not filed in court. Every name here is made up for this test.
-import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
 import { englishLeft, renderHindi } from '../../i18n/testing'
 import { DownloadReceipt } from './DownloadReceipt'
 
 describe('the download receipt', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('says the file name, that it went to Downloads and that nothing was filed, as a status', () => {
     render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
     const receipt = screen.getByRole('status')
@@ -19,6 +23,24 @@ describe('the download receipt', () => {
     const { container } = renderHindi(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
     expect(screen.getByRole('status')).toHaveTextContent('डाउनलोड शुरू हो गया है। फ़ाइल Downloads में देखें।')
     expect(screen.getByRole('status')).toHaveTextContent('यह दस्तावेज़ न्यायालय में दाख़िल नहीं हुआ है।')
+    expect(screen.getByRole('status')).toHaveTextContent('इसे Word में खोलें, Ctrl+A और फिर F9 दबाएँ, और पूरा पढ़ें।')
     expect(englishLeft(container, ['zorvan-quillfeather-petition.docx', 'Downloads', 'Word', 'Ctrl+A', 'F9'])).toEqual([])
+  })
+
+  it('offers the Word check steps and the small tools beside the download line, with the Word check only switched on', () => {
+    render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+    const receipt = screen.getByRole('status')
+    expect(receipt).toHaveTextContent('Download started. Look in Downloads.')
+    expect(receipt).toHaveTextContent('Open it in Word, press Ctrl+A and then F9, and read it through.')
+    expect(within(receipt).getByRole('button', { name: 'Hearing sheet' })).toBeInTheDocument()
+    expect(within(receipt).getByRole('button', { name: 'Questions for my client' })).toBeInTheDocument()
+    expect(within(receipt).queryByRole('button', { name: 'Check my final Word file' })).toBeNull()
+  })
+
+  it('shows the Word check link where its switch is on', () => {
+    vi.stubEnv('VITE_FINAL_WORD_CHECK', 'on')
+    render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Check my final Word file' }))
+      .toBeInTheDocument()
   })
 })
