@@ -538,8 +538,7 @@ export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null,
   registerNames: readonly string[], instruction: string | null = null): string[] => {
   const typed = instruction === null ? [] : [instruction];
   if (definition === null) return namesNotKnown(typed, registerNames);
-  const topics = new Set(definition.questions.filter((question) => question.notAName !== true)
-    .map((question) => question.interviewKey ?? question.key));
+  const topics = new Set(definition.questions.map((question) => question.interviewKey ?? question.key));
   return namesNotKnown([...docAnswerFreeTexts(definition, matter.docAnswers,
     matter.interview.filter((entry) => topics.has(entry.key))), ...typed], registerNames);
 };
@@ -556,26 +555,17 @@ const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
 // of a reported case stay readable. A name of the register or one found elsewhere in the request is masked there too.
 const PUBLIC_TEXT_KEY = 'authorities';
 
-const collectStrings = (value: unknown, key: string | null, out: string[],
-  skip: { keys: ReadonlySet<string>; labels: ReadonlySet<string> }): void => {
+const collectStrings = (value: unknown, key: string | null, out: string[]): void => {
   if (typeof value === 'string') {
     if (key === null || !EXCLUDED_KEYS.has(key)) out.push(value);
     return;
   }
   if (Array.isArray(value)) {
-    for (const item of value) collectStrings(item, key, out, skip);
+    for (const item of value) collectStrings(item, key, out);
     return;
   }
   if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    const entryKey = typeof record.key === 'string' ? record.key : null;
-    const questionLabel = typeof record.question === 'string' ? record.question : null;
-    for (const [k, item] of Object.entries(record)) {
-      if (k === PUBLIC_TEXT_KEY || skip.keys.has(k)) continue;
-      if (k === 'answer' && ((entryKey !== null && skip.keys.has(entryKey))
-        || (questionLabel !== null && skip.labels.has(questionLabel)))) continue;
-      collectStrings(item, k, out, skip);
-    }
+    for (const [k, item] of Object.entries(value)) if (k !== PUBLIC_TEXT_KEY) collectStrings(item, k, out);
   }
 };
 
@@ -584,20 +574,10 @@ const collectStrings = (value: unknown, key: string | null, out: string[],
  * (keys, ids, task/section/role/basis and the like). Walking the built object, not a hand-written list, means a field
  * added to a request is scanned without touching this module.
  */
-export const requestFreeTexts = (request: unknown, definition: DocTypeDefinition | null = null): string[] => {
+export const requestFreeTexts = (request: unknown): string[] => {
   const out: string[] = [];
-  collectStrings(request, null, out, notANameKeysOf(definition));
+  collectStrings(request, null, out);
   return out.filter((text) => text.trim() !== '');
-};
-
-// A question marked notAName names no person: its typed answer and the interview answer standing in for it are not
-// scanned for names, hidden or offered for the register.
-const notANameKeysOf = (definition: DocTypeDefinition | null): { keys: ReadonlySet<string>; labels: ReadonlySet<string> } => {
-  const questions = (definition?.questions ?? []).filter((question) => question.notAName === true);
-  return {
-    keys: new Set(questions.flatMap((question) => [question.key, ...(question.interviewKey === null ? [] : [question.interviewKey])])),
-    labels: new Set(questions.map((question) => question.label)),
-  };
 };
 
 // The app's own random codes, which a drafted text carries inside its citation and paragraph markers. The digits of
@@ -735,7 +715,7 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
  */
 export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
-  const texts = requestFreeTexts(request, definition);
+  const texts = requestFreeTexts(request);
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
@@ -747,7 +727,7 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown, asTyped?: unknown): MaskMap => {
-  const texts = requestFreeTexts(request, definition);
+  const texts = requestFreeTexts(request);
   const base = withRequestHiddenBase(map, definition, matter, request);
   return withAddedEntries(base, texts, request, asTyped);
 };
