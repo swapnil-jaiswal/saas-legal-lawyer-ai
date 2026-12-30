@@ -96,3 +96,25 @@ describe('a feature the build switches off', () => {
     expect(read('13-backup-and-restore.md')).toContain(`"${message}"`);
   });
 });
+
+describe('the court choice on the new-draft form', () => {
+  // NewDraftForm.tsx: a paper shows the court choice when its layout prints a cause title or a stay title and it
+  // carries no cause-title questions of its own.
+  const showsCourt = (definition: (typeof ALL_DEFINITIONS)[number]): boolean =>
+    definition.causeTitleQuestions === undefined &&
+    definition.layout.some((slot) => slot.kind === 'part' && (slot.part === 'cause_title' || slot.part === 'stay_title'));
+  const hiddenCourt = ALL_DEFINITIONS.filter((definition) => !showsCourt(definition)).map((definition) => definition.id);
+
+  it('hides the court choice only on the injunction application and the two notices', () => {
+    expect([...hiddenCourt].sort()).toEqual(['injunction_application', 'notice_ni_138', 'notice_tpa_106']);
+    const form = readFileSync(join(ROOT, 'apps/web/src/features/drafts/NewDraftForm.tsx'), 'utf8');
+    expect(form).toContain('if (definition.causeTitleQuestions !== undefined) return false;');
+  });
+
+  it('says beside the type picker that a stay application shows the court choice', () => {
+    expect(showsCourt(ALL_DEFINITIONS.find((definition) => definition.id === 'stay')!)).toBe(true);
+    const text = flatten(read('18-document-types.md'));
+    expect(text).not.toContain('A stay application and every other type keep no court choice.');
+    expect(text).toContain('The court choice is hidden only on "Application for temporary injunction" and the two notices');
+  });
+});
