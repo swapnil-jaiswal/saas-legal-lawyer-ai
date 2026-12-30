@@ -46,9 +46,16 @@ const printedLines = (doc: CaseDocument): string[] => {
 };
 
 const buildPaperLines = (id: string, template: CourtTemplateV1): string[] => {
+  // A new draft of a paper with its own cause-title questions prints the typed answers, not the template's court
+  // heading; seed them so the paper matches what the form builds.
+  const questions = definitionFor(id)?.causeTitleQuestions;
   const matter: MatterBodyV1 = {
     ...emptyMatter(),
     docTypeId: id,
+    paperLayout: 2,
+    ...(questions === undefined ? {} : {
+      docAnswers: { [questions.court]: 'Invented Court', [questions.suitNumber]: 'Invented suit 12 of 2026' },
+    }),
     parties: [
       { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
       { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },

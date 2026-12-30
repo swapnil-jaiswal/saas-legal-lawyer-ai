@@ -1015,6 +1015,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   });
   const exportable = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matter({
     templateId: 'tpl-zeta',
+    caseDetails: { court: 'Invented Court', bench: 'Invented Bench' },
     sections: {
       facts: section('facts', [para('f1', `${NAME_A} served the respondent for ten years.`)]),
       grounds: section('grounds', [para('g1', 'As stated in paragraph {{para:f1}}, the order is void.')]),

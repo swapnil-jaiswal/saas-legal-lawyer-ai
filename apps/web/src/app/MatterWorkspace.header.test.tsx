@@ -165,15 +165,16 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     }
   });
 
-  it('moves the focus to the new stage tab when Continue to the next stage is pressed', async () => {
+  it('moves the focus to the new stage tab when the next stage is opened from the step foot', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });
-    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-    const button = screen.getByRole('button', { name: 'Continue to Authorities' });
+    // The Brief steps end with "Next: Draft" on the last needed step, the one control that opens the next stage.
+    fireEvent.click(screen.getByRole('button', { name: /^Check facts and dates/ }));
+    const button = screen.getByRole('button', { name: 'Next: Draft' });
     button.focus();
     fireEvent.click(button);
-    const tab = screen.getByRole('tab', { name: 'Authorities' });
+    const tab = screen.getByRole('tab', { name: 'Draft' });
     expect(tab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(tab);
   });
