@@ -112,3 +112,17 @@ describe('empty option of the selected-paragraphs basis select', () => {
     expect(select.selectedOptions[0]?.textContent).toBe('आधार चुनें');
   });
 });
+
+describe('paragraph checkboxes while a section is busy', () => {
+  it('disables the checkboxes in English', () => {
+    render(<SectionsScreen {...screenProps({ busy: 'facts' })} />);
+    const list = screen.getByRole('list', { name: 'Sworn paragraphs in this document' });
+    for (const box of within(list).getAllByRole('checkbox')) expect(box).toBeDisabled();
+  });
+
+  it('disables the checkboxes in Hindi', () => {
+    renderHindi(<SectionsScreen {...screenProps({ busy: 'facts' })} />);
+    const list = screen.getByRole('list', { name: 'इस दस्तावेज़ के शपथ पैराग्राफ़' });
+    for (const box of within(list).getAllByRole('checkbox')) expect(box).toBeDisabled();
+  });
+});
