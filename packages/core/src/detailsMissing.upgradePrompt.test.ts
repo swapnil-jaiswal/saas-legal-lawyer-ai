@@ -92,7 +92,7 @@ describe('a restored draft with no party age, parentage or address', () => {
 
   it('the English message keeps the blank-line advice and ties the named fields to their own documents', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/or the file will show a line to write on/i)
+    expect(text).toMatch(/or a blank line prints/i)
     expect(text).toMatch(/counter affidavit/i)
     expect(text).toMatch(/notice/i)
     expect(text).not.toMatch(/^Some case details are empty\. Fill them in under Brief: deponent/i)
