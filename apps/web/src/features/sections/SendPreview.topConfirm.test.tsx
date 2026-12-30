@@ -1,20 +1,42 @@
 // From the second section of a draft on, "Confirm and send" stands at the top of the send sheet as well as at the
-// bottom, with one handler and one tab stop. While a possible name is listed the top button stays away, so the
-// advocate passes the list first. The exact text sent is one press away and reads as the request body.
+// bottom, both in the tab order and with one handler. The request body itself says whether a section is the second
+// one on: a section that is not the first carries the drafted section before it as its context. While a possible
+// name is listed (in either list), or the preview is out of date or busy, the top button stays away.
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter';
+import { emptyMatter } from '@arzi/core/matterOps';
+import { buildSectionRequest } from '@arzi/core/sections';
 import { renderHindi } from '../../i18n/testing';
 import { SendPreview } from './SendPreview';
 
-const REQUEST = {
-  task: 'draft_section', matterId: 'd-1', requestId: 'r-1', sectionId: 'grounds',
-  matter: { facts: [{ id: 'f1', text: 'The order was made on 3 March 2030.' }] },
+const paragraph = (text: string) => ({ id: 'p1', text, factIds: [], basis: 'records' as const });
+const draft = (sectionId: SectionDraft['sectionId'], text: string): SectionDraft => ({
+  sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: '2030-01-01T00:00:00Z', instruction: null, model: null, promptVersion: null,
+    paragraphs: [paragraph(text)] }],
+});
+// A petition whose Facts and Grounds are already drafted, so Grounds is the second section of the draft.
+const MATTER: MatterBodyV1 = {
+  ...emptyMatter(),
+  bareFacts: 'The order was made on 3 March 2030.',
+  facts: [{ id: 'f1', text: 'The order was made on 3 March 2030.', source: 'bare_facts', status: 'confirmed',
+    quote: null, createdAt: '2030-01-01T00:00:00Z' }],
+  sections: { facts: draft('facts', 'The order was made on 3 March 2030.'),
+    grounds: draft('grounds', 'The order was made without notice.') },
 };
-const BODY = JSON.stringify(REQUEST);
+const bodyOf = (sectionId: 'facts' | 'grounds'): string => JSON.stringify(buildSectionRequest({
+  m: MATTER, matterId: 'd-1', sectionId, instruction: null, requestId: 'r-1', passageText: () => null,
+  today: '2030-03-03',
+}));
+// The first section of the draft: its request carries no other section's text.
+const FIRST_SECTION = bodyOf('facts');
+// The second section: its request carries the drafted Facts as its context.
+const SECOND_SECTION = bodyOf('grounds');
 
 const setup = (over: Partial<Parameters<typeof SendPreview>[0]> = {}, hindi = false) => {
   const props = {
-    json: BODY, outOfDate: false, busy: false, busyReason: null, omitted: null,
+    json: SECOND_SECTION, outOfDate: false, busy: false, busyReason: null, omitted: null,
     onConfirm: vi.fn(), onCancel: vi.fn(), onRefresh: vi.fn(), ...over,
   };
   if (hindi) renderHindi(<SendPreview {...props} />);
@@ -23,15 +45,15 @@ const setup = (over: Partial<Parameters<typeof SendPreview>[0]> = {}, hindi = fa
 };
 
 describe('SendPreview: Confirm and send at the top from the second section on', () => {
-  it('keeps one Confirm and send at the bottom the first time in a draft, in the tab order', () => {
-    setup();
+  it('keeps one Confirm and send at the bottom for the first section of a draft', () => {
+    setup({ json: FIRST_SECTION });
     const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).not.toHaveAttribute('tabindex');
   });
 
-  it('offers it at the top too from the second section on, one handler, one tab stop', () => {
-    const props = setup({ topConfirm: true });
+  it('offers it at the top too from the second section on, one handler, both in the tab order', () => {
+    const props = setup();
     const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
     expect(buttons).toHaveLength(2);
     const [top, bottom] = buttons;
@@ -40,16 +62,16 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     expect(heading.compareDocumentPosition(top!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(top!.compareDocumentPosition(bottom!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(top).not.toHaveAttribute('tabindex');
-    expect(bottom).toHaveAttribute('tabindex', '-1');
+    expect(bottom).not.toHaveAttribute('tabindex');
     fireEvent.click(top!);
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
     fireEvent.click(bottom!);
     expect(props.onConfirm).toHaveBeenCalledTimes(2);
   });
 
-  it('leaves the top button out while a possible name is listed, so the advocate passes the list first', () => {
+  it('leaves the top button out while a possible name in the text is listed, so the advocate passes it first', () => {
     const onHideWord = vi.fn(() => null);
-    const props = setup({ topConfirm: true, possibleNames: ['Ramesh'], possibleNamesTotal: 1, onHideWord });
+    const props = setup({ possibleNames: ['Ramesh'], possibleNamesTotal: 1, onHideWord });
     expect(screen.getByRole('heading', { name: 'Possible names in your text' })).toBeInTheDocument();
     const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
     expect(buttons).toHaveLength(1);
@@ -62,8 +84,40 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     expect(onHideWord).not.toHaveBeenCalled();
   });
 
+  it('leaves the top button out while possible names from the answers are listed, so the advocate passes it first', () => {
+    const onAddName = vi.fn();
+    const props = setup({ suggestedNotInRegister: ['Ramesh'], onAddName });
+    const heading = screen.getByRole('heading', { name: 'Possible names, please check' });
+    expect(screen.getByRole('button', { name: 'Add Ramesh to register' })).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
+    expect(buttons).toHaveLength(1);
+    const only = buttons[0]!;
+    expect(heading.compareDocumentPosition(only) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(only).not.toHaveAttribute('tabindex');
+    fireEvent.click(only);
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    expect(onAddName).not.toHaveBeenCalled();
+  });
+
+  it('names no top button when the preview is out of date, so Make the preview again is the way on', () => {
+    setup({ outOfDate: true });
+    expect(screen.getByText(/changed after this preview/)).toBeTruthy();
+    const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
+    expect(buttons).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Make the preview again' })).toBeInTheDocument();
+  });
+
+  it('names no top button while a call is running, and says why at the foot', () => {
+    const reason = 'The facts are being read out of the order. Wait for that to finish, then send this section.';
+    setup({ busy: true, busyReason: reason });
+    const buttons = screen.getAllByRole('button', { name: 'Confirm and send' });
+    expect(buttons).toHaveLength(1);
+    expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain('The facts are being read out of the order');
+  });
+
   it('opens the exact text with one press and it reads as the request body', () => {
-    setup({ topConfirm: true });
+    setup();
     const fold = screen.getByRole('button', { name: 'View exact technical text' });
     expect(fold).toHaveAttribute('aria-expanded', 'false');
     const before = screen.getByLabelText('Body to be sent');
@@ -72,15 +126,15 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     expect(fold).toHaveAttribute('aria-expanded', 'true');
     const shown = screen.getByLabelText('Body to be sent');
     expect(shown.closest('[hidden]')).toBeNull();
-    expect(shown.textContent).toBe(BODY);
+    expect(shown.textContent).toBe(SECOND_SECTION);
   });
 
   it('reads the top button in Hindi with the words of the bottom one', () => {
-    setup({ topConfirm: true }, true);
+    setup({}, true);
     const buttons = screen.getAllByRole('button', { name: 'पुष्टि करके भेजें' });
     expect(buttons).toHaveLength(2);
     expect(buttons[0]).not.toHaveAttribute('tabindex');
-    expect(buttons[1]).toHaveAttribute('tabindex', '-1');
+    expect(buttons[1]).not.toHaveAttribute('tabindex');
     cleanup();
   });
 });
