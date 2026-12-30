@@ -346,4 +346,18 @@ describe('long inputs round 2: mixed shortened row forms', () => {
       expect(lines, name).not.toContain('\u2026Respondents');
     }
   });
+
+  it('prints the plural side word when the template has no party layout and no plural bracket', () => {
+    const t = template();
+    delete t.causeTitle.partyLayout;
+    const m = baseMatter({
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 1, 'Nurel Dunmar and others')],
+      [PAPER_CHOICES_KEY]: { partyLabelsByCount: true },
+    } as never);
+    const cause = build(m, t).sections.find((s) => s.part === 'cause_title');
+    const lines = textsOf(cause?.blocks ?? []);
+    expect(lines).toContain('Respondents: Nurel Dunmar and others');
+    expect(lines).toContain('Petitioner: Zorvan Quillfeather');
+  });
 });
