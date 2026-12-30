@@ -521,7 +521,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // An answer that already says under — "Under Section 5 ...", "U/s 5 ..." — is printed as the advocate wrote it.
     // An old draft keeps the 50aecd18 rule: only U/s and a leading "under" before the listed words were left as typed.
     ? (isNewPaperLayout(m) ? alreadyUnder(filedUnder) : OLD_ALREADY_UNDER.test(filedUnder)) ? filedUnder
-      : `${underWord} ${filedUnder === '' ? BLANK_DETAIL : (isNewPaperLayout(m) ? fixed(filedUnder) : filedUnder.replace(OLD_LEADING_UNDER, ''))}` : undefined;
+      : `${underWord} ${filedUnder === '' ? BLANK_DETAIL : (isNewPaperLayout(m) ? fixed(filedUnder) : fixed(filedUnder.replace(OLD_LEADING_UNDER, '')))}` : undefined;
 
   const causeTitleContext = causeTitleContextFor(definition, m);
 
