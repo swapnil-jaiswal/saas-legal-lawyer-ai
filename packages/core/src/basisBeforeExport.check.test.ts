@@ -366,7 +366,8 @@ describe('9 every document type: what a printed sworn text reads, and what its c
         for (const s of definition.sections) {
           if (s.source !== 'model') continue
           const basis = Object.hasOwn(over, s.key) ? over[s.key] ?? null : 'records'
-          m = draft(m, s.key as SectionId, [para(`${s.key}-1`, basis, `${FACT_WORDS} (${s.key})`)])
+          m = draft(m, s.key as SectionId, [para(`${s.key}-1`, basis,
+            definition.id === 'condonation_application' ? `${FACT_WORDS} (${s.key}) Dated 6 May 2031 and 2 February 2026.` : `${FACT_WORDS} (${s.key})`)])
         }
         return m
       }
