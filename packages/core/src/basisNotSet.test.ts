@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { basisOf, setOneBasis } from './oneBasis'
 import { setParagraphBasis } from './paragraphEdit'
+import { takeParagraphIntoSection } from './conflictCopies'
 import { parseMatterBody } from './matterOps'
 import { repairDraft } from './draftRepair'
 import { exportGate } from './exportGate'
@@ -91,5 +92,33 @@ describe('an explicit not set on a paragraph', () => {
     const clause = affidavitVerificationClauseOf([{ paragraphs: picked.sections.facts!.revisions[0]!.paragraphs,
       labelOf: () => '1', oneBasis: picked.oneBasis }])
     expect(clause).toBeNull()
+  })
+
+  it('keeps the explicit not set on an existing paragraph when a paragraph is taken from a conflict copy', () => {
+    const held: Paragraph = { id: 'p1', text: 'Zorvan Quillfeather first paragraph.', factIds: [],
+      basis: null, basisNotSet: true }
+    const m = base({ oneBasis: 'records', sections: { facts: section('facts', [held]) } })
+    const fromCopy: Paragraph = { id: 'p2', text: 'Zorvan Quillfeather second paragraph.', factIds: [],
+      basis: 'personal_knowledge' }
+    const out = takeParagraphIntoSection(m, 'facts', fromCopy, { at: AT }, () => 'n1')
+    const paragraphs = out.sections.facts!.revisions.at(-1)!.paragraphs
+    const p1 = paragraphs.find((p) => p.id === 'p1')!
+    const p2 = paragraphs.find((p) => p.id === 'p2')!
+    expect(p1.basisNotSet).toBe(true)
+    expect(basisOf(out, p1)).toBeNull()
+    expect(basisOf(out, p2)).toBe('personal_knowledge')
+  })
+
+  it('keeps the explicit not set on a paragraph taken from a conflict copy', () => {
+    const held: Paragraph = { id: 'p1', text: 'Zorvan Quillfeather first paragraph.', factIds: [],
+      basis: 'personal_knowledge' }
+    const m = base({ oneBasis: 'records', sections: { facts: section('facts', [held]) } })
+    const fromCopy: Paragraph = { id: 'p2', text: 'Zorvan Quillfeather second paragraph.', factIds: [],
+      basis: null, basisNotSet: true }
+    const out = takeParagraphIntoSection(m, 'facts', fromCopy, { at: AT }, () => 'n1')
+    const p2 = out.sections.facts!.revisions.at(-1)!.paragraphs.find((p) => p.id === 'p2')!
+    expect(p2.basisNotSet).toBe(true)
+    expect(basisOf(out, p2)).toBeNull()
+    expect(sworn(out)?.status).toBe('block')
   })
 })
