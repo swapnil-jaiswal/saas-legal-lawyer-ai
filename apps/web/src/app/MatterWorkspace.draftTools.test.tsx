@@ -255,6 +255,32 @@ describe('the scans tool among them', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('asks before closing scans while a chosen file is still being read', async () => {
+    await mount([...ALL, 'scans']);
+    await openTool(NAME);
+    const input = await screen.findByLabelText('Add photos or PDFs');
+    fireEvent.change(input, { target: { files: [scanFile()] } });
+    // The file is still being read: no page is on the list yet.
+    expect(screen.queryAllByTestId('scan-page')).toHaveLength(0);
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stay here' })).toHaveFocus();
+    expect(screen.queryByRole('heading', { name: 'Hearing sheet' })).toBeNull();
+    // Staying keeps the scans open with the file still being read.
+    fireEvent.click(screen.getByRole('button', { name: 'Stay here' }));
+    expect(screen.queryByText(ASK)).toBeNull();
+    expect(screen.getByLabelText('Add photos or PDFs')).toBeInTheDocument();
+    // Asked again, the other answer closes the scans and lets the chosen tool open.
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close and lose them' }));
+    expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Hearing sheet' })).toHaveFocus();
+    expect(screen.queryByLabelText('Add photos or PDFs')).toBeNull();
+  });
+
   it('uses a leave ask once: scans opened again after another tool was chosen once stay open', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
