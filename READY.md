@@ -1,8 +1,12 @@
 # L2 ready pieces
 
-## 30 Dec 9:30 PM IST: USE l2/ready-next-1570b accc4b9fe for 1.57.0
+## 30 Dec 9:45 PM IST: HOLD l2/ready-next-1570b - do NOT release it yet
+Two things must be done first: (1) basisBeforeExport.check.test.ts 'choosing not set again on a Facts paragraph blocks the download' fails on it: a sworn paper could go out without a basis. This is a HIGH fault from draft-all / one basis, being repaired now as l2/ready-basis-notset. (2) The upgrade rehearsal (1.47.1, 1.51.0, 1.55.0, English and Hindi) is being finished in six parts. A new line here will say when next-1570b may be released.
+- 1.56.1: l2/ready-fix-heading (court papers with a blank court or case type stop at Check and download; a blank case number only warns) is being built on l2/ready-fix-live. l2/ready-fix-links is L1's.
+
+## 30 Dec 9:30 PM IST: l2/ready-next-1570b (ON HOLD, see above) accc4b9fe for 1.57.0
 Use this instead of: l2/ready-next-1570 edd4041d, l2/ready-dt-timing, and the repair branches l2/ready-rp-fv2-n1570-settled, l2/ready-rp-fv2-n1570-draftall, l2/ready-rp-fv2-writ-all1, l2/ready-rp-fv-misc-application, l2/ready-rp-fv-fafo, l2/ready-rp-fv-condonation-application, l2/ready-rp-fv-vakalatnama, l2/ready-rp-fv-other-party-application (impleadment), l2/ready-rp-fv-interim-order-application (vacate), l2/ready-rp-fv-writ-rejoinder-affidavit. All merged with --no-ff, plus 3 join repairs (Hindi paper tests, basis-missing places on the Draft all error path, paper baselines).
-- Gate on edd4041d: typecheck OK; eslint OK; 218 test files: 2648 passed, 1 failed: basisBeforeExport.check.test.ts "choosing 'not set' again on a Facts paragraph blocks the download" (sworn_basis pass, expected block). It fails the same on edd4041d and on l2/ready-draft-all 286a7676 itself, and passes on ready-all-1: it comes with draft-all / one basis, which still waits for l1/n-small-live. Privacy 0 findings (134 commits). Wording 0.
+- Gate on edd4041d: typecheck OK; eslint OK; 218 test files: 2648 passed, 1 failed: basisBeforeExport.check.test.ts "choosing 'not set' again on a Facts paragraph blocks the download" (sworn_basis pass, expected block). It fails the same on edd4041d and on l2/ready-draft-all 286a7676 itself, and passes on ready-all-1: it comes with draft-all / one basis. CORRECTION: it is a HIGH fault, not a leftover, see the hold above. Privacy 0 findings (134 commits). Wording 0.
 - The upgrade rehearsal stopped half-way at its cost limit and made no repair, so it is not in this head.
 - Not in this head: c-first-use (case file, switched off) and the three 1.56.1 pieces below.
 
