@@ -92,8 +92,7 @@ describe('a notice drafting request names the sides sender and addressee', () =>
       facts: [{ id: 'f1', text: 'The petitioner issued a cheque to the respondent.', source: 'advocate',
         status: 'confirmed', quote: null, createdAt: AT }],
       chronology: [{ id: 'c1', dateText: '1 January 2031',
-        event: 'The petitioner demanded payment from the respondent.', annexureId: null, status: 'confirmed',
-        source: 'advocate', quote: null, createdAt: AT }],
+        event: 'The petitioner demanded payment from the respondent.', annexureId: null, status: 'confirmed' }],
       docAnswers: { cheque_amount: '1,25,000', sender_label: 'Respondent landlord' } });
     const request = build(m, 'notice_ni_138', 'notice_body');
     const raw = JSON.stringify(request);
