@@ -129,11 +129,15 @@ export interface SendPreviewProps extends HideNamePartProps {
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
+  /** From the second section of a draft on: "Confirm and send" sits at the top too, so the advocate need not scroll
+   *  to the end of a long sheet. It stays away while a possible name is listed, so the advocate passes that list
+   *  first. One handler for both; only the top one is in the tab order. */
+  topConfirm?: boolean;
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
   onCancel, onRefresh, visibleParts, parties, docType, contextLabels, onHidePart, suggestedNotInRegister = [], onAddName,
-  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord }: SendPreviewProps) => {
+  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord, topConfirm = false }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -145,6 +149,9 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   const [possibleProblem, setPossibleProblem] = useState<HideProblem | null>(null);
   const shownPossible = possibleNames.slice(0, MAX_POSSIBLE_NAME_MARKS);
   const morePossible = Math.max(0, (possibleNamesTotal ?? possibleNames.length) - shownPossible.length);
+  // The top button is there only when asked for and no possible name is listed: a possible name is a new mark the
+  // advocate must pass first, so while one is listed "Confirm and send" stands at the foot alone.
+  const topShown = topConfirm && shownPossible.length === 0;
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
@@ -196,6 +203,15 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
         <Icon name="shield-check" size={18} />
         {t('sections.preview.heading')}
       </h3>
+      {topShown ? (
+        <div style={barStyle}>
+          <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
+            disabled={outOfDate || busy || checked.waits}>
+            <Icon name="check" size={18} />
+            {t('sections.preview.confirm')}
+          </button>
+        </div>
+      ) : null}
       <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>
         {t('sections.preview.masked_note')}
       </p>
@@ -282,7 +298,8 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
         <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
-          disabled={outOfDate || busy || checked.waits}>
+          disabled={outOfDate || busy || checked.waits}
+          {...(topShown ? { tabIndex: -1 } : {})}>
           <Icon name="check" size={18} />
           {t('sections.preview.confirm')}
         </button>
