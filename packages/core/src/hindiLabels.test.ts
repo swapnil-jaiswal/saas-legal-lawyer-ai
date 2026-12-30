@@ -217,6 +217,25 @@ describe('Hindi parts', () => {
     expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
   })
 
+  it('prints the fixed template lines in Hindi for a Hindi draft and leaves English unchanged', () => {
+    const hi = matter({ draftLanguage: 'hi' })
+    expect(texts(part('index', hi).blocks)).toEqual(expect.arrayContaining(
+      ['अनुक्रमणिका', 'क्रम संख्या', 'विवरण', 'पृष्ठ संख्या']))
+    expect(texts(part('index', hi).blocks)).not.toContain('Sl. No.')
+    expect(texts(part('memo_of_parties', hi).blocks)[0]).toBe('पक्षकारों का विवरण')
+    expect(texts(part('cause_title', hi).blocks)).toContain('बनाम')
+    expect(texts(part('advocate_block', hi).blocks)).toEqual(expect.arrayContaining(
+      ['स्थान: Invented Town', 'दिनांक: 2030-01-10']))
+    expect(texts(part('prayer_lead', hi).blocks)).toEqual(['अतः माननीय न्यायालय से सादर प्रार्थना है कि:'])
+    const opening = texts(part('affidavit_opening', hi).blocks).join('\n')
+    expect(opening).toContain('शपथकर्ता')
+    expect(opening).not.toContain('do hereby solemnly affirm')
+    const en = matter({ draftLanguage: 'en' })
+    expect(texts(part('memo_of_parties', en).blocks)[0]).toBe('MEMO OF PARTIES')
+    expect(texts(part('prayer_lead', en).blocks))
+      .toEqual(["It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to:"])
+  })
+
   it('keeps the English draft exactly as before', () => {
     const m = matter({ draftLanguage: 'en' })
     expect(texts(part('cause_title', m).blocks)).toContain('…Petitioner(s)')
@@ -268,8 +287,8 @@ describe('Hindi buildDocument', () => {
   })
 
   const EXPECTED_HEADINGS: Readonly<Record<string, readonly string[]>> = {
-    petition: ['INDEX', 'तारीखों की सूची', 'संक्षेप', 'MEMO OF PARTIES', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
-    stay: ['INDEX', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
+    petition: ['अनुक्रमणिका', 'तारीखों की सूची', 'संक्षेप', 'पक्षकारों का विवरण', 'तथ्य', 'आधार', 'प्रार्थना', 'शपथपत्र', 'सत्यापन'],
+    stay: ['अनुक्रमणिका', 'APPLICATION FOR INTERIM RELIEF', 'शपथपत्र', 'सत्यापन'],
     misc_application: ['विविध आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     condonation_application: ['विलंब की क्षमा', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     early_hearing_application: ['शीघ्र सुनवाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
@@ -287,10 +306,10 @@ describe('Hindi buildDocument', () => {
     rejoinder: ['प्रत्युत्तर का उत्तर', 'पुनः उत्तर के समर्थन में शपथपत्र', 'सत्यापन'],
     evidence_affidavit: ['शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
       'शपथपत्र का समापन', 'सत्यापन'],
-    first_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    second_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
-    fafo: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
-    special_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    first_appeal: ['अनुक्रमणिका', 'पक्षकारों का विवरण', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    second_appeal: ['अनुक्रमणिका', 'पक्षकारों का विवरण', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
+    fafo: ['अनुक्रमणिका', 'पक्षकारों का विवरण', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
+    special_appeal: ['अनुक्रमणिका', 'पक्षकारों का विवरण', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     // Decision: two catalogue entries hold the same Hindi for the para-wise heading, so a Hindi counter affidavit
     // prints that Hindi heading.
     counter_affidavit: ['प्रतिवादी संख्या 1 की ओर से प्रति शपथपत्र', 'प्रारंभिक प्रस्तुतियाँ', 'रिट याचिका का पैरा-वार उत्तर', 'सत्यापन'],
