@@ -1028,13 +1028,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const view = appealParticularsView(definition.id, m.fieldValues)
     const dateRows = appealDateRows(definition.id, m.dateValues)
     if (view.lines.length === 0 && dateRows.length === 0) return null
-    const labelOf = (label: string): string =>
-      applyNumeralScript(hindiDraft ? (catalogueHindi(label) ?? label) : label, numerals)
+    const labelOf = (key: string, fallback: string): string =>
+      applyNumeralScript(hindiDraft ? (catalogueHindi(key) ?? fallback) : fallback, numerals)
     const blocks: DocBlock[] = view.rows.filter((row) => row.value !== '').map((row) => ({
       kind: 'paragraph',
       id: i.newId(),
       label: null,
-      runs: [runFor(referencesOf(`${labelOf(`doctype.field.${row.key}`)}: ${row.value}`).text, null, null)],
+      runs: [runFor(referencesOf(`${labelOf(`doctype.field.${row.key}`, row.label)}: ${row.value}`).text, null, null)],
       align: t.body.alignment,
       keepWithNext: false,
       bookmark: null,
