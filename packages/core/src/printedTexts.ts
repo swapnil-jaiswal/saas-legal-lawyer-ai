@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, templateSectionKey, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -28,7 +28,7 @@ import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
 import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
-import { hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { noticePrintedTexts } from './noticeParties';
 
@@ -393,11 +393,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
-    const fromTemplate = template?.sectionTitles?.[sectionId];
+    const fromTemplate = template?.sectionTitles?.[templateSectionKey(definition, sectionId)];
     const english = fromTemplate !== undefined
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definition.sections.find((section) => section.key === sectionId)?.title ?? null);
     if (english === null || english.trim() === '' || !hindiDraft) return english;
+    if (definition.family === 'appeal' && sectionId === 'grounds_of_appeal') {
+      return catalogueHindi('sections.title.grounds_of_appeal') ?? english;
+    }
     return hindiHeading(english, sectionId) ?? english;
   };
   const draftedText = (sectionId: SectionId): boolean => {

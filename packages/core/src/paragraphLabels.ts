@@ -5,7 +5,7 @@ import type { DocumentId, MatterBodyV1 } from './matter'
 import type { CourtTemplate } from './template'
 import { numberGroups, type NumberingGroup } from './numbering'
 import { numberingInput, revisionInForce } from './sections'
-import { definitionFor } from './buildDocument'
+import { definitionFor, templateSectionKey } from './buildDocument'
 import { paragraphPrints } from './paragraphPrints'
 
 export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
@@ -24,7 +24,8 @@ export const paragraphLabels = (m: MatterBodyV1, document: DocumentId,
   const definition = definitionFor(document)
   const byGroup = new Map<string, NumberingGroup>()
   for (const section of definition?.sections ?? []) {
-    const rule = rules[section.key as keyof typeof rules] ?? definition?.numbering[section.key]
+    const templateKey = definition === null ? section.key : templateSectionKey(definition, section.key)
+    const rule = rules[templateKey as keyof typeof rules] ?? definition?.numbering[section.key]
     const revision = revisionInForce(m.sections[section.key])
     const paragraphs = revision === null ? [] : revision.paragraphs.filter(paragraphPrints)
     if (rule === undefined || paragraphs.length === 0) continue

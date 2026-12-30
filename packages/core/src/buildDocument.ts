@@ -41,6 +41,9 @@ const REGISTRY = buildRegistry(ALL_DEFINITIONS);
 
 /** The definition of one document type, or null when this build has none (a type a later build added). */
 export const definitionFor = (document: DocumentId): DocTypeDefinition | null => definitionById(REGISTRY, document);
+// The template's own section keys name the grounds of an appeal 'grounds'; the appeal definition keeps its longer key.
+export const templateSectionKey = (definition: DocTypeDefinition, sectionId: string): string =>
+  definition.family === 'appeal' && sectionId === 'grounds_of_appeal' ? 'grounds' : sectionId;
 
 // True when a section of a document type needs a confirmed fact before it can be drafted. One rule for every
 // reader: the runner, the drafting hook and the section card all ask this one function of the document type, so a
@@ -608,7 +611,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (label === undefined) return null;
     // A new writ petition's grounds print in parentheses; a draft begun before that rule keeps the template marks.
     if (petitionGroundsRoman(m, i.document, sectionId)) return `(${label})`;
-    const rule = t.numbering[sectionId];
+    const rule = t.numbering[templateSectionKey(definition, sectionId)];
     if (rule !== undefined) return `${rule.prefix}${label}${rule.suffix}`;
     const own = definition.numbering[sectionId];
     if (own !== undefined && (own.prefix !== undefined || own.suffix !== undefined)) {
@@ -668,12 +671,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
-    const fromTemplate = t.sectionTitles[sectionId];
+    const fromTemplate = t.sectionTitles[templateSectionKey(definition, sectionId)];
     const definitionTitle = sectionDefs.get(sectionId)?.title;
     const english = fromTemplate !== undefined
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
     if (english === null || !hindiDraft) return english;
+    if (definition.family === 'appeal' && sectionId === 'grounds_of_appeal') {
+      return catalogueHindi('sections.title.grounds_of_appeal') ?? english;
+    }
     return hindiHeading(english, sectionId) ?? english;
   };
 
