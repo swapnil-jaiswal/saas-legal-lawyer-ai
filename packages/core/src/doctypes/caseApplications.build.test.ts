@@ -109,6 +109,15 @@ describe('the two applications build from their own definitions', () => {
       expect(headingsReading(doc, hindiDocumentTitle(id) ?? TITLE[id])).toBe(1)
     })
   }
+
+  it('the stay vacation names its sole petitioner as the deponent in the affidavit opening line', () => {
+    const m = filled(def('interim_order_application'), { parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ] })
+    const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
+    expect(text).toContain('I, Zorvan Quillfeather, aged about')
+  })
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'

@@ -70,4 +70,11 @@ describe('deponentOnRegisterFor', () => {
       partyWith('p2', 'petitioner', 2, 'Kavren Solwick'), partyWith('r1', 'respondent', 1, 'Mirel Tandakar')] })
     expect(deponentOnRegisterFor(m, definition)?.id).toBe('p2')
   })
+
+  it('takes the sole petitioner as the deponent of a stay vacation application', () => {
+    const stayVacation = definitionFor('interim_order_application')
+    const m = matter({ parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r1', 'respondent', 2, 'Mirel Tandakar')] })
+    expect(deponentOnRegisterFor(m, stayVacation)?.name).toBe('Zorvan Quillfeather')
+  })
 })
