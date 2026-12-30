@@ -187,29 +187,24 @@ export const SectionCard = ({
   // The button that asked for a draft, when the keyboard was on it: when the call ends, the focus goes to the
   // drafted section's Approve (or back to that button after a failed call) instead of falling to the page.
   const pendingFocus = useRef<'generate' | 'revise' | null>(null);
-  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressDraftRef = useRef<SectionDraft | undefined>(draft);
   const stopRef = useRef<HTMLButtonElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const waitingRef = useRef<HTMLSpanElement | null>(null);
   const startDraftRef = useRef<SectionDraft | undefined>(draft);
   const gotDraftRef = useRef(false);
   const wasBusyRef = useRef(false);
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  const busyFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
-  // A press is only pending while the call it made runs: if no wait starts (the press was refused), forget it, so a
-  // later draft from another path never moves the focus by itself.
+  // The press stays pending until its call ends (the preview may stand between the press and the wait). A draft
+  // that lands while no wait ever started is another path's: the press is forgotten, so it moves no focus.
   const askForDraft = (who: 'generate' | 'revise'): void => {
     pendingFocus.current = who;
-    if (pendingTimer.current !== null) clearTimeout(pendingTimer.current);
-    pendingTimer.current = setTimeout(() => {
-      pendingTimer.current = null;
-      if (!busyRef.current && pendingFocus.current === who) pendingFocus.current = null;
-    }, 60);
+    pressDraftRef.current = draft;
   };
-  useEffect(() => () => {
-    if (pendingTimer.current !== null) clearTimeout(pendingTimer.current);
-  }, []);
   const t = useT();
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
@@ -221,7 +216,11 @@ export const SectionCard = ({
     askedFrom.current = askReplace;
     keepWordsRef.current?.focus();
   }, [askReplace]);
+  useEffect(() => () => {
+    if (busyFocusTimer.current !== null) clearTimeout(busyFocusTimer.current);
+  }, []);
   useEffect(() => {
+    if (busyFocusTimer.current !== null) clearTimeout(busyFocusTimer.current);
     if (busy) {
       // The asking buttons are off while the call runs: keep the focus on a drawn control of this card, the Stop
       // waiting button when it is offered, and remember whether a draft arrived during the call.
@@ -235,16 +234,26 @@ export const SectionCard = ({
       if (pendingFocus.current !== null) {
         const active = document.activeElement;
         const onOurs = active === generateRef.current || active === reviseRef.current
-          || active === waitingRef.current || active === stopRef.current
+          || active === waitingRef.current || active === stopRef.current || active === sectionRef.current
           || active === null || active === document.body;
         if (onOurs) {
-          if (onStopWaiting !== undefined && stopRef.current !== null) stopRef.current.focus();
-          else waitingRef.current?.focus();
+          const take = (): void => {
+            if (!busyRef.current || pendingFocus.current === null) return;
+            if (onStopWaiting !== undefined && stopRef.current !== null) stopRef.current.focus();
+            else waitingRef.current?.focus();
+          };
+          take();
+          // A sheet that closed on Confirm and send restores its own focus after this effect; take it back then.
+          if (busyFocusTimer.current !== null) clearTimeout(busyFocusTimer.current);
+          busyFocusTimer.current = setTimeout(take, 0);
         }
       }
       return;
     }
-    if (!wasBusyRef.current) return;
+    if (!wasBusyRef.current) {
+      if (pendingFocus.current !== null && draft !== pressDraftRef.current) pendingFocus.current = null;
+      return;
+    }
     wasBusyRef.current = false;
     if (draft !== startDraftRef.current) gotDraftRef.current = true;
     if (pendingFocus.current === null) return;
@@ -254,7 +263,8 @@ export const SectionCard = ({
     pendingFocus.current = null;
     const active = document.activeElement;
     const ours = active === generateRef.current || active === reviseRef.current
-      || active === approveRef.current || active === stopRef.current || active === waitingRef.current;
+      || active === approveRef.current || active === stopRef.current || active === waitingRef.current
+      || active === sectionRef.current;
     if (active !== null && active !== document.body && active.isConnected && !ours) return;
     if (gotNew && draft !== undefined && draft.status !== 'approved' && approveRef.current !== null) approveRef.current.focus();
     else if (asked === 'revise' && reviseRef.current !== null && !reviseRef.current.disabled) reviseRef.current.focus();
@@ -382,7 +392,7 @@ export const SectionCard = ({
   ) : null;
 
   return (
-    <section id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} className="card" style={cardStyle}>
+    <section ref={sectionRef} id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} className="card" style={cardStyle}>
       {/* Paper only where there is drafted text to read on it: an empty section stays one short row. */}
       <div className={draft === undefined ? undefined : 'sheet'} style={{ marginBottom: canGenerate ? 12 : 0 }}>
         <div style={headerStyle}>

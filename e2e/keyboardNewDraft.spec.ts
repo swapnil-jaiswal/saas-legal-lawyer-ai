@@ -2,17 +2,17 @@
 // focus and carries a name for a screen reader, the focus is never dropped after the draft opens, after a sheet
 // closes, after the send and after the file is made. Only the outside world is faked (fixtures/flow.ts).
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, fakeWorld, NAME_A, NAME_B } from './fixtures/flow';
+import { BARE_FACTS, expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B } from './fixtures/flow';
 
 const SIGN_IN = /Sign in with Google \(test\)/;
 const WORKSPACE_TABS = ['Brief', 'Draft', 'Authorities', 'Check and download'] as const;
 
-interface Stop { what: string; name: string; ring: boolean; visible: boolean }
+interface Stop { what: string; name: string; role: string; ring: boolean; visible: boolean }
 
 const readStop = (page: Page): Promise<Stop> =>
   page.evaluate<Stop>(`(() => {
     const el = document.activeElement;
-    if (el === null || el === document.body) return { what: '(none)', name: '', ring: false, visible: false };
+    if (el === null || el === document.body) return { what: '(none)', name: '', role: '', ring: false, visible: false };
     const css = getComputedStyle(el);
     const box = el.getBoundingClientRect();
     const labelled = el.id === '' ? null : document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
@@ -20,9 +20,9 @@ const readStop = (page: Page): Promise<Stop> =>
     const by = ids === '' ? '' : ids.split(' ').filter(Boolean)
       .map((id) => (document.getElementById(id) || {}).textContent || '').join(' ');
     const name = (el.getAttribute('aria-label') || by || (labelled && labelled.textContent) || el.textContent || '').trim();
-    const outline = css.outlineStyle !== 'none' && css.outlineWidth !== '0px' && css.outlineWidth !== '';
+    const outline = css.outlineStyle !== 'none' && parseFloat(css.outlineWidth) >= 1;
     return { what: el.tagName.toLowerCase() + ' "' + name.slice(0, 60) + '"', name: name,
-      ring: outline || (css.boxShadow !== '' && css.boxShadow !== 'none'),
+      role: el.getAttribute('role') || '', ring: outline,
       visible: box.width > 0 && box.height > 0 && css.visibility !== 'hidden' };
   })()`);
 
@@ -51,10 +51,22 @@ const expectFocusKept = async (page: Page, when: string): Promise<void> => {
 };
 
 const openTabByKeyboard = async (page: Page, name: string): Promise<void> => {
-  const now = async (): Promise<string> => (await readStop(page)).what;
-  await walkTo(page, /^button "?(Brief|Draft|Authorities|Check and download)"?$/, 300);
+  let stop: Stop | null = null;
+  for (let i = 0; i < 600; i += 1) {
+    await page.keyboard.press('Tab');
+    const reached = await readStop(page);
+    if (reached.what === '(none)') continue;
+    expect(reached.visible, `tab stop ${i} is drawn: ${reached.what}`).toBe(true);
+    expect(reached.ring, `tab stop ${i} shows the focus: ${reached.what}`).toBe(true);
+    expect(reached.name, `tab stop ${i} has a name: ${reached.what}`).not.toBe('');
+    if (reached.role === 'tab' && (WORKSPACE_TABS as readonly string[]).includes(reached.name)) {
+      stop = reached;
+      break;
+    }
+  }
+  if (stop === null) throw new Error('Tab never reached the workspace tab list');
   for (let i = 0; i < WORKSPACE_TABS.length; i += 1) {
-    if ((await now()).includes(`"${name}"`)) break;
+    if ((await readStop(page)).name === name) break;
     await page.keyboard.press('ArrowRight');
   }
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -64,6 +76,29 @@ test('keyboard only at 1280: New draft to the downloaded Word file', async ({ pa
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   const world = await fakeWorld(page);
+  // Section drafts can be held open (to walk the wait) or refused; every other model call goes to the fake world.
+  let sectionMode: 'ok' | 'hold' | 'fail' = 'ok';
+  let releaseSection: (() => void) | null = null;
+  await page.route('**/v1/model', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fallback();
+    let body: { task?: string } = {};
+    try { body = JSON.parse(req.postData() ?? '{}') as { task?: string }; } catch { return route.fallback(); }
+    if (body.task !== 'draft_section' && body.task !== 'revise_section') return route.fallback();
+    const mode = sectionMode;
+    if (mode === 'hold') await new Promise<void>((resolve) => { releaseSection = resolve; });
+    if (mode === 'fail') {
+      const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+      return route.fulfill({
+        status: 504,
+        headers: { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Cache-Control': 'no-store' },
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'upstream_timeout', message: 'Owner: provider timed out', retryable: true } }),
+      });
+    }
+    return route.fallback();
+  });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Arzi' })).toBeVisible();
   await walkTo(page, SIGN_IN, 5);
@@ -139,6 +174,51 @@ test('keyboard only at 1280: New draft to the downloaded Word file', async ({ pa
   await page.keyboard.press('Enter');
   await expect(page.getByRole('list', { name: 'Facts' }).getByText('Confirmed').first()).toBeVisible();
 
+  // The Draft stage by keyboard: a section draft held open keeps the focus on a drawn wait line, the sheet that
+  // asked for the send closes and gives the focus back, the answer puts the focus on Approve, and a refused
+  // redraft returns it to Redraft with the error named on the way and no sideways scroll.
+  await openTabByKeyboard(page, 'Draft');
+  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const editSections = page.getByRole('button', { name: 'Edit sections' });
+  if (await editSections.isVisible()) {
+    await walkTo(page, /^button "Edit sections"$/, 240);
+    await page.keyboard.press('Enter');
+  }
+  await walkTo(page, /^button "Draft this section /, 240);
+  await page.keyboard.press('Enter');
+  const sendSheet = page.getByRole('region', { name: 'What will be sent' });
+  await expect(sendSheet).toBeVisible();
+  await expectFocusKept(page, 'when the draft preview sheet opens from the card');
+  sectionMode = 'hold';
+  await walkTo(page, /^button "Confirm and send"$/, 80);
+  await page.keyboard.press('Enter');
+  await expect(sendSheet).toBeHidden();
+  await expect(page.getByText(/^Drafting now\./)).toBeVisible();
+  await expect.poll(async () => (await readStop(page)).name).toMatch(/^Drafting now\.|^Stop waiting$/);
+  await expectFocusKept(page, 'while a section draft runs');
+  sectionMode = 'ok';
+  releaseSection?.();
+  await expect.poll(async () => (await readStop(page)).what).toContain('Approve');
+  await expectFocusKept(page, 'after a section draft arrives');
+
+  await walkTo(page, /^textarea "Tell Arzi what to change"$/, 120);
+  await page.keyboard.type('Make it shorter.');
+  await walkTo(page, /^button "Redraft"$/, 80);
+  await page.keyboard.press('Enter');
+  await expect(sendSheet).toBeVisible();
+  sectionMode = 'fail';
+  await walkTo(page, /^button "Confirm and send"$/, 80);
+  await page.keyboard.press('Enter');
+  await expect(sendSheet).toBeHidden();
+  await expect(page.getByRole('alert').filter({ hasText: 'The service took too long to answer' })).toBeVisible();
+  await expect.poll(async () => (await readStop(page)).what).toContain('Redraft');
+  await expectFocusKept(page, 'after a refused redraft');
+  await expectNoHorizontalScroll(page, 1280, 'Draft error');
+
+  // Clear the instruction left in the box so the next stage switch has no unsaved words to ask about.
+  await walkTo(page, /^textarea "Tell Arzi what to change"$/, 120);
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
   // The check and download stage: Enter on Download makes the file, and the focus stays visible.
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
