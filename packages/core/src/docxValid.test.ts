@@ -177,6 +177,7 @@ const wellFormed = (xml: string, where: string, faults: string[]): void => {
   const re = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*"[^"]*")*)\s*(\/?)>/g;
   let match: RegExpExecArray | null;
   let last = 0;
+  let rootSeen = false;
   while ((match = re.exec(xml)) !== null) {
     if (match[0] === undefined) continue;
     if (xml.slice(last, match.index).includes('<')) faults.push(`${where}: stray < outside a tag`);
@@ -185,6 +186,20 @@ const wellFormed = (xml: string, where: string, faults: string[]): void => {
     const close = match[1] === '/';
     const name = match[2] as string;
     const self = match[4] === '/';
+    if (!close) {
+      const seenAttrs = new Set<string>();
+      for (const attr of (match[3] ?? '').matchAll(/([\w:.-]+)\s*=\s*"([^"]*)"/g)) {
+        const key = attr[1] as string;
+        const value = attr[2] as string;
+        if (seenAttrs.has(key)) faults.push(`${where}: duplicate attribute ${key}`);
+        seenAttrs.add(key);
+        if (value.includes('<')) faults.push(`${where}: < in attribute value`);
+      }
+      if (stack.length === 0) {
+        if (rootSeen) faults.push(`${where}: multiple root elements`);
+        rootSeen = true;
+      }
+    }
     if (close) {
       const open = stack.pop();
       if (open !== name) faults.push(`${where}: closes ${name} under ${String(open)}`);
