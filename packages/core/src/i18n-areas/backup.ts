@@ -145,11 +145,11 @@ export const backupWords: UiCatalogue = {
   // What an import did. One draft and many are separate sentences, and so is a copy kept because both places differ.
   'backup.imported_one': { en: 'Imported {count} draft.', hi: '{count} मसौदा आयात हुआ।' },
   'backup.imported_many': { en: 'Imported {count} drafts.', hi: '{count} मसौदे आयात हुए।' },
-  // Said under "Imported 0 drafts.": an older backup, or one already brought in.
+  // Said under "Imported 0 drafts.": every draft in the backup is already on this device or older than the copy here.
   // translator: check
   'backup.nothing_changed': {
-    en: 'No draft on this device was changed. A newer draft here stays as it is.',
-    hi: 'इस डिवाइस का कोई मसौदा नहीं बदला गया। यहाँ का नया मसौदा वैसा ही रहता है।',
+    en: 'Nothing on this device was changed: each draft in this backup is already here or older than the draft on this device.',
+    hi: 'इस डिवाइस पर कुछ नहीं बदला: इस बैकअप का हर मसौदा इस डिवाइस पर पहले से है या यहाँ के मसौदे से पुराना है।',
   },
   'backup.conflict_one': {
     en: '{count} conflict copy was kept as a separate draft.',

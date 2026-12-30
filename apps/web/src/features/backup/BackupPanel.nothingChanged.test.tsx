@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { BackupPanelProps } from '../../contract';
 import { BackupPanel } from './BackupPanel';
 
-const NOTE = 'No draft on this device was changed. A newer draft here stays as it is.';
+const NOTE = 'Nothing on this device was changed: each draft in this backup is already here or older than the draft on this device.';
 
 type Result = Awaited<ReturnType<BackupPanelProps['onImport']>>;
 
