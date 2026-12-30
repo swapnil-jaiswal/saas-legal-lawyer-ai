@@ -117,6 +117,13 @@ describe('exportFileName', () => {
     expect(b.endsWith('.docx')).toBe(true);
   });
 
+  it('names a reserved device title plainly when the date is there, without taking a longer title name', () => {
+    expect(exportFileName('CON', 'petition', '2026-03-04')).toBe('CON-2026-03-04.docx');
+    expect(exportFileName('CON-draft', 'petition', '2026-03-04')).toBe('CON-draft-2026-03-04.docx');
+    expect(exportFileName('NUL', 'petition', '2026-03-04')).toBe('NUL-2026-03-04.docx');
+    expect(exportFileName('NUL-draft', 'petition', '2026-03-04')).toBe('NUL-draft-2026-03-04.docx');
+  });
+
   it('gives two downloads of one draft the same stable name', () => {
     const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
     const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
