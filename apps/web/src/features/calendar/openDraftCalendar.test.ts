@@ -176,7 +176,7 @@ describe('calendarCasesOfOpenDraft paper name', () => {
   })
 
   it('treats a damaged null docAnswers as no answers', () => {
-    const bail = matterOf({ docTypeId: 'criminal_application', docAnswers: null })
+    const bail = { ...matterOf({ docTypeId: 'criminal_application' }), docAnswers: null } as unknown as MatterBodyV1
     const [item] = calendarCasesOfOpenDraft(meta({ docType: 'criminal_application', title: ' ', court: '' }), bail)
     expect(item?.reference).toBe('Bail application, case number not entered')
   })
