@@ -964,6 +964,17 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
     expect(texts).toContain(answerText)
     expect(texts.join('\n')).not.toContain('No earlier petition on this cause has been filed')
   })
+
+  it('keeps the recorded earlier case and the written no answer of an old draft', () => {
+    const answerText = 'The order has not been challenged in any earlier proceeding.'
+    const m = fullMatter({ earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'],
+      interview: [{ key: 'earlier_proceedings', answer: answerText, notApplicable: false, answeredAt: NOW }] })
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset'))
+      .toEqual([{ code: 'earlier_petition_unset', detail: null }])
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([])
+    expect(partTexts(doc, 'earlier_proceedings')).toEqual(['Invented W.P. No. 12 of 2024', answerText])
+  })
 })
 
 // Decision: a date chosen in the calendar is kept in the file. The row prints the words written by hand when that box

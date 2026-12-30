@@ -61,6 +61,12 @@ describe('earlierPetitionStatement', () => {
     expect(earlierPetitionChoice(m)).toBeNull()
     expect(earlierPetitionStatement(m)).toBe('unset')
   })
+
+  it('keeps a recorded earlier case and a written no answer as unset, not a conflict', () => {
+    const m = matter({ interview: [answer], earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })
+    expect(earlierPetitionChoice(m)).toBeNull()
+    expect(earlierPetitionStatement(m)).toBe('unset')
+  })
 })
 
 describe('deponentEntry', () => {
