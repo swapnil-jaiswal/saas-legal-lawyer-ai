@@ -24,6 +24,9 @@ export const interviewAsksTopic = (paper: DocTypeId, topic: InterviewKey): boole
   if (isNotice(paper)) return !NOTICE_SKIPS.includes(topic);
   if (isReplyPaper(paper)) return !REPLY_SKIPS.includes(topic);
   if (paper === 'counter_affidavit' && topic === 'urgency') return false;
+  // The stay vacation asks its own harm question in its question panel (doctypes/caseApplications.ts), so the
+  // interview topic of the same name is not asked of it: one question has one answer place.
+  if (paper === 'interim_order_application' && topic === 'urgency') return false;
   return true;
 };
 
