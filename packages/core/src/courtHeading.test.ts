@@ -18,7 +18,7 @@ const section = (sectionId: string): SectionDraft => {
   return { sectionId: sectionId as SectionDraft['sectionId'], status: 'approved', currentRev: 1, staleBecause: null,
     revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs }] }
 }
-const englishPetition = (caseDetails: MatterBodyV1['caseDetails']): MatterBodyV1 => {
+const englishPetition = (caseDetails: MatterBodyV1['caseDetails'] = {}): MatterBodyV1 => {
   const sections: Record<string, SectionDraft> = {}
   for (const s of ['synopsis', 'facts', 'grounds', 'prayer', 'affidavit']) sections[s] = section(s)
   return {
