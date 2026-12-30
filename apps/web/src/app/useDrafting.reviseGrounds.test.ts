@@ -4,21 +4,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { MatterBodyV1 } from '@arzi/core/matter'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
+import { buildSectionRequest } from '@arzi/core/sections'
 import type { BuildOutgoing, DraftingCore, OutgoingBody } from '../contract'
 import { useDrafting } from './useDrafting'
 import { resetPetitionJudgments, getPetitionJudgmentsSnapshot, requestReviseGrounds } from '../features/authorities/petitionJudgmentsStore'
 
 const AT = '2026-12-30T10:00:00.000Z'
 const core = {
-  buildMaskMapFromParties: () => ({ entries: [] }),
-  buildSectionRequest: (i: { matterId: string; requestId: string; sectionId: string; instruction: string | null }) =>
-    ({ matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction }),
+  buildMaskMapFromParties: () => ({ entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] }),
+  buildSectionRequest,
 } as unknown as DraftingCore
 const build: BuildOutgoing = (op, req) => ({ ok: true, body: { op, json: JSON.stringify(req) } as unknown as OutgoingBody<typeof op> })
 
 const matter: MatterBodyV1 = {
   kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'Invented facts.',
-  reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [],
+  reliefSought: '', stay: { sought: false, interimRelief: '' },
+  parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
+  facts: [{ id: 'f1', text: 'Invented fact.', source: 'bare_facts', status: 'confirmed', quote: null, createdAt: AT }],
   chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [], confirmations: [],
   authorities: [{ authority: { id: 'a1', ikDocId: '91', title: 'Quillfeather v. Tandakar', citation: '',
     court: 'Invented Court', date: null, fetchedAt: AT }, source: 'search', addedAt: AT, identity: 'found',
@@ -43,6 +45,7 @@ describe('useDrafting: revise the Grounds from a marked passage', () => {
     expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true)
     act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
     expect(hook.result.current.instructions.grounds).toBe('Use the marked passage from Quillfeather v. Tandakar.')
+    expect(hook.result.current.error).toBeNull()
     expect(hook.result.current.preview?.sectionId).toBe('grounds')
     expect(hook.result.current.preview?.instruction).toBe('Use the marked passage from Quillfeather v. Tandakar.')
   })

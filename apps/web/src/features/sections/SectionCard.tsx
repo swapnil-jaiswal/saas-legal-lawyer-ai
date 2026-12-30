@@ -13,6 +13,7 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationRevealer } from '../dictation/dictationBar';
+import { answerJudgmentsOffer, goToAuthoritiesTab, usePetitionJudgments } from '../authorities/petitionJudgmentsStore';
 import './paperSheet.css';
 
 /**
@@ -186,6 +187,7 @@ export const SectionCard = ({
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
   const t = useT();
+  const judgments = usePetitionJudgments();
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
   const [askReplace, setAskReplace] = useState<'generate' | 'revise' | null>(null);
@@ -239,6 +241,20 @@ export const SectionCard = ({
   // Version 1.5: one clear next step in the card. Generate while the section has no draft; Approve while it has one that
   // is not approved (a stale draft counts as unapproved, as this card always counted it); none once it is approved.
   const primary: 'generate' | 'approve' | null = draft === undefined ? 'generate' : approved ? null : 'approve';
+
+  // Before the Grounds are drafted, judgments are offered once: go to Authorities or draft without them. The answer is
+  // shared, so neither a second card nor a draft-all run asks the same question again. Only model sections that take
+  // authorities ask; a card without the list (a screen without the workspace) keeps its old look.
+  const groundsCard = spec.id === 'grounds' || (spec.id as string) === 'grounds_of_appeal';
+  const listedAuthorities = authorities ?? [];
+  const markedAuthorities = listedAuthorities.filter((entry) => entry.passages.length > 0).length;
+  const offerJudgments = canGenerate && authorities !== undefined && groundsCard && current === null
+    && markedAuthorities === 0 && !judgments.offerAnswered;
+  const offerWords = offerJudgments
+    ? t(listedAuthorities.length === 0 ? 'authorities.offer.add'
+      : listedAuthorities.length === 1 ? 'authorities.offer.mark_one' : 'authorities.offer.mark_many',
+    { n: listedAuthorities.length })
+    : '';
 
   const sectionTitle = titleInLang(t, spec.title);
   const controlled = openParagraphs !== undefined && onParagraphOpen !== undefined;
@@ -434,6 +450,22 @@ export const SectionCard = ({
           </>
         )}
       </div>
+
+      {canGenerate && offerJudgments ? (
+        <div role="group" aria-label={t('authorities.offer.heading')} className="callout callout--warn"
+          style={{ ...fieldStyle, marginBottom: 10 }}>
+          <p style={emptyStyle}>{offerWords}</p>
+          <div style={buttonRowStyle}>
+            <button type="button" onClick={() => { answerJudgmentsOffer(); goToAuthoritiesTab(); }}>
+              {t('authorities.offer.go')}
+            </button>
+            <button type="button" disabled={busy || needsFact}
+              onClick={() => { answerJudgmentsOffer(); onGenerate(); }}>
+              {t('authorities.offer.without')}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>

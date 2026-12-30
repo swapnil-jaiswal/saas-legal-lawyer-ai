@@ -68,6 +68,38 @@ export const authoritiesWords: UiCatalogue = {
     hi: 'निर्णय के पाठ में कोई अंश चुनें, फिर {action}। पाठ पर फ़ोकस जा सकता है: टैब दबाकर उस पर जाएँ, फिर शिफ़्ट के साथ तीर कुंजियाँ दबाकर अंश चुनें और {action}।',
   },
   'authorities.viewer.marked': { en: 'Marked passages', hi: 'चिह्नित अंश' },
+  // Judgments in the petition: only marked passages are used, and a passage marked after the Grounds is not in yet.
+  'authorities.passage_offer': {
+    en: 'Only passages you mark are used. Select the words, then press Mark passage.',
+    hi: 'केवल आपके चिह्नित अंश ही उपयोग होते हैं। शब्द चुनें, फिर "अंश चिह्नित करें" दबाएँ।',
+  },
+  'authorities.petition.marked_not_in_petition': {
+    en: 'Marked, but not yet in your petition.',
+    hi: 'चिह्नित है, पर अभी आपकी याचिका में नहीं।',
+  },
+  'authorities.petition.revise_grounds': {
+    en: 'Revise Grounds using this passage',
+    hi: 'इस अंश का उपयोग करके आधार फिर से तैयार करें',
+  },
+  'authorities.petition.revise_instruction': {
+    en: 'Use the marked passage from {title}.',
+    hi: '{title} के चिह्नित अंश का उपयोग करें।',
+  },
+  'authorities.offer.heading': { en: 'Judgments before the Grounds', hi: 'आधार से पहले निर्णय' },
+  'authorities.offer.add': {
+    en: 'Next: add the judgments you rely on, then draft the Grounds.',
+    hi: 'आगे: जिन निर्णयों पर आप भरोसा करते हैं उन्हें जोड़ें, फिर आधार तैयार करें।',
+  },
+  'authorities.offer.mark_one': {
+    en: 'Next: mark the passage you rely on in 1 judgment, then draft the Grounds.',
+    hi: 'आगे: 1 निर्णय में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें, फिर आधार तैयार करें।',
+  },
+  'authorities.offer.mark_many': {
+    en: 'Next: mark the passage you rely on in {n} judgments, then draft the Grounds.',
+    hi: 'आगे: {n} निर्णयों में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें, फिर आधार तैयार करें।',
+  },
+  'authorities.offer.go': { en: 'Go to Authorities', hi: 'नज़ीरें पर जाएँ' },
+  'authorities.offer.without': { en: 'Draft without judgments', hi: 'निर्णयों के बिना तैयार करें' },
   'authorities.viewer.remove': { en: 'Remove passage', hi: 'अंश हटाएँ' },
   // The limit is a number, so one and many have their own sentence.
   'authorities.viewer.limit.one': {
