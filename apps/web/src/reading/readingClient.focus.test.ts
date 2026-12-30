@@ -35,6 +35,15 @@ describe('runReading: the optional focus of a summary', () => {
     expect(sent[0]?.focus).toContain('Eviction against')
   })
 
+  it('sends the typed focus with its leading and trailing spaces exactly as typed', async () => {
+    const { t, sent } = transport({ points: [] })
+    const focus = '  Rent paid at the plot  '
+    const out = await runReading({ ...base, task: 'summary', focus }, { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: true })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.focus).toBe(focus)
+  })
+
   it('without a focus the request carries no focus field', async () => {
     const { t, sent } = transport({ points: [] })
     await runReading({ ...base, task: 'summary' }, { transport: t, approve: async () => true })
