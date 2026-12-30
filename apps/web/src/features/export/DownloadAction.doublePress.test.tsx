@@ -53,7 +53,25 @@ describe('Download pressed twice', () => {
     button.focus()
     await user.keyboard('{Enter>4/}')
     expect(save).toHaveBeenCalledTimes(1)
+    // The file is done: the button is on again and still holds the keyboard, however long the file took.
+    await waitFor(() => { expect(button).toHaveProperty('disabled', false); expect(document.activeElement).toBe(button) })
     await user.keyboard('{Enter}')
     await waitFor(() => { expect(save).toHaveBeenCalledTimes(2) })
+  })
+
+  it('gives the keyboard back to the button after the file is made, and never takes it from another control', () => {
+    const view = (busy: boolean) => <><DownloadAction canExport busy={busy} onExport={() => undefined} /><input aria-label="Other" /></>
+    cleanup()
+    const { rerender } = render(view(false))
+    const button = screen.getByRole('button')
+    const press = (): void => { button.focus(); fireEvent.click(button, { detail: 0 }); rerender(view(true)); button.blur() }
+    press()
+    expect(document.activeElement).toBe(document.body)
+    rerender(view(false))
+    expect(document.activeElement).toBe(button)
+    press()
+    screen.getByLabelText('Other').focus()
+    rerender(view(false))
+    expect(document.activeElement).toBe(screen.getByLabelText('Other'))
   })
 })

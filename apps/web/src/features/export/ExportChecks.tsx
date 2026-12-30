@@ -2,7 +2,7 @@
 // layout nobody has confirmed and the one Download with its reason. Both the version 1 panel and the panel of a
 // document type draw these, so the two screens can never say different words about the same file.
 // Nothing here knows a court, a paper size or a format value: every action is a prop and every word is a catalogue key.
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
@@ -1189,12 +1189,23 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
 }) => {
   const t = useT();
   const reasonId = useId();
+  // The button is off while the file is made, and a browser then drops the keyboard focus to the page. It comes back
+  // when the file is done, so the next Enter works; a focus the advocate has moved elsewhere is left alone.
+  const button = useRef<HTMLButtonElement>(null);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (busy || !hadFocus.current) return;
+    hadFocus.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) button.current?.focus({ preventScroll: true });
+  }, [busy]);
   const reason = busy
     ? t('export_panel.download_off_busy')
     : canExport ? null : t('export_panel.download_off_blocked');
   return (
     <>
       <button
+        ref={button}
         type="button"
         className="btn-primary"
         style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
@@ -1203,7 +1214,11 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
         aria-describedby={reason === null ? undefined : reasonId}
         // One press, one file. The file is made before the second click of a double press arrives, so `busy` cannot
         // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
-        onClick={(event) => { if (event.detail <= 1) onExport(); }}
+        onClick={(event) => {
+          if (event.detail > 1) return;
+          hadFocus.current = document.activeElement === event.currentTarget;
+          onExport();
+        }}
         onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
       >
         <Icon name="file-down" size={18} />
