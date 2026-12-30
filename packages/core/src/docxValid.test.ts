@@ -561,4 +561,20 @@ describe('the Word file of every paper type', () => {
     };
     expect(validate(badResult)).toContain(`${b.key}: field result carries error text`);
   });
+
+  it('checks table widths by type and allows a table narrower than the text width', () => {
+    const b = built[0] as Built;
+    const doc = b.parts.get('word/document.xml') ?? '';
+    const withTable = (pr: string) => ({
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml', doc.replace('</w:body>',
+        `<w:tbl><w:tblPr>${pr}</w:tblPr><w:tblGrid><w:gridCol w:w="7200"/></w:tblGrid>`
+        + '<w:tr><w:tc><w:p><w:r><w:t>Invented cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body>')),
+    });
+    expect(validate(withTable('<w:tblW w:w="9000" w:type="dxa"/>')).filter((fault) => fault.includes('table'))).toEqual([]);
+    expect(validate(withTable('<w:tblW w:w="5001" w:type="pct"/>'))
+      .some((fault) => fault.includes('table width'))).toBe(true);
+    expect(validate(withTable('<w:tblW w:w="9500" w:type="dxa"/>'))
+      .some((fault) => fault.includes('table width'))).toBe(true);
+  });
 });
