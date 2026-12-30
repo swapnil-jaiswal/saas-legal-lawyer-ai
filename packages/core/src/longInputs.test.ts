@@ -283,3 +283,36 @@ describe('long inputs in the core', () => {
     expect(roundTrip.ok).toBe(true);
   });
 });
+
+describe('long inputs round 2: shortened rows that close with punctuation', () => {
+  const causeLinesOf = (respondentName: string, t = template()): string[] => {
+    const m = baseMatter({
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 1, respondentName)],
+      [PAPER_CHOICES_KEY]: { partyLabelsByCount: true },
+    } as never);
+    const cause = build(m, t).sections.find((s) => s.part === 'cause_title');
+    return textsOf(cause?.blocks ?? []);
+  };
+
+  it('reads a shortened respondent row that ends with closing punctuation as several', () => {
+    const names = ['Nurel Dunmar and others.', 'Nurel Dunmar and others,', 'Nurel Dunmar and others;',
+      'Nurel Dunmar and another.', 'Nurel Dunmar व अन्य।', 'Nurel Dunmar एवं अन्य।'];
+    for (const name of names) {
+      const lines = causeLinesOf(name);
+      expect(lines, name).toContain('\u2026Respondents');
+      expect(lines, name).not.toContain('\u2026Respondent');
+    }
+  });
+
+  it('keeps the plural earlier-petition words when the one petitioner row closes with punctuation', () => {
+    const m = baseMatter({
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather and others.'),
+        party('r-1', 'respondent', 1, 'Mirel Tandakar')],
+      caseDetails: { ...baseMatter().caseDetails, earlierPetition: 'none_filed' },
+    });
+    const all = build(m, template()).sections.flatMap((s) => textsOf(s.blocks)).join('\n');
+    expect(all).toContain("No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court.");
+    expect(all).not.toContain("No earlier petition on this cause has been filed by the petitioner in this Hon'ble Court or in any other court.");
+  });
+});
