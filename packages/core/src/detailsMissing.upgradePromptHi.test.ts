@@ -70,19 +70,21 @@ describe('a restored Hindi notice with no sender or addressee address', () => {
     expect(text).toContain('under Brief')
   })
 
-  it('the blocked message names the mandatory fields and the Party register, in Hindi', () => {
+  it('the message names the mandatory fields and the Party register, in Hindi', () => {
     const text = messageIn('hi', 'details_missing')
     expect(text).toContain('पक्षकार रजिस्टर')
     expect(text).toContain('आयु, माता-पिता का नाम और पता')
-    expect(text).toContain('प्रेषक और ग्राही का पता')
+    expect(text).toContain('प्रेषक व प्रेषिती के पते')
+    expect(text).not.toContain('ग्राही')
   })
 
-  it('the Hindi message uses the Parentage label the screens show and keeps the blank-line advice', () => {
+  it('the Hindi message uses the screen labels and keeps the blank-line advice', () => {
     const text = messageIn('hi', 'details_missing')
     expect(text).not.toContain('वंश')
-    expect(text).toContain('शपथपत्र')
-    expect(text).toContain('नोटिस')
+    expect(text).not.toContain('ग्राही')
+    expect(text).toContain('प्रेषिती')
     expect(text).toContain('खाली पंक्ति')
     expect(text).toContain('सार')
+    expect(text).toContain('पक्षकार रजिस्टर')
   })
 })
