@@ -131,6 +131,24 @@ describe('the two applications build from their own definitions', () => {
     expect(gate('interim_order_application', m).items.find((item) => item.id === 'dates_not_printed')) 
       .toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
   })
+
+  // The paper's own title heading stands above the date line: the heading opens the body, after the cause title.
+  it.each([
+    ['en', 'Date of the interim order: 2 November 2026'],
+    ['hi', 'अंतरिम आदेश की तिथि: 2 नवंबर 2026'],
+  ] as const)('prints the title heading before the interim order date line in the %s draft', (lang, dateLine) => {
+    const m = filled(def('interim_order_application'), {
+      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02' },
+    })
+    const blocks = build({ m, document: 'interim_order_application' }).sections.flatMap((s) => s.blocks)
+      .filter((b) => b.kind === 'heading' || b.kind === 'paragraph')
+      .map((b) => ({ kind: b.kind, text: b.runs.map((r) => r.text).join('') }))
+    const title = hindiDocumentTitle('interim_order_application') ?? TITLE.interim_order_application
+    const titleAt = blocks.findIndex((b) => b.kind === 'heading' && b.text === title)
+    const dateAt = blocks.findIndex((b) => b.text === dateLine)
+    expect(titleAt).toBeGreaterThan(-1)
+    expect(dateAt).toBeGreaterThan(titleAt)
+  })
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'
