@@ -833,10 +833,11 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
       detail.push(label);
     }
   }
-  // A cause-title heading that prints a bench line names a blank bench even where the entry form does not ask for
-  // one: the paper would print a ruled blank under the court.
+  // A cause-title heading that prints a bench line names a stored blank bench even where the entry form does not
+  // ask for one: the paper would print a ruled blank under the court. A bench left out of the answers is not named.
   const neededFields = new Set(neededCaseDetailsFor(document, m).map((one) => one.field));
-  if (definition !== null && !neededFields.has('bench') && template?.causeTitle !== undefined
+  if (definition !== null && !neededFields.has('bench') && typed.bench !== undefined
+    && template?.causeTitle !== undefined
     && templatePrintsCaseDetail(m, document, template, 'bench')
     && !hasVisibleText(asRead(typed.bench ?? ''))) detail.push('bench');
   // The affidavit's opening line prints the deponent's name and his age, parentage and address from the register
@@ -1109,10 +1110,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     id,
     // A blank court or bench heading and a blank sworn opening keep the old-draft warning. A stay vacation's blank
     // cause title and a counter affidavit with no respondent block an old draft too; the notice sender and addressee
-    // keep the old-draft warning. A condonation application's unprinted dates block there too.
+    // keep the old-draft warning.
     status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id)
-      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle))
-      && !(id === 'dates_not_printed' && document === 'condonation_application' && unprintedDates.length > 0)
+      && !(id === 'details_missing' && (blankCauseTitle
+        || (noCounterRespondent && realParties(input.matter.parties)
+          .some((party) => party.roleChosen !== false && party.role === 'deponent' && party.name.trim() !== ''))))
       ? 'warn' : state[id].status,
     detail: state[id].detail,
   }));

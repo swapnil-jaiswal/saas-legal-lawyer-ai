@@ -19,7 +19,7 @@ const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
 const matter = (text = 'Invented application text.'): MatterBodyV1 => {
   const sections: Record<string, SectionDraft> = {}
   for (const s of def.sections) sections[s.key] = sec(s.key, [para(`${s.key}-p1`, text)])
-  return { ...emptyMatter(), docTypeId: 'condonation_application', sections,
+  return { ...emptyMatter(), paperLayout: 2, docTypeId: 'condonation_application', sections,
     caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Case 1',
       advocateName: 'Adv. Invented Mira', advocateEnrolment: 'UP 0000/2020', counselFor: 'Counsel for Invented Applicant',
       place: 'Invented Town', date: '2026-12-20' },

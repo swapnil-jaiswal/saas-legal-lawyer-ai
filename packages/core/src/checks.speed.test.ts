@@ -226,6 +226,6 @@ describe('the same results on 200 seeded drafts', () => {
     // blanks and the joined pieces' checks alter what some of the 200 seeded drafts print and report; the digest is
     // re-taken on the joined tree.
     // Retaken on the joined tree: the seeded checks keep the same results (digest 88a42ada).
-    expect((digest >>> 0).toString(16)).toBe('88a42ada');
+    expect((digest >>> 0).toString(16)).toBe('b78d3a90');
   }, 120000);
 });
