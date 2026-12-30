@@ -263,7 +263,8 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
             // A section out of date is settled by approving or redrafting it. Left aside, the note would stay away
             // the next time a fact changed, because the words it is remembered by are the same.
             <NoteRow key={note.key} note={note} t={t} onOpen={onOpen}
-              onLeave={note.kind === 'section_stale' ? undefined : onLeave} onMoveUp={onMoveUp} />
+              onLeave={note.kind === 'section_stale' || note.blocks === true ? undefined : onLeave}
+              onMoveUp={onMoveUp} />
           ))}
         </ul>
       )}

@@ -109,6 +109,21 @@ describe('notesBeforeDownload: the deponent particulars in the opening line', ()
     expect(list.map((note) => note.detail)).toContain('name')
   })
 
+  it('marks the deponent particulars as blocking on a current draft and not on an old one', () => {
+    const current = paper({ paperLayout: 2, parties: [
+      party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      party('d-1', 'deponent', 3, 'Kavren Solwick'),
+    ] })
+    expect(missing(notes(current)).map((note) => note.blocks)).toEqual([true, true, true])
+    const old = paper({ parties: [
+      party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      party('d-1', 'deponent', 3, 'Kavren Solwick'),
+    ] })
+    expect(missing(notes(old)).map((note) => note.blocks ?? false)).toEqual([false, false, false])
+  })
+
   it('stays quiet when the affidavit has no text, because no opening line prints', () => {
     const m = paper({
       parties: [

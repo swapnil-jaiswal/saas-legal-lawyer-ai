@@ -88,6 +88,8 @@ export interface DownloadNote {
   fingerprint: string
   /** The document of the draft the note belongs to. */
   document: DocumentId
+  /** True where the note names a blank the export gate stops a current-layout download for. */
+  blocks?: boolean
 }
 
 export interface NotesBeforeDownloadInput {
@@ -418,7 +420,7 @@ const shortHash = (text: string): string => sha256Hex(text).slice(0, 16)
 
 interface Draft {
   key: string; kind: NoteKind; place: string; sectionId: string; itemId: string | null; detail: string;
-  fingerprint: string; document: DocumentId
+  fingerprint: string; document: DocumentId; blocks?: boolean
 }
 
 const noteOf = (document: DocumentId, kind: NoteKind, place: string, sectionId: string, itemId: string | null,
@@ -891,15 +893,16 @@ const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[
   const row = entry === null ? -1 : register.findIndex((party) => party.id === entry.id)
   const place = row >= 0 ? `Party register, row ${String(row + 1)}` : 'Party register'
   const out: Draft[] = []
+  const blocking = (note: Draft): Draft => (isNewPaperLayout(m) ? { ...note, blocks: true } : note)
   if (printedName === null || !hasVisibleText(printedName)) {
-    out.push(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null,
-      'name', ''))
+    out.push(blocking(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null,
+      'name', '')))
   }
   for (const detail of DEPONENT_PARTICULARS) {
     const value = entry?.[detail]
     if (typeof value === 'string' && hasVisibleText(value)) continue
-    out.push(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null, detail,
-      `${printedName ?? ''}\u001f${typeof value === 'string' ? value : ''}`))
+    out.push(blocking(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null,
+      detail, `${printedName ?? ''}\u001f${typeof value === 'string' ? value : ''}`)))
   }
   return out
 }

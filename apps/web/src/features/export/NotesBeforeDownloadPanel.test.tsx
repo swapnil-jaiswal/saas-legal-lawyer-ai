@@ -182,6 +182,19 @@ describe('the notes before a download', () => {
 })
 
 describe('the "Leave blank" buttons', () => {
+  it('are not offered on a deponent note that blocks the download', () => {
+    renderPanel({ notes: [
+      note({ key: 'deponent-age', kind: 'deponent_particulars', place: 'Party register, row 3',
+        sectionId: 'party_register', itemId: 'd-1', detail: 'age', blocks: true }),
+      note({ key: 'party-address', kind: 'party_address', place: 'Party register, row 2',
+        sectionId: 'party_register', itemId: 'p-2', detail: 'party_address' }),
+    ] })
+    const rows = [...screen.getByRole('list', { name: 'Notes' }).children] as HTMLElement[]
+    expect(within(rows[0]!).queryByRole('button', { name: 'Leave blank' })).toBeNull()
+    expect(within(rows[0]!).getByRole('button', { name: 'Edit Party register, row 3' })).toBeInTheDocument()
+    expect(within(rows[1]!).getByRole('button', { name: 'Leave blank' })).toBeInTheDocument()
+  })
+
   it('are each described by their own note and its place', () => {
     renderPanel({ notes: [note(), note({ key: 'second', place: 'Facts, paragraph 3' })] })
     const buttons = screen.getAllByRole('button', { name: 'Leave blank' })
