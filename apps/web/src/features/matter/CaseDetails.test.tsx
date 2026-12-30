@@ -429,3 +429,15 @@ describe('CaseDetails: an open optional field survives being cleared', () => {
     });
   }
 });
+
+// A typed bench the paper does not print stands under the heading that says so, never under the values printed on the
+// file; an old first appeal still prints its bench line, so its bench is a needed detail.
+describe('CaseDetails: a filled detail the paper does not print', () => {
+  it('shows a filled bench of a new first appeal under the group that says the paper does not print it', () => {
+    render(<CaseDetails docType="first_appeal" paperLayout={2}
+      details={{ bench: 'Invented Bench at Qorvath' }} onChange={() => undefined} />);
+    const unprinted = screen.getByRole('group', { name: 'This paper does not print these' });
+    expect(within(unprinted).getByText('Bench: Invented Bench at Qorvath')).toBeInTheDocument();
+    expect(within(unprinted).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+});
