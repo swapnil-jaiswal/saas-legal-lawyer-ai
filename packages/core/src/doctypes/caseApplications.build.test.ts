@@ -6,6 +6,7 @@ import { buildCaseDocument } from '../buildDocument'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
 import { resolveExportRefs } from '../exportRefs'
+import { withDateFacts } from '../dateFacts'
 import { buildPart, BLANK_DETAIL } from '../parts'
 import { buildIndexPlan } from '../indexPlan'
 import { hindiDocumentTitle } from '../hindiPrint'
@@ -47,7 +48,10 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
   const docAnswers = Object.fromEntries(d.questions.filter((q) => q.required === true).map((q) => [q.key, 'Invented answer.']))
   const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
   const dateValues = Object.fromEntries(d.dateFields.map((field) => [field.key, '2026-02-02']))
-  return { ...emptyMatter(), docTypeId: d.id, sections, docAnswers, dateValues, interview, ...over }
+  return { ...emptyMatter(), docTypeId: d.id, sections, docAnswers, dateValues, interview,
+    // A completed court file carries the court, the bench and the case number its cause title prints.
+    caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1 of 2026' },
+    ...over }
 }
 
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
@@ -109,6 +113,32 @@ describe('the two applications build from their own definitions', () => {
       expect(headingsReading(doc, hindiDocumentTitle(id) ?? TITLE[id])).toBe(1)
     })
   }
+
+  it('the stay vacation names its sole petitioner as the deponent in the affidavit opening line', () => {
+    const m = filled(def('interim_order_application'), { parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ] })
+    const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
+    expect(text).toContain('I, Zorvan Quillfeather, aged about')
+  })
+
+  // The typed date is a statement the advocate made: it travels to the AI with the section request as a confirmed
+  // fact, and the paper never prints it raw as a line of its own.
+  it.each(['en', 'hi'] as const)('leaves the typed interim order date out of the %s paper and in the section request', (lang) => {
+    const m = filled(def('interim_order_application'), {
+      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02', copy_given_date: '2026-11-10' },
+    })
+    const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
+    expect(text).not.toContain('Date of the interim order: 2 November 2026')
+    expect(text).not.toContain('अंतरिम आदेश की तिथि: 2 नवंबर 2026')
+    expect(text).not.toContain('2 November 2026')
+    expect(text).not.toContain('2 नवंबर 2026')
+    const promptMatter = withDateFacts(m, def('interim_order_application'))
+    expect(promptMatter.facts).toContainEqual(expect.objectContaining({
+      id: 'date:interim_order_date', status: 'confirmed',
+    }))
+  })
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'

@@ -141,6 +141,20 @@ describe('questions of a document type', () => {
     expect(suggestedApplicationsFor('first_appeal', latest)).toEqual([]);
   });
 
+  it('asks the stay vacation harm question with the other questions of the type, in English and in Hindi', () => {
+    const stayVacation = definitionFor('interim_order_application')!;
+    render(<DocQuestionsPanel definition={stayVacation} answers={{}} onChange={vi.fn()} />);
+    expect(screen.getByLabelText('What harm does the order cause while it stands?')).toBeInTheDocument();
+    cleanup();
+    render(
+      <UiLangProvider value="hi">
+        <DocQuestionsPanel definition={stayVacation} answers={{}} onChange={vi.fn()} />
+      </UiLangProvider>,
+    );
+    expect(screen.getByLabelText(translate('hi', 'doctype.question.interim_order_application.urgency')))
+      .toBeInTheDocument();
+  });
+
   it('names each question in both languages and shows the selected title variant', () => {
     for (const definition of [substitution, notice]) {
       for (const question of definition.questions) {

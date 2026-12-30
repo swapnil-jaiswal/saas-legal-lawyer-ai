@@ -36,6 +36,17 @@ describe('DocTypePicker in both languages', () => {
     expect(status.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('says what Not yet confirmed means, in English and in Hindi', () => {
+    for (const lang of ['en', 'hi'] as const) {
+      const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate(lang, key, params);
+      render(<DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />);
+      const hint = translate(lang, 'doctype.unconfirmed_hint');
+      expect(hint).toMatch(lang === 'hi' ? /[\u0900-\u097F]/ : /trial paper/);
+      expect(screen.getByText(hint)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it('groups the papers under the five headings in order, in both languages', () => {
     const many = [
       ...choices,

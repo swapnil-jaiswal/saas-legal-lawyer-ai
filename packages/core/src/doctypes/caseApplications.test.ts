@@ -70,7 +70,7 @@ describe('the two applications', () => {
       ['grounds_to_vacate', 'Why should the order be vacated or changed?', 'text', false],
       ['urgency', 'What harm does the order cause while it stands?', 'text', false],
     ])
-    expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
+    expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBeNull()
     expect(d.dateFields).toEqual([
       { key: 'interim_order_date', label: 'Date of the interim order', required: true },
       { key: 'copy_given_date', label: 'Date a copy of this application was given to the other side', required: false },

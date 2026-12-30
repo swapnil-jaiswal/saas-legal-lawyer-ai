@@ -36,13 +36,17 @@ export const deponentForDocument = (m: Pick<MatterBodyV1, 'parties'>, document: 
 
 // The deponent a paper that swears an affidavit prints when the advocate has not named one: a counter affidavit's
 // one named respondent, else the sole applicant side party, where the paper names no deponent role of its own to
-// record. A paper that offers a deponent role keeps asking for it, and a paper with no sworn section has no deponent.
+// record. A stay vacation application is sworn through its one affidavit and offers no deponent role, so its sole
+// petitioner signs it. A paper that offers a deponent role keeps asking for it, and a paper with no sworn section has
+// no deponent.
 export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'>,
   definition: DocTypeDefinition | null): Party | null => {
   const recorded = deponentOnRegister(m);
   if (recorded !== null || definition === null) return recorded;
   if (definition.id === 'counter_affidavit') return deponentForDocument(m, definition.id);
-  const soleApplicantPaper = definition.family === 'application' || definition.id === 'writ_rejoinder_affidavit';
+  const soleApplicantPaper = definition.family === 'application'
+    || definition.id === 'writ_rejoinder_affidavit'
+    || definition.id === 'interim_order_application';
   if (!soleApplicantPaper || !definition.sections.some((section) => section.sworn)
     || definition.parties.some((side) => side.role === 'deponent')) return null;
   const applicants = realParties(m.parties)
