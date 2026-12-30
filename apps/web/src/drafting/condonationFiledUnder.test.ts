@@ -5,7 +5,7 @@ import { definitionFor } from '@arzi/core/buildDocument'
 import { buildMaskMapFromParties, maskDeep } from '@arzi/core/masking'
 import { docAnswerFreeTexts } from '@arzi/core/docAnswers'
 import type { MatterBodyV1 } from '@arzi/core/matter'
-import { outgoingNamesNotInRegister, withOutgoingHidden } from './docAnswerNames'
+import { outgoingNamesNotInRegister, withOutgoingHidden, withRequestHidden } from './docAnswerNames'
 
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }]
 const ANSWER = 'Invented section 5 of the Invented Limitation Act'
@@ -25,5 +25,17 @@ describe('the Filed under answer of a condonation application', () => {
     expect(outgoingNamesNotInRegister(definition, matterOf(answers), ['Zorvan Quillfeather'])).toEqual([])
     const map = withOutgoingHidden(buildMaskMapFromParties(PARTIES), definition, matterOf(answers))
     expect((maskDeep({ text: ANSWER }, map) as { text: string }).text).toBe(ANSWER)
+  })
+
+  it('is sent in clear in the built request, with no entry added for the statute', () => {
+    const definition = definitionFor('condonation_application')
+    if (definition === null) throw new Error('missing condonation definition')
+    const request = {
+      task: 'section', docType: 'condonation_application', docAnswers: { filed_under: ANSWER },
+      questions: [{ question: 'Filed under (section, order or rule, and the Act)', answer: ANSWER }],
+    }
+    const map = withRequestHidden(buildMaskMapFromParties(PARTIES), definition, matterOf({ filed_under: ANSWER }), request)
+    expect((maskDeep({ text: ANSWER }, map) as { text: string }).text).toBe(ANSWER)
+    expect(map.entries.some((entry) => entry.original.includes('Limitation'))).toBe(false)
   })
 })
