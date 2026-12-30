@@ -48,12 +48,21 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
   const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
   const dateValues = Object.fromEntries(d.dateFields.filter((f) => f.required === true).map((f) => [f.key, '2031-01-01']))
   // A paper with a first and a second party blocks while either side has no named party (e7ef79ae), so a filled
-  // matter names both sides.
+  // matter names both sides. A new draft also stops on a blank deponent or a blank court or bench detail, so the
+  // fixture carries them and the deponent's particulars.
   const parties: Party[] = [
     { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    { id: 'd-1', role: 'deponent', order: 3, name: 'Kavren Solwick', age: '40', parentage: 'son of Invented Father',
+      address: 'Invented Address', aliases: [], description: '' },
   ]
-  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, interview, dateValues, parties, ...over }
+  const caseDetails: NonNullable<MatterBodyV1['caseDetails']> = {
+    court: 'Invented District Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1',
+    advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'petitioner',
+    deponent: 'Kavren Solwick', place: 'Invented Town', date: '2031-01-01',
+  }
+  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, interview, dateValues, parties,
+    caseDetails, ...over }
 }
 
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }

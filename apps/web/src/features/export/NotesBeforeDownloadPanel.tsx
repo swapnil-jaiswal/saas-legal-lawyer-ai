@@ -62,6 +62,8 @@ const quietStyle: CSSProperties = { ...buttonStyle, marginRight: 0 }
 export interface NotesFraming {
   blocked: boolean
   headingInFold: boolean
+  /** True while the verdict in sight already gives the count of open notes, so the heading leaves the number out. */
+  countInVerdict?: boolean
 }
 
 const OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false }
@@ -135,6 +137,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     case 'notice_opening_printed': {
       const key = `notes_before_download.kind.notice_opening_printed.${note.detail}`
       return t(note.detail !== '' && Object.hasOwn(UI_CATALOGUE, key) ? key : 'notes_before_download.kind.notice_opening_printed')
+    }
+    case 'typed_answer_unprinted': {
+      const [label = '', answer = ''] = note.detail.split('|')
+      return t('notes_before_download.kind.typed_answer_unprinted', { label, answer })
     }
     default:
       return ''
@@ -231,7 +237,9 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
   const count = notes.length
   const heading = optional
     ? t(count === 1 ? 'design_m.optional_items_one' : 'design_m.optional_items_many', { count: String(count) })
-    : t(count === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(count) })
+    : framing.countInVerdict === true
+      ? t('notes_before_download.heading')
+      : t(count === 1 ? 'polish_q2.notes.heading_one' : 'polish_q2.notes.heading_many', { count: String(count) })
   // The fold's own title is the heading while the fold is drawn; otherwise the card draws its heading only when it
   // has open notes to head, and a card of the left notes alone is named by their list.
   const headingShown = !framing.headingInFold && count > 0

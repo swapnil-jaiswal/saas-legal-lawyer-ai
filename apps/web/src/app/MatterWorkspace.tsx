@@ -395,8 +395,8 @@ export interface MatterWorkspaceProps {
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
 // How a document type screen frames the notes before a download: that screen has no fold, so the heading always
 // stays on the card and changes only with the blocked state of its gate.
-const NOTES_OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false };
-const NOTES_BLOCKED_FRAMING: NotesFraming = { blocked: true, headingInFold: false };
+const NOTES_OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false, countInVerdict: true };
+const NOTES_BLOCKED_FRAMING: NotesFraming = { blocked: true, headingInFold: false, countInVerdict: false };
 // The view that is not shown holds no open paragraph editor: one stable empty list for it.
 const NO_OPEN_EDITORS: readonly OpenParagraphEditor[] = [];
 // A paragraph the checks left out leaves its words and its reason in a question; the card reads both back.
@@ -716,9 +716,9 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, onOpenDemandParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, onOpenDemandParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes, notesCount }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
-  exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
+  exporter: ExportState; selfChecked: boolean; checklist?: ReactNode; notesCount?: number;
   onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void; onOpenDemandParagraph?(): void;
   openQuestionId?: string; onOpenQuestion?(questionId: string): void;
   marginError?: boolean; marginNotes?: readonly number[] }) {
@@ -757,7 +757,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
           {t('workspace.export.checks_heading')}
         </h2>
         <ExportChecks gate={exporter.gate} gateText={exporter.gateText} definition={definition}
-          selfChecked={selfChecked} onRepair={onRepair} onAddDemand={onAddDemand}
+          selfChecked={selfChecked} notesCount={notesCount} onRepair={onRepair} onAddDemand={onAddDemand}
           onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId}
           onOpenQuestion={onOpenQuestion} />
         {exporter.gate.canExport ? null : (
@@ -4652,7 +4652,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <>
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 marginError={marginErrorByDoc[document] === true}
-                marginNotes={marginNotes}
+                marginNotes={marginNotes} notesCount={openNotes.length}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair}
                 onAddDemand={canAddDemand ? onAddDemand : undefined} onOpenDemandParagraph={onOpenDemandParagraph}
                 openQuestionId={citationQuestionId} onOpenQuestion={openQuestionInDraft} />

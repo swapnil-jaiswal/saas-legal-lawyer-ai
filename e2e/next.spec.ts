@@ -613,8 +613,8 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
   // The week that holds the fixed day, 2026-12-13 (a Sunday): the Monday to Sunday week starts on 2026-12-07.
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible();
-  await expect(page.getByText('Week of 2026-12-07 to 2026-12-13')).toBeVisible();
-  // The week's day headings show dates in words ("Wed 9 Dec 2026"); the week line keeps its ISO range.
+  await expect(page.getByText('Week of 7 Dec 2026 to 13 Dec 2026')).toBeVisible();
+  // The week line and the week's day headings both show dates in words ("Wed 9 Dec 2026").
   const wednesday = page.getByRole('region', { name: 'Wed 9 Dec 2026' });
   await expect(wednesday).toContainText('Invented tracker writ');
   await expect(page.getByRole('region', { name: 'Mon 7 Dec 2026' })).toContainText('Nothing is due on this day');

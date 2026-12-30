@@ -62,6 +62,7 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     facts: section('facts', [para('f1', `${NAME_A} served the respondent for ten years.`)]),
     grounds: section('grounds', [para('g1', 'As stated in paragraph {{para:f1}}, the order is void.')]),
   },
+  caseDetails: { court: 'Invented Court' },
   ...over,
 });
 

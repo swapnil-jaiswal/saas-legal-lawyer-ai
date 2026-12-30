@@ -423,7 +423,9 @@ describe('the check and download layout (decision 6.9)', () => {
     expect(screen.getByRole('heading', { name: '1 optional item' })).toBeInTheDocument()
     expect(screen.queryByText(/items? to review/)).toBeNull()
     view.rerender(<ExportPanel {...PANEL} gate={passGate} notesCount={1} notes={notesView} />)
-    expect(screen.getByRole('heading', { name: '1 item to review · You can still download' })).toBeInTheDocument()
+    expect(screen.getByText('Ready to download. 1 thing to look at first.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Notes before the download' })).toBeInTheDocument()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
   })
 
   // Review 24, Sol 2: on a laptop, while anything blocks, a card holding only the notes left behind takes no

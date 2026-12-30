@@ -2,7 +2,7 @@
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
-import type { CourtTemplateV1 } from './courtFormat';
+import type { BlockSpec, CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
 import type { Authority, AuthorityEntry, ManualConfirmationRecord } from './citations';
 import { sanitizeManualConfirmations } from './manualCitation';
@@ -14,12 +14,12 @@ import { MARK_SPAN, markDigits, normaliseMarks } from './markText';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, noticeSubjectTextFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor,
-  sectionAsksBasis, verificationPrints, verificationRefIdsFor } from './buildDocument';
+  sectionAsksBasis, sectionHasText, verificationPrints, verificationRefIdsFor } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
-import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
-  templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
+import { AFFIDAVIT_OPENING_SECTIONS, printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+  sectionsOf, templatePrintsBlankBenchLine, templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
@@ -32,7 +32,7 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentOnRegister } from './filingChoices';
+import { deponentEntry, deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
@@ -721,6 +721,15 @@ function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
   return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
 }
 
+// The template's opening line prints a deponent placeholder only where one of its own lines holds it. A template
+// without the part's data stays conservative, as it does for the cause-title details: a part the template does not
+// describe is read as before.
+function openingPrintsPlaceholder(template: CourtTemplateV1 | null, block: BlockSpec | undefined,
+  placeholder: string): boolean {
+  if (block !== undefined) return holdsPlaceholder(block, placeholder);
+  return template?.parts === undefined;
+}
+
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
 // parties have a role the cause title does not print. The count is a number; no name is ever listed. A hidden word is
 // no party and is never counted (hiddenWords.ts). A party whose role the advocate has not chosen yet is not counted
@@ -744,6 +753,26 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
       const fromRegister = field === 'deponent' ? deponentOnRegister(m) : null;
       if (fromRegister !== null && hasVisibleText(fromRegister.name)) continue;
       detail.push(label);
+    }
+  }
+  // The affidavit's opening line prints the deponent's name and his age, parentage and address from the register
+  // entry, each of the particulars only where the template's own opening line holds its placeholder: a line written
+  // without it prints nothing there. A value the entry does not hold prints as the ruled blank, so each blank is named
+  // here and holds the download. This is the new rule for a new draft alone; an old draft warns and reports as it did.
+  const openingBlock = template?.parts?.affidavitOpening;
+  const printsOpening = isNewPaperLayout(m) && sectionsOf(document).some((id) =>
+    AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(m, id));
+  if (printsOpening) {
+    const typedDeponent = typeof typed.deponent === 'string' && hasVisibleText(typed.deponent) ? typed.deponent : ''
+    const printedName = typedDeponent !== '' ? typedDeponent : deponentOnRegister(m)?.name ?? null
+    const entry = deponentEntry(m, printedName)
+    for (const [field, label, placeholder] of [
+      ['age', 'deponent age', 'deponent_age'],
+      ['parentage', 'deponent parentage', 'deponent_parentage'],
+      ['address', 'deponent address', 'deponent_address'],
+    ] as const) {
+      if (!openingPrintsPlaceholder(template, openingBlock, placeholder)) continue
+      if (entry === null || !hasVisibleText(entry[field])) detail.push(label)
     }
   }
   // The stay application's own number is a blank of the stay file alone, and only where the template prints it.
@@ -849,6 +878,13 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
+  // A court paper whose cause-title heading would print a blank court or bench line stops the download. The detail
+  // list holds each of those only where this template's own lines place the placeholder, so a fixed heading such as
+  // the Delhi one never lands here. A blank case number only warns, because a new case has none; a notice prints no
+  // cause title and is left as it was.
+  const courtPaper = definition !== null && definition.family !== 'notice';
+  const blankCourtHeading = courtPaper && details.some((d) => d === 'court'
+    || (d === 'bench' && templatePrintsBlankBenchLine(input.matter, document, input.template)));
   const partyRoles = partyRoleRepairs(input.matter);
   const partySides = partySideReport(input.matter, definition);
   const sideDetail = [...partySides.missing.map((gap) => gap.line), ...partySides.asks.map((ask) => ask.line)];
@@ -879,10 +915,15 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // A blank detail is printed as a line to fill in by hand; a missing sender or addressee (or a missing address
     // of one the paper prints) stops a new draft only, and the old-draft rule above lowers that block to a warning
-    // there.
+    // there. A blank court or bench line in a court paper's cause-title heading also stops the download; every
+    // other detail is an advisory only.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address') ? 'block' : details.length > 0 ? 'warn' : 'pass',
-      detail: details },
+      || d === 'sender address' || d === 'addressee address' || d.startsWith('deponent ')
+      || (d === 'deponent' && definition !== null
+        && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
+        && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
+          && sectionHasText(input.matter, id)))) || blankCourtHeading
+      ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',

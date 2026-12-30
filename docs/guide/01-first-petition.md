@@ -24,9 +24,11 @@ The draft has four stages: "Brief", "Draft", "Authorities" and "Check and downlo
 
 The "Brief" stage opens on "Overview". Open the step "The order and the facts". Paste the text of the order under "Impugned order", or press "Upload the order" to bring it in from a file. Type the facts you are willing to swear to under "Bare facts", one event per line.
 
-Then open the step "Parties" and add the parties. Press "Add party"; a side sheet opens with "Name as it should appear on the paper" (the field is "Name") and "Choose the role". If a party is written in two ways, open "Address and other details" and put the other spellings under "Other spellings of this name" with "Add another spelling". Press "Close" when the party is done. Choose a role for every party. No Word file is written while a party has none.
+Then open the step "Parties" and add the parties. Press "Add party"; a side sheet opens with "Name as it should appear on the paper" (the field is "Name") and "Choose the role". If a party is written in two ways, open "Address and other details" and put the other spellings under "Other spellings of this name" with "Add another spelling". For the party who swears the affidavit, fill "Age", "Parentage (for example son of ...)" and "Address" under "Address and other details": they print in the opening line of the affidavit. Press "Close" when the party is done. Choose a role for every party. No Word file is written while a party has none.
 
 Open the step "Questions about the case". The app asks its questions; on a laptop one topic at a time with "Not applicable", "Answer later" and "Next topic". Answer what you can and leave the rest for later. The page [the questions the app asks](05-questions.md) explains them.
+
+Open the step "Court and counsel" and fill the details the file prints: "Court", "Bench", "Case number", "Advocate name", "Advocate enrolment", "Counsel for", "Deponent", "Place" and "Date". Court and Bench start filled from the draft's court format. A detail left empty prints as a blank line, except a blank bench, which prints no line. The download stops while the court is blank, or while the deponent or the deponent's age, parentage and address are blank once the affidavit has text. On the Delhi High Court format the court heading is fixed and neither a blank Court nor a blank Bench stops the download.
 
 ## Minutes 8 to 10: read the masked text
 

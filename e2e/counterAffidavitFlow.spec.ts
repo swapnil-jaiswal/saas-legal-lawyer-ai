@@ -48,6 +48,8 @@ const fillCaseDetails = async (page: Page): Promise<void> => {
   await page.getByLabel('Date of filing', { exact: true }).fill('2031-04-05');
   await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 7 of 2031');
   await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Respondent');
   // The respondent swears the counter affidavit, so the respondent is the deponent of this draft.
   await page.getByLabel('Deponent', { exact: true }).fill(NAME_B);
   await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
@@ -156,7 +158,7 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   await openDraftOfType(page, 'Invented counter affidavit reply', 'counter_affidavit');
 
   await addParty(page, NAME_A, 'Petitioner');
-  await addParty(page, NAME_B, 'Respondent');
+  await addParty(page, NAME_B, 'Respondent', { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await fillCaseDetails(page);
   await answerQuestions(page);
   await enterFacts(page, world);

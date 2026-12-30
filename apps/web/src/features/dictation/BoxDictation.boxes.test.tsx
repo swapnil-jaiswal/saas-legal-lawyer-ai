@@ -392,8 +392,8 @@ it('CaseDiaryPanel: note and to-do take dictated text once through the store, an
   fireEvent.click(screen.getByRole('button', { name: 'Case diary' }))
   // PB2: the diary's boxes carry their date ahead of the field name in the bar's label.
   const fields: [string, string, keyof DiaryEntryPatch][] = [
-    ['Order in short', '2026-04-02: Order in short', 'orderNote'],
-    ['What is to be done', '2026-04-02: What is to be done', 'toDo'],
+    ['Order in short', '2 Apr 2026: Order in short', 'orderNote'],
+    ['What is to be done', '2 Apr 2026: What is to be done', 'toDo'],
   ]
   for (const [label, barLabel, key] of fields) {
     onChange.mockClear()

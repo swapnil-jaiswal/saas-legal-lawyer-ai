@@ -314,6 +314,7 @@ test('a phone names the blocker in the red panel and keeps the notes in sight wh
   await expect(page.getByRole('button', { name: /^\d+ optional items?$/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /^\d+ optional items$/, level: 2 })).toBeVisible();
   await expect(page.getByText(/items? to review/)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toHaveCount(0);
   await expect(page.getByText('This part is empty: Verification.')).toBeVisible();
   // The grey place line that only repeats the note's name is dropped, and the links start at the note's left edge.
   const verifyRow = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
@@ -339,7 +340,9 @@ test('a phone names the blocker in the red panel and keeps the notes in sight wh
   await openTab(page, 'Check and download');
   await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /optional items?$/ })).toHaveCount(0);
-  await expect(page.getByText(/items? to review/)).toBeVisible();
+  // The number is said once, in the verdict; the list has a plain heading.
+  await expect(page.locator('.check-verdict')).toContainText(/It can be downloaded, but these parts are empty: .*\. \d+ things? to look at first\./);
+  await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toBeVisible();
   expect(relay.sent).toHaveLength(0);
 });
 
@@ -375,6 +378,7 @@ test('a laptop names the blocker in the red panel, heads the notes optional item
   await expect(notesCard).toBeVisible();
   await expect(notesCard.getByRole('heading', { name: /^\d+ optional items?$/ })).toBeVisible();
   await expect(notesCard.getByText(/items? to review/)).toHaveCount(0);
+  await expect(notesCard.getByRole('heading', { name: 'Notes before the download', exact: true })).toHaveCount(0);
   // One width for the red panel and the notes card under it.
   const widths = await page.evaluate<{ panel: number; notes: number }>(`(() => {
     const panel = document.querySelector('.check-verdict');

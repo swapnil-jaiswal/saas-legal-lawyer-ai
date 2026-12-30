@@ -19,7 +19,8 @@ const DETAILS = { court: 'Zq Invented Court', bench: 'Zq Invented Bench', caseNu
   advocateName: 'Zq Invented Advocate', advocateEnrolment: 'ENR-9-9', counselFor: 'Zq Invented Side',
   deponent: 'Zorvan Quillfeather', place: 'Zq Invented Town', date: 'Zq 1 of Month, 2030' };
 const SIDES: MatterBodyV1['parties'] = [
-  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', age: '40',
+    parentage: 'son of Invented Father', address: 'Invented Address One', aliases: [], description: '' },
   { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
 ];
 const completeReport: AnnexureReport = { items: [], complete: true };

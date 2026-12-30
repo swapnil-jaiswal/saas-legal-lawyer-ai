@@ -12,6 +12,7 @@ import type { PrintedLabelSource } from '@arzi/core/contextRefs';
 import type { ScreenLanguage } from '@arzi/core/docAnswers';
 import type { DocumentId } from '@arzi/core/matter';
 import { applicationSidesOfParty } from '@arzi/core/causeLabels';
+import { screenDate } from '@arzi/core/screenDate';
 import { Fold } from '../../ui/Fold';
 import { hiddenMarkWords, readableNodes, tokenLabels } from '../matter/MaskPreview';
 import { sectionName } from '../questions/questionGroups';
@@ -227,7 +228,8 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
     ...(bodyNamesType ? [docTypeLine(typeShown)] : []),
     ...all
       .filter((item) => !shown.has(item.path) && !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
-      .map((item) => item.text.trim()),
+      // The request's own day is read on screen in words; the body keeps its ISO day.
+      .map((item) => (item.path === '/today' ? screenDate(item.text.trim(), language) : item.text.trim())),
   ];
 
   return {
