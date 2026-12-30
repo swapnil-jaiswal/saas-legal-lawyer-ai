@@ -4,7 +4,7 @@ import { buildPart } from '../parts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { DocBlock } from '../document'
-import type { MatterBodyV1, Party } from '../matter'
+import type { DocumentId, MatterBodyV1, Party } from '../matter'
 import type { VakalatnamaFields } from './contract'
 import { readVakalatnamaFields, vakalatnamaClients, vakalatnamaGaps, writeVakalatnamaField } from './fields'
 import { buildVakalatnama } from './build'
@@ -20,7 +20,7 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMa
   caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
 const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 let n = 0
-const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}) => buildVakalatnama({ matter: m, document: 'petition', template,
+const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}, document: DocumentId = 'petition') => buildVakalatnama({ matter: m, document, template,
   usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented draft', labels: new Map(), now: '2026-12-23T09:00:00.000Z',
   values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
   newId: () => `id${(n += 1)}` }, { ...readVakalatnamaFields(m), ...fields }, buildPart)
@@ -101,6 +101,24 @@ describe('the fields', () => {
     custom.causeTitle.caseNumberLine = ''
     const bare = matter({ parties: [P1, R1], caseDetails: {} })
     expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare), { template: custom })).not.toContain('case_number')
+  })
+  it('names the lines of the document the paper is built for', () => {
+    const answers = { court: 'Invented District Court', suit_number: 'Invented Suit 7 of 2026' }
+    const petitionDraft = matter({ docTypeId: 'petition', parties: [P1, R1], caseDetails: {}, docAnswers: answers })
+    const asApplication = vakalatnamaGaps(petitionDraft, readVakalatnamaFields(petitionDraft), { document: 'injunction_application' })
+    expect(asApplication).not.toContain('court')
+    expect(asApplication).not.toContain('bench')
+    expect(asApplication).not.toContain('case_number')
+    const paperA = lines(build(petitionDraft, {}, 'injunction_application')).join('\n')
+    expect(paperA).toContain('Invented District Court')
+    expect(paperA).toContain('Invented Suit 7 of 2026')
+
+    const applicationDraft = matter({ docTypeId: 'injunction_application', parties: [P1, R1], caseDetails: {}, docAnswers: answers })
+    const asPetition = vakalatnamaGaps(applicationDraft, readVakalatnamaFields(applicationDraft), { document: 'petition' })
+    expect(asPetition).toContain('court')
+    expect(asPetition).toContain('bench')
+    expect(asPetition).toContain('case_number')
+    expect(lines(build(applicationDraft, {}, 'petition')).slice(0, 3)).toEqual(['__________', '__________', '__________'])
   })
 })
 
