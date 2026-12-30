@@ -1091,7 +1091,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } catch (cause) {
       const said = cause instanceof Error ? cause.message : '';
       return { ok: false, kind: 'error',
-        message: said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED) };
+        message: said.startsWith('a sworn section needs a basis')
+          ? t(BASIS_MISSING_AT, { places: said.slice('a sworn section needs a basis for every paragraph:'.length).trim() })
+          : said !== '' ? said : t(SECTION_FAILED) };
     }
     if (guarded.open.length > 0) return { ok: false, kind: 'open', message: t('case_names.answer_first') };
     if (guarded.added.length > 0) return { ok: false, kind: 'added', message: t('case_names.answer_first') };
