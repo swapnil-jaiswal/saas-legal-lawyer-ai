@@ -548,15 +548,15 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
   printed: readonly PrintedText[]): string[] {
   const definition = definitionFor(document);
   if (definition === null || template === null || definition.dateFields.length === 0) return [];
-  const entered: { label: string; date: string }[] = [];
+  const text = printed.map((one) => one.text).join('\n');
+  const unprinted: string[] = [];
   for (const field of definition.dateFields) {
     const value = (m.dateValues?.[field.key] ?? '').trim();
-    // A value that is no date is the dates screen's check, not this one's: only a date entered as one is looked for.
-    if (value !== '' && isIsoDate(value)) entered.push({ label: field.label, date: value });
+    if (value === '') continue;
+    // A value that is no ISO date cannot be looked for in the text, so it is reported like an unprinted date.
+    if (!isIsoDate(value) || !holdsWrittenDate(text, value)) unprinted.push(field.label);
   }
-  if (entered.length === 0) return [];
-  const text = printed.map((one) => one.text).join('\n');
-  return entered.filter((field) => !holdsWrittenDate(text, field.date)).map((field) => field.label);
+  return unprinted;
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only. Every
