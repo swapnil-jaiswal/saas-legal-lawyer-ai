@@ -424,7 +424,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : null}
-      {annexures.length === 0 && docType !== undefined && suggestionSource !== null ? (
+      {docType !== undefined && suggestionSource !== null ? (
         <DocSuggestions docTypeId={docType} matter={suggestionSource} onAddAnnexure={addSuggested} />
       ) : null}
       {annexures.length === 0 && removed === null ? null : (
