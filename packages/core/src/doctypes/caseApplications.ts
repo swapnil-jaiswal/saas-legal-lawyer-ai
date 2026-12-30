@@ -61,7 +61,7 @@ const STAY_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER, MAIN_CASE,
     kind: 'yes_no' },
   { key: 'heard_before_order', label: 'Were you heard before the order was made?', interviewKey: null, kind: 'yes_no' },
   { key: 'grounds_to_vacate', label: 'Why should the order be vacated or changed?', interviewKey: null },
-  { key: 'urgency', label: 'What harm does the order cause while it stands?', interviewKey: 'urgency' },
+  { key: 'urgency', label: 'What harm does the order cause while it stands?', interviewKey: null },
 ]
 
 export const CASE_APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
