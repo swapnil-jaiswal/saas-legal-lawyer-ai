@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
