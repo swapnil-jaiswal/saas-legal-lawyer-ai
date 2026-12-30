@@ -10,7 +10,7 @@ import type { CaseDetails, DocumentId } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext, PartValues } from './export';
-import { deponentEntry, deponentOnRegisterFor, earlierPetitionChoice } from './filingChoices';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionChoice, otherPartyDeponentIsAdded } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
@@ -89,10 +89,11 @@ function registerOrder(m: MatterBodyV1): Register {
   // A party whose role is not chosen yet holds only a placeholder role: it is no party of it and is never printed.
   const real = realParties(m.parties).filter((p) => p.roleChosen !== false)
   const of = (role: PartyRole): Party[] => real.filter((p) => p.role === role).slice().sort(byRegisterOrder);
-  // On the impleadment application a person to be added recorded with the deponent role is still the added side:
-  // the cause title prints that person under the paper's own added-party label.
+  // On the impleadment application a person to be added recorded with the deponent role is still the added side
+  // only when that party is the person the answer names and no other_person row is recorded.
+  const deponentIsAdded = m.docTypeId === 'other_party_application' && otherPartyDeponentIsAdded(m);
   const otherPerson = m.docTypeId === 'other_party_application'
-    ? real.filter((p) => p.role === 'other_person' || p.role === 'deponent').slice().sort(byRegisterOrder)
+    ? real.filter((p) => p.role === 'other_person' || (p.role === 'deponent' && deponentIsAdded)).slice().sort(byRegisterOrder)
     : of('other_person');
   return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent'),
     otherPerson };

@@ -14,7 +14,7 @@ import { draftNumerals } from './draftLanguage';
 import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
-import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement, otherPartyDeponentIsAdded } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
@@ -39,11 +39,13 @@ export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
 // The roles one document's cause title prints. A document type that names an other_person side (the impleadment
 // application) prints the person to be added in its cause title (parts.ts), so that party is printed text of that
 // file; every other document keeps the standard roles and never prints that role.
-export const printedRolesFor = (document: DocumentId): readonly MatterBodyV1['parties'][number]['role'][] => {
+export const printedRolesFor = (document: DocumentId,
+  m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] }): readonly MatterBodyV1['parties'][number]['role'][] => {
   const definition = definitionFor(document);
   if (definition?.parties.some((side) => side.role === 'other_person') !== true) return PRINTED_ROLES;
   return definition.id === 'other_party_application'
-    ? [...PRINTED_ROLES, 'other_person', 'deponent'] : [...PRINTED_ROLES, 'other_person'];
+    ? [...PRINTED_ROLES, 'other_person', ...(otherPartyDeponentIsAdded(m) ? ['deponent' as const] : [])]
+    : [...PRINTED_ROLES, 'other_person'];
 };
 
 // The sections of one document kind, in definition order: what this file may print and what its pointers must
@@ -313,7 +315,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const holdsPart = (...parts: string[]): boolean => slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
   // The register in register order, without hidden words: what the party parts print.
   const register = [...realParties(m.parties)].sort(byRegisterOrder);
-  const printedRoles = printedRolesFor(document);
+  const printedRoles = printedRolesFor(document, m);
   // A notice prints its fixed opening and closing blocks (date, addressees, opening sentence, signature):
   // their matter text is read here, beside the sections, so the checks see what the builder prints.
   out.push(...noticePrintedTexts(m, definition));

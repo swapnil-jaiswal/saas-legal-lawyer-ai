@@ -644,7 +644,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     if (opening.warnings.includes('sender_address')) detail.push('sender address');
     if (opening.warnings.includes('notice_address')) detail.push('addressee address');
   }
-  const printedRoles = printedRolesFor(document);
+  const printedRoles = printedRolesFor(document, m);
   const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
   return detail;

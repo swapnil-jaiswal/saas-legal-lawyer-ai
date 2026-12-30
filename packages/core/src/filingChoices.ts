@@ -26,6 +26,18 @@ export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | 
 export const deponentOnRegister = (m: Pick<MatterBodyV1, 'parties'>): Party | null =>
   realParties(m.parties).filter((p) => p.role === 'deponent' && p.roleChosen !== false).sort(byRegisterOrder)[0] ?? null;
 
+// True when the impleadment application's answer says the person to be added is making the application and no named
+// other_person row is recorded, so a party recorded with the deponent role is that person to be added. A separate
+// deponent-role party (an authorised signatory when the answer is No, or a second party beside an other_person row)
+// is not the added side.
+export const otherPartyDeponentIsAdded = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] }): boolean => {
+  const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
+  const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
+  if (!yes) return false;
+  return !realParties(m.parties).some((party) => party.role === 'other_person' && party.roleChosen !== false
+    && hasVisibleText(party.name));
+};
+
 // The deponent the paper takes from the register: a party whose role is deponent, else on a counter affidavit the
 // one named respondent, who swears the reply. Two or more respondents with no deponent recorded settle nobody.
 export const deponentForDocument = (m: Pick<MatterBodyV1, 'parties'>, document: DocumentId): Party | null => {

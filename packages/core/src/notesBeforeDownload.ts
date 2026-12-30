@@ -643,7 +643,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
     }
   }
   register.forEach((party, at) => {
-    const shown = printedRolesFor(document).includes(party.role) && party.name.trim() !== ''
+    const shown = printedRolesFor(document, m).includes(party.role) && party.name.trim() !== ''
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return
