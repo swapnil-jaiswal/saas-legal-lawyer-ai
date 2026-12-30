@@ -96,6 +96,14 @@ describe('docAnswerLines', () => {
       .toContainEqual({ question: label, answer: 'Order I Rule 10 of the Code of Civil Procedure, 1908' });
   });
 
+  it('keeps a typed document answer with its surrounding spaces and a spaces-only answer exactly as typed', () => {
+    const notice = definitionFor('notice_ni_138')!;
+    for (const typed of ['  Rs 47,500 paid in cash on 4 April 2031  ', '  चेक संख्या १२३४  ', '   ']) {
+      expect(docAnswerLines(notice, { cheque_particulars: typed }), JSON.stringify(typed))
+        .toContainEqual({ question: 'The particulars of the cheque', answer: typed });
+    }
+  });
+
   it('leaves out every blank provision form and keeps every typed provision in docAnswerLines', () => {
     for (const blank of BLANK_PROVISION_TEXTS) {
       expect(docAnswerLines(definition, { filed_under: blank }).some((line) => line.question.startsWith('Filed under')),
