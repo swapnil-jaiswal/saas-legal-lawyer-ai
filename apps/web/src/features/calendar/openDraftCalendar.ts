@@ -112,7 +112,8 @@ export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, 
   const court = safeCourtName(rawCourt, { partyNames, title: meta.title });
   const docType = meta.docType || matter.docTypeId || 'petition';
   const reference = neutralCaseReference(docType, rawCourt, {
-    caseNumber, partyNames, title: meta.title, ...(t === undefined ? {} : { t }),
+    caseNumber, partyNames, title: meta.title, ...(matter.docAnswers === undefined ? {} : { answers: matter.docAnswers }),
+    ...(t === undefined ? {} : { t }),
   });
   const title = meta.title.trim();
   const base: CalendarPanelCase = {
@@ -124,7 +125,8 @@ export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, 
   };
   if (t === undefined) return [base];
   // The exported file always carries the English reference, whatever the screen shows.
-  const fileReference = neutralCaseReference(docType, rawCourt, { caseNumber, partyNames, title: meta.title });
+  const fileReference = neutralCaseReference(docType, rawCourt, { caseNumber, partyNames, title: meta.title,
+    ...(matter.docAnswers === undefined ? {} : { answers: matter.docAnswers }) });
   return [{ ...base, namedReference: caseNumber === '' ? (title === '' ? fileReference : title) : caseNumber, fileReference }];
 };
 

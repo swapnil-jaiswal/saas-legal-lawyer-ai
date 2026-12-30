@@ -29,9 +29,14 @@ const STAND_IN = /(?<![A-Za-z0-9-])(?:\[{1,2}(?!PARTY[ \t\u00A0]*_[ \t\u00A0]*WI
 /** True when the words still hold a stand-in for a hidden name, which the client cannot read. Invisible format
  * characters (U+200B, U+200D, U+2060, U+FEFF and the rest of Cf) are left out before the test. */
 const FORMAT_CHARS = /\p{Cf}/gu
+// A RESPONDENT mark for a hidden name, read as markText.ts reads one: the word, an underscore and its number, in one or
+// two brackets or bare in any letter case, or capitals in double brackets with a space or nothing before the number.
+// Ordinary words about a respondent ("Is respondent 2 served?", "[Respondent 3]") stay ordinary.
+const RESPONDENT_UNDERSCORE = /(?<![A-Za-z0-9-])\[{0,2}(?:RESPONDENT|Respondent|respondent)[ \t\u00A0]*_[ \t\u00A0]*[A-Za-z0-9]*\]{0,2}(?![A-Za-z0-9])/u
+const RESPONDENT_CAPS = /(?<![A-Za-z0-9-])\[{2}RESPONDENT(?:[ \t\u00A0]*\d+[A-Z]*|[ \t\u00A0]+\d+[A-Z]*)\]{2}(?![A-Za-z0-9])/u
 export const holdsStandIn = (text: string): boolean => {
   const plain = text.replace(FORMAT_CHARS, '')
-  return STAND_IN.test(plain)
+  return STAND_IN.test(plain) || RESPONDENT_UNDERSCORE.test(plain) || RESPONDENT_CAPS.test(plain)
 }
 const forAdvocate = (text: string): boolean => CONFIRM_NOTE.test(text) || APP_NOTICES.includes(text) || holdsStandIn(text)
 

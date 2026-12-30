@@ -163,7 +163,9 @@ describe('calendarCasesOfOpenDraft paper name', () => {
     const subst = matterOf({ docTypeId: 'substitution_application', docAnswers: { setting_aside_abatement: true } })
     const [substCase] = calendarCasesOfOpenDraft(meta({ docType: 'substitution_application', title: ' ', court: '' }), subst)
     expect(substCase?.reference).toBe('Application for substitution and for setting aside abatement, case number not entered')
-    expect(substCase?.fileReference).toBe('Application for substitution and for setting aside abatement, case number not entered')
+    const [substHindi] = calendarCasesOfOpenDraft(meta({ docType: 'substitution_application', title: ' ', court: '' }), subst, hiT)
+    expect(substHindi?.reference).toBe(`${translate('hi', 'doctype.title_variant.substitution_application.setting_aside_abatement.yes')}, case number not entered`)
+    expect(substHindi?.fileReference).toBe('Application for substitution and for setting aside abatement, case number not entered')
   })
 
   it('keeps the plain paper name when the variant answer is no or absent', () => {

@@ -2,6 +2,8 @@
 // so a case here carries a neutral reference and no party names: the choice of the title and the names is offered
 // only when the advocate turns it on, and the file therefore never writes a title or a name by default.
 import { definitionFor } from '@arzi/core/buildDocument';
+import { matchingTitleVariant } from '@arzi/core/docAnswers';
+import type { DocAnswers } from '@arzi/core/docAnswers';
 import { translate } from '@arzi/core/i18n';
 import { isIsoDate } from '@arzi/core/drafts';
 import { isSampleMatter } from '@arzi/core/sampleCase';
@@ -21,14 +23,19 @@ const courtOf = (meta: DraftMeta): string | null => {
 };
 
 /** The kind of paper a draft is, as the document type names it; an absent type is the version 1 petition.
- *  With `t` it is the name a Hindi screen shows; the exported file calls it without `t` and stays English. */
-export const paperKindOf = (docType: string | undefined, t?: T): string => {
+ *  With `t` it is the name a Hindi screen shows; the exported file calls it without `t` and stays English.
+ *  With `answers` a paper whose answer selects a title variant (an anticipatory bail application, a substitution
+ *  application that also seeks setting aside of abatement) goes by the title the paper itself then carries. */
+export const paperKindOf = (docType: string | undefined, t?: T, answers?: DocAnswers): string => {
   const id = (docType ?? '').trim();
   const definition = definitionFor(id === '' ? 'petition' : id);
   if (definition === null) return 'Draft';
-  const key = `doctype.title.${definition.id}`;
+  const variant = matchingTitleVariant(definition, answers);
+  const key = variant === null ? `doctype.title.${definition.id}`
+    : `doctype.title_variant.${definition.id}.${variant.question}.${variant.answer ? 'yes' : 'no'}`;
+  const fallback = variant === null ? definition.title : variant.title;
   const word = t === undefined ? translate('en', key) : t(key);
-  return word === key ? definition.title : word;
+  return word === key ? fallback : word;
 };
 
 export interface ReferenceOptions {
@@ -38,6 +45,8 @@ export interface ReferenceOptions {
   title?: string;
   /** The screen's words: with `t` the paper kind is read in the interface language, for the screen only. */
   t?: T;
+  /** The draft's answers, so a paper whose answer selects a title variant goes by that title. */
+  answers?: DocAnswers;
 }
 
 /**
@@ -53,7 +62,7 @@ export const neutralCaseReference = (
   const names = options.partyNames ?? [];
   const casePart = caseNumberOf(options.caseNumber, names);
   if (casePart !== null) return casePart;
-  const kind = paperKindOf(docType, options.t);
+  const kind = paperKindOf(docType, options.t, options.answers);
   const named = safeCourtName(court, { partyNames: names, title: options.title });
   return named === null ? `${kind}, case number not entered` : `${kind}, ${named}, case number not entered`;
 };
