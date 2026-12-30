@@ -744,10 +744,10 @@ describe('the forum and High Court leftovers', () => {
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
       // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
       // notice gained cheque_amount and demand_amount in bde2abaa.
-      notice_tpa_106: '17765f73a6e31df368ac2d870ce09d066c0202a1a62fd31983b9d516ee4aba0b',
+      notice_tpa_106: 'b8b24eef13ec0cdabcaf3eb606001698ee77e0da33357fd36e468f79b2a35298',
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
-      notice_ni_138: '63bb088494c1bdd31a30c3f7c21b882d1a94441639b0cc6fd5f34dbcb2fb0eb3',
+      notice_ni_138: '2c1b34c74386948ad3de0085c7a2e78c5e0a41232d26be69214916a47bbd30bf',
       // The three reply papers ask why late and, for replication and rejoinder, new facts and leave of court.
       replication: '8e94bdac7d7df7381493501805e0e65f9225d953facaef9f29c959112594978d',
       rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
