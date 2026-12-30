@@ -197,7 +197,7 @@ const wellFormed = (xml: string, where: string, faults: string[]): void => {
 };
 
 const resolveTarget = (base: string, target: string): string => {
-  const parts = `${base}${target}`.split('/');
+  const parts = `${target.startsWith('/') ? '' : base}${target}`.split('/');
   const out: string[] = [];
   for (const part of parts) {
     if (part === '' || part === '.') continue;
@@ -238,6 +238,7 @@ const validate = (b: Built): string[] => {
     const id = attrs.Id ?? '';
     if (relIds.has(`root:${id}`)) faults.push(`${key}: duplicate root relationship ${id}`);
     relIds.add(`root:${id}`);
+    if (attrs.TargetMode === 'External') continue;
     const target = attrs.Target ?? '';
     const path = resolveTarget('', target);
     if (!parts.has(path)) faults.push(`${key}: root relationship ${id} target ${target} missing`);
@@ -248,6 +249,7 @@ const validate = (b: Built): string[] => {
     const id = attrs.Id ?? '';
     if (docRelIds.has(id)) faults.push(`${key}: duplicate document relationship ${id}`);
     docRelIds.add(id);
+    if (attrs.TargetMode === 'External') continue;
     const target = attrs.Target ?? '';
     const path = resolveTarget('word/', target);
     if (!parts.has(path)) faults.push(`${key}: document relationship ${id} target ${target} missing`);
