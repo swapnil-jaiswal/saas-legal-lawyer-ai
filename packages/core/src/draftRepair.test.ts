@@ -137,8 +137,12 @@ describe('repairDraft: app-filled fields are not typed words', () => {
       { docTypeId: 'petition', templateId: 'invented-tpl', draftLanguage: 'hi', draftNumerals: 'devanagari' },
       { caseLink: { caseId: 'c1', title: 'Invented case' }, caseRegister: { judge: 'Invented Judge' } },
       { groundsNumbering: 'roman', pageSettings: PAGE_SETTINGS },
+      { caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' } },
+      { caseDetails: { court: 'Delhi High Court' } },
     ]) expect(bodyHasTypedWords(body)).toBe(false)
     expect(bodyHasTypedWords({ pageSettings: PAGE_SETTINGS, bareFacts: 'Invented words.' })).toBe(true)
+    expect(bodyHasTypedWords({ caseDetails: { court: 'Invented Forum' } })).toBe(true)
+    expect(bodyHasTypedWords({ caseDetails: { court: 'Allahabad High Court', advocateName: 'Zorvan Quillfeather' } })).toBe(true)
   })
 
   it('drops a flag-only body beside app fields and keeps the page set', () => {

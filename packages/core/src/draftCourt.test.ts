@@ -63,10 +63,23 @@ describe('the court and bench written into a new draft when it is made', () => {
     expect(made.caseDetails).toEqual({ court: 'Delhi High Court' });
   });
 
-  it('writes a court but no bench into a district paper', () => {
-    const made = withNewDraftCourt({ ...emptyMatter(), docTypeId: 'injunction_application' });
-    expect(made.caseDetails).toEqual({ court: 'Allahabad High Court' });
-    expect(made.caseDetails?.bench).toBeUndefined();
+  it('writes no court into a district paper, whose own court question asks it', () => {
+    const district = { ...emptyMatter(), docTypeId: 'injunction_application' };
+    const made = withNewDraftCourt(district);
+    expect(made.caseDetails).toBeUndefined();
+    expect(made).toBe(district);
+  });
+
+  it('writes no court into a notice, which has no court at all', () => {
+    const notice = { ...emptyMatter(), docTypeId: 'notice_tpa_106' };
+    const made = withNewDraftCourt(notice);
+    expect(made.caseDetails).toBeUndefined();
+    expect(made).toBe(notice);
+  });
+
+  it('writes no court into a High Court application that was offered no court choice', () => {
+    const bail = { ...emptyMatter(), docTypeId: 'bail_application' };
+    expect(withNewDraftCourt(bail).caseDetails).toBeUndefined();
   });
 
   it('never replaces a court or bench the draft already holds', () => {

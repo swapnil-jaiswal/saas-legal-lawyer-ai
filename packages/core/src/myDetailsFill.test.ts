@@ -64,6 +64,15 @@ describe('withMyDetails and the paper fields that print address and phone', () =
     });
   });
 
+  it('adds no vakalatnama address or mobile to a notice, which offers no vakalatnama', () => {
+    const notice = { ...emptyMatter(), docTypeId: 'notice_tpa_106' };
+    const matter = withMyDetails(notice, {
+      name: 'Zorvan Quillfeather', address: '1 Invented Lane, Zentapur', phone: '0000000000',
+    });
+    expect(matter.fieldValues).toBeUndefined();
+    expect(matter.caseDetails).toEqual({ advocateName: 'Zorvan Quillfeather' });
+  });
+
   it('adds no vakalatnama field when address and phone are blank', () => {
     const base = emptyMatter();
     const matter = withMyDetails(base, { name: 'Zorvan Quillfeather', address: '', phone: '  ' });

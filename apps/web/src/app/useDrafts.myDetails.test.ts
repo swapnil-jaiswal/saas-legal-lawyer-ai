@@ -1,7 +1,8 @@
 // A new draft takes the advocate's own name, enrolment and place from My details when it is made; the court and
 // bench come from the template. Nothing else in the matter or the request changes.
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { saveMyDetails } from '../features/settings/myDetails';
 import type { DraftRecord } from '@arzi/core/types';
 import { repairDraft } from '@arzi/core/draftRepair';
 import { useDrafts } from './useDrafts';
@@ -48,6 +49,47 @@ describe('a new draft and My details', () => {
     });
     const written = store.put.mock.calls.at(-1)?.[0] as { body: Record<string, unknown> };
     expect(written.body.caseDetails).toEqual({ court: 'Allahabad High Court', bench: 'Lucknow Bench' });
+    expect(written.body.myDetailsFields).toBeUndefined();
+  });
+});
+
+describe('a new draft takes the saved My details of the signed-in account', () => {
+  afterEach(() => window.localStorage.clear());
+
+  it('fills the paper address and mobile that the caller did not pass', async () => {
+    saveMyDetails('sub-0001', {
+      name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', address: '1 Invented Lane, Zentapur',
+      place: 'Zentapur', phone: '0000000000', court: '', bench: '',
+    });
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    await act(async () => {
+      await hook.result.current.createDraft({
+        title: 'Invented writ', paperSize: 'legal', docType: 'petition',
+        myDetails: { name: 'Zorvan Quillfeather', enrolment: 'UP/0001/2026', place: 'Zentapur' },
+      });
+    });
+    const written = store.put.mock.calls.at(-1)?.[0] as { body: Record<string, unknown> };
+    expect(written.body).toMatchObject({
+      caseDetails: { advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0001/2026', place: 'Zentapur' },
+      fieldValues: { 'vakalatnama.address': '1 Invented Lane, Zentapur', 'vakalatnama.mobile': '0000000000' },
+    });
+  });
+
+  it('fills only the paper fields when only the address and phone are saved', async () => {
+    saveMyDetails('sub-0001', {
+      name: '', enrolment: '', address: '1 Invented Lane, Zentapur', place: '', phone: '0000000000',
+      court: '', bench: '',
+    });
+    const { hook, store } = openHook();
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    await act(async () => {
+      await hook.result.current.createDraft({ title: 'Invented writ', paperSize: 'legal', docType: 'petition' });
+    });
+    const written = store.put.mock.calls.at(-1)?.[0] as { body: Record<string, unknown> };
+    expect(written.body.fieldValues).toEqual({
+      'vakalatnama.address': '1 Invented Lane, Zentapur', 'vakalatnama.mobile': '0000000000',
+    });
     expect(written.body.myDetailsFields).toBeUndefined();
   });
 });
