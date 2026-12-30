@@ -90,10 +90,26 @@ describe('a restored draft with no party age, parentage or address', () => {
     expect(text).toMatch(/sender and addressee addresses/i)
   })
 
+  it('the English message keeps the blank-line advice and ties the named fields to their own documents', () => {
+    const text = messageFor('details_missing')
+    expect(text).toMatch(/or the file will show a line to write on/i)
+    expect(text).toMatch(/counter affidavit/i)
+    expect(text).toMatch(/notice/i)
+    expect(text).not.toMatch(/^Some case details are empty\. Fill them in under Brief: deponent/i)
+  })
+
   it('the blocked message names the mandatory fields and the Party register, in Hindi', () => {
     const text = messageIn('hi', 'details_missing')
     expect(text).toContain('पक्षकार रजिस्टर')
-    expect(text).toContain('आयु, वंश और पता')
+    expect(text).toContain('आयु, माता-पिता का नाम और पता')
     expect(text).toContain('प्रेषक और ग्राही का पता')
+  })
+
+  it('the Hindi message uses the Parentage label the screens show and keeps the blank-line advice', () => {
+    const text = messageIn('hi', 'details_missing')
+    expect(text).not.toContain('वंश')
+    expect(text).toContain('शपथपत्र')
+    expect(text).toContain('नोटिस')
+    expect(text).toContain('खाली पंक्ति')
   })
 })
