@@ -1037,7 +1037,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const publishBatch = useCallback((b: BatchState): void => {
     batchRef.current = b;
     const nextId = b.phase === 'stopped' && b.done > 0
-      ? b.order.find((id) => !b.sent.has(id) && revisionInForce(latest.current.sections[id]) === null) ?? null
+      ? b.order.find((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id)) ?? null
       : null;
     const nextItem = nextId === null ? null : b.items.find((item) => item.sectionId === nextId);
     const next = nextId === null ? null : { sectionId: nextId, title: nextItem?.title ?? nextId };
@@ -1047,8 +1047,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     };
     setDraftAll(view);
   }, []);
-  const hasWordsNow = (m: MatterBodyV1, sectionId: ModelSectionId): boolean =>
-    revisionInForce(m.sections[sectionId]) !== null;
+  const hasWordsNow = (m: MatterBodyV1, sectionId: ModelSectionId): boolean => {
+    const revision = revisionInForce(m.sections[sectionId]);
+    return revision !== null && revision.paragraphs.some(paragraphPrints);
+  };
 
   const buildBatchOne = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null,
     requestId: string): BatchBuilt => {
@@ -1136,7 +1138,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         else setError(built.message);
         const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
         publishBatch({ phase: 'stopped', order, items: [], previews: new Map(),
-          done: batchRef.current?.done ?? 0, total: order.length,
+          done: restrict !== undefined ? 0 : batchRef.current?.done ?? 0, total: order.length,
           current: null, message: built.message, canGoOn: true, sent, askJudgments: false,
           judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
         return;
@@ -1238,7 +1240,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       sent.add(sectionId);
       const outcome = await sendPreview(built.preview, true, (next) => { latest.current = next; });
-      if (outcome === 'ok') { done += 1; continue; }
+      if (outcome === 'ok') {
+        if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
+        sent.delete(sectionId);
+        stopWith(t('sections.draft_all.stopped'), true, 'stopped');
+        return;
+      }
       sent.delete(sectionId);
       if (outcome === 'stopped') stopWith(t('sections.draft_all.stopped'), true, 'stopped');
       else stopWith(t('sections.draft_all.failed'), true, 'stopped');
