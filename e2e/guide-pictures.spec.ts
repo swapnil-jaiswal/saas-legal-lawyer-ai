@@ -194,8 +194,9 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await draftSection(page, world, 'Verification');
   await setBasis(page, 'Verification');
   const synopsis = page.getByRole('region', { name: 'Synopsis', exact: true });
-  await showUnderHeader(synopsis.getByRole('heading', { name: 'Synopsis', exact: true }));
-  await expect(synopsis.getByRole('button', { name: 'Approve', exact: true })).toBeInViewport();
+  const approveSynopsis = synopsis.getByRole('button', { name: 'Approve', exact: true });
+  await approveSynopsis.evaluate("(el) => el.scrollIntoView({ block: 'center' })");
+  await expect(approveSynopsis).toBeInViewport();
   await shot(page, '13-draft-approved');
   await synopsis.getByLabel('Tell Arzi what to change').fill('Make the sentence shorter.');
   const revisionsBefore = modelCalls(world, 'revise_section');
