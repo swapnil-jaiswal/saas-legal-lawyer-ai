@@ -497,4 +497,37 @@ describe('the Word file of every paper type', () => {
     };
     expect(validate(onlyBookmark)).toContain(`${b.key}: empty paragraph with nothing to print`);
   });
+
+  it('flags field result errors and reads complex fields', () => {
+    const b = built.find((one) => one.template.pageNumbers.show) as Built;
+    const doc = b.parts.get('word/document.xml') ?? '';
+    const simple = {
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml', doc.replace('</w:body>',
+        '<w:p><w:fldSimple w:instr=" PAGEREF Missing \\h "><w:r><w:t>Error! Bookmark not defined.</w:t></w:r></w:fldSimple></w:p></w:body>')),
+    };
+    expect(validate(simple)).toContain(`${b.key}: field result carries error text`);
+    const complex = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
+    const withoutSimplePage = doc.replace(/<w:fldSimple w:instr=" PAGE ">[\s\S]*?<\/w:fldSimple>/g, '');
+    const goodComplex = {
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml', withoutSimplePage.replace('</w:body>', `${complex}</w:body>`)),
+    };
+    expect(validate(goodComplex).filter((fault) => fault.includes('PAGE field'))).toEqual([]);
+    const openComplex = complex.replace('<w:r><w:fldChar w:fldCharType="end"/></w:r>', '');
+    const badComplex = {
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml', withoutSimplePage.replace('</w:body>', `${openComplex}</w:body>`)),
+    };
+    expect(validate(badComplex).some((fault) => fault.includes('complex field'))).toBe(true);
+    const errorComplex = complex.replace('<w:t>1</w:t>', '<w:t>Error! Bookmark not defined.</w:t>');
+    const badResult = {
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml', withoutSimplePage.replace('</w:body>', `${errorComplex}</w:body>`)),
+    };
+    expect(validate(badResult)).toContain(`${b.key}: field result carries error text`);
+  });
 });
