@@ -1,5 +1,27 @@
 # L2 ready pieces
 
+## 30 Dec 6:10 AM IST: the three joins asked for tonight
+1. l2/ready-all-1 was NOT pushed, because it is not clean. The work is saved as **l2/wip-all-1 4ce044b4**. It is l2/ready-dates-and-batch 1d3f8b7a plus ALL 13 pieces, none left out: n-notice-q, amt-tiny, t-form, t-interview, t-reading, t-phone-tabs, rejoinder-questions and the six walk repairs (ws, counter, injunction, n106, writ, plaint), plus join repairs.
+   - Gate: typecheck OK; privacy 0 findings (241 commits); 486 touched test files, 484 pass (6033 tests).
+   - NOT clean, 7 tests: MatterWorkspace.answerStale.test.tsx (6) and MatterWorkspace.overviewNext.test.tsx (1). Both pass on 1f1819a3 (17/17, 3/3), so the join breaks them. Of the pieces, only dates-and-batch touches MatterWorkspace.tsx or useMatterAutosave.ts.
+   - NOT clean, eslint: 4 errors, unused 'DRAFT_ENGLISH_LABELS' at two places, in exportGate.ts and vakalatnama.check.test.ts.
+   - L2 repairs these in the next DeepSeek window (from 3:30 PM IST), then pushes l2/ready-all-1. The browser walk of it (writ petition, section 138 notice) follows then; it was not done tonight.
+2. **l2/ready-hindi-titles a01408d3**: s-hindi-titles (2 commits) on origin/l1/n-hindi-lines-2 393ded5c.
+   - Gate: 8 test files, 193 passed; typecheck, eslint OK; privacy 0 findings.
+   - In the join, one gender() call of the piece was dropped, because that base has no gender helper.
+   - can wait.
+3. **l2/ready-draft-all 286a7676**: origin/l1/n-next-step 632bffeb + merge of 1f1819a3 (0694be85; one conflict in useMatterAutosave.ts, both sides kept) + d-draft-all (19) + d-one-basis (22).
+   - NOTE: 632bffeb itself does not build (3 typecheck errors). Four repair commits on top fix it:
+     - 9dd0c5f8 useNextState: definitionFor from buildDocument;
+     - d2358bca MatterWorkspace: lang -> uiLang;
+     - d61fd4c1 useMatterAutosave: pass the matter body to onSaveMeta;
+     - 286a7676 MatterWorkspace: a stable onSaveMeta, so the case paper effect no longer loops.
+   - App.caseRegisterFlow fails 5/7 at 632bffeb and passes 7/7 here.
+   - Gate: 500 test files, 6653 passed, 1 skipped; typecheck, eslint OK; privacy 0 findings. main.tsx and masking.ts show in the diff only through the merge; no L2 commit touches them.
+   - Needs l1/n-small-live first (sync.ts uses the shared app-field list). Its test is apps/web/src/sync/sync.oneBasis.test.ts (describe.skip): remove .skip after that join.
+   - can wait.
+
+
 ## USE THIS INSTEAD OF l2/ready-req-dates AND l2/ready-batch-more
 **22:50Z: l2/ready-dates-and-batch is now 1d3f8b7a (24 commits on top of 62961d31, fast-forward). It repairs what the cheque notice walk found: a notice prints ONE date line, "Dated: ..." at the head, no date at the foot and no signature date asked; the notice-date check reads the head line; an empty notice date or a missing address of a party the notice prints blocks the download (no blank behind "Ready"); the sender's own address is not required when an advocate signs; notices hide the Delay topic (a stored answer stays); the typed demand, amount, cheque number, bank and dates reach the drafting request as the advocate's facts (test on the real request); "Rs" is no longer read as a possible name (possibleNames.ts, with a test). Tests: 341 files 4894 passed + the 36 *hindi* files (451) + oldDrafts and CaseDetails; typecheck, eslint OK; privacy 0 findings. Hindi expectations for notices were re-taken on purpose (head date line). Shared with L1: exportGate.ts, buildDocument.ts via noticeParties.ts, interviewTopics.ts, neededCaseDetails.ts, printedTexts.ts. Must.**
 
