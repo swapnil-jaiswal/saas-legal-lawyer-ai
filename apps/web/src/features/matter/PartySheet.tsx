@@ -321,7 +321,9 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
   const paperHasDeponentRole = paperDefinition?.parties.some((side) => side.role === 'deponent') === true;
   const particularsOutside = party.role === 'deponent'
     || (paperDefinition?.causeTitleQuestions !== undefined && paperSwearsAffidavit && !paperHasDeponentRole
-      && party.role === 'petitioner');
+      && party.role === 'petitioner')
+    || (paperDefinition?.id === 'other_party_application' && paperSwearsAffidavit && !paperHasDeponentRole
+      && party.role === 'other_person');
   const shownRoles = applicantPaper ? APPLICANT_ROLES
     : paper === 'counter_affidavit' ? PARTY_ROLES.filter((role) => role.value === 'petitioner' || role.value === 'respondent')
       : PARTY_ROLES;
