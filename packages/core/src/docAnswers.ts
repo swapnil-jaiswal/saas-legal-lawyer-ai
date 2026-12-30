@@ -127,9 +127,9 @@ export const provisionWithoutBlank = (value: string, newPaperLayout = true): str
 
 /**
  * The answers a document type's questions hold, as the question and answer lines a drafting request carries like the
- * other answers: a yes is Yes, a no is No, a typed answer is trimmed, and an empty answer is left out. A provision
- * still holding a blank token is no answer and is left out like an empty one. In the order the definition asks the
- * questions.
+ * other answers: a yes is Yes, a no is No, a typed answer is kept exactly as typed, and an empty answer is left out.
+ * A provision still holding a blank token is no answer and is left out like an empty one. In the order the definition
+ * asks the questions.
  */
 export const docAnswerLines = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): { question: string; answer: string }[] => {
@@ -138,7 +138,7 @@ export const docAnswerLines = (definition: DocTypeDefinition,
     const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
     if (value === undefined) continue;
     const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
-      : (question.kind === 'court' ? suitCourtAnswerText(value) : value).trim();
+      : question.kind === 'court' ? suitCourtAnswerText(value) : value;
     const answer = question.key === 'filed_under' ? provisionWithoutBlank(text) : text;
     if (answer !== '') lines.push({ question: question.label, answer });
   }
