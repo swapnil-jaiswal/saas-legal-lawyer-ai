@@ -25,15 +25,18 @@ describe('a sum word before a common verb is read as a sum', () => {
   })
 })
 
-describe('a count word before a plural noun that is also a verb stays a count', () => {
+describe('a changed number word beside a figure is reported whatever word follows it', () => {
   it.each([
     ['uses of the hall', 'uses of the hall'],
     ['runs', 'runs'],
     ['goes at it', 'goes at it'],
-  ])('reports nothing for a changed count before %s', (tail) => {
+  ])('reports a changed number word before %s', (tail) => {
     const draft = `Rs. 500 and two ${tail}`
     const edited = `Rs. 500 and three ${tail}`
-    expect(checkFinalWord(draft, edited).findings).toEqual([])
+    expect(checkFinalWord(draft, edited).findings).toEqual([
+      { kind: 'amount', change: 'gone', words: 'Rs. 500 and two', line: draft, elsewhere: false },
+      { kind: 'amount', change: 'added', words: 'Rs. 500 and three', line: edited, elsewhere: false },
+    ])
   })
 })
 
