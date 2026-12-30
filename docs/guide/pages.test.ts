@@ -320,6 +320,7 @@ export const PAGES: readonly PageSpec[] = [
       'Cancel',
       'Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.',
       'Request persistent storage',
+      'Nothing on this device was changed: each draft in this backup is already here or older than the draft on this device.',
     ],
   },
   {
