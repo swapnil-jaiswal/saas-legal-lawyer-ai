@@ -26,7 +26,8 @@ const matter = (verification: string, over: Partial<MatterBodyV1> = {}): MatterB
   stay: { sought: false, interimRelief: '' },
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-    { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', age: '40',
+      parentage: 'son of Invented Father', address: 'Invented Address Two', aliases: [], description: '' },
   ],
   facts: [], chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [],
   authorities: [], confirmations: [],

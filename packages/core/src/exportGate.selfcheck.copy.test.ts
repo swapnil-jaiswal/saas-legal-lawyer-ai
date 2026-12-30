@@ -39,7 +39,8 @@ const matter = (grounds: Paragraph[], over: Partial<MatterBodyV1> = {}): MatterB
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'Zq bare facts',
   reliefSought: '', stay: { sought: false, interimRelief: '' },
   parties: [
-    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', age: '40',
+      parentage: 'son of Invented Father', address: 'Invented Address One', aliases: [], description: '' },
     { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
   ],
   facts: [], chronology: [], annexures: [], interview: [], sections: sections(grounds), questions: [],
