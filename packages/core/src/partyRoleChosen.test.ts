@@ -22,7 +22,7 @@ const body = (parties: Party[]): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'Made-up facts.',
   reliefSought: '', stay: { sought: false, interimRelief: '' }, parties, facts: [], chronology: [], annexures: [],
   interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
-  caseDetails: { court: 'Invented Court' },
+  caseDetails: { court: 'Invented Court', bench: 'Invented Bench' },
 })
 const gateOf = (parties: Party[]) => exportGate({
   matter: body(parties), template, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },

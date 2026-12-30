@@ -180,7 +180,7 @@ describe('the export gate of another document type', () => {
   const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
       answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
-    const court = definition.family === 'notice' ? {} : { caseDetails: { court: 'Invented Court' } }
+    const court = definition.family === 'notice' ? {} : { caseDetails: { court: 'Invented Court', bench: 'Invented Bench' } }
     const dateValues = Object.fromEntries(definition.dateFields.map((field) => [field.key, '2026-02-02']))
     // Decision (case-applications): the two applications block when a section or a required answer is empty, so a
     // clean matter of each carries its sections, its required answers and the provision it is filed under.
@@ -248,7 +248,7 @@ describe('the export gate of another document type', () => {
 
   it('still refuses the export when the matter names no document type at all', () => {
     // The gate defaults to the petition, which this build knows, so a matter with no type is a v1 petition.
-    expect(gate({ matter: { ...emptyMatter(), caseDetails: { court: 'Invented Court' } } }).canExport).toBe(true)
+    expect(gate({ matter: { ...emptyMatter(), caseDetails: { court: 'Invented Court', bench: 'Invented Bench' } } }).canExport).toBe(true)
   })
 
   it('holds for every shipped document type, not only the three tried above', () => {
