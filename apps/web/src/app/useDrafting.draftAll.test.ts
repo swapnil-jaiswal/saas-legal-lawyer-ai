@@ -121,7 +121,19 @@ const setup = (o: Setup = {}) => {
     };
     return { ok: true, matter: next, usage, addedQuestions: 0 };
   };
-  return { ...view, runSectionFn, pending, current: () => current, answerFor };
+  const answerEmpty = (sectionId: ModelSectionId): DraftingResult => {
+    const answer = answerFor(sectionId);
+    if (!answer.ok) return answer;
+    const section = answer.matter.sections[sectionId]!;
+    const revision = section.revisions[0]!;
+    const next: MatterBodyV1 = {
+      ...answer.matter,
+      sections: { ...answer.matter.sections,
+        [sectionId]: { ...section, revisions: [{ ...revision, paragraphs: [] }] } },
+    };
+    return { ...answer, matter: next };
+  };
+  return { ...view, runSectionFn, pending, current: () => current, answerFor, answerEmpty };
 };
 
 afterEach(() => { resetDraftAllStore(); });
@@ -455,6 +467,49 @@ describe('useDrafting: Draft all', () => {
     await act(async () => { confirmDraftAllForTest(t); });
     const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
     expect(calls[3]?.[0].sectionId).toBe('prayer');
+  });
+
+  it('a section that comes back with no words is not counted done and stays for Go on', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerEmpty('facts')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(getDraftAll().done).toBe(0);
+    expect(getDraftAll().canGoOn).toBe(true);
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId)[0]).toBe('facts');
+  });
+
+  it('Go on after a stopped run with no basis yet counts only the remaining sections', async () => {
+    const basisCore = {
+      buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
+      buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+        instruction: string | null }) => {
+        if (i.sectionId === 'verification' && i.m.oneBasis === undefined
+          && Object.keys(i.m.sections).length > 0) {
+          throw new Error('a sworn section needs a basis for every paragraph: facts/p-facts');
+        }
+        return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+          parties: i.m.parties.map((party) => party.name),
+          context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })) };
+      },
+    } as unknown as DraftingCore;
+    const t = setup({ core: basisCore });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(getDraftAll().done).toBe(1);
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('stopped');
+    expect(getDraftAll().total).toBe(5);
+    expect(getDraftAll().done).toBe(0);
+    expect(getDraftAll().canGoOn).toBe(true);
   });
 
   it('Go on before a basis is chosen keeps the remaining sections and the Go on control', async () => {
