@@ -157,9 +157,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   const [possibleProblem, setPossibleProblem] = useState<HideProblem | null>(null);
   const shownPossible = possibleNames.slice(0, MAX_POSSIBLE_NAME_MARKS);
   const morePossible = Math.max(0, (possibleNamesTotal ?? possibleNames.length) - shownPossible.length);
-  // The top button is there only when asked for and no possible name is listed: a possible name is a new mark the
-  // advocate must pass first, so while one is listed "Confirm and send" stands at the foot alone.
-  const topShown = topConfirm && shownPossible.length === 0;
+  // The top button is there only when asked for and no possible name is listed in either list (the words in the
+  // text and the names from the answers): a possible name is a new mark the advocate must pass first, so while one
+  // is listed "Confirm and send" stands at the foot alone.
+  const topShown = topConfirm && shownPossible.length === 0 && suggestedNotInRegister.length === 0;
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
