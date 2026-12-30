@@ -31,7 +31,7 @@ const REPLY_HELD = ['Delay', "Deponent's authority"];
 /** The topics a paper is not asked: a counter affidavit answers a petition already before the court. */
 const notAsked = (paper: string): string[] =>
   paper.startsWith('notice_') ? ALL : REPLIES.includes(paper) ? REPLY_GONE
-    : paper === 'counter_affidavit' ? ['Urgency'] : [];
+    : paper === 'counter_affidavit' || paper === 'interim_order_application' ? ['Urgency'] : [];
 
 type Stay = { sought: boolean; interimRelief: string };
 function Paper({ paper, held = [], stay = { sought: false, interimRelief: '' }, mode = 'full_form', hindi = false }: {

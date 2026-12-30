@@ -232,11 +232,24 @@ describe('NewDraftForm and the court template', () => {
       }
     }
     expect(lines).toEqual([
-      'Sl. No.', 'Particulars', 'Page No.', '1', 'MEMO OF PARTIES',
-      '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS', '1. Mirel Tandakar', '…Respondent(s)',
-      '__________', '__________', '__________',
-      '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS', '1. Mirel Tandakar', '…Respondent(s)',
-      '__________', '__________', '__________', 'Place: __________', 'Date: __________',
+      'Sl. No.',
+      'Particulars',
+      'Page No.',
+      '1',
+      'MEMO OF PARTIES',
+      '1. Zorvan Quillfeather',
+      '…Petitioner(s)',
+      'VERSUS',
+      '1. Mirel Tandakar',
+      '…Respondent(s)',
+      'Court: __________',
+      'Bench: __________',
+      'Case number: __________',
+      '__________',
+      '__________',
+      '__________',
+      'Place: __________',
+      'Date: __________',
     ]);
     const xml = buildDocxParts(doc, template).get('word/document.xml') as string;
     for (const text of ['Zorvan Quillfeather', 'Mirel Tandakar', 'MEMO OF PARTIES']) expect(xml).toContain(text);
