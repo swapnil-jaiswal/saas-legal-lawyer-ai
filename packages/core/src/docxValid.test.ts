@@ -305,8 +305,10 @@ const validate = (b: Built): string[] => {
         faults.push(`${key}: numPr ${numId} has no numbering definition`);
         continue;
       }
-      const numBlock = blocksOf(numbering, 'w:num').find((one) => attrsOf(/^<w:num[^>]*>/.exec(one)?.[0] ?? '')
-        ['w:numId'] === numId) ?? '';
+      const numBlock = blocksOf(numbering, 'w:num').find((one) => {
+        const tag = /^<w:num[^>]*>/.exec(one)?.[0] ?? '';
+        return attrsOf(tag)['w:numId'] === numId;
+      }) ?? '';
       const abstractId = attrsOf(/<w:abstractNumId[^>]*\/?>/.exec(numBlock)?.[0] ?? '')['w:val'] ?? '';
       const hasAbstract = abstractId !== ''
         && tagsOf(numbering, 'w:abstractNum').some((tag) => attrsOf(tag)['w:abstractNumId'] === abstractId);
