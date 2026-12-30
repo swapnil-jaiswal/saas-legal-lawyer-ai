@@ -338,9 +338,6 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
   const descriptionBoxLabel = party.name.trim() === '' ? descriptionLabel : `${party.name}: ${descriptionLabel}`;
   const particularsFields = (
     <>
-      <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
-        {t(particularsHintKey)}
-      </span>
       {PARTICULARS.map(({ field, labelKey }) => (
         <div style={fieldStyle} key={field}>
           <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
@@ -411,11 +408,18 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
           ) : null}
         </div>
 
-        {particularsOutside ? <div style={fieldStyle}>{particularsFields}</div> : null}
-
-        <span className="muted" style={{ ...labelStyle, display: 'block', marginBottom: 8 }} id={`${roleId}-particulars-hint`}>
-          {t(particularsHintKey)}
-        </span>
+        {particularsOutside ? (
+          <div style={fieldStyle}>
+            <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
+              {t(particularsHintKey)}
+            </span>
+            {particularsFields}
+          </div>
+        ) : (
+          <span className="muted" style={{ ...labelStyle, display: 'block', marginBottom: 8 }} id={`${roleId}-particulars-hint`}>
+            {t(particularsHintKey)}
+          </span>
+        )}
 
         <Fold title={t('stagesix_parties.address_details')} level={3}
           defaultOpen={paper === 'counter_affidavit' && party.role === 'respondent'}>
