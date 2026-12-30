@@ -30,6 +30,7 @@ import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
+import { noticeRequestParties, noticeRequestText, noticeSideWordAnswer, noticeSideWordsFor } from '@arzi/core/noticeSideWords';
 import { withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
@@ -476,24 +477,50 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
     throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
   }
   const prompt = toPromptMatter(withDateFacts(i.matter, definition));
+  // A notice leaves the sender and reaches the addressee: its request names the parties sender and addressee, says
+  // how the body names them (my client or I, and the addressee or the drawer) and carries the earlier section's
+  // lines in the same words. Every other paper keeps the version 1 request bytes.
+  const notice = definition.family === 'notice';
+  const words = notice ? noticeSideWordsFor(i.matter, definition.id) : null;
+  const say = (text: string): string => (words === null ? text : noticeRequestText(text, words));
+  const matterPrompt = words === null ? prompt
+    : {
+      ...prompt,
+      parties: (noticeRequestParties(prompt.parties) as typeof prompt.parties)
+        .map((party) => ({ ...party, description: say(party.description) })),
+      facts: prompt.facts.map((fact) => ({ ...fact, text: say(fact.text) })),
+      chronology: prompt.chronology.map((entry) => ({ ...entry, event: say(entry.event) })),
+      annexures: prompt.annexures.map((entry) => ({ ...entry, label: say(entry.label), description: say(entry.description) })),
+      interview: prompt.interview.map((entry) => ({ ...entry, answer: say(entry.answer) })),
+      impugnedOrder: prompt.impugnedOrder === null ? null : { ...prompt.impugnedOrder,
+        authority: say(prompt.impugnedOrder.authority), text: say(prompt.impugnedOrder.text) },
+      reliefSought: say(prompt.reliefSought),
+      stay: { ...prompt.stay, interimRelief: say(prompt.stay.interimRelief) },
+      answers: prompt.answers.map((entry) => ({ ...entry, answer: say(entry.answer) })),
+    };
   // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const answers = [...prompt.answers, ...docAnswerLines(definition, i.matter.docAnswers),
-    ...(definition.family === 'notice' ? [{ question: 'Note for this section', answer: NOTICE_SECTION_NOTE }] : [])];
+  const answers = [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)
+    .map((entry) => ({ ...entry, answer: say(entry.answer) })),
+    ...(words === null ? [] : [noticeSideWordAnswer(words, definition.id)]),
+    ...(notice ? [{ question: 'Note for this section', answer: NOTICE_SECTION_NOTE }] : [])];
   // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
   const labels = docLabels(i.matter, i.docType);
   const lang = contextLang(i.matter);
   const numerals = draftNumerals(i.matter);
   const resolvedContext = context.map((c) => ({ ...c, paragraphs: c.paragraphs.map((p) => ({
-    ...p, text: resolveContextText(p.text, labels, lang, numerals),
+    ...p, text: words === null ? resolveContextText(p.text, labels, lang, numerals)
+      : noticeRequestText(resolveContextText(p.text, labels, lang, numerals), words),
   })) }));
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, context: resolvedContext, matter: { ...prompt, answers },
+    docType: i.docType, sectionId: i.sectionId, context: resolvedContext, matter: { ...matterPrompt, answers },
     authorities: authoritiesFor(i.matter, i.passageText), today: i.today ?? indiaDay(Date.now()) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.matter.draftLanguage === 'hi') base.language = 'hi';
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
   if (i.instruction === null || current === null) return base;
-  return { ...base, task: 'revise_section', current, instruction: i.instruction };
+  const sentCurrent = words === null ? current
+    : { ...current, paragraphs: current.paragraphs.map((p) => ({ ...p, text: say(p.text) })) };
+  return { ...base, task: 'revise_section', current: sentCurrent, instruction: i.instruction };
 };
 
 export const useDrafting = (o: DraftingOptions): Drafting => {

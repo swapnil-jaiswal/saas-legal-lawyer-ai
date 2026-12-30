@@ -270,6 +270,7 @@ describe('the repair link of a blocked check', () => {
 
   it('maps the required dates check to its detail label and to the Court step of Brief', () => {
     expect(PLACES.required_date_missing).toBe('export_panel.places.required_date_missing')
+    expect(PLACES.notice_side_words).toBe('export_panel.check.notice_side_words')
     expect(repairOf(item('required_date_missing', 'block', ['Date of filing']))).toEqual({ target: 'entry', fold: 'case' })
   })
 
