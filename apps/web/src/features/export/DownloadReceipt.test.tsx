@@ -45,6 +45,22 @@ describe('the download receipt', () => {
       .toBeInTheDocument()
   })
 
+  it('shows the hearing sheet and client question links when the workspace registered its tools with every switch off', () => {
+    const open = vi.fn()
+    const clear = registerDraftToolShortcut(open, [])
+    try {
+      render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+      const receipt = screen.getByRole('status')
+      fireEvent.click(within(receipt).getByRole('button', { name: 'Hearing sheet' }))
+      fireEvent.click(within(receipt).getByRole('button', { name: 'Questions for my client' }))
+      expect(within(receipt).queryByRole('button', { name: 'Check my final Word file' })).toBeNull()
+      expect(open).toHaveBeenNthCalledWith(1, 'hearing_sheet')
+      expect(open).toHaveBeenNthCalledWith(2, 'client_questions')
+    } finally {
+      clear()
+    }
+  })
+
   it('opens a tool through the links the open workspace registered and shows only its tools', () => {
     const open = vi.fn()
     const clear = registerDraftToolShortcut(open, ['hearing_sheet', 'final_word'])
