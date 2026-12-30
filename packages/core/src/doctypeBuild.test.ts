@@ -229,6 +229,12 @@ describe('the export gate of another document type', () => {
   // clean one names the respondent it answers for.
   const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const m = baseGateMatter(definition)
+    // The stay vacation's cause title prints the court, the bench and the case number, and the gate stops the
+    // download while they are blank, so a clean one carries them.
+    if (definition.id === 'interim_order_application') {
+      return { ...m, caseDetails: { court: 'Invented High Court', bench: 'Invented Bench',
+        caseNumber: 'Invented No. 1 of 2026' } }
+    }
     if (definition.id !== 'counter_affidavit') return m
     return { ...m, parties: [{ id: 'r1', role: 'respondent' as const, order: 1, name: 'Mirel Tandakar',
       aliases: [], description: '' }] }
