@@ -95,6 +95,11 @@ describe('messageFor', () => {
     expect(hi).toContain('छपी हुई फ़ाइल');
   });
 
+  it('asks to add the annexure first when the annexure list is empty, in English and Hindi', () => {
+    expect(messageFor('impugned_order_missing')).toMatch(/add an annexure/i);
+    expect(messageIn('hi', 'impugned_order_missing')).toContain('अनुलग्नक जोड़ें');
+  });
+
   it('the message depends only on the key: one parameter, same text every time', () => {
     expect(messageFor.length).toBeLessThanOrEqual(1)
     for (const k of ALL) expect(messageFor(k)).toBe(messageFor(k))
