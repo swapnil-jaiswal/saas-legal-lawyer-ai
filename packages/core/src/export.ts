@@ -22,10 +22,13 @@ export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1
   // A type that prints the court line and suit number from its own answers instead of the template's High Court
   // heading and case-number line. Absent for every type but the injunction application.
   causeTitleLines?: { court: string; suitNumber: string }
-  // The party role labels of the document type; absent means the template's own side labels.
+  // The side words of the document type; absent means the template's own side labels.
   partyLabels?: { petitioner: string; respondent: string; proforma?: string }
   // The switch for the proposed Hindi of the fixed English lines (hindiFixedLines.ts). Absent or false: English.
-  hindiLines?: boolean }
+  hindiLines?: boolean
+  // True when this file lays the memo of parties before the cause title: the memo prints the party block with its
+  // particulars there, and the cause title does not print the same block a second time.
+  memoOfPartiesFirst?: boolean }
 
 export type AnnexureStatus = 'attached' | 'not_attached' | 'scanned_not_read' | 'referenced_not_listed' | 'listed_not_referenced';
 export interface AnnexureReportItem { annexureId: string | null; label: string; status: AnnexureStatus;

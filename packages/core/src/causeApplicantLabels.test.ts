@@ -126,8 +126,8 @@ describe('applicant and opposite party labels for the five general applications'
       // Changed in 29ad40172 "Hindi index and titles: words the app already prints": a Hindi draft prints
       // "अनुक्रमणिका" as the index heading instead of "INDEX".
       petition: {
-        en: 'd3c124e0f766cd38e8cbd7376c571e3916ba8756d98c38c6fc86582d95fbd73e',
-        hi: '619fd9d589233059defd914e600d98bd070f6782d2d2b20b1ea539e0f0eba96a',
+        en: '4bae31d40ae7869b238255a914bc14e8f4f45f09564fa1fae2bf32f510056934',
+        hi: '89b4dbcc362a353eab898258732c727a51c41c24c05f9497bd1a84c8deae1136',
       },
       // Changed in 29ad40172 for the Hindi index heading, as for the petition.
       stay: {
@@ -137,20 +137,20 @@ describe('applicant and opposite party labels for the five general applications'
       // Changed in 187a831c "Notice, counter affidavit, application and appeal headings": the paper now prints
       // its own title heading, "Interim relief application" / "अंतरिम राहत आवेदन".
       interim_relief_application: {
-        en: '5875b1cf9ffb82e6badba63c0dcbc0469698379a043cfd485556102668d97f06',
-        hi: '6cd1c9bd24a7d378cad42b5f3d13d530463e76bd18b042f1698e1690954cae85',
+        en: '65644cb8731e640842578ac38cfa76e954532484b8af65366e68fb2952c8579c',
+        hi: '8d2a98ac9c5f2b6934f68a92a502550bbc24f95fd4c2288ae579cccb7197a522',
       },
       // Changed in "Impleadment: the rule number is asked before download": an untyped rule blank in the suggested
       // provision prints the blank UNDER line instead of the provision with the untyped rule blank.
       other_party_application: {
-        en: '3d095dee66b02b3a295cefa7e72754329739716f62295f83c1b14d4df0effde9',
-        hi: 'e4af73bcc7300b44016745533fa94d5fef642d55750170b7dfacbf504885089e',
+        en: 'd6eff196d139bbb80b60d337c8931eeb41488529627baa42576c7a9345aebec8',
+        hi: '81200fb4984be2f07d0f3b0d1b81ec717aa286d63308c1ac52ce5aa585a607c9',
       },
       // Changed in 77893936 "Impleadment suggests Order I; stay vacation has no default provision":
       // its empty under line is no longer printed.
       interim_order_application: {
-        en: 'c81752dface2f4a0c69e5aeffa9626423a14a46a2c189e9149c3353a29d4953d',
-        hi: '65e45e285744bfeb643dbee519c939e00d64e25e600ecf709f06935915451fff',
+        en: '7567eb3a0044ff9d32db7fe22e163ff484ae33e9360c8b4129f6782ee29fc733',
+        hi: 'e1563d791a5c35e624472d334c867f72cb8ea070b6cf493e97dafbc3a96163df',
       },
       // Changed in e8cfda33 "Suit papers: sides, court heading and Hindi words": the Hindi draft prints the
       // Hindi title "अस्थायी निषेधाज्ञा आवेदन" and the Hindi side words.
@@ -159,8 +159,8 @@ describe('applicant and opposite party labels for the five general applications'
         hi: '133dbb0e6f2dd47144161c45d3d8a58cb069742865d2fa7ac7c5723f5867b006',
       },
       criminal_application: {
-        en: '45c2eb518c6b90ba95792c462f16de1f09cdbfe1b33dc74403d4a4fe581db036',
-        hi: '34ab089a8d099b0275baba190ef565c1062e4a4fabc55d65c026cd3463919357',
+        en: 'e79eeaac13c56263973d03d49b2dc89444649bc3ffb77b2d4681b0e55c9dad7a',
+        hi: '2cebebe79ad4440d44f9e9680a61340f7098e48b77584210537c26a82c8587d1',
       },
     };
     for (const [id, expected] of Object.entries(BASELINE)) {

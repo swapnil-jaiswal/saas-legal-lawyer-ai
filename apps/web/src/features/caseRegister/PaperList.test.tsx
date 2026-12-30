@@ -22,6 +22,11 @@ it('shows the relief, an empty purpose and the warnings, and lets the first pape
   fireEvent.click(screen.getByRole('button', { name: 'Take out of this case' }));
   expect(calls.onTakeOut).toHaveBeenCalledWith('d1');
 });
+it('does not print the relief label on a ready paper whose relief is empty', () => {
+  const empty: PaperRow = { ...row, state: 'ready', relief: '', filed: 'not_set', holdsCorrected: false };
+  render(<PaperList t={t} rows={[empty]} onOpen={vi.fn()} onPurpose={vi.fn()} onFiled={vi.fn()} onTakeOut={vi.fn()} onUndo={vi.fn()} />);
+  expect(screen.queryByText('Relief sought')).toBeNull();
+});
 it('says plainly that the register is not on this device', () => {
   render(<CasePage t={t} today="2031-03-01" state={{ record: 'missing', papers: [], lastSyncedAt: null, busy: false, error: null, change: async () => false }} {...casePageInputs} />);
   expect(screen.getByText(/not on this device/)).toBeVisible();

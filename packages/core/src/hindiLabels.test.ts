@@ -55,9 +55,10 @@ const build = (m: MatterBodyV1, document = 'petition', labels = new Map<string, 
     labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
-const part = (id: StandardPartId, m: MatterBodyV1) => {
+const part = (id: StandardPartId, m: MatterBodyV1, hindiLines?: boolean) => {
   let n = 0
-  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES }
+  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES,
+    ...(hindiLines === undefined ? {} : { hindiLines }) }
   return buildPart(id, ctx, () => `id-${++n}`)
 }
 
@@ -215,6 +216,25 @@ describe('Hindi parts', () => {
     expect(cause).toContain('…Petitioner(s)')
     expect(cause).toContain('…Witness')
     expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
+  })
+
+  it('prints the fixed template lines in Hindi for a Hindi draft and leaves English unchanged', () => {
+    const hi = matter({ draftLanguage: 'hi' })
+    expect(texts(part('index', hi, true).blocks)).toEqual(expect.arrayContaining(
+      ['अनुक्रमणिका', 'क्रम संख्या', 'विवरण', 'पृष्ठ संख्या']))
+    expect(texts(part('index', hi, true).blocks)).not.toContain('Sl. No.')
+    expect(texts(part('memo_of_parties', hi, true).blocks)[0]).toBe('पक्षकारों का ज्ञापन')
+    expect(texts(part('cause_title', hi, true).blocks)).toContain('बनाम')
+    expect(texts(part('advocate_block', hi, true).blocks)).toEqual(expect.arrayContaining(
+      ['स्थान: Invented Town', 'दिनांक: 2030-01-10']))
+    expect(texts(part('prayer_lead', hi, true).blocks)).toEqual(['अतः माननीय न्यायालय से सविनय प्रार्थना है कि निम्नलिखित आदेश देने की कृपा करें:'])
+    const opening = texts(part('affidavit_opening', hi, true).blocks).join('\n')
+    expect(opening).toContain('शपथकर्ता')
+    expect(opening).not.toContain('do hereby solemnly affirm')
+    const en = matter({ draftLanguage: 'en' })
+    expect(texts(part('memo_of_parties', en).blocks)[0]).toBe('MEMO OF PARTIES')
+    expect(texts(part('prayer_lead', en).blocks))
+      .toEqual(["It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to:"])
   })
 
   it('keeps the English draft exactly as before', () => {
@@ -381,7 +401,7 @@ describe('Hindi buildDocument', () => {
     // Re-taken for the wider annexure columns of the index and the list of dates: with the old widths put back every
     // digest was the old one.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
+      petition: '297534a345ea37a5f1932c59841bd5115525dd186ada7548e7930dec685b5ff4',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
       misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their

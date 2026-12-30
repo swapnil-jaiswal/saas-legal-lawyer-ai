@@ -258,7 +258,7 @@ describe('applications, appeals and writ petitions', () => {
     const doc = build(m, 'petition')
     expect(headings(doc)).not.toContain('Writ petition')
     expect(createHash('sha256').update(JSON.stringify(doc)).digest('hex'))
-      .toBe('2f5f8a39cef3664db95aa827d71b7f7f3daa3efb74ffd01c9abddd159e5c9c35')
+      .toBe('8b84c1ced30420a65f6f06c6843f2027d9f5e7dc67586cae36cfc25fcc05e145')
     expect(printedTexts(m, 'petition', tpl()).length).toBeGreaterThan(0)
   })
 

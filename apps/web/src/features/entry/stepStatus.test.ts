@@ -146,12 +146,13 @@ describe('stepStatusOf', () => {
   });
 
   it('court is started when any case detail is filled and done when all nine are', () => {
+    const needs = { kind: 'not_started', messageKey: 'polish_entry.status.needed' } as const;
     const cases: readonly { name: string; details: CaseDetails | undefined; expected: StepStatus }[] = [
-      { name: 'no case details', details: undefined, expected: { kind: 'not_started' } },
-      { name: 'empty details', details: {}, expected: { kind: 'not_started' } },
-      { name: 'only a blank court', details: { court: '  ' }, expected: { kind: 'not_started' } },
+      { name: 'no case details', details: undefined, expected: needs },
+      { name: 'empty details', details: {}, expected: needs },
+      { name: 'only a blank court', details: { court: '  ' }, expected: needs },
       { name: 'the stay application number alone is not one of the nine', details: { applicationNumber: '1 of 2026' },
-        expected: { kind: 'not_started' } },
+        expected: needs },
       { name: 'the court alone', details: { court: 'Allahabad High Court' }, expected: { kind: 'started' } },
       { name: 'eight of nine', details: { ...allDetails, date: '' }, expected: { kind: 'started' } },
       { name: 'all nine', details: allDetails, expected: { kind: 'done' } },
@@ -171,7 +172,8 @@ describe('stepStatusOf', () => {
     expect(stepStatusOf('court', injunction(injunctionDetails), { diaryCount: 0 })).toEqual({ kind: 'done' });
     expect(stepStatusOf('court', injunction({ ...injunctionDetails, date: '' }), { diaryCount: 0 }))
       .toEqual({ kind: 'started' });
-    expect(stepStatusOf('court', injunction({}), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
+    expect(stepStatusOf('court', injunction({}), { diaryCount: 0 }))
+      .toEqual({ kind: 'not_started', messageKey: 'polish_entry.status.needed' });
     // With a court value left in the old draft too, the step is still done: those three are not counted.
     expect(stepStatusOf('court', injunction({ ...injunctionDetails, court: 'Old Court', bench: 'Old Bench',
       caseNumber: 'Old 1' }), { diaryCount: 0 })).toEqual({ kind: 'done' });

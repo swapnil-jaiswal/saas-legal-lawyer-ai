@@ -782,10 +782,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const openCitationQuestions = input.matter.questions.filter((question) =>
     question.origin === 'citation' && question.status === 'open').length;
   const earlierStatement = earlierPetitionStatement(input.matter);
-  const earlierRecorded = (input.matter.interview ?? []).some((given) => given.key === 'earlier_proceedings'
-    && !given.notApplicable && hasVisibleText(given.answer))
-    || (input.matter.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
-  const earlierWarning = earlierStatement === 'conflict' || (earlierStatement === 'unset' && earlierRecorded);
+  // An interview answer on earlier proceedings is the advocate's own answer and already reaches the paper; only a
+  // recorded earlier case asks for the choice that matches it, and a choice that contradicts the record warns.
+  const earlierRefsRecorded = (input.matter.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+  const earlierWarning = earlierStatement === 'conflict' || (earlierStatement === 'unset' && earlierRefsRecorded);
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that

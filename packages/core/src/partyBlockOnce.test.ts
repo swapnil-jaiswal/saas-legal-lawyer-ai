@@ -1,0 +1,61 @@
+// The memo of parties prints the party block once under its own heading; the cause title is its own block.
+import { describe, expect, it } from 'vitest'
+import { buildCaseDocument } from './buildDocument'
+import { paragraphLabels } from './paragraphLabels'
+import { buildPart } from './parts'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { emptyMatter } from './matterOps'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { MatterBodyV1, Paragraph, SectionDraft } from './matter'
+
+const NOW = '2031-04-05T09:00:00.000Z'
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const section = (sectionId: string): SectionDraft => {
+  const paragraphs: Paragraph[] = [{ id: `${sectionId}-p1`, text: `Invented ${sectionId}`, factIds: [], basis: 'records' }]
+  return { sectionId: sectionId as SectionDraft['sectionId'], status: 'approved', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs }] }
+}
+const englishPetition = (): MatterBodyV1 => {
+  const sections: Record<string, SectionDraft> = {}
+  for (const s of ['synopsis', 'facts', 'grounds', 'prayer', 'affidavit']) sections[s] = section(s)
+  return {
+    ...emptyMatter(), docTypeId: 'petition', draftLanguage: 'en', sections,
+    parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ],
+    caseDetails: {},
+  } as unknown as MatterBodyV1
+}
+const linesOf = (m: MatterBodyV1): string[] => {
+  const t = template()
+  const labels = paragraphLabels(m, 'petition', t.numbering)
+  let n = 0
+  const doc = buildCaseDocument({
+    matter: m, document: 'petition', template: t, usedFallback: false, unconfirmed: [],
+    paperSize: 'A4', title: 'Invented file', labels,
+    values: { advocateName: 'Invented Advocate', advocateEnrolment: 'EN/0000/2099', place: 'Invented Town', date: '2030-01-10', caseNumber: null, deponent: 'Zorvan Quillfeather' },
+    now: NOW, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+  const out: string[] = []
+  for (const sd of doc.sections) for (const b of sd.blocks) {
+    if (b.kind === 'paragraph' || b.kind === 'heading') out.push(`${b.kind}|` + b.runs.map((r) => r.text).join(''))
+    else if (b.kind === 'table') for (const row of b.rows) for (const cell of row.cells) if ('text' in cell.value) out.push('T|' + cell.value.text)
+  }
+  return out
+}
+
+describe('memo of parties and cause title', () => {
+  it('prints the party block once under the memo heading', () => {
+    const lines = linesOf(englishPetition())
+    const at = lines.findIndex((line) => line === 'heading|MEMO OF PARTIES')
+    expect(at).toBeGreaterThanOrEqual(0)
+    const partyName = lines.indexOf('paragraph|1. Zorvan Quillfeather', at)
+    expect(partyName).toBeGreaterThan(at)
+    const afterParty = lines.findIndex((line, i) => i > partyName && (line.startsWith('heading|')))
+    const underHeading = lines.slice(at + 1, afterParty === -1 ? lines.length : afterParty)
+    expect(underHeading.filter((line) => line === 'paragraph|1. Zorvan Quillfeather')).toHaveLength(1)
+  })
+})

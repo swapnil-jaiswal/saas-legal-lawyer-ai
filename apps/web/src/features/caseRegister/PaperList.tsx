@@ -78,10 +78,12 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
         {row.docType === null ? null : `${docTypeName(row.docType, t)} · `}
         {stateWord(t, row.state)}
       </p>
-      <p style={{ margin: 0 }}>
-        <span>{t('case_register.relief')}</span>{' '}
-        <span style={{ overflowWrap: 'anywhere' }}>{row.relief}</span>
-      </p>
+      {row.relief.trim() === '' ? null : (
+        <p style={{ margin: 0 }}>
+          <span>{t('case_register.relief')}</span>{' '}
+          <span style={{ overflowWrap: 'anywhere' }}>{row.relief}</span>
+        </p>
+      )}
       {live ? (
         <div style={{ display: 'grid', gap: 4 }}>
           <label htmlFor={`${fieldId}-purpose`}>{t('case_register.purpose')}</label>
