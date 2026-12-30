@@ -238,14 +238,15 @@ describe('exportGate', () => {
     for (const s of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Please attach', 'made-up page']) expect(all).not.toContain(s)
   })
 
-  // The case details a court file prints: named before the download, advised only, and never in the way.
-  it('names every empty case detail and never blocks', () => {
+  // The case details a court file prints: named before the download. A blank court line in the cause-title heading
+  // stops the file; the other blanks are advised only.
+  it('names every empty case detail and blocks a blank court heading', () => {
     const g = exportGate(input({ matter: { ...matter(), caseDetails: {} } }))
-    expect(item(g, 'details_missing')?.status).toBe('warn')
+    expect(item(g, 'details_missing')?.status).toBe('block')
     expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
       'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
-    expect(g.canExport).toBe(true)
-    expect(g.blockedBy).toEqual([])
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toEqual(['details_missing'])
   })
 
   // A detail that holds nothing but a mark which prints nothing is a blank line on the page, so it is named too.

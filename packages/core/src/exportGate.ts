@@ -737,6 +737,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
+  // A court paper whose cause-title heading would print a blank court line stops the download. A blank case number
+  // only warns, because a new case has none; a notice prints no cause title and is left as it was.
+  const courtPaper = definition !== null && definition.family !== 'notice';
+  const blankCourtHeading = courtPaper && details.includes('court');
   const partyRoles = partyRoleRepairs(input.matter);
   const refs = missingReferences(input.matter, document, input.template, printed());
   const tokens = tokenPlaces(printed());
@@ -762,13 +766,13 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     impugned_order_missing: { status: impugned.length > 0 ? 'block' : 'pass', detail: impugned },
     // The court fee on a memo of appeal is required: missing it stops the download.
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
-    // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
+    // Advisories only, except a blank court line in a court paper's cause-title heading, which stops the download.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
       || d === 'sender address' || d === 'addressee address' || d.startsWith('deponent ')
       || (d === 'deponent' && definition !== null
         && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
         && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
-          && sectionHasText(input.matter, id))))
+          && sectionHasText(input.matter, id)))) || blankCourtHeading
       ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
