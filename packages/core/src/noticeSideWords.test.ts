@@ -140,7 +140,7 @@ describe('a notice request names the addressee side, and Hindi titles keep every
     expect(findNoticeSideWords('याची बनाम प्रत्यर्थिनी खारिज हुआ।')).toEqual([]);
     expect(findNoticeSideWords('प्रतिवादिनीगण बनाम याची खारिज हुआ।')).toEqual([]);
     expect(findNoticeSideWords('प्रत्यर्थिनीगण बनाम याची खारिज हुआ।')).toEqual([]);
-    expect(findNoticeSideWords('प्रत्यर्थिनियों की याचिका।')).toEqual([]);
+    expect(findNoticeSideWords('प्रत्यर्थिनियों ने उत्तर नहीं दिया।').map((hit) => hit.side)).toEqual(['addressee']);
     expect(findNoticeSideWords('याची बनाम प्रत्यर्थिनी खारिज हुआ। प्रत्यर्थिनी ने उत्तर नहीं दिया।').map((hit) => hit.side))
       .toEqual(['addressee']);
     const title = 'याची बनाम प्रत्यर्थिनी खारिज हुआ।';

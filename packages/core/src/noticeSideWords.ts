@@ -78,7 +78,7 @@ const sentenceSpans = (text: string): Span[] => {
 const CASE_TITLE_WORDS = new Set([
   'petitioner', 'petitioners', 'respondent', 'respondents',
   'याची', 'याचीगण', 'याचियों', 'प्रतिवादी', 'प्रतिवादीगण', 'प्रतिवादियों', 'प्रतिवादिनी', 'प्रतिवादिनियों',
-  'प्रत्यर्थी', 'प्रत्यर्थीगण', 'प्रत्यर्थियों',
+  'प्रतिवादिनीगण', 'प्रत्यर्थी', 'प्रत्यर्थीगण', 'प्रत्यर्थियों', 'प्रत्यर्थिनी', 'प्रत्यर्थिनीगण', 'प्रत्यर्थिनियों',
 ]);
 /** Words that end a case title even when they stand capitalised at the start of a sentence. */
 const TITLE_STOP_WORDS = new Set([
@@ -185,13 +185,15 @@ const wordForHit = (hit: NoticeSideWordHit, words: NoticeSideWords): string => {
   return upper ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 };
 
-/** The word a possessive hit is replaced with: your for the addressee, my client's (or my) for the sender. */
+/** The word a possessive hit is replaced with: the addressee side's (your after the answer), my client's (or my) for the sender. */
 const possessiveForHit = (hit: NoticeSideWordHit, words: NoticeSideWords): string => {
   if (words.hindi) {
-    if (hit.side === 'addressee') return 'आपका';
+    if (hit.side === 'addressee') return words.addressee === 'आप' ? 'आपका' : `${words.addressee} का`;
     return words.sender === 'मैं' ? 'मेरा' : `${words.sender} का`;
   }
-  const raw = hit.side === 'sender' ? (words.sender === 'I' ? 'my' : `${words.sender}'s`) : 'your';
+  // A notice request sends the addressee side (the drawer / the addressee); only the after-answer preview says you.
+  const raw = hit.side === 'sender' ? (words.sender === 'I' ? 'my' : `${words.sender}'s`)
+    : (words.addressee === 'you' ? 'your' : `${words.addressee}'s`);
   const upper = /^\p{Lu}/u.test(hit.text);
   return upper ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 };
