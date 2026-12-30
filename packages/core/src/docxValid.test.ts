@@ -208,10 +208,15 @@ const resolveTarget = (base: string, target: string): string => {
 };
 
 const runHasContent = (run: string): boolean => {
+  if (/^<w:r(?:\s[^>]*)?\/>$/.test(run)) return false;
   const inner = run.replace(/^<w:r(?:\s[^>]*)?>/, '').replace(/<\/w:r>$/, '').replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '');
-  if (/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/.test(inner)) return true;
+  for (const match of inner.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)) {
+    if (/\S/.test(match[1] ?? '')) return true;
+  }
   return /<w:(?:tab|br|cr|sym|drawing|pict|object|fldChar|instrText)(?:\s[^>]*)?\/?>/.test(inner);
 };
+const runsOf = (xml: string): string[] =>
+  [...xml.matchAll(/<w:r(?:\s[^>]*)?\/>|<w:r(?:\s[^>]*)?>[\s\S]*?<\/w:r>/g)].map((match) => match[0]);
 
 const validate = (b: Built): string[] => {
   const faults: string[] = [];
@@ -411,8 +416,10 @@ const validate = (b: Built): string[] => {
   }
   if (b.variant.lang === 'hi' && hindiRuns === 0) faults.push(`${key}: Hindi paper has no Devanagari run`);
 
-  // No empty run and no paragraph whose runs print nothing.
-  const emptyRuns = blocksOf(allXml, 'w:r').filter((run) => !runHasContent(run));
+  // No empty run and no paragraph whose runs print nothing. A simple field's result is Word's to fill in, so the
+  // blank placeholder run inside it is not an empty text run.
+  const outsideFields = allXml.replace(/<w:fldSimple\b[^>]*>[\s\S]*?<\/w:fldSimple>/g, '');
+  const emptyRuns = runsOf(outsideFields).filter((run) => !runHasContent(run));
   if (emptyRuns.length > 0) faults.push(`${key}: ${emptyRuns.length} empty run(s)`);
   // Table cells may hold a blank cell (an annexure row has no page target), so their paragraphs are not text lines.
   const withoutCells = documentXml.replace(/<w:tc>[\s\S]*?<\/w:tc>/g, '');
@@ -420,11 +427,12 @@ const validate = (b: Built): string[] => {
     .map((name) => parts.get(name) ?? '')].join('\n');
   for (const para of blocksOf(outside, 'w:p')) {
     const pPr = /<w:pPr>[\s\S]*?<\/w:pPr>/.exec(para)?.[0] ?? '';
-    const body = para.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, '').replace(/<\/?w:p[^>]*>/g, '');
-    if (body.trim() === '') {
-      // A paragraph that only carries a section break or a rule border is structural, not blank text.
-      if (/<w:sectPr>/.test(pPr) || /<w:pBdr>/.test(pPr)) continue;
-      if (/<w:bookmarkStart[^>]*\/>/.test(para) || /<w:bookmarkEnd[^>]*\/>/.test(para)) continue;
+    const inner = para.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, '').replace(/<\/?w:p[^>]*>/g, '');
+    const prints = runsOf(inner).some(runHasContent)
+      || /<w:(?:tab|br|cr|sym|drawing|pict|object)(?:\s[^>]*)?\/?>/.test(inner);
+    if (!prints) {
+      // A paragraph that only carries a section break, a rule border or a page break is structural, not blank text.
+      if (/<w:sectPr>/.test(pPr) || /<w:pBdr>/.test(pPr) || /<w:pageBreakBefore\b/.test(pPr)) continue;
       faults.push(`${key}: empty paragraph with nothing to print`);
     }
   }
