@@ -65,4 +65,10 @@ describe('the vitest projects for speed tests', () => {
       expect(inProject('core-speed', file), title).toBe(false)
     }
   })
+
+  it('routes a new *.speed.test.ts file to core-speed with the same glob', () => {
+    const probe = 'packages/core/src/zzProbe.speed.test.ts'
+    expect(inProject('core-speed', probe)).toBe(true)
+    expect(inProject('core', probe)).toBe(false)
+  })
 })
