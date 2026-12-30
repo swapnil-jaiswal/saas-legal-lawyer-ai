@@ -7,6 +7,7 @@ import { isHiddenWord } from '../hiddenWords'
 import { definitionFor } from '../buildDocument'
 import { caseNumberFor } from '../caseNumber'
 import { hasVisibleText } from '../visibleText'
+import { readWrittenDate } from '../notesBeforeDownload'
 import { MONTH_NAMES, MONTH_NAMES_HI } from '../monthNames'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
   type WriteVakalatnamaFieldFn } from './contract'
@@ -347,7 +348,7 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
   const dateHeld = held('date')
   const draftDate = trimmedOr(d.date)
   const date = dateHeld !== null ? (isRealDate(dateHeld) ? dateHeld : '')
-    : (isRealDate(draftDate) ? draftDate : '')
+    : (isRealDate(draftDate) ? draftDate : (readWrittenDate(draftDate) ?? ''))
   // The signatory's client stays only while that client is ticked. A blank stored value starts as nothing stored, so a
   // single ticked client is the one who signs for the signatory.
   const signerHeld = (held('signatoryFor') ?? '').trim()
