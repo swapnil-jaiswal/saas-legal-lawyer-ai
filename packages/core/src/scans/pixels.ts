@@ -103,7 +103,8 @@ export const applyEdits = (plane: GreyPlane, edits: PageEdits): GreyPlane => {
 // dark or mid-tone area larger than a letter-sized stroke (a stamp, seal, shadow, photo or border), the page stays
 // grey. The one exception is a scanner's border that runs along a whole edge of the page and is evenly black: it is
 // cut off as before. A flat pale mark looks in grey exactly like a highlighter band, so it becomes white: words on
-// it are never risked.
+// it are never risked. The one exception is a pale mark touching the page edge: it cannot be told from a faded stamp
+// or shadow cut by the margin, so the page stays grey.
 
 /** The thickest stroke of writing, as a part of the longer side: about 2.2 mm on a legal page. */
 const STROKE_DIVISOR = 160
@@ -115,6 +116,9 @@ export const WRITING_SHARE = 0.94
 const WRITING_LEVELS = 6
 /** The inside of a solid mark is darker than this share of the paper. A highlighter band is lighter. */
 export const SOLID_SHARE = 0.62
+/** A mark at the page edge cannot be told from a faded stamp or a shadow cut by the margin, so any area touching an
+ * edge that is this much darker than its paper keeps the page grey. */
+const EDGE_SHARE = 0.9
 const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
 /** A border along a whole edge is evenly black: every block of it is at most this share of the paper, and its blocks
@@ -231,7 +235,8 @@ export const readGround = (plane: GreyPlane): Ground => {
 /**
  * Whether the page holds a connected dark or mid-tone area larger than a letter-sized stroke: a stamp, seal, shadow,
  * photo or the like. The ground `under` has already closed every stroke, so a block of it darker than SOLID_SHARE of
- * its paper belongs to such an area. Any such area keeps the page grey. A scanner's border is the one exception: a
+ * its paper belongs to such an area. A paler area belongs to one too when it touches the page edge (EDGE_SHARE). Any
+ * such area keeps the page grey. A scanner's border is the one exception: a
  * connected area that runs along a whole edge of the page and is evenly black is cut off as before. Different areas
  * are joined when they touch in the ground, so a seal in a shadow is one area.
  */
@@ -244,7 +249,7 @@ const largeAreas = (ground: Ground): boolean => {
     const by = (at / cols) | 0
     const middle = under[Math.min(height - 1, by * block + (block >> 1)) * width + Math.min(width - 1, bx * block + (block >> 1))]!
     mid[at] = middle
-    if (middle < paper[at]! * SOLID_SHARE) patch[at] = 1
+    if (middle < paper[at]! * EDGE_SHARE) patch[at] = 1
   }
   for (let start = 0; start < patch.length; start += 1) {
     if (patch[start] !== 1) continue
@@ -266,6 +271,7 @@ const largeAreas = (ground: Ground): boolean => {
     let low = 255
     let high = 0
     let black = true
+    let solid = false
     for (const at of members) {
       const x = at % cols
       const y = (at / cols) | 0
@@ -277,10 +283,13 @@ const largeAreas = (ground: Ground): boolean => {
       low = Math.min(low, tone)
       high = Math.max(high, tone)
       if (tone > paper[at]! * BORDER_SHARE) black = false
+      if (tone < paper[at]! * SOLID_SHARE) solid = true
     }
     const wholeEdge = top === cols || bottom === cols || left === rows || right === rows
     const border = wholeEdge && black && high - low <= BORDER_SPREAD
-    if (!border) return true
+    if (border) continue
+    // A solid mark anywhere keeps the page grey; a pale one does too when it touches the page edge.
+    if (solid || top > 0 || bottom > 0 || left > 0 || right > 0) return true
   }
   return false
 }
