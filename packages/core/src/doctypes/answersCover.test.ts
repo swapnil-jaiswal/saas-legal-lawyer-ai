@@ -9,6 +9,7 @@ import { documentTitleHeadingFor } from '../buildDocument'
 import { demandParagraph } from '../noticeDemand'
 import { formatSuitCourtAnswer } from '../civilCourts'
 import { COURT_TEMPLATE_DATA } from '../templateData'
+import { toPromptMatter } from '../sections'
 import { emptyMatter } from '../matterOps'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { DocTypeDefinition } from '../doctype'
@@ -78,6 +79,9 @@ const answerOf = (q: DocTypeDefinition['questions'][number]): string | boolean =
   if (q.key === 'main_case') return '45 of 2026'
   return ANSWER(q.key)
 }
+const expectedAnswer = (q: DocTypeDefinition['questions'][number]): string =>
+  (q.kind === 'yes_no' ? 'Yes' : q.kind === 'court' ? 'District Judge, Court No. 3'
+    : q.key === 'main_case' ? '45 of 2026' : ANSWER(q.key))
 
 const sec = (id: string, text: string): SectionDraft => ({
   sectionId: id as never, status: 'approved', currentRev: 1, staleBecause: null,
@@ -170,26 +174,32 @@ describe('the cover of answers: every question asked and where its answer goes',
       .toBe('prints only when the addressee party has no address in the party register')
   })
 
-  it('request as the app builds it carries interviewKey answers from matter.interview', () => {
-    const d = ALL_DEFINITIONS.find((one) => one.id === 'petition')!
-    const m = newPaper(d)
-    expect(m.docAnswers).toEqual({})
-    expect(m.interview.length).toBe(d.questions.length)
-    const lines = docAnswerLines(d, m.docAnswers)
-    expect(lines.map((l) => l.question)).toEqual(d.questions.map((q) => q.label))
+  it('carries interviewKey answers in the request as the app builds it, from matter.interview', () => {
+    for (const d of ALL_DEFINITIONS) {
+      const m = newPaper(d)
+      const prompt = toPromptMatter(m)
+      // buildDocRequest and buildSectionRequest put docAnswerLines in matter.answers and send matter.interview as is.
+      const requestAnswers = [...prompt.answers, ...docAnswerLines(d, m.docAnswers)]
+      for (const q of d.questions) {
+        if (q.interviewKey === null) {
+          expect(requestAnswers, `${d.id}/${q.key}`).toContainEqual({ question: q.label, answer: expectedAnswer(q) })
+        } else {
+          const answer = q.kind === 'yes_no' ? 'Yes' : expectedAnswer(q)
+          expect(prompt.interview, `${d.id}/${q.key}`).toContainEqual({ key: q.interviewKey, answer })
+        }
+      }
+    }
   })
 
-  it('carries every question of every paper type in its section request, in order, Yes or No and court words', () => {
+  it('carries every doc-answer question in its section request, in order, Yes or No and court words', () => {
     for (const d of ALL_DEFINITIONS) {
-      const answers: Record<string, string | boolean> = {}
-      for (const q of d.questions) answers[q.key] = answerOf(q)
-      const lines = docAnswerLines(d, answers)
-      expect(lines.map((l) => l.question), d.id).toEqual(d.questions.map((q) => q.label))
-      for (const q of d.questions) {
+      const m = newPaper(d)
+      const asked = d.questions.filter((q) => q.interviewKey === null)
+      const lines = docAnswerLines(d, m.docAnswers)
+      expect(lines.map((l) => l.question), d.id).toEqual(asked.map((q) => q.label))
+      for (const q of asked) {
         const line = lines.find((l) => l.question === q.label)
-        const expected = q.kind === 'yes_no' ? 'Yes' : q.kind === 'court' ? 'District Judge, Court No. 3'
-          : q.key === 'main_case' ? '45 of 2026' : ANSWER(q.key)
-        expect(line?.answer, `${d.id}/${q.key}`).toBe(expected)
+        expect(line?.answer, `${d.id}/${q.key}`).toBe(expectedAnswer(q))
       }
     }
   })
