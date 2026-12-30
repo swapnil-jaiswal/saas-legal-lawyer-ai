@@ -400,8 +400,8 @@ describe('Hindi buildDocument', () => {
       // one Dated line at its head with no signature date line at the foot.
       notice_tpa_106: '62bf0387f3524c6c4a4ca11bbc9323b38b56ec7e4384ccd0ac0b7114be36371a',
       notice_ni_138: 'b4ff0f087fc6f4afc7710f146d44e51719cd1f42f94abd7b2c1b004474897f4b',
-      replication: 'c886079968186157852dc238504e950dbf8c0a2def16cf960bc04c8cc2c110cc',
-      rejoinder: 'ca2f2a9d0fa1044d850b6e2a5a3a695e722ba0f0d47287c89d0da77f6b22ceb3',
+      replication: '6322de186a226021f217201ce02afe2ad7fd3925760a31b84acef12f6668c899',
+      rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '942c9696bcc3f3f077134d184bb0e0996881b28320ef8223ee483b390a7677f5',
       first_appeal: '46883ee341d9c40896470f957a105bbf317140b207ff2e26536d1815889c106b',
       second_appeal: '718d24132127c0a27aa1f7ee6aeb9dd98fd1040d26a3f27ba1508d683fa79f3d',
@@ -409,9 +409,9 @@ describe('Hindi buildDocument', () => {
       special_appeal: 'd70d7942ab16aa85dff6fb112b6954152a238661c55a8edc7e0e367fa872d2ef',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
-      counter_affidavit: 'ee3b9893e4ce292b2a992eb5740475cd4d56cf4cb2bd5c043d0f9338abb70e1e',
+      counter_affidavit: '726a9c5be8bf1731681d06469ad4f9758bd37a4eb8eb6e61900aa0c1d6fe4edc',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
-      writ_rejoinder_affidavit: '3bb9c1f4ba664552ed97a7613f647f88d592bbc707ce3b128db6f0e5e47fcdd4',
+      writ_rejoinder_affidavit: '4605e80ff8f65df31c1ce3ac23d3e14f2d9986a7b0e80b347583db560ffb5286',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

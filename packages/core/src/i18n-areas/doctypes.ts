@@ -139,9 +139,6 @@ export const doctypeWords: UiCatalogue = {
     en: 'Date the reply was served',
     hi: 'जवाब तामील होने की तिथि (Date the reply was served)',
   },
-  // The date labels as the paper prints them, without the screen's English gloss.
-  'doctype.date_print.filing_date': { en: 'Date of filing', hi: 'दाख़िले की तिथि' }, // translator: check
-  'doctype.date_print.reply_served_date': { en: 'Date the reply was served', hi: 'जवाब तामील होने की तिथि' }, // translator: check
   'doctype.date.return_memo_date': {
     en: 'Date of the return memo',
     hi: 'वापसी मेमो की तिथि (Date of the return memo)',

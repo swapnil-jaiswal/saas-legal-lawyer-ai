@@ -126,11 +126,4 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     expect(hi).not.toContain('१ दिसंबर २०२६')
   })
 
-  it('prints the required date of filing in the paper, in English and Hindi', () => {
-    const m = filled({ dateValues: { filing_date: '2026-12-01' } })
-    const en = printedLines(build(m)).join('\n')
-    expect(en).toContain('Date of filing: 1 December 2026')
-    const hi = printedLines(build({ ...m, draftLanguage: 'hi', draftNumerals: 'devanagari' })).join('\n')
-    expect(hi).toContain('दाख़िले की तिथि:')
-  })
 })

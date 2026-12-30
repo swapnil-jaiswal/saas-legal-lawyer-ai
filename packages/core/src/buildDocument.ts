@@ -415,27 +415,6 @@ export const requiredPaperDate = (m: MatterBodyV1, definition: DocTypeDefinition
   };
 };
 
-/**
- * The required fact dates a pleading states in its text (the date a reply was served), each with the line it
- * prints: label and date in the draft's language and date style. The gate and the builder read this one list.
- */
-export const printedFactDateLines = (m: MatterBodyV1, definition: DocTypeDefinition):
-  readonly { key: string; text: string }[] => {
-  if (definition.family !== 'pleading') return [];
-  const hindi = printLanguageOf(m) === 'hi';
-  const style = paperChoicesOf(m).dateStyle ?? 'dmy_words';
-  const lines: { key: string; text: string }[] = [];
-  for (const field of definition.dateFields) {
-    if (!field.required || requiredDateKind(definition.id, field.key) !== 'fact') continue;
-    const value = (m.dateValues?.[field.key] ?? '').trim();
-    if (value === '' || !isIsoDate(value)) continue;
-    const label = hindi ? (catalogueHindi(`doctype.date_print.${field.key}`) ?? field.label) : field.label;
-    const date = formatPaperDate(value, style, m.draftLanguage ?? 'en', draftNumerals(m));
-    lines.push({ key: field.key, text: `${label}: ${date}` });
-  }
-  return lines;
-};
-
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -1102,18 +1081,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
     const causeAt = body.findIndex((section) => section.part === 'cause_title');
     body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
-  }
-  // A pleading states each required fact date it was given (the date a reply was served) as an unnumbered line
-  // between the cause title and its first section, so the date the advocate entered reaches the paper.
-  const factDates = printedFactDateLines(m, definition);
-  if (factDates.length > 0) {
-    const dateSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
-      blocks: factDates.map((line) => ({
-        kind: 'paragraph', id: i.newId(), label: null, runs: [runFor(line.text, null, null)],
-        align: t.body.alignment, keepWithNext: false, bookmark: null,
-      })) };
-    const causeAt = body.findIndex((section) => section.part === 'cause_title');
-    body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, dateSection);
   }
 
   // Notices: the fixed opening and closing blocks stand outside the model-written sections. The fixed Dated line of
