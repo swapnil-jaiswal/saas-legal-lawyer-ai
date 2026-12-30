@@ -209,6 +209,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await openTab(page, 'Check and download');
   const verdict = page.locator('.check-verdict').first();
   await expect(verdict).toBeVisible();
+  await expect(verdict).toContainText('Ready to download.');
   await expect(page.getByRole('heading', { name: 'Before the file is written', exact: true })).toBeVisible();
   await shot(page, '18-check-and-download');
 
