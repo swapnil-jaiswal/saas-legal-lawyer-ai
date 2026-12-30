@@ -53,4 +53,16 @@ describe('the vitest projects for speed tests', () => {
     }
     expect(wrong).toEqual([])
   })
+
+  it('keeps the 200-seeded determinism tests in the core project, out of core-speed', () => {
+    const seeded = [
+      'puts back the same labels, places and paragraphs before and after the one matcher',
+      'puts back the same detail gaps, notes, gate, contradictions and masked text after the checks got cheaper',
+    ]
+    for (const title of seeded) {
+      const file = fileWith(title)
+      expect(inProject('core', file), title).toBe(true)
+      expect(inProject('core-speed', file), title).toBe(false)
+    }
+  })
 })
