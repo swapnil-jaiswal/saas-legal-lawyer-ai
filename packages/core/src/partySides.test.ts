@@ -14,7 +14,8 @@ const party = (id: string, role: Party['role'], name: string, order = 1): Party 
   ({ id, role, order, name, aliases: [], description: '' })
 const body = (parties: Party[]): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', paperLayout: 2, impugnedOrder: null, bareFacts: 'Made-up facts.',
-  reliefSought: '', stay: { sought: false, interimRelief: '' }, parties, facts: [], chronology: [], annexures: [],
+  reliefSought: '', stay: { sought: false, interimRelief: '' }, parties,
+  caseDetails: { court: 'Invented District Court', bench: 'Invented Bench' }, facts: [], chronology: [], annexures: [],
   interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
 })
 const gateOf = (parties: Party[], documentId = 'petition') => exportGate({

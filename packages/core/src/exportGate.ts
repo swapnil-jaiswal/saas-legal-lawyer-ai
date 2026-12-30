@@ -976,9 +976,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // the Delhi one never lands here. A blank case number only warns, because a new case has none; a notice prints no
   // cause title and is left as it was.
   const courtPaper = definition !== null && definition.family !== 'notice';
-  const headingTemplate = input.template?.causeTitle !== undefined || input.template?.parts?.stayTitle !== undefined;
-  const blankCourtHeading = courtPaper && (headingTemplate || !isNewPaperLayout(input.matter))
-    && details.some((d) => d === 'court' || d === 'bench');
+  const blankCourtHeading = courtPaper && details.some((d) => d === 'court' || d === 'bench');
   // A blank in the sworn opening line (deponent name or particulars) blocks, as the notice sender and addressee do,
   // where a deponent is named or asked for.
   const openingDeponentBlock = details.some((d) =>
@@ -1109,11 +1107,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
   const items: ExportGateItem[] = reported.map((id) => ({
     id,
-    // A blank court or bench heading keeps the old-draft warning. A stay vacation's blank cause title, a counter
-    // affidavit with no respondent and a blank sworn opening block an old draft too; the notice sender and
-    // addressee keep the old-draft warning. A condonation application's unprinted dates block there too.
+    // A blank court or bench heading and a blank sworn opening keep the old-draft warning. A stay vacation's blank
+    // cause title and a counter affidavit with no respondent block an old draft too; the notice sender and addressee
+    // keep the old-draft warning. A condonation application's unprinted dates block there too.
     status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id)
-      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle || openingDeponentBlock))
+      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle))
       && !(id === 'dates_not_printed' && document === 'condonation_application' && unprintedDates.length > 0)
       ? 'warn' : state[id].status,
     detail: state[id].detail,
