@@ -95,6 +95,19 @@ describe('exportFileName', () => {
     }
   });
 
+  it('cuts a long title on a whole emoji, accent and Hindi syllable', () => {
+    expect(exportFileName(`${'x'.repeat(67)}🇮🇳`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(67)}-2026-03-04.docx`);
+    expect(exportFileName(`${'x'.repeat(67)}👨‍👩‍👧`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(67)}-2026-03-04.docx`);
+    expect(exportFileName(`${'x'.repeat(67)}👍🏽`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(67)}-2026-03-04.docx`);
+    expect(exportFileName(`${'x'.repeat(68)}e\u0301`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(68)}-2026-03-04.docx`);
+    expect(exportFileName('कि'.repeat(50), 'petition', '2026-03-04'))
+      .toBe(`${'कि'.repeat(34)}-2026-03-04.docx`);
+  });
+
   it('gives two downloads of one draft the same stable name', () => {
     const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
     const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
