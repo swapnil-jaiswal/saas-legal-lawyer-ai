@@ -96,10 +96,11 @@ describe('the export gate holds the file back', () => {
     expect(sideOfDetail(detail[1] ?? '')).toEqual({ kind: 'missing', role: 'respondent', side: 'respondent' })
   })
 
-  it('passes once both sides are named', () => {
+  it('passes the side check once both sides are named and stops on the empty required sections', () => {
     const g = gateOf([party('p1', 'petitioner', 'Mirel Tandakar'), party('p2', 'respondent', 'Kestrel Vindane')])
     expect(g.items.find((one) => one.id === 'party_side_missing')).toEqual({ id: 'party_side_missing', status: 'pass', detail: [] })
-    expect(g.canExport).toBe(true)
+    expect(g.blockedBy).toContain('sections_missing')
+    expect(g.canExport).toBe(false)
   })
 })
 

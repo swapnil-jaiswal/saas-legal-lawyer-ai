@@ -204,9 +204,9 @@ describe('the gate of a document type other than petition', () => {
   it("names the required sections of that type, not the petition's", () => {
     const { result } = mountFor('notice_tpa_106');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
-    // The filed-under provision, the named sender and addressee and the notice date block every notice, so the file
-    // waits for all four.
-    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'filed_under_missing', 'required_date_missing']);
+    // The filed-under provision, the named sender and addressee, the notice date and its empty required sections
+    // block every notice, so the file waits for all five.
+    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'filed_under_missing', 'required_date_missing', 'sections_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 
@@ -214,8 +214,8 @@ describe('the gate of a document type other than petition', () => {
     const { result } = mountFor('second_appeal');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['facts', 'questions_of_law', 'grounds_of_appeal', 'prayer']);
     // Decided rule: an appeal is blocked until its impugned order is ticked, the court fee is stated, the filed-under
-    // provision is given, its required dates are given and both its sides are named. An empty appeal cannot export yet.
-    expect(result.current.gate.blockedBy).toEqual(['impugned_order_missing', 'appeal_particulars', 'filed_under_missing', 'required_date_missing', 'party_side_missing']);
+    // provision is given, its required dates are given, both its sides are named and its required sections hold text.
+    expect(result.current.gate.blockedBy).toEqual(['impugned_order_missing', 'appeal_particulars', 'filed_under_missing', 'required_date_missing', 'party_side_missing', 'sections_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 
