@@ -118,9 +118,16 @@ export const readDraftTools = (
 };
 
 export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => {
-  useEffect(() => registerDraftToolShortcut(onOpen, tools), [onOpen, tools]);
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  // The menu that holds these buttons closes as soon as anything else is pressed, and the receipt under a download
+  // sits outside it. The opener therefore stays registered while the header it lives in is in the page, so a receipt
+  // link still opens its tool once the menu has closed; a header that has left the page drops the registration.
+  useEffect(() => {
+    registerDraftToolShortcut(onOpen, tools, anchor.current?.closest('.draft-header') ?? null);
+  }, [onOpen, tools]);
   return (
     <>
+      <span ref={anchor} hidden />
       {tools.map((tool) => (
         <button key={tool} type="button" className="btn-quiet" data-closes-menu="" onClick={() => onOpen(tool)}>{t(`${tool}.open`)}</button>
       ))}
