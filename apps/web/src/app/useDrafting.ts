@@ -932,10 +932,14 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   useEffect(() => {
     return setReviseGroundsHandler((title) => {
       const instruction = t('authorities.petition.revise_instruction', { title });
-      setInstruction('grounds', instruction);
-      revise('grounds', instruction);
+      const definition = definitionFor(chosenDocType ?? latest.current.docTypeId ?? 'petition');
+      const groundsKey = (definition?.sections.find(
+        (section) => section.key === 'grounds' || section.key === 'grounds_of_appeal')?.key
+        ?? 'grounds') as ModelSectionId;
+      setInstruction(groundsKey, instruction);
+      revise(groundsKey, instruction);
     });
-  }, [revise, setInstruction, t]);
+  }, [chosenDocType, revise, setInstruction, t]);
 
   // A revision preview is made from the words in the box; once they are changed, that preview asks for the old ones.
   const instructionMoved = useCallback((sectionId: ModelSectionId, instruction: string | null): boolean =>
