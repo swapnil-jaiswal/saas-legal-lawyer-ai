@@ -456,6 +456,7 @@ export const SectionsScreen = ({
                       else next.add(entry.key);
                       return next;
                     })} />
+                  <span className="muted">{entry.sectionTitle}</span>
                   {entry.label === undefined ? null : <span>{entry.label}</span>}
                   <span title={entry.sectionTitle}>{entry.text}</span>
                 </label>

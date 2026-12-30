@@ -31,22 +31,22 @@ function screenProps(over: Partial<SectionsScreenProps> = {}): SectionsScreenPro
 
 describe('section title in the selected-paragraphs list', () => {
   it('shows the section title as text and in the checkbox name in English', () => {
-    render(<SectionsScreen {...screenProps()} />);
+    render(<SectionsScreen {...screenProps({ sections: { facts } })} />);
     const group = screen.getByRole('group', { name: 'Give selected paragraphs one basis' });
     expect(within(group).getByText('Facts')).toBeInTheDocument();
     expect(within(group).getByRole('checkbox', { name: /Facts/ })).toBeInTheDocument();
   });
 
   it('shows the section title as text and in the checkbox name in Hindi', () => {
-    renderHindi(<SectionsScreen {...screenProps()} />);
+    renderHindi(<SectionsScreen {...screenProps({ sections: { facts } })} />);
     const group = screen.getByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' });
     expect(within(group).getByText('तथ्य')).toBeInTheDocument();
     expect(within(group).getByRole('checkbox', { name: /तथ्य/ })).toBeInTheDocument();
   });
 
   it('names the section for a paragraph with no label', () => {
-    render(<SectionsScreen {...screenProps({ labels: new Map() })} />);
+    render(<SectionsScreen {...screenProps({ sections: { facts }, labels: new Map() })} />);
     const group = screen.getByRole('group', { name: 'Give selected paragraphs one basis' });
-    expect(within(group).getByRole('checkbox', { name: /Facts.*Invented paragraph one\./ })).toBeInTheDocument();
+    expect(within(group).getByRole('checkbox', { name: /Facts.*Invented fact paragraph\./ })).toBeInTheDocument();
   });
 });
