@@ -4,6 +4,13 @@ import type { MatterBodyV1, Party, PartyRole } from '../matter'
 import { indiaDayOf } from '../indiaTime'
 import { docAnswerOf } from '../docAnswers'
 import { isHiddenWord } from '../hiddenWords'
+import { definitionFor } from '../buildDocument'
+import { caseNumberFor } from '../caseNumber'
+import { loadCatalogue, resolveTemplate } from '../courtTemplate'
+import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '../templateData'
+import { templatePrintsCaseDetail } from '../printedTexts'
+import { hasVisibleText } from '../visibleText'
+import { readWrittenDate } from '../notesBeforeDownload'
 import { MONTH_NAMES, MONTH_NAMES_HI } from '../monthNames'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
   type WriteVakalatnamaFieldFn } from './contract'
@@ -342,6 +349,9 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
       return vakalatnamaClients(matter).filter((p) => ids.has(p.id)).map((p) => p.id)
     })()
   const dateHeld = held('date')
+  const draftDate = trimmedOr(d.date)
+  const date = dateHeld !== null ? (isRealDate(dateHeld) ? dateHeld : '')
+    : (isRealDate(draftDate) ? draftDate : (readWrittenDate(draftDate) ?? ''))
   // The signatory's client stays only while that client is ticked. A blank stored value starts as nothing stored, so a
   // single ticked client is the one who signs for the signatory.
   const signerHeld = (held('signatoryFor') ?? '').trim()
@@ -356,7 +366,7 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
     signatory: held('signatory') ?? '',
     signatoryFor,
     place: held('place') ?? trimmedOr(d.place),
-    date: dateHeld !== null && isRealDate(dateHeld) ? dateHeld : '',
+    date,
     settle: stored[`${FIELD_PREFIX}settle`] === 'yes',
     money: stored[`${FIELD_PREFIX}money`] === 'yes',
     witness: stored[`${FIELD_PREFIX}witness`] === 'yes',
@@ -375,8 +385,24 @@ export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, valu
   return next
 }
 
-export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields) => {
+export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields, context) => {
   const gaps: VakalatnamaGap[] = []
+  const document = context?.document ?? matter.docTypeId ?? 'petition'
+  const definition = definitionFor(document)
+  const questions = definition?.causeTitleQuestions
+  if (questions !== undefined) {
+    if (!hasVisibleText(docAnswerOf(matter.docAnswers, questions.court))) gaps.push('court')
+    if (!hasVisibleText(docAnswerOf(matter.docAnswers, questions.suitNumber))) gaps.push('case_number')
+  } else {
+    const template = context?.template
+      ?? resolveTemplate(matter.templateId, loadCatalogue(COURT_TEMPLATE_DATA), DEFAULT_COURT_TEMPLATE_ID)?.template
+      ?? null
+    const d = matter.caseDetails ?? {}
+    if (templatePrintsCaseDetail(matter, document, template, 'court') && !hasVisibleText(d.court)) gaps.push('court')
+    if (templatePrintsCaseDetail(matter, document, template, 'bench') && !hasVisibleText(d.bench)) gaps.push('bench')
+    if (templatePrintsCaseDetail(matter, document, template, 'caseNumber')
+      && !hasVisibleText(caseNumberFor(matter, document))) gaps.push('case_number')
+  }
   if (fields.clients.length === 0) gaps.push('clients')
   if (fields.advocates.trim() === '') gaps.push('advocates')
   if (fields.address.trim() === '') gaps.push('address')

@@ -75,6 +75,12 @@ export const vakalatnamaWords: UiCatalogue = {
   // translator: check
   'vakalatnama.gaps': { en: 'These will print as a blank line: {list}.', hi: 'ये हाथ से भरने के लिए खाली रेखा के रूप में छपेंगे: {list}।' },
   // translator: check
+  'vakalatnama.gap.court': { en: 'Court', hi: 'न्यायालय' },
+  // translator: check
+  'vakalatnama.gap.bench': { en: 'Bench', hi: 'न्यायपीठ' },
+  // translator: check
+  'vakalatnama.gap.case_number': { en: 'Case number', hi: 'मुकदमा संख्या' },
+  // translator: check
   'vakalatnama.gap.clients': { en: 'Who signs', hi: 'कौन हस्ताक्षर करे' },
   // translator: check
   'vakalatnama.gap.advocates': { en: 'Advocates', hi: 'अधिवक्ता' },
