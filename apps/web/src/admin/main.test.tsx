@@ -226,7 +226,7 @@ describe('AdminRoot', () => {
       rendered += 1;
       return <p>the admin app</p>;
     };
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AdminRoot page={page} App={App} />);
     expect(screen.queryByText('the admin app')).toBeNull();
     expect(rendered).toBe(0);
@@ -250,7 +250,7 @@ describe('AdminRoot', () => {
         </button>
       );
     };
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AdminRoot page={page} App={App} />);
     expect(seen.client).toBe(page.client);
     expect(seen.keys).toContain('onSignOut');
@@ -297,7 +297,7 @@ describe('AdminRoot', () => {
       },
     ];
     const App = (props: AdminAppProps) => <>{props.renderAdvocates?.({ rows, reload })}</>;
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AdminRoot page={page} App={App} />);
     const find = screen.getByLabelText('Find by email or note');
     await user.type(find, 'nobody');
@@ -325,7 +325,7 @@ describe('AdminRoot', () => {
       refusedBy: { drafting: null, ik: null, dictation: null },
     };
     render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await user.click(screen.getByRole('button', { name: row.email }));
     expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();
     // Blocked now hides the row that opened the drawer, so the opener is gone when the drawer closes.
@@ -362,7 +362,7 @@ describe('AdminRoot', () => {
       };
       return <AdminAdvocates client={client} rows={rows} reload={reload} />;
     };
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: row.email }));
     expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();
@@ -389,7 +389,7 @@ describe('AdminRoot', () => {
       refusedBy: { drafting: null, ik: null, dictation: null },
     };
     const { page } = setup();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const view = render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: row.email }));
     const blockedNow = screen.getByRole('button', { name: 'Blocked now' });
@@ -415,7 +415,7 @@ describe('AdminRoot', () => {
       refusedBy: { drafting: null, ik: null, dictation: null },
     };
     const { page } = setup();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const view = render(<AdminAdvocates client={page.client} rows={[row]} reload={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: row.email }));
     expect(screen.getByRole('dialog', { name: `Advocate ${row.email}` })).toBeInTheDocument();

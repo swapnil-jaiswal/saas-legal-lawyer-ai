@@ -1,5 +1,5 @@
 // The panel of the final Word file check. The rules are tested in core. Invented words only.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinalWordPanel } from './FinalWordPanel';
 import type { DraftRead } from './FinalWordPanel';
@@ -287,8 +287,7 @@ describe('FinalWordPanel', () => {
     readFile.mockResolvedValueOnce({ text: DRAFT });
     choose(docx('second.docx'));
     expect(await screen.findByText(/No changed citation/)).toBeInTheDocument();
-    slow({ text: EDITED });
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await act(async () => { slow({ text: EDITED }); });
     expect(screen.getByText(/No changed citation/)).toBeInTheDocument();
   });
   it('reads the draft again for each file, and the same file can be chosen twice', async () => {

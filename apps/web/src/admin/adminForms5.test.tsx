@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
 import type { AdminErrorsResponse } from '@arzi/core/apiAdminLater';
 import type { AdminSpendResponse, AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
 import type { AdminCall } from '../contractAdmin';
@@ -12,6 +13,9 @@ import type { AdminLaterClient } from '../contractAdminLater';
 import { adminWords } from '@arzi/core/i18n-areas/admin';
 import { AdvocateDrawer } from './AdvocateDrawer';
 import { createPendingStore, openRenewals, RENEWAL_WENT_THROUGH_TEXT, renewKey } from './adminPending';
+
+// No timer between pointer steps: the checks wait on the screen itself, so a real delay only adds wait under load.
+const user = userEvent.setup({ delay: null });
 
 const A = 'advocate@example.com';
 const UUID = /^[0-9a-f-]{36}$/;
@@ -86,12 +90,12 @@ const cardOf = async (): Promise<HTMLElement> =>
 
 const renewWithPlan = async (drafts: string, keep: boolean): Promise<void> => {
   const card = await cardOf();
-  await userEvent.click(within(card).getByRole('button', { name: 'Renew with changes' }));
+  await user.click(within(card).getByRole('button', { name: 'Renew with changes' }));
   const box = within(card).getByLabelText('Drafts');
-  await userEvent.clear(box);
-  await userEvent.type(box, drafts);
-  if (keep) await userEvent.click(within(card).getByRole('checkbox', { name: 'Keep these values for this advocate' }));
-  await userEvent.click(within(card).getByRole('button', { name: 'Renew with these values' }));
+  await user.clear(box);
+  await user.type(box, drafts);
+  if (keep) await user.click(within(card).getByRole('checkbox', { name: 'Keep these values for this advocate' }));
+  await user.click(within(card).getByRole('button', { name: 'Renew with these values' }));
 };
 
 const MOVE_TEXT = 'An earlier renewal had no answer, and the allowance shown is now number 2.';
@@ -133,7 +137,7 @@ describe('admin-forms-5: the changes form closes once its renewal is applied', (
     expect(renewPeriod.mock.calls[0]?.[0]).toMatchObject({ plan: planChange, save: true });
 
     expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: CONFIRM_NAME }));
+    await user.click(await screen.findByRole('button', { name: CONFIRM_NAME }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
     const second = renewPeriod.mock.calls[1]?.[0] as { idempotencyId: string; seenN: number; plan?: unknown };
     expect(second.idempotencyId).toMatch(UUID);
@@ -147,10 +151,10 @@ describe('admin-forms-5: the changes form closes once its renewal is applied', (
 
     // A further press on the card's visible actions sends nothing by itself.
     const card = await cardOf();
-    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
+    await user.click(within(card).getByRole('button', { name: 'Renew' }));
     expect(screen.getByRole('dialog', { name: 'Confirm renewal' })).toBeInTheDocument();
     expect(renewPeriod).toHaveBeenCalledTimes(2);
-    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Cancel' }));
     expect(renewPeriod).toHaveBeenCalledTimes(2);
   });
@@ -176,7 +180,7 @@ describe('admin-forms-5: a failed re-read after the 409 does not hide the plan-n
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(MOVE_TEXT)).toBeInTheDocument();
     await waitFor(() => expect(spend).toHaveBeenCalledTimes(2));
-    await userEvent.click(await screen.findByRole('button', { name: CONFIRM_NAME }));
+    await user.click(await screen.findByRole('button', { name: CONFIRM_NAME }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(2));
 
     // Both the plan-not-applied message and the failed re-read are on screen.
@@ -187,7 +191,7 @@ describe('admin-forms-5: a failed re-read after the 409 does not hide the plan-n
     expect(alert).not.toHaveTextContent(PLAN_NOT_APPLIED_TEXT);
     expect(renewPeriod).toHaveBeenCalledTimes(2);
 
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     const card = await cardOf();
     await waitFor(() => expect(within(card).getByLabelText('Drafts')).toHaveValue('55'));
     expect(within(card).getByLabelText('Days')).toHaveValue('30');
@@ -229,8 +233,8 @@ describe('admin-forms-5: the drawer repeat is a status notice and the moved repe
     });
     render(drawerOf(later, pending));
     const card = await cardOf();
-    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
-    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+    await user.click(within(card).getByRole('button', { name: 'Renew' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     await waitFor(() => expect(renewPeriod).toHaveBeenCalledTimes(1));
     const notice = await screen.findByText(RENEWAL_WENT_THROUGH_TEXT);
@@ -249,8 +253,8 @@ describe('admin-forms-5: the drawer repeat is a status notice and the moved repe
     });
     render(drawerOf(later, pending));
     const card = await cardOf();
-    await userEvent.click(within(card).getByRole('button', { name: 'Renew' }));
-    await userEvent.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
+    await user.click(within(card).getByRole('button', { name: 'Renew' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Confirm renewal' }))
       .getByRole('button', { name: 'Renew' }));
     expect(await screen.findByText(MOVED_REPEAT_HINT_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(MOVED_HINT_TEXT)).toBeNull();

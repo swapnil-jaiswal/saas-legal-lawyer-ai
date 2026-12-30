@@ -164,11 +164,12 @@ describe.each(ALL_DEFINITIONS.map((d) => [d.id, d] as const))('the text of a %s'
         for (const hostile of HOSTILE) {
           const m = plant(matterFor(definition, l), hostile.text);
           const prints = builtText(buildOf(m, id)).includes(hostile.text);
+          if (!prints) continue;
           const seen = printedTexts(m, id, TEMPLATE()).some((printed) => printed.text.includes(hostile.text));
+          if (!seen) { faults.push(`${name}: ${hostile.name} is printed but the gate does not read that field`); continue; }
           const gate = gateOf(m, id);
           const blocks = gate.blockedBy.some((item) => GATE_READS.includes(item));
-          if (prints && !seen) faults.push(`${name}: ${hostile.name} is printed but the gate does not read that field`);
-          if (prints && seen && !blocks) faults.push(`${name}: ${hostile.name} is printed and read, yet the gate allows it`);
+          if (!blocks) faults.push(`${name}: ${hostile.name} is printed and read, yet the gate allows it`);
         }
       }
       expect(faults).toEqual([]);
