@@ -55,18 +55,18 @@ describe('a restored Hindi notice with no sender or addressee address', () => {
     })
   })
 
-  it('the blocked message names the mandatory fields and the Party register, in English', () => {
+  it('the message names the Party register and the addresses named here, in English', () => {
     const text = messageFor('details_missing')
     expect(text).toMatch(/Party register/i)
     expect(text).toMatch(/age, parentage and address/i)
-    expect(text).toMatch(/sender and addressee addresses/i)
+    expect(text).toMatch(/other addresses named here/i)
   })
 
-  it('the English message keeps the blank-line advice and ties each field to its own document', () => {
+  it('the English message keeps the blank-line advice and names no document the file may not be', () => {
     const text = messageFor('details_missing')
     expect(text).toMatch(/or a blank line prints/i)
-    expect(text).toMatch(/counter affidavit/i)
-    expect(text).toMatch(/notice/i)
+    expect(text).not.toMatch(/counter affidavit/i)
+    expect(text).not.toMatch(/\bnotice\b/i)
     expect(text).toContain('under Brief')
   })
 
