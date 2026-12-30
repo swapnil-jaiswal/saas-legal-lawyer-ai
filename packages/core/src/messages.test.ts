@@ -13,7 +13,7 @@ const KEYS: Record<MessageKey, true> = {
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, annexures_not_listed: true, revision_missing: true,
   earlier_petition_unset: true, earlier_petition_conflict: true, earlier_petition: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
-  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, required_date_missing: true, party_role_missing: true, format_unconfirmed: true,
+  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, impugned_decree_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, required_date_missing: true, party_role_missing: true, format_unconfirmed: true,
   import_pending: true, cheque_demand_amount: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
@@ -33,7 +33,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(84) // one gate item added by both joined pieces: earlier_petition and required_date_missing
+    expect(ALL.length).toBe(85) // the decree appeals' own wording of impugned_order_missing
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

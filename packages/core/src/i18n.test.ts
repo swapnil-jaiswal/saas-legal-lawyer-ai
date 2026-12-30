@@ -38,7 +38,7 @@ const MESSAGE_KEYS: MessageKey[] = [
   'pdf_attached_not_read', 'unreadable',
   'unsupported', 'empty', 'attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed',
   'listed_not_referenced', 'write_failed', 'save_failed', 'dictation_paused', 'dictation_service_busy',
-  'dictation_piece_failed',
+  'dictation_piece_failed', 'impugned_order_missing', 'impugned_decree_missing',
 ]
 
 describe('UI_CATALOGUE', () => {

@@ -50,5 +50,6 @@ export type ExportGateFn = (i: E.ExportGateInput) => E.ExportGate;
 // messages.ts (P5-CORE-MESSAGES): plain English, what happened and what to do, < 160 chars, ends with a full stop,
 // no code, no underscore, never echoes input.
 export type MessageKey = ErrorCode | 'network' | 'unmasked_name' | 'invalid_output' | D.ExportWarningCode | E.ExportGateItemId
-  | E.ImportResult['messageKey'] | E.AnnexureStatus | 'imported_footnotes_left' | 'gate_blocked' | 'write_failed' | 'save_failed';
+  | E.ImportResult['messageKey'] | E.AnnexureStatus | 'imported_footnotes_left' | 'gate_blocked' | 'write_failed' | 'save_failed'
+  | 'impugned_decree_missing';
 export type MessageFor = (key: MessageKey) => string;

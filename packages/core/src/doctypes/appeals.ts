@@ -231,12 +231,16 @@ const appealById = (id: string): AppealDefinition | undefined => APPEAL_DEFINITI
 /** The typed particulars of one appeal, or none for any other document type. */
 export const appealFieldsOf = (definitionId: string): readonly AppealFieldDef[] => appealById(definitionId)?.fields ?? []
 
+/** True when an appeal's one suggested annexure is its impugned decree: the appeals that carry a decree date. */
+export const appealSuggestsDecree = (definitionId: string): boolean => {
+  const definition = appealById(definitionId)
+  return definition !== undefined && definition.dateFields.some((field) => field.key === 'decree_date')
+}
+
 /** The one annexure an appeal suggests: its impugned decree, or the impugned order for an order appeal. */
 export const suggestedAnnexuresFor = (definitionId: string): readonly { description: string }[] => {
-  const definition = appealById(definitionId)
-  if (definition === undefined) return []
-  const fromDecree = definition.dateFields.some((field) => field.key === 'decree_date')
-  return [{ description: fromDecree ? 'Impugned decree' : 'Impugned order' }]
+  if (appealById(definitionId) === undefined) return []
+  return [{ description: appealSuggestsDecree(definitionId) ? 'Impugned decree' : 'Impugned order' }]
 }
 
 // Affirmative answers, longest first so 'yes' is tried before 'y'. An answer that begins with one of these and
