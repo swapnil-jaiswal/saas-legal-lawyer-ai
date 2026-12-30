@@ -7,12 +7,14 @@
 // Design stage 6, item 14: a field that already has a value shows as a read-only line "Label: value" with a Change
 // button, and Change opens just that one field again and puts the focus in it. Blank fields sit under two headings,
 // "Needed for the file" and "Will appear blank in Word". Which fields are needed was decided from the export gate
-// (packages/core/src/exportGate.ts): the gate's details_missing item is an advisory only (status 'warn', never
-// 'block'), and the Word template prints a blank rule for any detail it does not have (packages/core/src/parts.ts,
-// placeholderValues). So no field is strictly required by the gate; advocate name, court and bench sit under
-// "Needed for the file" because they are what the file is headed and signed by, and the rest can be filled in on the
-// printed page by hand. A detail the document type's file has no place for stands under "This paper does not print
-// these": the drafts list still reads the court from here.
+// (packages/core/src/exportGate.ts): the gate blocks the download while a court paper's cause-title heading would
+// print a blank court or bench line (details_missing, status 'block'); every other detail is an advisory warning
+// only (status 'warn', never 'block'), and the Word template prints a blank rule for any detail it does not have
+// (packages/core/src/parts.ts, placeholderValues). So advocate name sits under
+// "Needed for the file" as what the file is headed and signed by, court and bench join it for the same reason and
+// because the gate blocks their blank heading line, and the rest can be filled in on the printed page by hand. A
+// detail the document type's file has no place for stands under "This paper does not print these": the drafts list
+// still reads the court from here.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
@@ -51,8 +53,9 @@ const FIELDS: readonly { field: keyof CaseDetailsValue; labelKey: string; hintKe
   { field: 'date', labelKey: 'parties.case.date', hintKey: 'parties.case.date_hint' },
 ];
 
-// The fields named under "Needed for the file" while blank. See the head comment: the export gate treats every
-// detail as an advisory, so this is a choice of what a court file is headed and signed by, not a gate rule.
+// The fields named under "Needed for the file" while blank. See the head comment: the export gate blocks a court
+// paper on a blank court or bench heading line and treats every other detail as an advisory, so this is a choice of
+// what a court file is headed and signed by, not a gate rule.
 const NEEDED: ReadonlySet<keyof CaseDetailsValue> = new Set(['court', 'bench', 'advocateName']);
 
 // The advocate's own answer on an earlier petition. Only a chosen answer is stored; 'Not answered yet' stores nothing
