@@ -117,4 +117,10 @@ describe('the court choice on the new-draft form', () => {
     expect(text).not.toContain('A stay application and every other type keep no court choice.');
     expect(text).toContain('The court choice is hidden only on "Application for temporary injunction" and the two notices');
   });
+
+  it('says in the Delhi High Court section that the court choice is not limited to a writ petition', () => {
+    const text = flatten(read('18-document-types.md'));
+    expect(text).not.toContain('The form shows the court choice only for a writ petition.');
+    expect(text).toContain('The form shows the court choice for a writ petition, a stay application and the other types that print a court line');
+  });
 });
