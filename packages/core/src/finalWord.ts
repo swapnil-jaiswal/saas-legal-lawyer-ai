@@ -1134,6 +1134,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   const movedInSplitOrJoin = (one: Occurrence, change: 'gone' | 'added'): boolean => {
     const tag = tagOf(one)
     const near = (at: number, size: number): number[] => [at - 1, at + 1].filter((n) => n >= 0 && n < size)
+    const tagCount = (at: Map<number, Occurrence[]>, line: number | undefined): number => kindCountsOf(at, line, one.kind).get(tag) ?? 0
     const pairPure = (draftLine: number | undefined, editedLine: number | undefined, fromEdited: boolean): boolean => {
       if (draftLine === undefined || editedLine === undefined) return false
       const draftKinds = kindCountsOf(draftAt, draftLine, one.kind)
@@ -1145,7 +1146,8 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
         for (let e = 0; e < editedLines.length; e += 1) {
           const d = linePairs.get(e)
           if (d === undefined || Math.abs(d - one.line) > 1) continue
-          if (editedTags.get(e)?.has(tag) && pairPure(d, e, false)) return true
+          if (editedTags.get(e)?.has(tag) && pairPure(d, e, false)
+            && tagCount(editedAt, e) > tagCount(draftAt, d)) return true
         }
         return false
       }
@@ -1153,7 +1155,8 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
       if (e0 === undefined) return false
       for (const e of near(e0, editedLines.length)) {
         if (!unpairedEdited.has(e)) continue
-        if (editedTags.get(e)?.has(tag) && pairPure(one.line, e0, true)) return true
+        if (editedTags.get(e)?.has(tag) && pairPure(one.line, e0, true)
+          && tagCount(draftAt, one.line) > tagCount(editedAt, e0)) return true
       }
       return false
     }
