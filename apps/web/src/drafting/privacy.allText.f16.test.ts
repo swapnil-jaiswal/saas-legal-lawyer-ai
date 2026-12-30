@@ -239,7 +239,7 @@ describe('the names the send preview asks about', () => {
     expect(body.body.json).not.toContain(INVENTED_NAME);
   });
   it('holds a name of a document-type answer', () => {
-    const m = matterOf({ docAnswers: { filed_under: ANSWER } }, 'interim_relief_application');
+    const m = matterOf({ docAnswers: { interim_relief: ANSWER } }, 'interim_relief_application');
     expect(outgoingNamesNotInRegister(definitionFor('interim_relief_application'), m, [REGISTERED])).toContain(INVENTED_NAME);
   });
   it('holds a name typed in the words of a revision', () => {
