@@ -46,7 +46,7 @@ describe('the count of a restore that holds deleted drafts', () => {
     const { store, rows } = fakeStore();
 
     expect(await restore(store, [deleted('d-gone-1', 'Invented gone one'), deleted('d-gone-2', 'Invented gone two')]))
-      .toEqual({ imported: 0, conflictCopies: 0, failed: 0 });
+      .toEqual({ imported: 0, conflictCopies: 0, failed: 0, deletedStored: 2 });
 
     expect(rows.size).toBe(2);
     expect([...rows.values()].every((row) => row.meta.deleted)).toBe(true);

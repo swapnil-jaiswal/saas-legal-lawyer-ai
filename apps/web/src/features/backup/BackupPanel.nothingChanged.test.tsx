@@ -31,6 +31,7 @@ describe('a restore that changes nothing', () => {
     ['a copy was kept', { imported: 0, conflictCopies: 1 }],
     ['a draft could not be saved', { imported: 0, conflictCopies: 0, failed: 1 }],
     ['a draft was removed', { imported: 0, conflictCopies: 0, removedTitles: ['Invented draft'] }],
+    ['only deleted drafts were stored', { imported: 0, conflictCopies: 0, failed: 0, deletedStored: 2 }],
   ])('does not say so when %s', async (_name, result) => {
     await importWith(result);
     expect(screen.queryByText(NOTE)).toBeNull();
