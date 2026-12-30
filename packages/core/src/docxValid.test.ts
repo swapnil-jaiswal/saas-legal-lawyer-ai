@@ -467,7 +467,8 @@ const validate = (b: Built): string[] => {
       if (!/\p{Script_Extensions=Devanagari}/u.test(run)) continue;
       hindiRuns += 1;
       const runFont = /<w:rFonts[^>]*>/.exec(run)?.[0] ?? '';
-      const cs = runFont === '' ? (styleFont.get(pStyle) ?? defaultsFont) : (attrsOf(runFont)['w:cs'] ?? '');
+      const cs = (runFont === '' ? '' : attrsOf(runFont)['w:cs'] ?? '')
+        || styleFont.get(pStyle) || defaultsFont;
       if (cs === '') faults.push(`${key}: Hindi run has no complex-script font`);
       else if (cs !== csFont) faults.push(`${key}: Hindi run uses ${cs}`);
     }
