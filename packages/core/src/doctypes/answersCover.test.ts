@@ -27,8 +27,9 @@ const QUESTION_COUNTS: Readonly<Record<string, number>> = {
   interim_order_application: 7, criminal_application: 20, writ_rejoinder_affidavit: 3,
 }
 
-// Questions whose answer is printed as fixed text on a new draft (answers table, cause title, title variant, notice
-// opening or closing, the Filed under line, the written answers). Every other question goes to the section request.
+// Questions whose answer is printed as fixed text on a new draft (paperLayout 2: an old draft keeps only the Filed
+// under line on a notice and no cause-title question on the evidence affidavit; see the layout test below). Every
+// other question goes to the section request.
 const FIXED: Readonly<Record<string, readonly string[]>> = {
   petition: ['earlier_proceedings', 'maintainability_alternative_remedy'],
   stay: ['filed_under'],
@@ -69,6 +70,10 @@ const FIXED_CONDITIONS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   notice_ni_138: {
     sender_label: 'prints only when Case details counselFor is empty and an advocate is named',
+  },
+  petition: {
+    earlier_proceedings: 'prints the written answer only when Case details earlierPetition is filed and the answer is stored in the interview entry',
+    maintainability_alternative_remedy: 'prints only from the interview entry',
   },
 }
 
@@ -211,15 +216,12 @@ describe('the cover of answers: every question asked and where its answer goes',
       const allText = texts.map((p) => p.text).join('\n')
       const fixed = new Set(FIXED[d.id] ?? [])
       for (const q of d.questions) {
-        const value = q.kind === 'court' ? 'District Judge, Court No. 3'
-          : q.kind === 'yes_no' ? 'Yes' : ANSWER(q.key)
+        const value = expectedAnswer(q)
         const variantTitle = d.titleVariants?.find((v) => v.question === q.key && v.answer === true)?.title
         const printed = fixed.has(q.key)
         if (!printed) {
           // Not fixed text: it is carried by the section request (proved above), not printed raw on the paper.
-          if (typeof value === 'string' && q.kind !== 'court') {
-            expect(allText, `${d.id}/${q.key} prints no fixed text`).not.toContain(ANSWER(q.key))
-          }
+          expect(allText, `${d.id}/${q.key} prints no fixed text`).not.toContain(expectedAnswer(q))
           continue
         }
         if (q.key === 'filed_under') {
@@ -254,5 +256,66 @@ describe('the cover of answers: every question asked and where its answer goes',
         }
       }
     }
+  })
+
+  it('sends No for every yes/no question answered No and falls back to the definition title', () => {
+    for (const d of ALL_DEFINITIONS) {
+      const base = newPaper(d)
+      const docAnswers: Record<string, string | boolean> = { ...base.docAnswers }
+      const yesNo = d.questions.filter((q) => q.kind === 'yes_no' && q.interviewKey === null)
+      for (const q of yesNo) docAnswers[q.key] = false
+      const m = { ...base, docAnswers } as MatterBodyV1
+      const lines = docAnswerLines(d, docAnswers)
+      for (const q of yesNo) {
+        expect(lines.find((l) => l.question === q.label)?.answer, `${d.id}/${q.key}`).toBe('No')
+        const variant = d.titleVariants?.find((v) => v.question === q.key && v.answer === true)
+        if (variant !== undefined) expect(documentTitleHeadingFor(d, m), `${d.id}/${q.key}`).toBe(d.title)
+      }
+    }
+  })
+
+  it('old drafts keep only the fixed answers their layout prints and carry the rest in the request', () => {
+    for (const layout of [undefined, 1]) {
+      const evidence = ALL_DEFINITIONS.find((one) => one.id === 'evidence_affidavit')!
+      const oldEvidence = { ...newPaper(evidence), paperLayout: layout } as MatterBodyV1
+      const evTexts = printedTexts(oldEvidence, 'evidence_affidavit', tpl())
+      expect(evTexts.some((p) => p.place === 'Cause title, court line'), String(layout)).toBe(false)
+      expect(evTexts.some((p) => p.place === 'Cause title, suit number'), String(layout)).toBe(false)
+      expect(evTexts.map((p) => p.text).join('\n')).not.toContain('District Judge, Court No. 3')
+      expect(docAnswerLines(evidence, oldEvidence.docAnswers).map((l) => l.question)).toEqual(
+        evidence.questions.filter((q) => q.interviewKey === null).map((q) => q.label))
+
+      const notice = ALL_DEFINITIONS.find((one) => one.id === 'notice_tpa_106')!
+      const oldNotice = { ...newPaper(notice), paperLayout: layout } as MatterBodyV1
+      const nTexts = printedTexts(oldNotice, 'notice_tpa_106', tpl())
+      for (const place of ['Notice closing, signature', 'Notice opening, mode', 'Notice opening, addressee 1 address']) {
+        expect(nTexts.some((p) => p.place === place), `${String(layout)} ${place}`).toBe(false)
+      }
+      expect(placeText(oldNotice, 'notice_tpa_106', 'Filed under, provision')).toContain(ANSWER('filed_under'))
+      for (const q of notice.questions) {
+        expect(docAnswerLines(notice, oldNotice.docAnswers), `notice/${q.key}`)
+          .toContainEqual({ question: q.label, answer: expectedAnswer(q) })
+      }
+    }
+  })
+
+  it('petition written answers print only from the interview entry with earlierPetition filed', () => {
+    const d = ALL_DEFINITIONS.find((one) => one.id === 'petition')!
+    const m = newPaper(d)
+    expect(placeText(m, 'petition', 'Earlier proceedings, written answer')).toContain(ANSWER('earlier_proceedings'))
+    const unset = { ...m, caseDetails: { ...m.caseDetails, earlierPetition: undefined } } as MatterBodyV1
+    expect(printedTexts(unset, 'petition', tpl()).some((p) => p.place === 'Earlier proceedings, written answer')).toBe(false)
+    const none = { ...m, caseDetails: { ...m.caseDetails, earlierPetition: 'none_filed' } } as MatterBodyV1
+    expect(printedTexts(none, 'petition', tpl()).some((p) => p.place === 'Earlier proceedings, written answer')).toBe(false)
+    const docStored = { ...m, interview: [],
+      docAnswers: { earlier_proceedings: ANSWER('earlier_proceedings') } } as MatterBodyV1
+    expect(printedTexts(docStored, 'petition', tpl()).some((p) => p.place === 'Earlier proceedings, written answer')).toBe(false)
+    expect(docAnswerLines(d, docStored.docAnswers)).toContainEqual(
+      { question: 'Earlier proceedings', answer: ANSWER('earlier_proceedings') })
+    const altStored = { ...m, interview: m.interview.filter((entry) => entry.key !== 'maintainability_alternative_remedy'),
+      docAnswers: { maintainability_alternative_remedy: ANSWER('maintainability_alternative_remedy') } } as MatterBodyV1
+    expect(printedTexts(altStored, 'petition', tpl()).some((p) => p.place === 'Alternative remedy, written answer')).toBe(false)
+    expect(docAnswerLines(d, altStored.docAnswers)).toContainEqual(
+      { question: 'Maintainability and alternative remedy', answer: ANSWER('maintainability_alternative_remedy') })
   })
 })
