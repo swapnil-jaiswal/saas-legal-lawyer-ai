@@ -48,9 +48,9 @@ const matterFor = (id: string, over: Partial<MatterBodyV1> = {}): MatterBodyV1 =
   } as MatterBodyV1
 }
 
-const gate = (id: string, m: MatterBodyV1) => {
+const gate = (id: string, m: MatterBodyV1, tpl: CourtTemplateV1 = template()) => {
   const input: ExportGateInput = {
-    matter: { ...m, docTypeId: id }, template: template(), unconfirmed: [],
+    matter: { ...m, docTypeId: id }, template: tpl, unconfirmed: [],
     citationGate: { allowed: true, blocking: [], unlisted: 0 },
     annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: id,
   }
@@ -83,6 +83,44 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
     const details = detailsItem(g)
     expect(details?.status).toBe('warn')
     expect(details?.detail ?? []).not.toContain('court')
+  })
+
+  it('blocks a replication whose court is filled and whose bench is empty', () => {
+    const g = gate('replication', matterFor('replication', { caseDetails: { ...DETAILS, bench: '' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('block')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toContain('details_missing')
+  })
+
+  it('blocks an interim order application whose court is filled and whose bench is empty', () => {
+    const g = gate('interim_order_application',
+      matterFor('interim_order_application', { caseDetails: { ...DETAILS, bench: '' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('block')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toContain('details_missing')
+  })
+
+  it('blocks a Hindi replication whose court is filled and whose bench holds only an invisible mark', () => {
+    const g = gate('replication', matterFor('replication',
+      { draftLanguage: 'hi', caseDetails: { ...DETAILS, bench: '\u200B' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('block')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(false)
+  })
+
+  it('does not block a replication on the Delhi template whose bench is empty', () => {
+    const delhi = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
+    const g = gate('replication', matterFor('replication', { caseDetails: { ...DETAILS, court: '', bench: '' } }), delhi)
+    const details = detailsItem(g)
+    expect(details?.status).not.toBe('block')
+    expect(details?.detail ?? []).not.toContain('court')
+    expect(details?.detail ?? []).not.toContain('bench')
+    expect(g.blockedBy).not.toContain('details_missing')
   })
 
   it('passes a writ petition whose court is filled and whose case number is empty', () => {
