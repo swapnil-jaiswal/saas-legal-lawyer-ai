@@ -80,8 +80,8 @@ describe('an order appeal prints its entered dates under the memo of parties', (
     expect(item?.detail).toEqual([])
   })
 
-  it('uses the Hindi date label in a Hindi draft', () => {
+  it('prints the date line in Hindi in a Hindi draft', () => {
     const lines = docLines(build(matter({ draftLanguage: 'hi' })))
-    expect(lines.some((line) => line.startsWith('आदेश की तिथि'))).toBe(true)
+    expect(lines).toContain('Date of the order: 10 नवंबर 2026')
   })
 })

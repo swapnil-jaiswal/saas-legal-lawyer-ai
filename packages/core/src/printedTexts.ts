@@ -17,7 +17,7 @@ import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, not
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
-import { appealParticularsView } from './doctypes/appeals';
+import { appealDateRows, appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
@@ -343,6 +343,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       if (row.value === '') continue;
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
         sectionId: 'memo_of_parties', itemId: row.key, checked: false });
+    }
+    for (const row of appealDateRows(document, m.dateValues)) {
+      const written = formatPaperDate(row.date, paperChoicesOf(m).dateStyle ?? 'dmy_words',
+        m.draftLanguage ?? 'en', draftNumerals(m));
+      out.push({ place: `Appeal dates, ${row.key}`, section: 'Appeal dates', text: `${row.label}: ${written}`,
+        sectionId: 'memo_of_parties', itemId: `date_${row.key}`, checked: false });
     }
   }
 

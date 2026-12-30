@@ -62,6 +62,21 @@ export const appealParticularsView = (
   }
 }
 
+export interface AppealDateRow { key: string; label: string; date: string }
+const ISO_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/
+
+/** The dates entered for an appeal, in the order its definition names; a blank or non-date field prints nothing. */
+export const appealDateRows = (
+  definitionId: string,
+  values: Readonly<Record<string, string>> | undefined,
+): AppealDateRow[] => {
+  const definition = appealById(definitionId)
+  if (definition === undefined) return []
+  return definition.dateFields
+    .map((field) => ({ key: field.key, label: field.label, date: ownText(values, field.key) }))
+    .filter((row) => ISO_DATE_SHAPE.test(row.date))
+}
+
 const APPELLANT_AND_RESPONDENT = [
   { role: 'petitioner', label: 'Appellant' },
   { role: 'respondent', label: 'Respondent' },
