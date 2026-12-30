@@ -89,7 +89,8 @@ describe('hindiFixedLine', () => {
   })
 
   it('prints the party labels through the same table through hindiPartyLabel', () => {
-    expect(hindiPartyLabel('Plaintiff')).toBeNull()
+    // The suit papers' side words (ff3561289 Suit papers: sides, court heading and Hindi words) print without the switch.
+    expect(hindiPartyLabel('Plaintiff')).toBe('वादी')
     expect(hindiPartyLabel('Plaintiff', true)).toBe('वादी')
     expect(hindiPartyLabel('…Defendant(s)', true)).toBe('…प्रतिवादी(गण)')
   })

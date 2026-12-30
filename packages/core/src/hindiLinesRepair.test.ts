@@ -225,8 +225,10 @@ describe('point 6: the vakalatnama follows the switch for its side labels', () =
     expect(all).toContain('वादी')
     expect(all).toContain('प्रतिवादी')
   })
-  it('keeps the English labels with the switch off', () => {
+  it('keeps the suit side words without the switch', () => {
+    // The suit papers' side words print without the switch since ff3561289 (Suit papers: sides, court heading and Hindi words).
     const all = lines(undefined)
-    expect(all.some((line) => line.includes('Plaintiff'))).toBe(true)
+    expect(all).toContain('वादी')
+    expect(all.some((line) => line.includes('Plaintiff'))).toBe(false)
   })
 })
