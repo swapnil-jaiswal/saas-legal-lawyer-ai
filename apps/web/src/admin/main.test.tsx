@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminAppProps, AdminClient } from '../contractAdmin';
 import type { AdvocateRow } from '@arzi/core/apiAdmin';
@@ -186,7 +186,8 @@ describe('createAdminPage', () => {
   // Decision (AF3, shared contract): Sign out calls POST /v1/admin/sign-out with the token before clearing it, and
   // its errors (404 included) are ignored.
   it('sign out calls POST /v1/admin/sign-out with the token before clearing it, and ignores its errors', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(404, {}));
+    let answer: (response: Response) => void = () => undefined;
+    const fetchImpl = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
     const { page, store } = setup({
       hash: '#state=state-1&id_token=token-abc',
       stored: JSON.stringify({ state: 'state-1', nonce: 'nonce-1' }),
@@ -202,7 +203,8 @@ describe('createAdminPage', () => {
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-abc');
     // The snapshot is already this before the 404 is handled: let the answer arrive first, then look again.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    answer(jsonResponse(404, {}));
+    await act(async () => { await fetchImpl.mock.results[0]?.value; });
     expect(page.snapshot()).toEqual({ token: null, gone: false, notice: null });
   });
 });

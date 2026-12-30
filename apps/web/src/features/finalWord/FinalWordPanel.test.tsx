@@ -308,7 +308,7 @@ describe('FinalWordPanel', () => {
     const before = readDraft.mock.calls.length;
     for (let i = 0; i < 5; i += 1) {
       rerender(<FinalWordPanel readFile={readFile} readDraft={vi.fn(async (): Promise<DraftRead> => readDraft())} draftKey="d1" onClose={onClose} />);
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      await act(async () => {});
     }
     expect(readDraft.mock.calls.length - before).toBeLessThanOrEqual(1);
     expect(screen.getByRole('heading', { name: 'Look at these places (3)' })).toBeInTheDocument();
