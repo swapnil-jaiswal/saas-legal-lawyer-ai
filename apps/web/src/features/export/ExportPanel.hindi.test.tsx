@@ -58,10 +58,12 @@ const dataOf = (p: ExportPanelProps): string[] => [
   ...p.exportWarnings.map((warning) => warning.text),
   ...(p.error === null ? [] : [p.error]),
   ...(p.lastExportAt === null ? [] : [new Date(p.lastExportAt).toLocaleString()]),
-  // The unit of a paper size and the word Word are fixed signs, not words: the sentence around them reads in Hindi.
+  // The unit of a paper size, the word Word and the keys pressed in Word are fixed signs, not words: the sentence
+  // around them reads in Hindi.
   'mm',
   'Word',
   'Ctrl+A',
+  'Ctrl',
   'F9',
   'Downloads',
 ]
