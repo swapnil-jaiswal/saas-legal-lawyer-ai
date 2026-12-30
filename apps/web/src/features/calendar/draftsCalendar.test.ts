@@ -79,6 +79,13 @@ describe('calendarCaseOfMeta', () => {
     ])
   })
 
+  it('leaves a hidden-name mark out of the draft title of the calendar file', () => {
+    const item = calendarCaseOfMeta(meta({ title: 'Petition of [[PARTY_1]]' }))
+    expect(item.namedReference).not.toContain('[[')
+    expect(item.namedReference).not.toContain('PARTY_')
+    expect(item.namedReference).toBe(item.reference)
+  })
+
   it('leaves an impossible stored date out of the calendar items', () => {
     const items = calendarItemsOf([
       meta({ id: 'd1', nextDate: '2026-02-30', dueDate: '2026-02-29' }),
