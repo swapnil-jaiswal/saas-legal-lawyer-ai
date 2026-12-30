@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DraftMeta } from '@arzi/core/types'
 import { calendarCaseOfMeta, calendarCasesOf, calendarItemsOf } from './draftsCalendar'
+import { translate } from '@arzi/core/i18n'
 
 const TITLE = ['Zorvan Quillfeather', 'v.', 'Mirel Tandakar'].join(' ')
 
@@ -84,6 +85,19 @@ describe('calendarCaseOfMeta', () => {
     expect(item.namedReference).not.toContain('[[')
     expect(item.namedReference).not.toContain('PARTY_')
     expect(item.namedReference).toBe(item.reference)
+  })
+
+  it('names a title-variant paper by its own title from the drafts list, in Hindi and English', () => {
+    const hiT = (key: string): string => translate('hi', key)
+    const variant = { ...meta({ id: 'd1', title: '', docType: 'criminal_application', court: '' }),
+      titleVariant: { question: 'before_arrest', answer: true } } as unknown as DraftMeta
+    const hi = calendarCaseOfMeta(variant, hiT)
+    expect(hi.reference).toBe('अग्रिम ज़मानत हेतु आवेदन (Application for anticipatory bail), case number not entered')
+    expect(hi.fileReference).toBe('Application for anticipatory bail, case number not entered')
+    const en = calendarCasesOf([variant])[0]
+    expect(en?.reference).toBe('Application for anticipatory bail, case number not entered')
+    const plain = { ...variant, titleVariant: { question: 'before_arrest', answer: false } } as unknown as DraftMeta
+    expect(calendarCaseOfMeta(plain).reference).toBe('Bail application, case number not entered')
   })
 
   it('leaves an impossible stored date out of the calendar items', () => {
