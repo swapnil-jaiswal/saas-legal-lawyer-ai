@@ -130,6 +130,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
           : 'notes_before_download.kind.deponent_particulars.age')
     case 'capacity_unplaced':
       return t('notes_before_download.kind.capacity_unplaced')
+    case 'typed_answer_unprinted': {
+      const [label = '', answer = ''] = note.detail.split('|')
+      return t('notes_before_download.kind.typed_answer_unprinted', { label, answer })
+    }
     default:
       return ''
   }

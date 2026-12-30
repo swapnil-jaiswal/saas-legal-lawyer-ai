@@ -38,6 +38,7 @@ import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
+import { docAnswerOf, docQuestionScreenLabel } from './docAnswers'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -50,6 +51,7 @@ export type NoteKind =
   | 'party_address'         // a printed party with no address in the register
   | 'deponent_particulars'  // the opening line prints a blank for the deponent's age, parentage or address
   | 'capacity_unplaced'       // more than one deponent-role party signs in a capacity
+  | 'typed_answer_unprinted'  // a typed answer to a document-type question appears nowhere in the paper
   | 'party_unnamed'         // a notice whose text holds no word of a party's name, which it prints nowhere else
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
@@ -668,6 +670,41 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
   return out
 }
 
+// A typed answer this paper's own questions ask for (the questions of law, the decision under appeal, the earlier
+// proceedings) that appears nowhere in the printed text. Three words in a row, or a number, count as appearing.
+const TYPED_ANSWER_KEYS: readonly string[] = ['questions_of_law', 'decree_under_appeal', 'order_under_appeal', 'earlier_proceedings']
+const answerWords = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '')
+const answerAppears = (answer: string, printedText: string): boolean => {
+  const haystack = printedText.toLowerCase().replace(/\s+/g, ' ')
+  const numbers = answer.match(/[0-9\u0966-\u096F]+/gu) ?? []
+  if (numbers.some((number) => haystack.includes(number))) return true
+  const words = answerWords(answer)
+  if (words.length < 3) return words.length > 0 && haystack.includes(words.join(' '))
+  for (let at = 0; at + 3 <= words.length; at += 1) {
+    if (haystack.includes(words.slice(at, at + 3).join(' '))) return true
+  }
+  return false
+}
+const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
+  const definition = definitionFor(document)
+  if (definition === null) return []
+  const text = printed.filter((one) => one.section !== 'Headings').map((one) => one.text).join('\n')
+  const out: Draft[] = []
+  for (const key of TYPED_ANSWER_KEYS) {
+    const question = definition.questions.find((one) => one.key === key)
+    if (question === undefined) continue
+    const value = docAnswerOf(m.docAnswers, key)
+    if (typeof value !== 'string' || value.trim() === '') continue
+    const answer = value.trim()
+    if (answerAppears(answer, text)) continue
+    const section = definition.sections.find((one) => one.key === key) ?? definition.sections[0]
+    const label = docQuestionScreenLabel(definition, question, m.draftLanguage === 'hi' ? 'hi' : 'en')
+    out.push(noteOf(document, 'typed_answer_unprinted', section?.title ?? 'The paper', section?.key ?? 'facts',
+      null, `${label}|${answer}`, `${label}\n${answer}`))
+  }
+  return out
+}
+
 // The deponent's three particulars that print in the affidavit's opening line, each as a blank when the register entry
 // does not hold it. The note points at the register row the blank is filled in at, or at the register where no party
 // matches the deponent's printed name.
@@ -783,6 +820,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
     ...capacityUnplacedNotes(m, input.document),
+    ...typedAnswerNotes(m, input.document, printed),
   ]
 }
 
