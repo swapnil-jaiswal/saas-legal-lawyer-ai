@@ -292,9 +292,17 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
     // The affidavit opening blanks block this row in this hook while the core gate calls it an advisory: a blocked
     // row says the download is held and where the deponent's particulars are typed, never that a line can be written.
-    if (id === 'details_missing' && item.status === 'block'
-      && item.detail.some((line) => line.startsWith('Affidavit opening, '))) {
-      return t('export_panel.gate.details_missing_held');
+    // When the same row also names a Court and counsel field, the sentence names both steps; when only some of the
+    // three particulars are blank, it names the deponent's particulars and not all three.
+    if (id === 'details_missing' && item.status === 'block') {
+      const opening = item.detail.filter((line) => line.startsWith('Affidavit opening, '));
+      if (opening.length > 0) {
+        if (opening.length < item.detail.length) return t('export_panel.gate.details_missing_held_both');
+        const allThree = opening.length === 3 && ['deponent age', 'deponent parentage', 'deponent address']
+          .every((tail) => opening.some((line) => line.endsWith(tail)));
+        return t(allThree ? 'export_panel.gate.details_missing_held'
+          : 'export_panel.gate.details_missing_held_particulars');
+      }
     }
     if (id === 'citations' && item.status === 'warn') {
       const open = matter.questions.filter((question) => question.origin === 'citation' && question.status === 'open').length;

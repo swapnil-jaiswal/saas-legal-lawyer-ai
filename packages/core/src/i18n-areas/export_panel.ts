@@ -93,6 +93,16 @@ export const exportPanelWords: UiCatalogue = {
     en: "The download is held until the empty case details named here are filled: the deponent's age, parentage and address are in the party register under Parties.",
     hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता की आयु, माता-पिता का नाम और पता पक्षकार रजिस्टर में, पक्षकार चरण में भरें।',
   },
+  // The same held row when only some of the deponent's particulars are blank: the sentence names no filled one.
+  'export_panel.gate.details_missing_held_particulars': {
+    en: "The download is held until the empty case details named here are filled: the deponent's particulars are in the party register under Parties.",
+    hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता का विवरण पक्षकार रजिस्टर में, पक्षकार चरण में भरें।',
+  },
+  // The same held row when it also names a Court and counsel field: the sentence names both Brief steps.
+  'export_panel.gate.details_missing_held_both': {
+    en: "The download is held until the empty case details named here are filled: the deponent's particulars are in the party register under Parties, and the other named details are under Brief > Court and counsel.",
+    hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता का विवरण पक्षकार रजिस्टर में, पक्षकार चरण में, और बाकी नामित जानकारी ब्रीफ़ > न्यायालय और अधिवक्ता में भरें।',
+  },
   // The annexure check status when no file is attached and the text never names the annexure: separate from
   // not_attached, which is said of an annexure the text does name.
   'export_panel.annexure_not_attached_unreferenced': {
