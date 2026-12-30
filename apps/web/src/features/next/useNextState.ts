@@ -6,6 +6,7 @@ import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
+import { basisOf } from '@arzi/core/oneBasis';
 import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
 import type { Stage, EntryStep } from '../../app/stages';
 
@@ -57,7 +58,7 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
       if (!sectionAsksBasis(docType as Parameters<typeof sectionAsksBasis>[0], section.key)) continue;
       const paragraphs = revisionInForce(matter.sections[section.key])?.paragraphs ?? [];
       paragraphs.forEach((paragraph, index) => {
-        if (paragraph.basis === null && paragraph.text.trim() !== '') basisParagraphs.push(String(index + 1));
+        if (basisOf(matter, paragraph) === null && paragraph.text.trim() !== '') basisParagraphs.push(String(index + 1));
       });
     }
   }
