@@ -679,4 +679,16 @@ describe('the Word file of every paper type', () => {
     };
     expect(validate(latinOnly).filter((fault) => fault.includes('Hindi run'))).toEqual([]);
   });
+
+  it('rejects malformed XML attributes and multiple roots', () => {
+    const faultsFor = (xml: string): string[] => {
+      const out: string[] = [];
+      wellFormed(xml, 'probe', out);
+      return out;
+    };
+    expect(faultsFor('<w:p w:x="<"/>').length).toBeGreaterThan(0);
+    expect(faultsFor('<w:p w:a="1" w:a="2"/>').some((fault) => fault.includes('duplicate'))).toBe(true);
+    expect(faultsFor('<w:a/><w:b/>').some((fault) => fault.includes('root'))).toBe(true);
+    expect(faultsFor('<w:a><w:b w:x="1"/></w:a>')).toEqual([]);
+  });
 });
