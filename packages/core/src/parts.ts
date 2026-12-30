@@ -72,6 +72,9 @@ const countInRow = (name: string): number => {
   const right = text.slice(joined.index + joined[0].length).trim();
   return /^\p{Lu}/u.test(left) && /^\p{Lu}/u.test(right) ? 2 : 1;
 };
+// The parties a side names: a row shortened to "... and others" names several, and a blank row names none.
+const partyCount = (parties: readonly Party[]): number =>
+  parties.reduce((count, p) => count + (p.name.trim() === '' ? 0 : countInRow(p.name)), 0);
 
 // Decided: the evidence affidavit always prints its heading; a bench line prints in every paper only when the bench
 // is filled in AND the court is a High Court or a tribunal with benches. No exception for old drafts: a bench line
@@ -368,7 +371,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
   const sideLabel = (role: SideRole): string => {
     if (role === 'otherPerson') {
-      const more = register.otherPerson.filter((p) => p.name.trim() !== '').length > 1
+      const more = partyCount(register.otherPerson) > 1
       const word = translate(hindiDraft ? 'hi' : 'en',
         more ? 'doctype.side.other_person_plural' : 'doctype.side.other_person')
       return `\u2026${word}`
@@ -429,8 +432,9 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
           }
         }
       }
-      // One party is a petitioner, two are petitioners: the label of the side follows the number of parties.
-      if (n > from) out.push(paragraph(byCount ? partyLabel(rawLabel, n - from) : rawLabel, layout.sideAlign));
+      // One party is a petitioner, two are petitioners: the label of the side follows the number of parties,
+      // counting a row shortened to "... and others" as the several parties it names.
+      if (n > from) out.push(paragraph(byCount ? partyLabel(rawLabel, partyCount(parties)) : rawLabel, layout.sideAlign));
       return n;
     };
     const petitioned = which === 'respondents' ? [] : register.petitioners;
@@ -537,7 +541,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         return done(blocks);
       }
       const group = (parties: readonly Party[], role: SideRole): void => {
-        const named = parties.filter((p) => p.name.trim() !== '').length;
+        const named = partyCount(parties);
         const chosen = givenLabel(role) !== undefined && !hindiDraft ? givenLabel(role) as string : sideLabel(role);
         const label = byCount ? partyLabel(chosen, named) : chosen;
         for (const p of parties) {

@@ -38,8 +38,10 @@ const sectionsOf = (m: MatterBodyV1, t: CourtTemplateV1): Map<string, string> =>
     if (rule === undefined || revision === undefined) continue;
     const section = { sectionId: spec.id, paragraphs: revision.paragraphs.map((p) => ({ id: p.id, text: p.text })) };
     const seen = groups.get(rule.group);
-    if (seen === undefined) order.push(rule.group), groups.set(rule.group, { groupId: rule.group, style: rule.style, sections: [section] });
-    else seen.sections.push(section);
+    if (seen === undefined) {
+      order.push(rule.group);
+      groups.set(rule.group, { groupId: rule.group, style: rule.style, sections: [section] });
+    } else seen.sections.push(section);
   }
   const labels = new Map<string, string>();
   for (const groupId of order) for (const item of numberGroups([groups.get(groupId)!])) labels.set(item.id, item.label);
