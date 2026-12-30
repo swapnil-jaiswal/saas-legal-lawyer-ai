@@ -170,6 +170,15 @@ describe('the cover of answers: every question asked and where its answer goes',
       .toBe('prints only when the addressee party has no address in the party register')
   })
 
+  it('request as the app builds it carries interviewKey answers from matter.interview', () => {
+    const d = ALL_DEFINITIONS.find((one) => one.id === 'petition')!
+    const m = newPaper(d)
+    expect(m.docAnswers).toEqual({})
+    expect(m.interview.length).toBe(d.questions.length)
+    const lines = docAnswerLines(d, m.docAnswers)
+    expect(lines.map((l) => l.question)).toEqual(d.questions.map((q) => q.label))
+  })
+
   it('carries every question of every paper type in its section request, in order, Yes or No and court words', () => {
     for (const d of ALL_DEFINITIONS) {
       const answers: Record<string, string | boolean> = {}
