@@ -23,7 +23,7 @@ import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
 import { resolveSlots } from './doctypeRegistry'
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
-  chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
+  chronologyPrints, holdsPlaceholder, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegisterFor } from './filingChoices'
 import { unplacedSigningCapacities } from './parts'
@@ -870,6 +870,18 @@ const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readon
 // matches the deponent's printed name.
 const DEPONENT_PARTICULARS = ['age', 'parentage', 'address'] as const
 
+// The placeholder each deponent note names in the template's own opening line. A blank particular stops the download
+// only where the opening line prints its placeholder and the deponent is named or taken from a deponent-role party,
+// the rule the export gate reads; the note's blocking flag follows the same rule so the two agree.
+const DEPONENT_PLACEHOLDERS: Readonly<Record<string, string>> = {
+  name: 'deponent', age: 'deponent_age', parentage: 'deponent_parentage', address: 'deponent_address',
+}
+const openingPrintsPlaceholder = (template: CourtTemplateV1 | null, placeholder: string): boolean => {
+  const block = template?.parts?.affidavitOpening
+  if (block !== undefined) return holdsPlaceholder(block, placeholder)
+  return template?.parts === undefined
+}
+
 // The capacity the paper cannot place on the signature: more than one deponent-role party is recorded as signing in an
 // capacity, so the signature prints DEPONENT and one note before the download says so, at the party register where
 // those parties are recorded.
@@ -881,28 +893,35 @@ const capacityUnplacedNotes = (m: MatterBodyV1, document: DocumentId): Draft[] =
   return [noteOf(document, 'capacity_unplaced', 'Party register', PARTY_REGISTER_PLACE, null, '', 'multiple')]
 }
 
-const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
+const deponentParticularsNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
   const printsOpening = sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
     && sectionHasText(m, id))
   if (!printsOpening) return []
+  const definition = definitionFor(document)
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
   const typed = m.caseDetails?.deponent
-  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
-    : deponentOnRegisterFor(m, definitionFor(document))?.name ?? null
+  const typedDeponent = typeof typed === 'string' && hasVisibleText(typed.trim())
+  const deponentParty = realParties(m.parties).some((party) => party.role === 'deponent' && party.roleChosen !== false)
+  const printedName = typedDeponent ? typed : deponentOnRegisterFor(m, definition)?.name ?? null
   const entry = deponentEntry(m, printedName)
   const row = entry === null ? -1 : register.findIndex((party) => party.id === entry.id)
   const place = row >= 0 ? `Party register, row ${String(row + 1)}` : 'Party register'
   const out: Draft[] = []
-  const blocking = (note: Draft): Draft => (isNewPaperLayout(m) ? { ...note, blocks: true } : note)
+  const blocking = (note: Draft, detail: string): Draft => {
+    const placeholder = DEPONENT_PLACEHOLDERS[detail]
+    const named = detail === 'name' ? definition !== null : typedDeponent || deponentParty
+    return isNewPaperLayout(m) && placeholder !== undefined && named
+      && openingPrintsPlaceholder(template, placeholder) ? { ...note, blocks: true } : note
+  }
   if (printedName === null || !hasVisibleText(printedName)) {
     out.push(blocking(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null,
-      'name', '')))
+      'name', ''), 'name'))
   }
   for (const detail of DEPONENT_PARTICULARS) {
     const value = entry?.[detail]
     if (typeof value === 'string' && hasVisibleText(value)) continue
     out.push(blocking(noteOf(document, 'deponent_particulars', place, PARTY_REGISTER_PLACE, entry?.id ?? null,
-      detail, `${printedName ?? ''}\u001f${typeof value === 'string' ? value : ''}`)))
+      detail, `${printedName ?? ''}\u001f${typeof value === 'string' ? value : ''}`), detail))
   }
   return out
 }
@@ -1016,7 +1035,7 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...dateOrderNotes(m, input.document, input.template, printed),
     ...partyNotes(m, input.document, input.template, printed),
     ...unnamedPartyNotes(m, input.document, printed),
-    ...deponentParticularsNotes(m, input.document),
+    ...deponentParticularsNotes(m, input.document, input.template),
     ...capacityUnplacedNotes(m, input.document),
     ...verificationRefNotes(m, input.document, input.template, printed),
     ...noticeOpeningNotes(m, input.document),
@@ -1080,7 +1099,7 @@ export const setLeftNote = (m: MatterBodyV1, key: string, fingerprint: string, l
 
 /** True when the advocate left this very note against this very text. A changed text carries another fingerprint. */
 export const noteIsLeft = (records: readonly string[], note: DownloadNote): boolean =>
-  records.includes(entryOf(note.key, note.fingerprint))
+  note.blocks !== true && records.includes(entryOf(note.key, note.fingerprint))
 
 /**
  * The notes of one paper, the ones the advocate left against the text as it stands now left out. A note left against
@@ -1092,7 +1111,7 @@ export const notesBeforeDownload = (input: NotesBeforeDownloadInput): DownloadNo
   const seen = new Set<string>()
   for (const note of allNotes(input)) {
     const id = entryOf(note.key, note.fingerprint)
-    if (seen.has(id) || left.includes(id)) continue
+    if (seen.has(id) || (note.blocks !== true && left.includes(id))) continue
     seen.add(id)
     out.push(note)
   }
