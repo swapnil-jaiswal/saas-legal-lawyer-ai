@@ -7,7 +7,6 @@ import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { emptyMatter } from './matterOps'
-import { exportGate } from './exportGate'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, Paragraph, SectionDraft } from './matter'
@@ -51,20 +50,9 @@ const linesOf = (m: MatterBodyV1): string[] => {
 
 describe('court heading of the cause title', () => {
   it('prints a labelled hand-fill blank for the court, bench and case number', () => {
-    const lines = linesOf(englishPetition({}))
+    const lines = linesOf(englishPetition())
     expect(lines).toContain('Court: __________')
     expect(lines).toContain('Bench: __________')
     expect(lines).toContain('Case number: __________')
-  })
-
-  it('blocks the details gate while the whole court heading is blank', () => {
-    const matter = englishPetition({})
-    const g = exportGate({
-      matter, documentId: 'petition', template: template(), citationGate: { allowed: true, blocking: [], unlisted: 0 },
-      annexures: { items: [], complete: true }, unconfirmed: [], importPending: false, usedFallback: false, defects: [],
-      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
-    } as never)
-    const item = g.items.find((one) => one.id === 'details_missing')
-    expect(item?.status).toBe('block')
   })
 })

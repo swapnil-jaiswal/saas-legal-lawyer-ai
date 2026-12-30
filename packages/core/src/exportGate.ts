@@ -21,7 +21,7 @@ import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
-import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor } from './neededCaseDetails';
+import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
@@ -714,12 +714,6 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
-  // A paper whose whole court heading is blank (the court, the bench and the case number this file places) prints
-  // no heading at all: that stops the download rather than passing as a warning.
-  const headingFields = neededCaseDetailsFor(document).filter(({ field }) =>
-    CAUSE_TITLE_DETAIL_FIELDS.includes(field)
-    && (definition === null || templatePrintsCaseDetail(input.matter, document, input.template, field)));
-  const headingBlank = headingFields.length > 0 && headingFields.every(({ label }) => details.includes(label));
   // A counter affidavit names the respondent it answers for in its cause title and heading; with no respondent
   // printed (for example an old draft whose only other party is stored as Deponent) the file cannot be downloaded.
   const noCounterRespondent = document === 'counter_affidavit'
@@ -755,10 +749,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     impugned_order_missing: { status: impugned.length > 0 ? 'block' : 'pass', detail: impugned },
     // The court fee on a memo of appeal is required: missing it stops the download.
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
-    // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file. A
-    // paper with no court heading at all (every court-heading detail blank) blocks instead.
+    // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address') || noCounterRespondent || headingBlank
+      || d === 'sender address' || d === 'addressee address') || noCounterRespondent
       ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.

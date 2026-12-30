@@ -15,9 +15,9 @@ export const PAPER_DATE_STYLES: readonly PaperDateStyle[] = ['dmy_dot', 'dmy_wor
 
 /** The parts whose order the advocate may change: the index, the memo of parties and the cause title. */
 export type PaperOrderKey = 'index' | 'memo_of_parties' | 'cause_title';
-export const PAPER_ORDER_KEYS: readonly PaperOrderKey[] = ['index', 'cause_title', 'memo_of_parties'];
-/** Today's order: the index, then the cause title, then the memo of parties. */
-export const DEFAULT_PAPER_ORDER: readonly PaperOrderKey[] = ['index', 'cause_title', 'memo_of_parties'];
+export const PAPER_ORDER_KEYS: readonly PaperOrderKey[] = ['index', 'memo_of_parties', 'cause_title'];
+/** Today's order: the index, then the memo of parties, then the cause title. */
+export const DEFAULT_PAPER_ORDER: readonly PaperOrderKey[] = ['index', 'memo_of_parties', 'cause_title'];
 
 export interface PaperChoices {
   indexPageOne?: boolean;                  // b) is the index page counted as page 1 (today: yes)

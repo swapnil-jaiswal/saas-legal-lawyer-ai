@@ -124,8 +124,8 @@ describe('applicant and opposite party labels for the five general applications'
     // SHA-256 of the full built text (every section's text joined with newlines) at 0f1c21db for the same fixture.
     const BASELINE: Readonly<Record<string, { en: string; hi: string }>> = {
       petition: {
-        en: '6c5c1305abbcd568eb1fb035f9b3454ee608fb62e19bd2d4db3ec9a0e47e350c',
-        hi: 'ef4311a8345b99254d878e8a7a88835df40a1e504235a1f95382d4b038acb3a6',
+        en: '4bae31d40ae7869b238255a914bc14e8f4f45f09564fa1fae2bf32f510056934',
+        hi: '353cfc41f1527eab379fd54558ae97095413b8092ece12227a47822ccecf6a29',
       },
       stay: {
         en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',

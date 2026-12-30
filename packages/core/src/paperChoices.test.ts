@@ -88,7 +88,7 @@ describe('the choices kept with the draft', () => {
     expect(paperChoicesOf(matter())).toEqual({});
     expect(wantsBreakBeforeFacts({})).toBe(false);
     expect(wantsLeadInSplit({})).toBe(true);
-    expect(paperOrder({})).toEqual(['index', 'cause_title', 'memo_of_parties']);
+    expect(paperOrder({})).toEqual(['index', 'memo_of_parties', 'cause_title']);
   });
 
   it('drops a damaged value on its own and keeps the rest', () => {
@@ -123,7 +123,7 @@ describe('the choices kept with the draft', () => {
       } as never);
     };
     const today = build({}).sections.map((s) => s.part ?? s.sectionId);
-    expect(today.slice(0, 3)).toEqual(['index', 'cause_title', 'memo_of_parties']);
+    expect(today.slice(0, 3)).toEqual(['index', 'memo_of_parties', 'cause_title']);
     const moved = build({ order: ['cause_title', 'index', 'memo_of_parties'] }).sections.map((s) => s.part ?? s.sectionId);
     expect(moved.slice(0, 3)).toEqual(['cause_title', 'index', 'memo_of_parties']);
     expect(moved.slice(3)).toEqual(today.slice(3));
@@ -193,14 +193,14 @@ describe('the label of a side follows the number of parties', () => {
   });
 
   it('keeps the bracketed label the court format prints today when nothing is asked', () => {
-    const lines = texts(runPart('cause_title', matter(), tpl()));
+    const lines = texts(runPart('memo_of_parties', matter(), tpl()));
     expect(lines).toContain('…Petitioner(s)');
     expect(lines).toContain('…Respondent(s)');
   });
 
   it('prints the singular side of a writ petition with one petitioner', () => {
     const m = matter({ [PAPER_CHOICES_KEY]: { partyLabelsByCount: true } } as Partial<MatterBodyV1>);
-    const lines = texts(runPart('cause_title', m, tpl()));
+    const lines = texts(runPart('memo_of_parties', m, tpl()));
     expect(lines).toContain('…Petitioner');
     expect(lines).toContain('…Respondent');
     expect(lines).not.toContain('…Petitioners');
@@ -210,7 +210,7 @@ describe('the label of a side follows the number of parties', () => {
     const m = matter({ [PAPER_CHOICES_KEY]: { partyLabelsByCount: true }, parties: [
       party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
       party('p2', 'petitioner', 2, 'Mirel Tandakar'), party('r1', 'respondent', 1, 'Invented Respondent')] } as Partial<MatterBodyV1>);
-    const lines = texts(runPart('cause_title', m, tpl()));
+    const lines = texts(runPart('memo_of_parties', m, tpl()));
     expect(lines).toContain('…Petitioners');
     expect(lines).toContain('…Respondent');
   });
