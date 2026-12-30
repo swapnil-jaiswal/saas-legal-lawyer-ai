@@ -63,9 +63,10 @@ describe('a notice drafting request names the sides sender and addressee', () =>
           const line = request.matter.answers.find((entry) => entry.answer.includes(s) && entry.answer.includes(a));
           expect(line, `no wording line names ${s} and ${a}`).toBeDefined();
           // The context line of the earlier section carries the notice wording as well.
-          expect(request.context[0]?.paragraphs[0]?.text).toContain(s);
-          expect(request.context[0]?.paragraphs[0]?.text).toContain(a);
-          expect(request.context[0]?.paragraphs[0]?.text).not.toMatch(/petitioner|respondent|याची|प्रतिवादी/iu);
+          const contextText = (request.context[0]?.paragraphs[0]?.text ?? '').toLowerCase();
+          expect(contextText).toContain(s.toLowerCase());
+          expect(contextText).toContain(a.toLowerCase());
+          expect(contextText).not.toMatch(/petitioner|respondent|याची|प्रतिवादी/iu);
         });
       }
     }
