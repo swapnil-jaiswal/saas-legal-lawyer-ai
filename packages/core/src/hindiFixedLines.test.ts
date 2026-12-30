@@ -9,6 +9,7 @@ import { COURT_TEMPLATE_DATA } from './templateData'
 import { ALL_DEFINITIONS } from './doctypes'
 import { paragraphLabels } from './paragraphLabels'
 import { HINDI_FIXED_LINES, hindiFixedLine } from './hindiFixedLines'
+import { INJUNCTION_FILED_UNDER_DEFAULT } from './doctypes/applications'
 import { hindiPartyLabel } from './hindiPrint'
 import { affidavitVerificationClauseOf } from './sections'
 import type { CourtTemplateV1 } from './courtFormat'
@@ -86,6 +87,14 @@ describe('hindiFixedLine', () => {
     const none = 'No earlier petition on this cause has been filed by the petitioners in this Hon\'ble Court or in any other court.'
     expect(hindiFixedLine(none, { ...on, petitioners: 1 })).toContain('याची द्वारा')
     expect(hindiFixedLine(none, { ...on, petitioners: 2 })).toContain('याचियों द्वारा')
+  })
+
+  it('keeps the year 1908 in the Hindi injunction filed-under line', () => {
+    const on = { language: 'hi' as const, hindiLines: true }
+    expect(hindiFixedLine(INJUNCTION_FILED_UNDER_DEFAULT, on))
+      .toBe('आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं. 1908')
+    expect(hindiFixedLine(INJUNCTION_FILED_UNDER_DEFAULT, { language: 'hi', hindiLines: false }))
+      .toBe(INJUNCTION_FILED_UNDER_DEFAULT)
   })
 
   it('prints the party labels through the same table through hindiPartyLabel', () => {
