@@ -1,7 +1,7 @@
 // The three small tools in the menu of an open draft (hearing sheet, final Word check, client questions). With their
 // switches off nothing of them is drawn. Switched on, each opens on the page, closes the menu and reads the draft as it
 // stands; the Word check reads it through the real file writer. Every name and number is invented.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -15,7 +15,6 @@ import type { DraftTool } from './DraftTools';
 import { createExportDeps } from './exportDeps';
 import { MatterWorkspace } from './MatterWorkspace';
 
-vi.setConfig({ testTimeout: 20_000 });
 afterEach(cleanup);
 
 const ALL: readonly DraftTool[] = ['hearing_sheet', 'final_word', 'client_questions'];
@@ -66,6 +65,12 @@ const mount = async (draftTools?: readonly DraftTool[], onClose: () => void = ()
   return { rows, fetchImpl };
 };
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More' }));
+// The first render of the workspace compiles the whole panel graph in jsdom, about three seconds cold. Warm it once
+// here so no single test pays that one-off cost inside its own time.
+beforeAll(async () => {
+  await mount();
+  cleanup();
+});
 const openTool = async (name: string): Promise<HTMLElement> => {
   openMenu();
   fireEvent.click(screen.getByRole('button', { name }));
@@ -157,7 +162,7 @@ describe('the small tools of an open draft', () => {
       await mount(ALL);
       const panel = await openTool('Check my final Word file');
       fireEvent.change(within(panel).getByLabelText('Word file (.docx)'), { target: { files: [file] } });
-      await waitFor(() => expect(panel).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+      await waitFor(() => expect(panel).toHaveTextContent('Amount not in the draft: Rs. 7,000'));
       expect(panel).toHaveTextContent('Amount no longer in the file: Rs. 5,000');
       expect(panel).not.toHaveTextContent('does not look like this draft');
       expect(createUrl).not.toHaveBeenCalled();
