@@ -38,7 +38,7 @@ const build = (parties: Party[], answers: MatterBodyV1['docAnswers']): CaseDocum
     matter, document: 'other_party_application', template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1,
     usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented filing', labels: new Map(),
     values: { advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-0-0', place: 'Invented Town',
-      date: '1 June 2030', caseNumber: 'Invented Writ Petition No. 12 of 2030' },
+      date: '1 June 2030', caseNumber: 'Invented Writ Petition No. 12 of 2030', deponent: '' },
     now: AT, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }

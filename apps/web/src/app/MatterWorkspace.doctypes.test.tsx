@@ -250,7 +250,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     await goTab('Check and download');
     const checkPanel = document.getElementById('panel-check') as HTMLElement;
     expect(within(checkPanel).getByText(NOTICE_TITLE)).toBeTruthy();
-    expect(screen.getAllByText(/Not yet confirmed/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/Template not yet confirmed/).length).toBeGreaterThan(1);
     const checks = screen.getByRole('list', { name: 'Export checks' });
     expect(checks.textContent).toContain('Warning');
     // Every check that passed is counted rather than given a row of its own.
