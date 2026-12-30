@@ -562,7 +562,7 @@ const NUMBER_SCAN_TO = 2000
 // "Annexure 2" and a template that writes the same label with the number word "No." between them name the same number
 // of the same list. Letters and roman numbers are read the same way, in one case and without spacing.
 const numberKeyOfLabel = (label: string): string =>
-  labelWords(label).filter((word) => !NUMBER_WORD.test(word)).join('')
+  labelWords(label.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')).filter((word) => !NUMBER_WORD.test(word)).join('')
 
 // The number a stored label carries, or undefined: the exact spelling of the template first, then its words.
 const numberOfLabel = (numbers: ReadonlyMap<string, number>, label: string): number | undefined =>
