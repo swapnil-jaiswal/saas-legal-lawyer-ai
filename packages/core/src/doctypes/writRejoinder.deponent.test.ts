@@ -8,6 +8,8 @@ import { buildIndexPlan } from '../indexPlan'
 import { resolveExportRefs } from '../exportRefs'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import { emptyMatter } from '../matterOps'
+import { deponentOnRegisterFor } from '../filingChoices'
+import { definitionFor } from '../buildDocument'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { CaseDocument } from '../document'
 import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from '../matter'
@@ -72,6 +74,15 @@ const counterAffidavit = (): MatterBodyV1 => ({
 })
 
 describe('the rejoinder affidavit opening', () => {
+  it('takes the sole petitioner as the deponent when the register names no deponent role party', () => {
+    const m = rejoinder()
+    m.parties = m.parties.filter((party) => party.role !== 'deponent')
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    const texts = textsOf(build(m, 'writ_rejoinder_affidavit'))
+    expect(texts.some((text) => text.startsWith('I, Zorvan Quillfeather, aged about '))).toBe(true)
+    expect(deponentOnRegisterFor(m, definitionFor('writ_rejoinder_affidavit'))?.name).toBe('Zorvan Quillfeather')
+  })
+
   it('names the deponent and the particulars held in the register, before the para-wise reply', () => {
     const texts = textsOf(build(rejoinder(), 'writ_rejoinder_affidavit'))
     const opening = 'I, Zorvan Quillfeather, aged about 41 years, son of Invented Father, resident of 12 Invented Lane, '
