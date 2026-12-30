@@ -16,11 +16,16 @@ const LEAVE_EN = 'Has the court allowed this paper? Give the order and its date.
 const LEAVE_GUIDANCE = "The court's leave is needed, except to answer a set-off or counter-claim."
 
 describe('the interview of the reply papers', () => {
-  it.each(PAPERS)('%s hides the questions of a case not yet before the court and keeps delay and the deponent', (paper) => {
+  it.each(PAPERS)('%s hides the questions of a case not yet before the court and keeps delay', (paper) => {
     for (const topic of HIDDEN) expect(interviewAsksTopic(paper, topic), topic).toBe(false)
     expect(interviewAsksTopic(paper, 'delay')).toBe(true)
-    expect(interviewAsksTopic(paper, 'deponent_authority')).toBe(true)
     expect(interviewAsksStay(paper)).toBe(false)
+  })
+
+  it('asks no deponent authority of a replication, which has no affidavit', () => {
+    expect(interviewAsksTopic('replication', 'deponent_authority')).toBe(false)
+    expect(interviewAsksTopic('rejoinder', 'deponent_authority')).toBe(true)
+    expect(interviewAsksTopic('writ_rejoinder_affidavit', 'deponent_authority')).toBe(true)
   })
 
   it.each(PAPERS)('%s asks its delay question in English and Hindi', (paper) => {
