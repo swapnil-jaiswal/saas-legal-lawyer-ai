@@ -44,10 +44,12 @@ const TOOL_KEY: Readonly<Record<ReceiptTool, string>> = {
 export const DownloadReceipt: FC<DownloadReceiptProps> = ({ fileName, at }) => {
   const t = useT();
   const registered = registeredReceiptTools();
-  const finalWordOn = registered === null ? readFinalWordSetting().enabled : registered.includes('final_word');
+  // The hearing sheet and the client questions are offered beside every download; only the Word check keeps to
+  // its switch, and is offered when the build or the open workspace has it.
+  const finalWordOn = (registered?.includes('final_word') ?? false) || readFinalWordSetting().enabled;
   const tools: ReceiptTool[] = [
-    ...(registered === null || registered.includes('hearing_sheet') ? ['hearing_sheet' as const] : []),
-    ...(registered === null || registered.includes('client_questions') ? ['client_questions' as const] : []),
+    'hearing_sheet',
+    'client_questions',
     ...(finalWordOn ? ['final_word' as const] : []),
   ];
   return (
