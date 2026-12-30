@@ -232,7 +232,9 @@ test.describe('the hearing sheet at 375 px and 1280 px', () => {
       await checkPanel(page, size.width, 'the sheet in Hindi');
       const left = await page.evaluate<string[]>(`(() => {
         const root = document.querySelector('[data-testid="draft-tool"]');
-        const text = root ? root.innerText : '';
+        // The Court value is the draft's own court name (filled from the profile: 'Allahabad High Court'), the
+        // advocate's data shown as it stands in Hindi too; the sheet's own label for it is Hindi.
+        const text = (root ? root.innerText : '').split('Allahabad High Court').join('');
         return ${JSON.stringify(englishPieces())}.filter((piece) => text.includes(piece));
       })()`);
       expect(left, 'English words left on the panel').toEqual([]);

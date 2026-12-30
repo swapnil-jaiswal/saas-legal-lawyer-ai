@@ -250,8 +250,8 @@ const createDraftHi = async (page: Page, title: string): Promise<void> => {
   await expect(page.getByRole('tab', { name: tabHi('entry'), exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: new RegExp(`^${hi('stagesix_brief.step.overview')}`) }).first())
     .toBeVisible({ timeout: 10_000 });
-  // The paper's Hindi title is on the Hindi screen.
-  await expect(page.getByText(hi(`doctype.title.${DOCTYPE}`), { exact: true }).first()).toBeVisible();
+  // The paper's Hindi title is on the Hindi screen; the header line also carries the court filled from the profile.
+  await expect(page.getByText(`${hi(`doctype.title.${DOCTYPE}`)} · Allahabad High Court`, { exact: true })).toBeVisible();
 };
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -538,6 +538,9 @@ test('the paper walks at 390 px with no sideways scroll', async ({ page }) => {
   await expectNoHorizontalScroll(page, 390, 'the new draft');
   await addParty(page, NAME_A, 'Petitioner');
   await addParty(page, NAME_B, 'Respondent');
+  // The interim order's date is a required date of this paper: the download stays off until it is filled.
+  await openStep(page, 'Court and counsel');
+  await page.getByLabel('Date of the interim order', { exact: true }).fill(ORDER_DATE);
   await openStep(page, 'Questions about the case');
   await expectNoHorizontalScroll(page, 390, 'the questions step');
   await answerEnglishQuestions(page);

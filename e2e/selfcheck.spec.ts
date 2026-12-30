@@ -128,10 +128,11 @@ const fakeWorld = async (page: Page, start: IkMode) => {
 /** Entry: two parties, bare facts, the interview answered once, the extraction confirmed fact by fact. */
 const enterMatter = async (page: Page, width: number) => {
   await openStep(page, 'Parties');
-  for (const name of [NAME_A, NAME_B]) {
+  for (const [name, role] of [[NAME_A, 'Petitioner'], [NAME_B, 'Respondent']] as const) {
     await page.getByRole('button', { name: 'Add party' }).click();
-    // Stage 6: a new party's role starts unchosen and holds the Word export until one is picked.
-    await page.getByLabel('Choose the role').last().selectOption({ label: 'Petitioner' });
+    // Stage 6: a new party's role starts unchosen and holds the Word export until one is picked; a paper with a
+    // first and a second party needs both named.
+    await page.getByLabel('Choose the role').last().selectOption({ label: role });
     await page.getByLabel('Name', { exact: true }).last().fill(name);
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Close' }).click();

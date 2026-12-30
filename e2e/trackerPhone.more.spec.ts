@@ -25,7 +25,7 @@ const SIZES = [
 ] as const;
 
 const MIN_TARGET = 44;
-const TODAY = 'Sun 2026-12-13';
+const TODAY = 'Sun 13 Dec 2026';
 
 // ---- invented case titles and notes --------------------------------------------------------------------------
 
@@ -436,11 +436,11 @@ for (const size of SIZES) {
     // The week holding the fixed day: Monday 7 to Sunday 13 December 2026, the overdue draft ahead of it.
     await expect(page.getByText('Week of 2026-12-07 to 2026-12-13')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Overdue drafts' })).toContainText(OVERDUE_TITLE);
-    const wednesday = page.getByRole('region', { name: 'Wed 2026-12-09' });
-    const friday = page.getByRole('region', { name: 'Fri 2026-12-11' });
+    const wednesday = page.getByRole('region', { name: 'Wed 9 Dec 2026' });
+    const friday = page.getByRole('region', { name: 'Fri 11 Dec 2026' });
     await expect(wednesday).toContainText('Invented petition challenging');
     await expect(friday).toContainText('श्रीमती रुक्मिणी');
-    await expect(page.getByRole('region', { name: 'Mon 2026-12-07' })).toContainText('Nothing is due on this day');
+    await expect(page.getByRole('region', { name: 'Mon 7 Dec 2026' })).toContainText('Nothing is due on this day');
     await expect(page.getByRole('region', { name: TODAY })).toContainText('Nothing is due on this day');
 
     await expectPhoneLayout(page, size, 'Week');
@@ -581,7 +581,7 @@ test('closing a draft opened from the week view returns the keyboard to the week
   await seed(page, SIZES[1], FOUR);
   await openWeek(page);
 
-  const friday = page.getByRole('region', { name: 'Fri 2026-12-11' }).getByRole('button', { name: LONG_HI_TITLE });
+  const friday = page.getByRole('region', { name: 'Fri 11 Dec 2026' }).getByRole('button', { name: LONG_HI_TITLE });
   await friday.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -602,7 +602,7 @@ test('closing a draft opened from the week view returns the keyboard to the week
   await seed(page, laptop, FOUR);
   await openWeek(page);
 
-  const friday = page.getByRole('region', { name: 'Fri 2026-12-11' }).getByRole('button', { name: LONG_HI_TITLE });
+  const friday = page.getByRole('region', { name: 'Fri 11 Dec 2026' }).getByRole('button', { name: LONG_HI_TITLE });
   await friday.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -620,16 +620,16 @@ test('closing a draft opened from Due returns to Due with the keyboard on the ro
   test.setTimeout(120_000);
   await seed(page, SIZES[1], FOUR);
 
-  await page.getByRole('button', { name: 'Due', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Dates due', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true })).toBeVisible();
   await page.getByRole('button', { name: OVERDUE_TITLE, exact: true }).first().focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-  const back = page.getByRole('button', { name: 'Back to Due' });
+  const back = page.getByRole('button', { name: 'Back to Dates due' });
   await back.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate<string>(`(() => {
     const el = document.activeElement;

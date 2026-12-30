@@ -16,7 +16,7 @@
 // Run it on port 5560:   ARZI_WEB_PORT=5560 npx playwright test e2e/draftsSearch.spec.ts --trace off --workers=1
 import { expect, test, type Page } from '@playwright/test'
 import {
-  ACCOUNT_SUB, addParty, fakeWorld, NAME_A, openNewDraft, openStep, signIn, type World,
+  ACCOUNT_SUB, addParty, fakeWorld, NAME_A, openNewDraft, openStep, setCaseDetail, signIn, type World,
 } from './fixtures/flow'
 
 const NOTICE = 'notice_tpa_106'
@@ -72,7 +72,7 @@ test('the search and the filters find a draft by what is written inside it, and 
   // Case details (court and case number) sit in the Court and counsel step of the Brief.
   await openStep(page, 'Court and counsel')
   const details = page.getByRole('region', { name: 'Case details' })
-  await details.getByLabel('Court', { exact: true }).fill(COURT)
+  await setCaseDetail(page, 'Court', COURT, details)
   await details.getByLabel('Case number').fill(CASE_NUMBER)
   await expect.poll(() => storedDrafts(page), { message: 'the case number is stored' }).toContain(CASE_NUMBER)
   await page.getByRole('button', { name: 'Back to drafts' }).click()

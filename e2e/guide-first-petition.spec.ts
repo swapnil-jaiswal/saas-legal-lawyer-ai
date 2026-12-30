@@ -76,7 +76,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   }
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
-  const steps = ['Overview', 'The order and the facts', 'Parties', 'Questions about the case',
+  const steps = ['Overview', 'Parties', 'The order and the facts', 'Questions about the case',
     'Court and counsel', 'Annexures', 'Check facts and dates', 'Hearing diary'];
   await expect(rail.locator('.entry-steps__rail-name')).toHaveText(steps);
   await expect(page.locator('.first-draft-note:visible').first()).toHaveText(FIRST_DRAFT);
@@ -87,17 +87,20 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Upload the order', exact: true })).toBeVisible();
   await page.getByLabel('Impugned order').fill(ORDER);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await expect(page.getByRole('button', { name: 'Continue to Parties', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to Questions about the case', exact: true })).toBeVisible();
 
-  // Parties: the side sheet, the name label, the role, spellings and Close.
+  // Parties: found names are the way in; the side sheet, the name label, the role, spellings and Close.
   await openStep(page, 'Parties');
-  await page.getByRole('button', { name: 'Add party', exact: true }).click();
+  const foundA = page.getByRole('group', { name: `Role of ${NAME_A}` });
+  await expect(foundA).toBeVisible();
+  await foundA.getByRole('button', { name: 'Petitioner', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const partySheet = page.getByRole('dialog');
   await expect(partySheet).toBeVisible();
   await expect(partySheet.getByText('Name as it should appear on the paper', { exact: true })).toBeVisible();
   await expect(partySheet.getByText('Choose the role', { exact: true })).toBeVisible();
-  await page.getByLabel('Choose the role').last().selectOption({ label: 'Petitioner' });
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await expect(partySheet.getByLabel('Choose the role')).toHaveValue('petitioner');
+  await expect(partySheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_A);
   await partySheet.getByRole('button', { name: 'Address and other details', exact: true }).click();
   await expect(partySheet.getByText('Other spellings of this name', { exact: true })).toBeVisible();
   await partySheet.getByRole('button', { name: 'Add another spelling', exact: true }).click();
@@ -105,13 +108,10 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await partySheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(partySheet).toBeHidden();
 
-  await page.getByRole('button', { name: 'Add party', exact: true }).click();
-  const secondSheet = page.getByRole('dialog');
-  await expect(secondSheet).toBeVisible();
-  await page.getByLabel('Choose the role').last().selectOption({ label: 'Respondent' });
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_B);
-  await secondSheet.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(secondSheet).toBeHidden();
+  const foundB = page.getByRole('group', { name: `Role of ${NAME_B}` });
+  await expect(foundB).toBeVisible();
+  await foundB.getByRole('button', { name: 'Respondent', exact: true }).click();
+  await expect(page.getByText(NAME_B, { exact: true })).toBeVisible();
 
   // Questions: one topic at a time, with Not applicable, Answer later and Next topic.
   await openStep(page, 'Questions about the case');

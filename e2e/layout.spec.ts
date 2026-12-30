@@ -10,7 +10,7 @@ import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry } from '../apps/web/src/export/zip';
 import {
-  addParty, BARE_FACTS, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep, openTab, showDrafts, signIn,
+  addParty, BARE_FACTS, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep, openTab, signIn,
 } from './fixtures/flow';
 
 const inflate = async (b: Uint8Array): Promise<Uint8Array> => new Uint8Array(inflateRawSync(b));
@@ -28,19 +28,6 @@ const downloadDocument = async (page: Page): Promise<string> => {
   return (await entryText(zip, 'word/document.xml')) ?? '';
 };
 
-const createDraft = async (page: Page, title: string): Promise<void> => {
-  await showDrafts(page);
-  // Once a draft exists the new-draft form folds behind "+ New draft"; it is opened when hidden.
-  const titleBox = page.getByRole('textbox', { name: 'Case title' });
-  // Wait until the Drafts view has settled: an instant isVisible() can see it still loading.
-  await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
-  if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
-  await titleBox.fill(title);
-  await page.getByRole('button', { name: 'Create and open draft' }).click();
-  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: /^Overview/ }).first()).toBeVisible({ timeout: 10_000 });
-};
-
 const openCards = async (page: Page): Promise<void> => {
   const edit = page.getByRole('button', { name: 'Edit sections' });
   if (await edit.isVisible()) await edit.click();
@@ -52,7 +39,13 @@ test('a new writ petition defaults to Legal paper and A4 can still be chosen', a
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await createDraft(page, 'Invented legal default writ');
+  await openNewDraft(page, 'Invented legal default writ');
+  // The download waits for complete party names and the facts the paper needs.
+  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_B, 'Respondent');
+  await openStep(page, 'The order and the facts');
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByLabel('Bare facts').blur();
 
   // A new writ petition starts on Legal, the standard paper of a new document, on the screen and in the file.
   await openTab(page, 'Check and download');
@@ -128,6 +121,8 @@ test('editing the stay application title lines and resetting them works', async 
   const editor = page.getByRole('region', { name: 'Title of the stay application' });
   await expect(editor).toBeVisible();
   await expect(editor.getByText('This draft prints the court default title.')).toBeVisible();
+  // The editor sits folded behind "Change title" until the advocate opens it.
+  await editor.getByRole('button', { name: 'Change title' }).click();
 
   const line2 = editor.getByRole('textbox', { name: 'Line 2' });
   await expect(editor.getByRole('textbox', { name: 'Line 1' })).toHaveValue('{{court}}');
@@ -145,6 +140,8 @@ test('editing the stay application title lines and resetting them works', async 
   // The edit stays while the advocate switches document and comes back.
   await documents.getByRole('tab', { name: 'Petition', exact: true }).click();
   await documents.getByRole('tab', { name: 'Stay application', exact: true }).click();
+  // The editor comes back folded, so open it again before reading the lines.
+  await editor.getByRole('button', { name: 'Change title' }).click();
   await expect(editor.getByRole('textbox', { name: 'Line 2' })).toHaveValue('Invented Bench Title');
 
   // Reset brings back the court default lines and takes the reset button away.

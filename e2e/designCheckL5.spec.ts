@@ -1,9 +1,10 @@
 // Final design check, piece L5 — items 6, 8 and 12 checked in the real screen at a phone (390 x 844) and a laptop
 // (1280 x 860). Only the world outside the browser is faked (fixtures/flow.ts); every name and title is invented.
 //
-// Item 6: every fold body starts 12 px under its header; in Brief the Hindi typing switch sits under the order box as
-// one line, "Type Hindi with English letters · Off", its hint and example behind "How it works"; on a phone the step
-// status sits under the step name and the name stays on one line.
+// Item 6: every fold body starts 12 px under its header; in Brief the Hindi typing switch sits under the order box in
+// the quiet "Typing in Hindi" fold, closed at first for an English draft, and inside it one line, "Type Hindi with
+// English letters · Off", its hint and example behind "How it works"; on a phone the step status sits under the step
+// name and the name stays on one line.
 // Item 8: "Check what will be sent" and "Summarise a document" stand in one column 8 px apart; in Settings 16 px stand
 // between the account, the usage meter and the Google Drive card; the sign-in note keeps 12 px of margin.
 // Item 12: the sign-in card shows the "Arzi" word with its brass rule above the heading, the main sentence, then the
@@ -119,13 +120,20 @@ interface OrderHeadMeasure {
 
 /** The order step: the two buttons' gap, the toggle line, its help and the fold padding. */
 const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
+  // The quiet "Typing in Hindi" line stands under the order box, closed at first for an English draft; open it to
+  // reach the switch inside.
+  const typing = page.locator('#step-order').getByRole('button', { name: 'Typing in Hindi' });
+  await expect(typing, 'the Typing in Hindi line is closed at first').toHaveAttribute('aria-expanded', 'false');
+  await typing.click();
+  await expect(typing).toHaveAttribute('aria-expanded', 'true');
   const m = await page.evaluate<OrderMeasure>(`(() => {
     const buttons = Array.from(document.querySelectorAll('#step-order button'));
     const check = buttons.find((b) => b.textContent.trim() === 'Check what will be sent');
     const read = buttons.find((b) => b.textContent.trim() === 'Summarise a document');
     const column = check.parentElement;
     const card = document.querySelector('#step-order .entry-flush-phone');
-    const toggleSection = document.querySelector('#step-order section[aria-label]');
+    const typingButton = buttons.find((b) => b.textContent.trim() === 'Typing in Hindi');
+    const toggleSection = typingButton.closest('section');
     const box = document.querySelector('#step-order input[type="checkbox"]');
     const line = box.parentElement;
     const state = document.getElementById(box.getAttribute('aria-describedby'));

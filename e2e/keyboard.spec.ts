@@ -268,14 +268,15 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   await walkTo(page, /^textarea "Bare facts"$/, { max: 30 });
   await page.keyboard.type(BARE_FACTS);
 
-  // 4. Two parties are added, each one reached from the rail's Parties row. The sheet puts the focus in its Name
-  //    box; Shift+Tab goes back to its own Close button, which closes it. Both are registered, so the masked body
-  //    below carries neither of them.
-  for (const name of [NAME_A, NAME_B]) {
+  // 4. Two parties are added, each one reached from the rail's Parties row, one on each side because a paper stops on
+  //    a missing first or second party (commit e7ef79ae). The sheet puts the focus in its Name box; Shift+Tab goes
+  //    back to its own Close button, which closes it. Both are registered, so the masked body below carries neither.
+  for (const [index, name] of [NAME_A, NAME_B].entries()) {
     await walkTo(page, /^button "Parties/, { max: 120 });
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: /^Parties/ }).first()).toBeVisible();
-    await walkTo(page, /^button "Add party"$/, { max: 30 });
+    // Found names from the bare facts sit above the button; the plain Add party now reads Add another person.
+    await walkTo(page, /^button "Add another person"$/, { max: 30 });
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog');
     await expect(sheet).toBeVisible();
@@ -283,12 +284,13 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
     await page.keyboard.type(name);
     await expect(page.getByLabel('Name', { exact: true }).last()).toHaveValue(name);
     // Stage 6: the role starts unchosen and holds the Word export until one is picked; Tab reaches the role select
-    // and ArrowDown picks its first role (Petitioner), which clears the unchosen mark.
+    // and ArrowDown picks roles in their order (Petitioner first, Respondent second).
     const role = page.getByLabel('Choose the role').last();
     await page.keyboard.press('Tab');
     await expect(role).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(role).toHaveValue('petitioner');
+    const wantedRole = index === 0 ? 'petitioner' : 'respondent';
+    for (let n = 0; n <= index; n += 1) await page.keyboard.press('ArrowDown');
+    await expect(role).toHaveValue(wantedRole);
     const back = await walkTo(page, /^button "Close"$/, { key: 'Shift+Tab', max: 10 });
     expect(back.stops.length, 'Shift+Tab found the Close button before the Name field').toBeGreaterThan(0);
     await page.keyboard.press('Enter');
@@ -484,9 +486,9 @@ test('every field has a label and every button a name on the workspace screens',
   await expectNamedButtons(page, 'Drafts with a row');
 
   // The other two signed-in screens: the due list and the backup view.
-  await page.getByRole('button', { name: 'Due' }).click();
+  await page.getByRole('button', { name: 'Dates due' }).click();
   expect(await fieldsWithoutLabel(page), 'Due: every field is labelled').toEqual([]);
-  await expectNamedButtons(page, 'Due');
+  await expectNamedButtons(page, 'Dates due');
   await page.getByRole('button', { name: 'Backup' }).click();
   expect(await fieldsWithoutLabel(page), 'Backup: every field is labelled').toEqual([]);
   await expectNamedButtons(page, 'Backup');
@@ -499,7 +501,7 @@ test('one main landmark on every screen', async ({ page }) => {
   await page.goto('/');
   await expectOneMain(page, 'Sign-in');
   await signIn(page);
-  for (const view of ['Due', 'Drafts', 'Backup']) {
+  for (const view of ['Dates due', 'Drafts', 'Backup']) {
     await page.getByRole('button', { name: view }).click();
     await expectOneMain(page, view);
   }
@@ -560,7 +562,7 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
   // Stage 6: the draft opens itself on the Brief stage; go back to the list.
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Back to drafts' }).click();
-  for (const view of ['Due', 'Drafts', 'Backup']) {
+  for (const view of ['Dates due', 'Drafts', 'Backup']) {
     await page.getByRole('button', { name: view }).click();
     await expectScreen(view, view);
   }

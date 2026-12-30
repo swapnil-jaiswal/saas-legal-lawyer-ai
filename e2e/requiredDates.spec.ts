@@ -1,6 +1,6 @@
-// Required dates on the check screen, end to end: a paper date left empty only warns and the Word file prints a
-// hand-written date line, while a fact date left empty blocks the download until it is filled through the repair
-// link, which opens the Court step and puts the keyboard on the named date box. Only the outside world is faked
+// Required dates on the check screen, end to end: a required date left empty blocks the download until it is filled
+// through the repair link, which opens the Court step and puts the keyboard on the named date box; a notice left
+// undated blocks too, and the Word file prints the typed date in words. Only the outside world is faked
 // (fixtures/flow.ts); the app, the gate and the .docx writer are the real ones. Invented names only.
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
@@ -27,13 +27,18 @@ const createDraft = async (page: Page, title: string, docType: string): Promise<
   return world;
 };
 
-const addSide = async (page: Page, name: string, role: string): Promise<void> => {
+const addSide = async (page: Page, name: string, role: string, address?: string): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  if (address !== undefined) {
+    const more = sheet.getByRole('button', { name: 'Address and other details' });
+    if (await more.getAttribute('aria-expanded') === 'false') await more.click();
+    await page.getByLabel('Address', { exact: true }).last().fill(address);
+  }
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
 };
@@ -87,26 +92,36 @@ const readWord = async (page: Page, button = 'Download Word file'): Promise<stri
   return wordText(xml ?? '');
 };
 
-test('a notice with no notice date only warns and prints a date line to fill in by hand', async ({ page }) => {
+test('a notice with no notice date blocks, its repair opens the date box and the Word file prints the typed date', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 1800 });
   const world = await createDraft(page, 'Invented undated notice', 'notice_tpa_106');
-  await addSide(page, NAME_A, 'Sender');
-  await addSide(page, NAME_B, 'Addressee');
+  // A notice prints the sender's and the addressee's address, so both go in the party register.
+  await addSide(page, NAME_A, 'Sender', '1 Invented Chambers');
+  await addSide(page, NAME_B, 'Addressee', '2 Invented Street');
   await openStep(page, 'Questions about the case');
   await page.getByLabel('Filed under (section, order or rule, and the Act)', { exact: true }).fill('Invented provision of the Invented Act');
   await extractAndConfirm(page, world);
 
   await openTab(page, 'Export');
   const row = exportRow(page, en('export_panel.check.required_date_missing'));
-  await expect(row).toContainText(en('export_panel.status.warn'));
+  await expect(row).toContainText(en('export_panel.status.block'));
   await expect(row).toContainText(en('export_panel.check.required_date_missing'));
   const places = row.getByRole('list', { name: en('export_panel.places.required_date_missing') });
   await expect(places).toContainText(en('doctype.date.notice_date'));
   const download = page.getByRole('button', { name: 'Download Word file' });
+  await expect(download).toBeDisabled();
+
+  await row.getByRole('button', { name: en('design_x.export.fix_in', { tab: en('workspace.tab.entry') }) }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const dateBox = page.getByLabel(en('doctype.date.notice_date'), { exact: true });
+  await expect(dateBox).toBeFocused();
+  await dateBox.fill('2026-12-01');
+
+  await openTab(page, 'Export');
   await expect(download).toBeEnabled();
   const text = await readWord(page);
-  expect(text).toContain('Dated: ________');
+  expect(text).toContain('Dated: 1 December 2026');
   expect(text).not.toMatch(/\{\{/);
   expect(world.escaped, 'no real network').toEqual([]);
 });
@@ -114,43 +129,43 @@ test('a notice with no notice date only warns and prints a date line to fill in 
 const setupRejoinder = async (page: Page, title: string): Promise<World> => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 1800 });
-  const world = await createDraft(page, title, 'writ_rejoinder_affidavit');
+  // The rejoinder to a replication is offered in the new-draft form; the writ rejoinder affidavit is a trial paper,
+  // offered only with its build switch on.
+  const world = await createDraft(page, title, 'rejoinder');
   await addSide(page, NAME_A, 'Petitioner');
   await addSide(page, NAME_B, 'Respondent');
   await openStep(page, 'Questions about the case');
-  await page.getByLabel('Whose counter affidavit does this answer?', { exact: true }).fill('Invented counter affidavit of 2026');
-  await page.getByLabel('Does the counter affidavit raise any new fact that must be answered?', { exact: true })
-    .fill('Invented new fact');
+  await page.getByLabel('Which reply this answers', { exact: true }).fill('Invented reply to the written statement');
   await extractAndConfirm(page, world);
   await openTab(page, 'Sections');
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
-  await draftSection(page, world, 'Para-wise reply to the counter affidavit', false);
-  await draftSection(page, world, 'Verification', true);
+  await draftSection(page, world, 'Reply to the replication', true);
+  await draftSection(page, world, 'Affidavit in support of the rejoinder', true);
   return world;
 };
 
-test('a rejoinder with no filing date blocks, its repair opens the date box and the download works after it is typed', async ({ page }) => {
+test('a rejoinder with no date the reply was served blocks, its repair opens the date box and the download works after it is typed', async ({ page }) => {
   const world = await setupRejoinder(page, 'Invented undated rejoinder');
 
   await openTab(page, 'Export');
   const row = exportRow(page, en('export_panel.check.required_date_missing'));
   await expect(row).toContainText(en('export_panel.status.block'));
   const places = row.getByRole('list', { name: en('export_panel.places.required_date_missing') });
-  await expect(places).toContainText(en('doctype.date.filing_date'));
+  await expect(places).toContainText(en('doctype.date.reply_served_date'));
   const download = page.getByRole('button', { name: 'Download Word file' });
   await expect(download).toBeDisabled();
 
   await row.getByRole('button', { name: en('design_x.export.fix_in', { tab: en('workspace.tab.entry') }) }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
-  const dateBox = page.getByLabel(en('doctype.date.filing_date'), { exact: true });
+  const dateBox = page.getByLabel(en('doctype.date.reply_served_date'), { exact: true });
   await expect(dateBox).toBeFocused();
   await dateBox.fill('2026-12-01');
 
   await openTab(page, 'Export');
   await expect(download).toBeEnabled();
   const text = await readWord(page);
-  expect(text).toMatch(/rejoinder affidavit/i);
+  expect(text).toMatch(/rejoinder/i);
   expect(world.escaped, 'no real network').toEqual([]);
 });
 
@@ -175,10 +190,10 @@ test('the rejoinder blocked row and repair link read in Hindi', async ({ page })
     .getByRole('listitem').filter({ hasText: hi('export_panel.check.required_date_missing') });
   await expect(row).toContainText(hi('export_panel.status.block'));
   const places = row.getByRole('list', { name: hi('export_panel.places.required_date_missing') });
-  await expect(places).toContainText(hi('doctype.date.filing_date'));
+  await expect(places).toContainText(hi('doctype.date.reply_served_date'));
 
   await row.getByRole('button', { name: hi('design_x.export.fix_in', { tab: hi('workspace.tab.entry') }) }).click();
-  const dateBox = page.getByLabel(hi('doctype.date.filing_date'), { exact: true });
+  const dateBox = page.getByLabel(hi('doctype.date.reply_served_date'), { exact: true });
   await expect(dateBox).toBeFocused();
   await dateBox.fill('2026-12-01');
 
@@ -186,5 +201,5 @@ test('the rejoinder blocked row and repair link read in Hindi', async ({ page })
   const download = page.getByRole('button', { name: hi('stagesix_check.download_button') });
   await expect(download).toBeEnabled();
   const text = await readWord(page, hi('stagesix_check.download_button'));
-  expect(text).toMatch(/rejoinder affidavit/i);
+  expect(text).toMatch(/rejoinder/i);
 });

@@ -131,6 +131,11 @@ test('a stay section of a writ petition names the stay as shown here only, not s
   await expect(line).toContainText('shown here only, not sent');
   await expect(line).toContainText(/stay/i);
   await expect(line).not.toContainText(/writ/i);
-  await expect(preview.getByRole('heading', { level: 3, name: 'Also sent' })).toHaveCount(0);
+  // The request now carries today's date, which is listed under "Also sent"; the stay type is not among what is sent.
+  const alsoHeading = preview.getByRole('heading', { level: 3, name: 'Also sent' });
+  await expect(alsoHeading).toHaveCount(1);
+  const also = alsoHeading.locator('xpath=ancestor::section[1]');
+  await expect(also).not.toContainText('Stay application');
+  await expect(also).toContainText(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
   expect(world.escaped, 'no real network').toEqual([]);
 });

@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry } from '../apps/web/src/export/zip';
-import { signedInReady, openStep, openTab } from './fixtures/flow';
+import { signedInReady, openStep, openTab, setCaseDetail } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -124,7 +124,7 @@ const fillCaseDetails = async (page: Page) => {
   // Stage 6: the case details form is the "Court and counsel" step of the Brief.
   await openStep(page, 'Court and counsel');
   const form = page.getByRole('region', { name: 'Case details' });
-  for (const { label, value } of CASE_DETAILS) await form.getByLabel(label, { exact: true }).fill(value);
+  for (const { label, value } of CASE_DETAILS) await setCaseDetail(page, label, value, form);
 };
 
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {
@@ -140,6 +140,7 @@ const entryText = async (zip: Uint8Array, name: string): Promise<string | null> 
 
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_B = ['Mirel', 'Tandakar'].join(' ');
+const NAME_C = ['Orvyn', 'Pellworth'].join(' ');
 const NAME_PARTS = ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar'];
 
 for (const width of [375, 1280]) {
@@ -224,8 +225,10 @@ test('a named party with no role blocks the download until a role is chosen, wit
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented role writ');
-  // The party is named but no role is chosen: the mark is stored on the party, so it survives the tab change.
+  // Both sides are named first, so the only block is the role the first party has not chosen.
   await addParty(page, NAME_A);
+  await addParty(page, NAME_B, 'Respondent');
+  await addParty(page, NAME_C, 'Petitioner');
   await openTab(page, 'Export');
   await expect(page.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
   const checks = page.getByRole('list', { name: 'Export checks' });
@@ -234,9 +237,10 @@ test('a named party with no role blocks the download until a role is chosen, wit
   // The repair opens the Brief stage at the Parties step, where the role is chosen.
   await checks.getByRole('button', { name: 'Fix this in Brief' }).click();
   await expect(page.getByRole('heading', { name: 'Party register', level: 3 })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit' }).last().click();
+  // The repair lands on the party the check names: that party's own sheet is open.
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
+  await expect(sheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_A);
   await sheet.getByRole('combobox', { name: 'Choose the role' }).selectOption({ label: 'Petitioner' });
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
@@ -254,6 +258,7 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
   await signIn(page);
   await openNewDraft(page, 'Invented import writ');
   await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_B, 'Respondent');
   await openStep(page, 'The order and the facts');
   // Final design polish: the order box has one text area and an "Upload the order" button that opens the import
   // panel under it, where text is pasted or a file chosen.
@@ -279,15 +284,18 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
 });
 
 // Phone round, item 3 (390 x 844): the red panel names the blocker with its 48 px repair button, the notes card
-// folds behind its count while anything blocks, Download stays off, and the laptop screen keeps its old layout.
-test('a phone names the blocker in the red panel and folds the notes while Download is off', async ({ page }) => {
+// stays in sight on a phone while anything blocks (headed as optional items, not folded), Download stays off, and
+// the laptop screen keeps its old layout.
+test('a phone names the blocker in the red panel and keeps the notes in sight while Download is off', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const relay = await fakeGoogleAndRelay(page);
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented phone check writ');
-  // A named party with no role blocks the file: the red panel names it and offers the way to Brief.
+  // Both sides are named first, so the only blocker is the role this party has not chosen.
   await addParty(page, NAME_A);
+  await addParty(page, NAME_B, 'Respondent');
+  await addParty(page, NAME_C, 'Petitioner');
   await openTab(page, 'Check and download');
 
   const download = page.getByRole('button', { name: 'Download Word file' });
@@ -302,13 +310,9 @@ test('a phone names the blocker in the red panel and folds the notes while Downl
   const box = await repair.boundingBox();
   expect(box?.height ?? 0, 'the repair button is a 48 px target').toBeGreaterThanOrEqual(48);
 
-  // While anything blocks, the notes card is folded behind its count.
-  const notesFold = page.getByRole('button', { name: /^\d+ optional items?$/ });
-  await expect(notesFold).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByText(/items? to review/)).toBeHidden();
-  await notesFold.click();
-  await expect(notesFold).toHaveAttribute('aria-expanded', 'true');
-  // Open, the fold's own title is the heading; the card inside draws none, and a note is in sight.
+  // While anything blocks, the notes card stays in sight, headed as optional items and never folded.
+  await expect(page.getByRole('button', { name: /^\d+ optional items?$/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^\d+ optional items$/, level: 2 })).toBeVisible();
   await expect(page.getByText(/items? to review/)).toHaveCount(0);
   await expect(page.getByText('This part is empty: Verification.')).toBeVisible();
   // The grey place line that only repeats the note's name is dropped, and the links start at the note's left edge.
@@ -323,11 +327,12 @@ test('a phone names the blocker in the red panel and folds the notes while Downl
   });
   expect(Math.abs(inset ?? 99), 'the note links start at the text left edge').toBeLessThanOrEqual(1);
 
-  // The repair clears the blocker: Download comes on and the notes are no longer folded.
+  // The repair clears the blocker: Download comes on and the notes heading is the open one.
   await repair.click();
   await expect(page.getByRole('heading', { name: 'Party register', level: 3 })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit' }).last().click();
+  // The repair lands on the party the check names: that party's own sheet is open.
   const sheet = page.getByRole('dialog');
+  await expect(sheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_A);
   await sheet.getByRole('combobox', { name: 'Choose the role' }).selectOption({ label: 'Petitioner' });
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
@@ -347,7 +352,10 @@ test('a laptop names the blocker in the red panel, heads the notes optional item
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented laptop check writ');
+  // Both sides are named first, so the only blocker is the role this party has not chosen.
   await addParty(page, NAME_A);
+  await addParty(page, NAME_B, 'Respondent');
+  await addParty(page, NAME_C, 'Petitioner');
   await openTab(page, 'Check and download');
 
   const download = page.getByRole('button', { name: 'Download Word file' });

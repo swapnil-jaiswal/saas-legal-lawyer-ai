@@ -13,8 +13,8 @@ import { expectNoHorizontalScroll, fakeWorld, openNewDraft, openSettings, showDr
 const TITLE = 'Invented phone case writ petition with a long title';
 
 const goDue = async (page: Page): Promise<void> => {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Due', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dates due', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
 };
 
 interface HeaderLayout {
@@ -141,8 +141,8 @@ test('item 8: Back returns to Due from a draft opened on Due, and Sign out is in
   await goDue(page);
   await page.getByRole('main').getByRole('button', { name: TITLE, exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Back to Due' }).click();
-  await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Dates due' }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
 
   await openSettings(page);
   const account = page.locator('section.settings-account');
@@ -218,11 +218,11 @@ test('item 9: one resume control, one date line a row, no date on the card, and 
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   // Closed, then Continue again: it opens on Draft, its last stage, not on Brief, and Back returns to Due.
-  await page.getByRole('button', { name: 'Back to Due' }).click();
-  await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Dates due' }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
   await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Back to Due' }).click();
-  await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Dates due' }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
   await showDrafts(page);
 });

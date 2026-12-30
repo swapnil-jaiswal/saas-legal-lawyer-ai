@@ -536,6 +536,7 @@
   .paper-sheet__top,
   .paper-sheet__basis,
   .paper-sheet__empty-row,
+  .paper-sheet__draft,
   .paper-sheet__section-end,
   .draft-view-switch,
   /* "Reading view, not the final Word layout" is a word of the screen, not printed on the paper. */

@@ -379,7 +379,9 @@ test.describe('the hearing sheet', () => {
     await check(page, 375, 'the panel in Hindi');
     const left = await page.evaluate<string[]>(`(() => {
       const root = document.querySelector('[data-testid="draft-tool"]');
-      const text = root ? root.innerText : '';
+      // The Court value is the draft's own court name (filled from the profile: 'Allahabad High Court'), the
+      // advocate's data shown as it stands in Hindi too; the sheet's own label for it is Hindi.
+      const text = (root ? root.innerText : '').split('Allahabad High Court').join('');
       return ${JSON.stringify(englishPieces())}.filter((piece) => text.includes(piece));
     })()`);
     expect(left, 'English words left on the panel').toEqual([]);
@@ -395,7 +397,9 @@ test.describe('the hearing sheet', () => {
     await check(page, 1280, 'the panel in Hindi', 'hearing-sheet-hi-1280');
     const left = await page.evaluate<string[]>(`(() => {
       const root = document.querySelector('[data-testid="draft-tool"]');
-      const text = root ? root.innerText : '';
+      // The Court value is the draft's own court name (filled from the profile: 'Allahabad High Court'), the
+      // advocate's data shown as it stands in Hindi too; the sheet's own label for it is Hindi.
+      const text = (root ? root.innerText : '').split('Allahabad High Court').join('');
       return ${JSON.stringify(englishPieces())}.filter((piece) => text.includes(piece));
     })()`);
     expect(left, 'English words left on the panel').toEqual([]);

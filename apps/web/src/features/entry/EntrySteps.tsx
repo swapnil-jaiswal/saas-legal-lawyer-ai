@@ -202,6 +202,16 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     // Only the turn itself asks this; a later step is the advocate's own choice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
+  // A tablet or a laptop turned (or narrowed) to phone width: the step in use stays open, so what is being typed or
+  // read never closes. A step the advocate closed by hand stays closed.
+  const wasPhone = useRef(phone);
+  useLayoutEffect(() => {
+    const turned = phone && !wasPhone.current;
+    wasPhone.current = phone;
+    if (!turned) return;
+    const id = used.current ?? step;
+    setOpen((current) => (current[id] === undefined ? { ...current, [id]: true } : current));
+  }, [phone, step]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number; press: number } | null>(null);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);

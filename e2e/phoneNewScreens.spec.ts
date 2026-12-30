@@ -126,6 +126,7 @@ test.describe('new screens on a phone at 390 x 844', () => {
 
     const editor = page.getByRole('region', { name: 'Title of the stay application' });
     await expect(editor).toBeVisible();
+    await editor.getByRole('button', { name: 'Change title' }).click();
     await expect(editor.getByLabel('Line 1', { exact: true })).toBeVisible();
     await editor.getByLabel('Line 1', { exact: true }).fill('Invented edited stay application title');
     await expect(editor).toContainText('This draft prints the title edited here.');
@@ -185,6 +186,7 @@ test.describe('new screens on a phone at 390 x 844', () => {
     // Settings: add an own check and check the check's screen and its controls.
     await openSettings(page);
     const settings = page.getByRole('region', { name: 'Registry defect checks' });
+    if (!(await settings.isVisible())) await page.getByText('Court formats (advanced)', { exact: true }).click();
     await settings.scrollIntoViewIfNeeded();
     await expect(settings).toBeVisible();
     await settings.getByLabel('Short title').fill('Invented registry check');

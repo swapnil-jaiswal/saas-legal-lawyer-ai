@@ -169,7 +169,10 @@ const createDraftEn = async (page: Page, title: string): Promise<void> => {
 /** Court and counsel: the case details, the deponent and the paper's two dates. */
 const fillCourtAndDates = async (page: Page): Promise<void> => {
   await openStep(page, 'Court and counsel');
+  // Court and Bench come filled from the draft's court template, each as a line behind a Change button.
+  await page.getByRole('button', { name: 'Change', description: 'Court: Allahabad High Court' }).click();
   await page.getByLabel('Court', { exact: true }).fill(COURT);
+  await page.getByLabel('Court', { exact: true }).blur();
   await page.getByLabel('Bench', { exact: true }).fill(BENCH);
   await page.getByLabel('Case number', { exact: true }).fill(CASE_NUMBER);
   await page.getByLabel('Advocate name', { exact: true }).fill(ADVOCATE);
@@ -399,8 +402,8 @@ const createDraftHi = async (page: Page, title: string): Promise<void> => {
   await expect(page.getByRole('tab', { name: hi('workspace.tab.entry'), exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: new RegExp(`^${hi('stagesix_brief.step.overview')}`) }).first())
     .toBeVisible({ timeout: 10_000 });
-  // The Hindi screen names the paper in Hindi.
-  await expect(page.getByText(hi(`doctype.title.${DOC}`), { exact: true }).first()).toBeVisible();
+  // The Hindi screen names the paper in Hindi; the header line also carries the court filled from the profile.
+  await expect(page.getByText(`${hi(`doctype.title.${DOC}`)} · Allahabad High Court`, { exact: true })).toBeVisible();
 };
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -442,7 +445,12 @@ const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respon
 /** Court and counsel in Hindi: the case details, the deponent and the paper's two dates. */
 const fillCourtAndDatesHi = async (page: Page): Promise<void> => {
   await openStepHi(page, hi('stagesix_brief.step.court'));
+  // Court and Bench come filled from the draft's court template, each as a line behind a Change button.
+  await page.getByRole('button', {
+    name: hi('stagesix_entry.change'), description: `${hi('parties.case.court')}: Allahabad High Court`,
+  }).click();
   await page.getByLabel(hi('parties.case.court'), { exact: true }).fill(COURT_HI);
+  await page.getByLabel(hi('parties.case.court'), { exact: true }).blur();
   await page.getByLabel(hi('parties.case.bench'), { exact: true }).fill(BENCH_HI);
   await page.getByLabel(hi('parties.case.case_number'), { exact: true }).fill(CASE_NUMBER_HI);
   await page.getByLabel(hi('parties.case.advocate_name'), { exact: true }).fill(ADVOCATE_HI);

@@ -363,8 +363,8 @@ test('item 13 (review 17): no text under 14 px in the open paragraph editor, the
   // Due: the first view, with the draft's row and the continue card.
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Due', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dates due', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due' })).toBeVisible();
   expect(await smallestText(page, 'section[aria-labelledby="due-heading"]'),
     'no text under 14 px on Due').toEqual([]);
 });

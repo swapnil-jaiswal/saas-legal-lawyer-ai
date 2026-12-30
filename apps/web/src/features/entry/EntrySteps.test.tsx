@@ -777,16 +777,16 @@ describe('EntrySteps across 1024 px', () => {
     expect(input.closest('section')).toBe(section);
     expect(section).toHaveClass('fold');
     ENTRY_STEPS.forEach((entry, index) => expect(screen.getByLabelText(`Note for ${entry.id}`)).toBe(inputs[index]));
-    // Phone rules (item 7): only Overview and the first step still needed (parties, not started) start open.
-    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Question 3', hidden: true })).toBeInTheDocument();
-    // Open the questions fold: its own state (Question 2) and its typed value are still there.
+    // Phone rules (item 7): Overview, the first step still needed (parties, not started) and the step in use are open.
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
+    // The questions step stays open: its own state (Question 2) and its typed value are still there.
+    expect(input).toBeVisible();
     const questionsButton = (): HTMLElement => {
       const button = section.querySelector('button.fold__button');
       if (!(button instanceof HTMLElement)) throw new Error('fold button not found');
       return button;
     };
-    await user.click(questionsButton());
+    expect(questionsButton()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'Question 3' })).toBeVisible();
 
     // Typed on the phone layout, then back over 1024 px: the same nodes again, on the same step.

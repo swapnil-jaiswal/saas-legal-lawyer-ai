@@ -1,5 +1,6 @@
-// One salutation-line rule: a short line that starts with a greeting, holds no word of a sentence and ends in a
-// comma or a colon counts; without that mark only the exact greetings count. Invented data only.
+// One salutation-line rule, read by form: a closed greeting; a greeting word and a name ending in a comma; or a
+// title and a short name without one. Any other line that looks like a greeting stays in the body and gives a note.
+// Invented data only.
 import { describe, expect, it } from 'vitest'
 import { noticeBodyTypedOpening } from './noticeParties'
 import type { MatterBodyV1 } from './matter'
@@ -25,6 +26,23 @@ describe('gf252: a salutation line is a short greeting line ending in a comma', 
     ['Dear Sir,', 'Dear Sir,'],
     ['Sir,', 'Sir,'],
     ['Dear Mr. Verma:', 'Dear Mr. Verma:'],
+    ['Dear Sir and Madam,', 'Dear Sir and Madam,'],
+    ['श्रीमान शाखा प्रबंधक महोदय,', 'श्रीमान शाखा प्रबंधक महोदय,'],
+    ['Dear M/s. Sharma - Gupta Rent A Car,', 'Dear M/s. Sharma - Gupta Rent A Car,'],
+    ['Dear M/s. Sharma — Rao Legal Associates,', 'Dear M/s. Sharma — Rao Legal Associates,'],
+    ['Dear M/s. Sen & Co., Advocates,', 'Dear M/s. Sen & Co., Advocates,'],
+    ['Dear Branch Manager, Kesar Nagar Branch,', 'Dear Branch Manager, Kesar Nagar Branch,'],
+    ['Dear Branch Manager', 'Dear Branch Manager'],
+    ['Dear Ms. Rao, Advocate,', 'Dear Ms. Rao, Advocate,'],
+    ['Dear M/s. IT Solutions:', 'Dear M/s. IT Solutions:'],
+    ['माननीय महोदय,', 'माननीय महोदय,'],
+    ['महोदय।', 'महोदय।'],
+    ['आदरणीय शाखा प्रबंधक', 'आदरणीय शाखा प्रबंधक'],
+    ['Dear M/s. RS Traders,', 'Dear M/s. RS Traders,'],
+    ['Dear M/s. Sharma – Gupta Associates,', 'Dear M/s. Sharma – Gupta Associates,'],
+    ['Dear M/s. IT Solutions,', 'Dear M/s. IT Solutions,'],
+    ['Dear M/s. Gupta Rent A Car,', 'Dear M/s. Gupta Rent A Car,'],
+    ['आदरणीय मेसर्स शर्मा – गुप्ता एसोसिएट्स,', 'आदरणीय मेसर्स शर्मा – गुप्ता एसोसिएट्स,'],
     ['Dear M/s. 7 Star Traders,', 'Dear M/s. 7 Star Traders,'],
     ['Dear M/s 7 Star Traders', 'Dear M/s 7 Star Traders'],
     ['आदरणीय मेसर्स ७ स्टार ट्रेडर्स,', 'आदरणीय मेसर्स ७ स्टार ट्रेडर्स,'],
@@ -45,6 +63,29 @@ describe('gf252: a salutation line is a short greeting line ending in a comma', 
   it.each([
     'Dear Sir Please Pay:',
     'Dear Sir please pay,',
+    'Dear Messrs. Rao & Sons — Transfer the balance,',
+    'Dear M/s. Rao Traders - Reply Required,',
+    'Dear M/s. Rao Traders deposit the balance,',
+    'Dear M/s. Rao Traders — Collect Documents,',
+    'Dear Sir Final Reminder:',
+    'Dear Sir INR 50000:',
+    'Dear Sir Section 138 Proceedings:',
+    'Dear Mr. Verma Attend Hearing:',
+    'Dear M/s. Rao Traders Final Reminder,',
+    'Dear M/s. Rao Traders — INR 50000,',
+    'आदरणीय मेसर्स शर्मा ट्रेडर्स — दुकान खाली कीजिए,',
+    'Dear M/s. Sharma Traders — Pay Outstanding Rent,',
+    'Dear M/s. Sharma Traders - Final Reminder,',
+    'Dear M/s. Sharma Traders — Outstanding Dues,',
+    'आदरणीय मेसर्स शर्मा ट्रेडर्स — बकाया किराया,',
+    'Dear Mr. Verma — Final Reminder:',
+    'Dear Dr. Sharma — Outstanding Dues:',
+    'Dear Mr. Verma - Last Notice,',
+    'Dear M/s. RS Traders you must pay,',
+    'Dear M/s. RS Traders — Cheque No. 123456:',
+    'Dear Mr. Verma — Rent for May 2030:',
+    'Dear Sir Rs. 50,000:',
+    'Dear Mr. Verma Rs. 50000:',
     'Dear Sir — Cheque No. 123456:',
     'Dear Sir - Rent for May 2030:',
     'Dear Sir Cheque No. 123456:',
@@ -66,9 +107,9 @@ describe('gf252: a salutation line is a short greeting line ending in a comma', 
     expect(typed([line, 'The shop was taken on rent.'])).toBeNull()
   })
 
-  it('counts at most 8 words on a comma-ended line', () => {
-    expect(typed(['Dear one two three four five six seven,', 'Body.'])).toBe('Dear one two three four five six seven,')
-    expect(typed(['Dear one two three four five six seven eight,', 'Body.'])).toBeNull()
+  it('counts at most 10 words on a comma-ended line', () => {
+    expect(typed(['Dear one two three four five six seven eight nine,', 'Body.'])).toBe('Dear one two three four five six seven eight nine,')
+    expect(typed(['Dear one two three four five six seven eight nine ten,', 'Body.'])).toBeNull()
   })
 
   it('tells the note before download about every greeting that is used', () => {
@@ -76,6 +117,6 @@ describe('gf252: a salutation line is a short greeting line ending in a comma', 
       sectionId: 'notice_body', status: 'approved', currentRev: 1, staleBecause: null,
       revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
         paragraphs: [{ id: 'p-1', text: line, factIds: [], basis: null }] }] } } }) as unknown as MatterBodyV1
-    for (const line of ['Respected Sir,', 'मान्यवर,', 'Dear Mr. Verma:']) expect(noticeBodyTypedOpening(matter(line)).openingLike).toBe(true)
+    for (const line of ['Respected Sir,', 'मान्यवर,', 'Dear Mr. Verma:', 'Dear Chief Executive Officer', 'आदरणीय मेसर्स शर्मा ट्रेडर्स — दुकान खाली कीजिए,']) expect(noticeBodyTypedOpening(matter(line)).openingLike).toBe(true)
   })
 })

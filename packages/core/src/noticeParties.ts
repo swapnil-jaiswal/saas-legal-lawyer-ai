@@ -71,37 +71,48 @@ export interface NoticePrintedLine {
 // One detector for the builder, the gate and the note before download. A pasted body can hold a line after
 // U+2028 (the browser's line separator) inside one paragraph.
 // translator: check
-export const NOTICE_OPENING_LINE = /^\s*(?:dated|date|दिनांक(?::|\u0903)?|to|सेवा\s+में|प्रति|sir|madam|dear|महोदय|महोदया|प्रिय)(?![\p{L}\p{M}])/iu;
+export const NOTICE_OPENING_LINE = /^\s*(?:dated|date|दिनांक(?::|\u0903)?|to|सेवा\s+में|प्रति|sirs?|madam|dear|respected|gentlemen|महोदय|महोदया|प्रिय|आदरणीय|आदरणीया|माननीय|सम्माननीय|मान्यवर)(?![\p{L}\p{M}])/iu;
 export const NOTICE_BODY_LINE_BREAK = /\r?\n|\u2028/;
 // A line near the top of the body counts: the first few written lines, blank lines skipped.
 const NOTICE_TOP_LINES = 5;
 const NOTICE_DATE_LABEL = /^\s*(?:dated|date|दिनांक(?::|\u0903)?)(?![\p{L}\p{M}])/iu;
-// A salutation line is one rule for every caller: a short line that starts with a greeting (Sir, Sirs, Madam,
-// Dear ..., Respected ..., महोदय, महोदया, प्रिय ..., आदरणीय ..., श्रीमान, मान्यवर), holds no word of a sentence
-// (please, you, pay, कृपया, आपको ...) and ends in a comma or a colon ("Dear customer,", "Dear Mr. Verma:"). Without
-// that mark only the exact greetings ("Sir/Madam", "Dear Sir") and a titled name ("Dear Mr. Verma") count. So "Dear Sir please pay," is a sentence.
+// A salutation line is one rule for every caller, read by its form and never by a guess at a name:
+// 1. a closed greeting ("Sir/Madam", "Dear Sir:", "Dear Branch Manager", "माननीय महोदय,") with any end mark or none;
+// 2. "Dear"/"Respected"/"प्रिय"/"आदरणीय" and a name, of any words, that ends in a comma ("Dear M/s. IT Solutions,");
+// 3. the same with a title and a short name and no comma ("Dear Mr. Verma:", "Dear M/s. Rao Traders").
+// A word said to the reader, a sum in rupees or a word no name holds ("reminder", "outstanding") makes 2 and 3 body
+// text. A line that only looks like a greeting stays in the body, and the note before download says so.
 // translator: check
-const SALUTATION_MAX_WORDS = 8;
-const SALUTATION_HEAD = /^(?:sirs?|madam|dear|respected|महोदय|महोदया|प्रिय|आदरणीय|श्रीमान|मान्यवर)(?![\p{L}\p{M}])/iu;
-const SALUTATION_EXACT = /^(?:(?:dear|respected|प्रिय|आदरणीय)\s+)?(?:sirs?|madam|महोदय|महोदया|श्रीमान|मान्यवर)(?:\s*\/\s*(?:sirs?|madam|महोदय|महोदया))?\s*[,:;!]?$/iu;
-const SALUTATION_TITLED = /^(?:dear|respected|प्रिय|आदरणीय)\s+(?:mr|mrs|ms|m\/s|messrs|dr|shri|smt|sri|prof|professor|मेसर्स|श्री|श्रीमती|सुश्री|डॉ|प्रो)\.?\s+\S/iu;
-// Initials keep their full stops ("A.S.", "I."), so they are never read as one of these words.
-const SENTENCE_WORDS = new Set(['please', 'kindly', 'you', 'your', 'we', 'our', 'i', 'my', 'he', 'she', 'they', 'it', 'this', 'that',
-  'is', 'are', 'was', 'were', 'has', 'have', 'had', 'be', 'will', 'shall', 'must', 'should', 'may', 'pay', 'take', 'note', 'notice',
-  'vacate', 'cheque', 'no.', 'ref', 'ref.', 'reference', 'subject', 'sub', 'dated', 'amount', 'rent', 'rs', 'rs.', 'under', 'on', 'from', 'by', 'as', 'कृपया', 'आप', 'आपको', 'आपके', 'आपकी', 'आपका', 'हम', 'मैं', 'मेरे', 'यह', 'है', 'हैं', 'था', 'थी', 'थे',
-  'करें', 'करना', 'भुगतान', 'चेक', 'विषय', 'संदर्भ', 'दिनांक', 'किराया', 'सूचना', 'नोटिस', 'को', 'से', 'में', 'ने']);
+const SALUTATION_MAX_WORDS = 10;
+const SALUTATION_SHORT_NAME = 2;
+const SALUTATION_SHORT_FIRM = 3;
+const SALUTATION_PREFIX = '(?:dear|respected|प्रिय|आदरणीय|आदरणीया|माननीय|माननीया|सम्माननीय)';
+const SALUTATION_BARE = '(?:sirs?|madam|gentlemen|महोदय|महोदया|श्रीमान|मान्यवर)';
+const SALUTATION_ROLE = '(?:customer|client|tenant|(?:branch\\s+)?manager|(?:शाखा\\s+)?प्रबंधक)';
+const SALUTATION_CLOSED = new RegExp(`^(?:(?:${SALUTATION_PREFIX}\\s+)?${SALUTATION_BARE}(?:(?:\\s*/\\s*|\\s+(?:and|or|&|एवं|और)\\s+)${SALUTATION_BARE})?`
+  + `|${SALUTATION_PREFIX}\\s+${SALUTATION_ROLE}|श्रीमान\\s+(?:\\S+\\s+){1,4}महोदय)\\s*(?:[,:;!.]|\\u0964|\\u0903)?$`, 'iu');
+const SALUTATION_NAMED = new RegExp(`^${SALUTATION_PREFIX}\\s+(?!${SALUTATION_BARE}(?![\\p{L}\\p{M}]))(\\S.*)$`, 'iu');
+const SALUTATION_TITLE = /^(?:mr|mrs|ms|m\/s|messrs|dr|adv|shri|smt|sri|prof|professor|मेसर्स|श्री|श्रीमती|सुश्री|डॉ|प्रो)(?:\.\s*|\s+)(?=\S)/iu;
+const NOT_A_NAME = new Set(['please', 'kindly', 'you', 'must', 'shall', 'reminder', 'intimation', 'notice', 'demand', 'required', 'reply', 'acknowledge', 'possession', 'handover', 'closure', 'immediate', 'neft', 'outstanding', 'overdue', 'dues', 'arrears',
+  'cheque', 'कृपया', 'आप', 'आपको', 'आपके', 'आपकी', 'आपका', 'बकाया', 'तत्काल', 'अनुपालन', 'अनुस्मारक', 'स्मरण', 'चेक', 'करें', 'कीजिए', 'है', 'हैं']);
+const SALUTATION_SUM = /₹|रु\.|रुपये|(?<![\p{L}\p{M}])inr(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])rs\.?\s*\p{N}[\p{N},]{2,}/iu;
+
+// An order to do something ("deposit the balance", "collect documents") is no part of a name either.
+const SALUTATION_ORDER = /(?<![\p{L}\p{M}])(?:deposit|transfer|collect|submit|return|deliver|send|clear|vacate|pay)\s+(?:the|all|documents|balance|back)(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])non-compliance(?![\p{L}\p{M}])/iu;
 
 /** True when the whole line is a salutation line. */
 export const isNoticeSalutationLine = (line: string): boolean => {
   const trimmed = line.trim();
-  if (SALUTATION_EXACT.test(trimmed)) return true;
-  // One mark, at the end: "Dear Sir, Amount due:" goes on after its greeting and is body text.
-  if (/[\u2013\u2014]|\s-|-\s/u.test(trimmed)) return false;
-  if (!/^[^,:;]+[,:]?$/u.test(trimmed) || !SALUTATION_HEAD.test(trimmed)) return false;
-  if (!/[,:]$/u.test(trimmed) && !SALUTATION_TITLED.test(trimmed)) return false;
-  const words = trimmed.split(/\s+/u);
-  return words.length <= SALUTATION_MAX_WORDS
-    && !words.some((word) => SENTENCE_WORDS.has(word.toLowerCase().replace(/[,:]$/u, '')));
+  if (SALUTATION_CLOSED.test(trimmed)) return true;
+  const name = SALUTATION_NAMED.exec(trimmed)?.[1];
+  if (name === undefined || SALUTATION_SUM.test(name) || SALUTATION_ORDER.test(name)) return false;
+  const words = name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => word !== '');
+  if (words.length === 0 || words.some((word) => NOT_A_NAME.has(word))) return false;
+  if (name.endsWith(',')) return trimmed.split(/\s+/u).length <= SALUTATION_MAX_WORDS;
+  const short = name.replace(SALUTATION_TITLE, '');
+  if (short === name || /[,;]|[\u2013\u2014]|\s-|-\s/u.test(short.slice(0, -1))) return false;
+  const most = /^(?:m\/s|messrs|मेसर्स)/iu.test(name) ? SALUTATION_SHORT_FIRM : SALUTATION_SHORT_NAME;
+  return short.split(/\s+/u).filter((word) => !/^(?:\p{L}\.)+$/u.test(word)).length <= most;
 };
 
 // Only a line that states the notice's own date counts: a bare full date, or Dated / Date / दिनांक followed

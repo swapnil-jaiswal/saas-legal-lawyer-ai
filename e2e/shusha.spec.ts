@@ -26,6 +26,9 @@ test('Shusha keys typed in the middle of a saved paragraph convert only the type
   await openStep(page, 'The order and the facts')
   await expect(facts).toHaveValue(saved)
 
+  // The two Hindi typing switches sit behind the quiet "Typing in Hindi" line, open at first only for a Hindi draft.
+  const typingLine = page.getByRole('button', { name: 'Typing in Hindi' });
+  if (await typingLine.getAttribute('aria-expanded') === 'false') await typingLine.click();
   await page.getByRole('checkbox', { name: 'Type Hindi with Shusha keys' }).check()
   const at = saved.indexOf('अदालत')
   await facts.click()

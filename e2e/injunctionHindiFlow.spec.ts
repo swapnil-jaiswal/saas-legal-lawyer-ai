@@ -87,7 +87,7 @@ const createDraftHi = async (page: Page, title: string): Promise<void> => {
   await expect(page.getByRole('tab', { name: tabHi('entry'), exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: new RegExp(`^${hi('stagesix_brief.step.overview')}`) }).first())
     .toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(hi(`doctype.title.${DOCTYPE}`), { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.draft-header__main').getByText(hi(`doctype.title.${DOCTYPE}`)).first()).toBeVisible();
 };
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -371,6 +371,9 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
     'Prayer', 'Affidavit in support', 'Verification'];
   const expectedHindi = [
     ...headings.map((title) => sectionHi(title)),
+    hi(`doctype.print_title.${DOCTYPE}`),
+    hi('parties.side.plaintiff'),
+    hi('parties.side.defendant'),
     hi('parties.role.deponent'),
   ];
   const englishForbidden = [
@@ -381,9 +384,8 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
     }),
     en('parties.role.deponent'),
   ].filter((word) => word !== '');
-  // Exact English left in a Hindi injunction Word file: template lines, the document type's own side words
-  // (Plaintiff and Defendant have no Hindi catalogue key) and the English document title (its screen Hindi carries
-  // English in brackets, so it stays English until the translator answers).
+  // Exact English left in a Hindi injunction Word file: template lines only; the printed title and the suit side
+  // words now come from the Hindi catalogue (commit c39a3a0e "Suit papers: sides, court heading and Hindi words").
   const STILL_ENGLISH = [
     'VERSUS',
     'UNDER',
@@ -391,8 +393,6 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
     'Date:',
     'I, the deponent above named, do hereby verify',
     'the deponent, do hereby solemnly affirm and state as under:',
-    en(`doctype.title.${DOCTYPE}`),
-    ...INJUNCTION.parties.map((side) => side.label),
   ];
   const missingHindi = expectedHindi.filter((label) => !text.includes(label));
   // The exact English phrases still printed are left out before looking for English labels that should be gone.
@@ -461,6 +461,11 @@ test('the Hindi send preview shows the question box labels while the request kee
   const suit = answerFor(questionHi('suit_number'));
   expect(filed, 'filed under answer').toBe(INJUNCTION_FILED_UNDER_DEFAULT);
   expect(shown, 'no English Filed under label').not.toContain('Filed under (section, order or rule, and the Act)');
+  // The readable preview names a hidden name in words (commit e053af9d); the request carries its [[PARTYn]] code.
+  expect(shown, 'no raw mask code in the readable preview').not.toContain('[[PARTY_');
+  const readableHidden = hi('masking.hidden_not_in_parties', { n: '__N__' });
+  const readableMaskPattern = new RegExp(escapeRe(readableHidden).replace('__N__', '(\\d+)'), 'g');
+  const maskCodes = (text: string): string => text.replace(readableMaskPattern, '[[PARTY_$1]]');
   const tick = preview.getByRole('checkbox');
   if (await tick.count() > 0) await tick.first().check();
   await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
@@ -475,7 +480,7 @@ test('the Hindi send preview shows the question box labels while the request kee
   expect(answers).toContainEqual({
     question: 'Filed under (section, order or rule, and the Act)', answer: filed,
   });
-  expect(answers).toContainEqual({ question: 'Court', answer: court });
-  expect(answers).toContainEqual({ question: 'Suit number and date of filing', answer: suit });
+  expect(answers).toContainEqual({ question: 'Court', answer: maskCodes(court) });
+  expect(answers).toContainEqual({ question: 'Suit number and date of filing', answer: maskCodes(suit) });
   expect(world.escaped, 'no real network').toEqual([]);
 });

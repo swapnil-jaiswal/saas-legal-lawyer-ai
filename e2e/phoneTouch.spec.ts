@@ -81,16 +81,13 @@ const navTo = async (page: Page, index: number): Promise<void> => {
   await items.nth(index).click();
 };
 
-/** The header More and a Brief fold head (on a laptop the rail moves to the order step, which holds the fold). */
+/** The header More and, on a phone, a Brief fold head. */
 const measureBrief = async (page: Page, min: number, label: string, wide: boolean): Promise<void> => {
   const more = page.locator('.draft-header__more button:visible');
   await expect(more.first()).toBeVisible({ timeout: 10_000 });
   expectAtLeast(await heightsOf(page, '.draft-header__more button'), min, `${label}: header More`);
-  if (wide) {
-    const rail = page.locator('.entry-steps__rail button');
-    await expect(rail.nth(1)).toBeVisible({ timeout: 10_000 });
-    await rail.nth(1).click();
-  }
+  // On a laptop the Brief shows one step at a time without folds; the New draft form's fold is measured there.
+  if (wide) return;
   const folds = page.locator('.fold__button:visible');
   await expect(folds.first()).toBeVisible({ timeout: 10_000 });
   expectAtLeast(await heightsOf(page, '.fold__button'), min, `${label}: a Brief fold head`);
@@ -272,6 +269,10 @@ for (const [name, size, wide] of [['phone 375x812', PHONE, false], ['laptop 1440
     const titleBox = page.getByRole('textbox', { name: 'Case title' });
     await expect(titleBox.or(page.getByRole('button', { name: '+ New draft' })).first()).toBeVisible();
     if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    if (wide) {
+      await expect(page.locator('.fold__button:visible').first()).toBeVisible();
+      expectAtLeast(await heightsOf(page, '.fold__button'), min, `${name} English: the New draft form's fold head`);
+    }
     await titleBox.fill(TITLE);
     await page.getByRole('button', { name: 'Create and open draft' }).click();
     await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');

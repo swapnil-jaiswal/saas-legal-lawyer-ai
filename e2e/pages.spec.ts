@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
-import { signedInReady } from './fixtures/flow';
+import { addParty, NAME_A, NAME_B, signedInReady } from './fixtures/flow';
 import { readZipEntry } from '../apps/web/src/export/zip';
 
 const fakeGisScript = `
@@ -91,6 +91,13 @@ const goTo = async (page: Page, view: string) => {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: view }).click();
 };
 
+// The page sets sit inside the closed "Court formats (advanced)" fold of Settings; open it when it is shut.
+const openCourtFormats = async (page: Page) => {
+  const name = page.getByLabel('Name of the new set');
+  if (!(await name.isVisible())) await page.getByText('Court formats (advanced)', { exact: true }).click();
+  await expect(name).toBeVisible();
+};
+
 const download = async (page: Page): Promise<{ doc: string; styles: string }> => {
   await page.getByRole('tab', { name: 'Check and download', exact: true }).click();
   const button = page.getByRole('button', { name: 'Download Word file' });
@@ -112,6 +119,7 @@ for (const width of [375, 1280]) {
 
       // Settings: make the set, change two values, make it the default of the first document type.
       await goTo(page, 'Settings');
+      await openCourtFormats(page);
       await page.getByLabel('Name of the new set').fill(SET);
       await page.getByRole('button', { name: 'Make set' }).click();
       const card = page.getByRole('region', { name: SET });
@@ -129,6 +137,7 @@ for (const width of [375, 1280]) {
       await page.reload();
       await signIn(page);
       await goTo(page, 'Settings');
+      await openCourtFormats(page);
       await expect(page.getByRole('region', { name: SET })).toBeVisible();
 
       // A new draft takes a copy of the default set.
@@ -147,6 +156,9 @@ for (const width of [375, 1280]) {
       }
       await page.getByLabel('Bare facts').fill('An invented fact for the page test.');
       await page.getByLabel('Bare facts').blur();
+      // The download waits for complete party names and the facts the paper needs.
+      await addParty(page, NAME_A, 'Petitioner');
+      await addParty(page, NAME_B, 'Respondent');
       const first = await download(page);
       expect(first.doc).toMatch(/<w:pgMar[^>]*w:top="1134"/);
       expect(first.styles).toContain('<w:sz w:val="24"/>');

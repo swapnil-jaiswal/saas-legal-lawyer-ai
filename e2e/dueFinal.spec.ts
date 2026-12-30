@@ -18,8 +18,8 @@ const indianDay = (days: number): string =>
 const goDue = async (page: Page): Promise<void> => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Due', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dates due', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
 };
 
 /** Creates one draft from the Drafts screen and returns to the list. */

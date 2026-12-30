@@ -4,7 +4,7 @@
 // no horizontal scroll at 200 per cent text on 375 px; on the export screen, tab order reaches Download after the
 // gate summary and every target is at least 44 by 44 px. The manual checklist is docs/ACCESSIBILITY.md.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addParty, fakeWorld, NAME_A, openNewDraft, openTab, showDrafts, signIn } from './fixtures/flow';
+import { addParty, fakeWorld, NAME_A, NAME_B, openNewDraft, openTab, showDrafts, signIn } from './fixtures/flow';
 
 const WIDTHS = [375, 1280] as const;
 const WORKSPACE_TABS = ['Brief', 'Draft', 'Authorities', 'Check and download'] as const;
@@ -192,6 +192,11 @@ for (const width of WIDTHS) {
     await expect(page.getByText('Legacy font (Shusha)')).toHaveCount(0);
     await expect(page.getByText('More typing options', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: 'Write numbers in Devanagari' })).toBeVisible();
+    // The Hindi typing switches sit in the closed-by-default "Typing in Hindi" line on this screen.
+    const typing = page.getByRole('button', { name: 'Typing in Hindi' });
+    await expect(typing).toHaveAttribute('aria-expanded', 'false');
+    await typing.click();
+    await expect(typing).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeVisible();
     if (width === 375) await expectReflowAt200(page, 'Settings');
   });
@@ -207,6 +212,8 @@ for (const width of WIDTHS) {
     await signIn(page);
     await openNewDraft(page, `Invented a11y export writ ${width}`);
     await addParty(page, NAME_A);
+    // A paper with a first and a second party is held back until both sides are named.
+    await addParty(page, NAME_B, 'Respondent');
     await openTab(page, 'Export');
     await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
 

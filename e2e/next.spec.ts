@@ -23,6 +23,9 @@ import {
   readDocxPart, signIn, signedInReady, showDrafts, wordText, type World,
 } from './fixtures/flow';
 
+/** An invented address for a notice party: a notice prints the sender's and addressee's addresses. */
+const PARTY_ADDRESS = '1 Invented Street, Invented Town';
+
 /** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
 const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' | 'Sender' | 'Addressee'): Promise<void> => {
   await openStep(page, 'Parties');
@@ -31,6 +34,8 @@ const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | '
   await expect(sheet).toBeVisible();
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  await sheet.getByRole('button', { name: 'Address and other details' }).click();
+  await sheet.getByLabel('Address', { exact: true }).fill(PARTY_ADDRESS);
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
 };
@@ -257,10 +262,14 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   await openStep(page, 'The order and the facts');
   await walkTo(page, /^textarea "Bare facts"$/, { max: 40 });
   await page.keyboard.type(BARE_FACTS);
-  // Both invented names are registered, so the masked text the model reads carries neither of them.
+  // The reading found the two names in the typed facts, so the register offers them with role buttons and its plain
+  // button is "Add another person"; the sheet it opens works the same by keyboard.
   await openStep(page, 'Parties');
-  for (const name of [NAME_A, NAME_B]) {
-    await walkTo(page, /^button "Add party"$/, { max: 80 });
+  const parties: readonly (readonly [string, 'petitioner' | 'respondent'])[] = [
+    [NAME_A, 'petitioner'], [NAME_B, 'respondent'],
+  ];
+  for (const [index, [name, expectedRole]] of parties.entries()) {
+    await walkTo(page, /^button "Add another person"$/, { max: 80 });
     await page.keyboard.press('Enter');
     // The party sheet puts the focus in the Name box as it opens.
     const sheet = page.getByRole('dialog');
@@ -268,12 +277,19 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
     await expect(page.getByLabel('Name', { exact: true }).last(), 'the sheet focuses the Name box').toBeFocused();
     await page.keyboard.type(name);
     await expect(page.getByLabel('Name', { exact: true }).last()).toHaveValue(name);
-    // The role starts unchosen: Tab reaches the role select and one ArrowDown chooses the first role (Petitioner).
+    // The role starts unchosen: Tab reaches the role select and ArrowDown picks the first role (Petitioner, shown as
+    // Sender on a notice) or the second (Respondent, shown as Addressee).
     await page.keyboard.press('Tab');
     const role = page.getByLabel('Choose the role').last();
     await expect(role).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(role).toHaveValue('petitioner');
+    for (let press = 0; press <= index; press += 1) await page.keyboard.press('ArrowDown');
+    await expect(role).toHaveValue(expectedRole);
+    // A notice prints each party's address; the box sits behind "Address and other details" in the sheet.
+    await walkTo(page, /^button "Address and other details"$/, { max: 20 });
+    await page.keyboard.press('Enter');
+    await walkTo(page, /^input "Address"$/, { max: 20 });
+    await page.keyboard.type(PARTY_ADDRESS);
+    await expect(page.getByLabel('Address', { exact: true }).last()).toHaveValue(PARTY_ADDRESS);
     // The sheet stays open until its own Close button says so.
     await sheet.getByRole('button', { name: 'Close' }).click();
     await expect(sheet).toBeHidden();
@@ -459,6 +475,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openStep(page, 'Court and counsel');
   await page.getByLabel('Date of the notice').fill(NOTICE_DATE);
   await addPartyWithRole(page, NAME_A, 'Sender');
+  await addPartyWithRole(page, NAME_B, 'Addressee');
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
@@ -544,7 +561,11 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
     await page.getByRole('button', { name: 'Create and open draft' }).click();
     await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
     await openStep(page, 'Court and counsel');
-    await page.getByRole('region', { name: 'Case details' }).getByLabel('Court', { exact: true }).fill(draft.court);
+    const details = page.getByRole('region', { name: 'Case details' });
+    // The Court is filled from the profile: its line shows "Court: ..." with a Change button before the box.
+    await expect(details.getByText(/^Court: /)).toBeVisible();
+    await details.getByText(/^Court: /).locator('..').getByRole('button', { name: 'Change' }).click();
+    await details.getByLabel('Court', { exact: true }).fill(draft.court);
     await expect.poll(() => storedDrafts(page), { message: `the court of ${draft.title} is stored` })
       .toContain(draft.court);
     await page.getByRole('button', { name: 'Back to drafts' }).click();
@@ -593,9 +614,10 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible();
   await expect(page.getByText('Week of 2026-12-07 to 2026-12-13')).toBeVisible();
-  const wednesday = page.getByRole('region', { name: 'Wed 2026-12-09' });
+  // The week's day headings show dates in words ("Wed 9 Dec 2026"); the week line keeps its ISO range.
+  const wednesday = page.getByRole('region', { name: 'Wed 9 Dec 2026' });
   await expect(wednesday).toContainText('Invented tracker writ');
-  await expect(page.getByRole('region', { name: 'Mon 2026-12-07' })).toContainText('Nothing is due on this day');
+  await expect(page.getByRole('region', { name: 'Mon 7 Dec 2026' })).toContainText('Nothing is due on this day');
 
   // A draft opens straight from its day in the week.
   await wednesday.getByRole('button', { name: 'Invented tracker writ' }).click();

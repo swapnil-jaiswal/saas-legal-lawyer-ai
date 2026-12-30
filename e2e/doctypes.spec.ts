@@ -15,14 +15,22 @@ import {
   openStep, openTab, readDocxPart, signIn, showDrafts, wordText, type World,
 } from './fixtures/flow';
 
-/** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
-const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' | 'Sender' | 'Addressee'): Promise<void> => {
+/** Add a party with its role and address chosen: a party left without a role holds the export gate (piece K3), and a
+ * notice is held back while its sender's or addressee's address is empty. */
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent' | 'Sender' | 'Addressee',
+  address: string): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  // The address sits in the sheet's "Address and other details" fold, closed at first.
+  const addressBox = sheet.getByLabel('Address', { exact: true });
+  if (!(await addressBox.isVisible())) {
+    await sheet.getByRole('button', { name: 'Address and other details' }).click();
+  }
+  await addressBox.fill(address);
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
 };
@@ -66,8 +74,8 @@ for (const width of [375, 1280]) {
     await expect(page.getByText(/does not work out limitation/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Entry');
 
-    await addPartyWithRole(page, NAME_A, 'Sender');
-    await addPartyWithRole(page, NAME_B, 'Addressee');
+    await addPartyWithRole(page, NAME_A, 'Sender', 'Invented Sender Lane 1');
+    await addPartyWithRole(page, NAME_B, 'Addressee', 'Invented Addressee Lane 2');
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
