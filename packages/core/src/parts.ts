@@ -58,14 +58,14 @@ export const BLANK_DETAIL = '__________';
 
 // A register row that names more than one party: "and others", "& Ors.", "and another", "A and B", "व अन्य",
 // "एवं अन्य". A firm or a ministry whose own name carries "and" ("Quill and Sons", "Ministry of ...") is one party.
-const NAMES_SEVERAL = /(?:\b(?:and\s+(?:others?|another)|and\s+ors?\.?)|&\s*ors?\.?)\s*$/iu;
-const NAMES_SEVERAL_HINDI = /(?:^|\s)(?:व|एवं)\s*अन्य\s*$/u;
+const NAMES_SEVERAL = /(?:(?:\band\b|&)\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:others?|another|anr\.?|ors?\.?))\s*$/iu;
+const NAMES_SEVERAL_HINDI = /(?:^|\s)(?:व|एवं|और|तथा)\s*अन्य\s*$/u;
 const FIRM_OR_BODY = /\b(?:Sons|Brothers|Bros?\.?|Co\.?|Company|Pvt\.?|Private|Ltd\.?|Limited|LLP|Associates|Enterprises|Industries|Traders|Agencies|Agency)\b/i;
 const BODY_HEAD = /^(?:Ministry|Department|Government|State|Union|Board|Council|Commission|Corporation|Bank|University|Institute)\b/i;
 const countInRow = (name: string): number => {
   const text = name.trim();
   if (text === '') return 0;
-  const bare = text.replace(/[\s.,;:।]+$/u, '');
+  const bare = text.replace(/[\s.,;:।]+$/u, '').replace(/\s*\([^()]*\)$/u, '').replace(/[\s.,;:।]+$/u, '');
   if (NAMES_SEVERAL.test(bare) || NAMES_SEVERAL_HINDI.test(bare)) return 2;
   const joined = /\s+and\s+/i.exec(text);
   if (joined === null || BODY_HEAD.test(text) || FIRM_OR_BODY.test(text)) return 1;
