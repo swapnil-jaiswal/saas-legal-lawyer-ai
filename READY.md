@@ -2,6 +2,12 @@
 
 **L2 workers running: 5, waiting: 10 (at 30 Dec 11:21 PM IST).** fv3-up1510ena-n1570b, rp-fv3-up1471hia-n1570b, ck-notice-words-r1, rp-fv3-up1471hib-n1570b, rp-fv3-up1550en-n1570b
 
+## 31 Dec 3:50 AM IST: USE l2/ready-next-1570c 293df95a (replaces the next-1570b HOLD)
+- Join of release-1.56.0 993198b4 + l2/ready-next-1570b accc4b9f + basis-notset, fix-heading, first-appeal, n138, plaint, writ, writ-phone, with join repairs. Loss check: all 2,238 test files present.
+- Tests in batches of 40: core, web and relay pass except stages6.flow 'blank party row' (fails on accc4b9f too; next-1570d repairs or corrects it), main.blockedStorage and App.newDraftRefused (fail only under batch load; pass alone). docs/guide/pages.test.ts: 2 fail (also on accc4b9f). scripts/release-check.test.ts runs out of heap at 1536 MB even alone. Typecheck, eslint, privacy OK.
+- Does NOT contain 1.56.1 (main 910f1787): l2/ready-next-1570d (1.56.1 merged, stages6 settled) follows.
+- Hindi line year 1908 (injunction filed-under): repair on local branch a3-1908-on-1570c, for L1 to take with its Hindi lines.
+
 ## 31 Dec 1:50 AM IST: DO NOT USE l2/ready-notice-words eb671802a - WITHDRAWN (2:05 AM IST)
 **Withdrawn: the request rewrote words inside the typed facts, and in Hindi the new words were hidden as names. L1 repairs the notice wording itself, sending the facts as typed. Not in any L2 join.**
 - A notice request and every fixed notice text name the sides sender and addressee (my client with an advocate, I without; the drawer for section 138), never petitioner or respondent; English and Hindi; hidden names and tokens unchanged (tested byte for byte).
