@@ -184,4 +184,25 @@ describe('every paper type with empty optional answers', () => {
       }
     },
   )
+
+  it.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as const))(
+    '%s stops at the gate when a required section holds only empty words or is absent',
+    (id, definition) => {
+      for (const language of LANGUAGES) {
+        for (const blank of ['', '   ', '\u200B']) {
+          const matter = neededOnlyMatter(definition, language, blank)
+          const gate = gateFor(matter, definition)
+          expect(gate.canExport, `${id} ${language} required section ${JSON.stringify(blank)}`).toBe(false)
+          expect(gate.blockedBy, `${id} ${language} required section ${JSON.stringify(blank)}`).toContain('sections_missing')
+        }
+        const absent = neededOnlyMatter(definition, language)
+        for (const section of definition.sections) {
+          if (section.required && section.source === 'model') delete absent.sections[section.key]
+        }
+        const gate = gateFor(absent, definition)
+        expect(gate.canExport, `${id} ${language} required section absent`).toBe(false)
+        expect(gate.blockedBy, `${id} ${language} required section absent`).toContain('sections_missing')
+      }
+    },
+  )
 })
