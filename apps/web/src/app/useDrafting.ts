@@ -482,10 +482,25 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   // lines in the same words. Every other paper keeps the version 1 request bytes.
   const notice = definition.family === 'notice';
   const words = notice ? noticeSideWordsFor(i.matter, definition.id) : null;
+  const say = (text: string): string => (words === null ? text : noticeRequestText(text, words));
   const matterPrompt = words === null ? prompt
-    : { ...prompt, parties: noticeRequestParties(prompt.parties) as typeof prompt.parties };
+    : {
+      ...prompt,
+      parties: (noticeRequestParties(prompt.parties) as typeof prompt.parties)
+        .map((party) => ({ ...party, description: say(party.description) })),
+      facts: prompt.facts.map((fact) => ({ ...fact, text: say(fact.text) })),
+      chronology: prompt.chronology.map((entry) => ({ ...entry, event: say(entry.event) })),
+      annexures: prompt.annexures.map((entry) => ({ ...entry, label: say(entry.label), description: say(entry.description) })),
+      interview: prompt.interview.map((entry) => ({ ...entry, answer: say(entry.answer) })),
+      impugnedOrder: prompt.impugnedOrder === null ? null : { ...prompt.impugnedOrder,
+        authority: say(prompt.impugnedOrder.authority), text: say(prompt.impugnedOrder.text) },
+      reliefSought: say(prompt.reliefSought),
+      stay: { ...prompt.stay, interimRelief: say(prompt.stay.interimRelief) },
+      answers: prompt.answers.map((entry) => ({ ...entry, answer: say(entry.answer) })),
+    };
   // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const answers = [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers),
+  const answers = [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)
+    .map((entry) => ({ ...entry, answer: say(entry.answer) })),
     ...(words === null ? [] : [noticeSideWordAnswer(words, definition.id)]),
     ...(notice ? [{ question: 'Note for this section', answer: NOTICE_SECTION_NOTE }] : [])];
   // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
@@ -503,7 +518,9 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   if (i.matter.draftLanguage === 'hi') base.language = 'hi';
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
   if (i.instruction === null || current === null) return base;
-  return { ...base, task: 'revise_section', current, instruction: i.instruction };
+  const sentCurrent = words === null ? current
+    : { ...current, paragraphs: current.paragraphs.map((p) => ({ ...p, text: say(p.text) })) };
+  return { ...base, task: 'revise_section', current: sentCurrent, instruction: i.instruction };
 };
 
 export const useDrafting = (o: DraftingOptions): Drafting => {
