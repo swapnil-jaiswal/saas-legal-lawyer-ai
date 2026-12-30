@@ -130,8 +130,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', interview
   const laterHeadingId = `${id}-later`;
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
-  const chosen = chosenEarlierPetition(details) || (earlierPetitionChoiceFromInterview(interview) ?? '');
   const [editing, setEditing] = useState<Editing | null>(null);
+  // A press on "Not answered yet" is remembered so the written answer does not fill the radio again over the
+  // advocate's own choice until a choice is stored.
+  const [earlierCleared, setEarlierCleared] = useState(false);
+  const chosen = chosenEarlierPetition(details) || (earlierCleared ? '' : (earlierPetitionChoiceFromInterview(interview) ?? ''));
   // A press on another control blurs the opened field while the pointer is still down. Closing the field then would
   // take its height out of the page before the release, so the pressed control would slide away and lose its click.
   // The field stays open until the press that moved the focus has finished. `closing` holds the field waiting to close.
@@ -184,9 +187,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', interview
   // all and nothing is sworn about an earlier petition that the advocate did not say.
   const setEarlierPetition = (value: string): void => {
     if (value !== '') {
+      setEarlierCleared(false);
       onChange({ ...details, earlierPetition: value });
       return;
     }
+    setEarlierCleared(true);
     const cleared: CaseDetailsValue = { ...details };
     delete cleared.earlierPetition;
     onChange(cleared);
