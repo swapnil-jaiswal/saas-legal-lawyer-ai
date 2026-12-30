@@ -466,4 +466,27 @@ describe('the Word file of every paper type', () => {
     const faults = built.flatMap(validate);
     expect(faults).toEqual([]);
   }, 30000);
+
+  it('flags runs and paragraphs that print nothing', () => {
+    expect(runHasContent('<w:r><w:t></w:t></w:r>')).toBe(false);
+    expect(runHasContent('<w:r><w:t xml:space="preserve">   </w:t></w:r>')).toBe(false);
+    expect(runHasContent('<w:r><w:t> </w:t><w:t>printed</w:t></w:r>')).toBe(true);
+    expect(runHasContent('<w:r><w:tab/></w:r>')).toBe(true);
+    const b = built[0] as Built;
+    const doc = b.parts.get('word/document.xml') ?? '';
+    const empty = {
+      ...b,
+      parts: new Map(b.parts).set('word/document.xml',
+        doc.replace('</w:body>', '<w:p><w:r><w:t></w:t></w:r></w:p></w:body>')),
+    };
+    expect(validate(empty)).toContain(`${b.key}: empty paragraph with nothing to print`);
+    expect(validate(empty)).toContain(`${b.key}: 1 empty run(s)`);
+    const onlyBookmark = {
+      ...b,
+      doc: { ...b.doc, bookmarks: [...b.doc.bookmarks, 'BmOnly'] },
+      parts: new Map(b.parts).set('word/document.xml', doc.replace('</w:body>',
+        '<w:p><w:bookmarkStart w:id="77" w:name="BmOnly"/><w:bookmarkEnd w:id="77"/></w:p></w:body>')),
+    };
+    expect(validate(onlyBookmark)).toContain(`${b.key}: empty paragraph with nothing to print`);
+  });
 });
