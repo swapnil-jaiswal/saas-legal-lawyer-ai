@@ -449,7 +449,7 @@ export const SectionsScreen = ({
             {selectable.map((entry) => (
               <li key={entry.key}>
                 <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                  <input type="checkbox" checked={picked.has(entry.key)}
+                  <input type="checkbox" checked={picked.has(entry.key)} disabled={busy !== null}
                     onChange={() => setPicked((old) => {
                       const next = new Set(old);
                       if (next.has(entry.key)) next.delete(entry.key);
