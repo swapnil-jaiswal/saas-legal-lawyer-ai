@@ -19,7 +19,7 @@ import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
 import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
-  templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
+  templatePrintsCaseDetail, unconfirmedChronology, AFFIDAVIT_OPENING_SECTIONS } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
@@ -32,7 +32,7 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
@@ -605,6 +605,39 @@ function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
   const view = appealParticularsView(document, m.fieldValues);
   if (view.missingRequired.length === 0) return [];
   return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
+}
+
+// The deponent's particulars that print in the affidavit's opening line, and the place each is named by.
+const OPENING_PARTICULARS: readonly { placeholder: string; field: 'age' | 'parentage' | 'address'; label: string }[] = [
+  { placeholder: 'deponent_age', field: 'age', label: 'deponent age' },
+  { placeholder: 'deponent_parentage', field: 'parentage', label: 'deponent parentage' },
+  { placeholder: 'deponent_address', field: 'address', label: 'deponent address' },
+]
+
+// A blank particular in the affidavit's opening line of a document-type screen: that screen does not count the
+// notes before the download in its verdict, so the application layer stops the file on these places. The petition
+// and stay screens keep the notes count and are left as they are.
+export function affidavitOpeningBlankPlaces(m: MatterBodyV1, document: DocumentId,
+  template: CourtTemplateV1 | null): string[] {
+  const definition = definitionFor(document);
+  if (definition === null || template === null) return [];
+  if (document === 'petition' || document === 'stay') return [];
+  if (!definition.sections.some((section) => AFFIDAVIT_OPENING_SECTIONS.includes(section.key)
+    && sectionHasVisibleText(m, section.key))) return [];
+  const typed = m.caseDetails?.deponent;
+  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
+    : deponentOnRegisterFor(m, definition)?.name ?? null;
+  const entry = deponentEntry(m, printedName);
+  const lines = template.parts?.affidavitOpening?.lines ?? [];
+  const out: string[] = [];
+  for (const { placeholder, field, label } of OPENING_PARTICULARS) {
+    const at = lines.findIndex((line) => new RegExp(`\\{\\{\\s*${placeholder}\\s*\\}\\}`).test(line));
+    if (at < 0) continue;
+    const value = entry?.[field];
+    if (typeof value === 'string' && hasVisibleText(value)) continue;
+    out.push(`Affidavit opening, line ${String(at + 1)}, ${label}`);
+  }
+  return out;
 }
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
