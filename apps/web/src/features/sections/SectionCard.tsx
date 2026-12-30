@@ -183,6 +183,10 @@ export const SectionCard = ({
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
   const generateRef = useRef<HTMLButtonElement | null>(null);
   const reviseRef = useRef<HTMLButtonElement | null>(null);
+  const approveRef = useRef<HTMLButtonElement | null>(null);
+  // The button that asked for a draft, when the keyboard was on it: when the call ends, the focus goes to the
+  // drafted section's Approve (or back to that button after a failed call) instead of falling to the page.
+  const pendingFocus = useRef<'generate' | 'revise' | null>(null);
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
   const t = useT();
@@ -196,9 +200,21 @@ export const SectionCard = ({
     askedFrom.current = askReplace;
     keepWordsRef.current?.focus();
   }, [askReplace]);
+  useEffect(() => {
+    if (busy || pendingFocus.current === null) return;
+    const asked = pendingFocus.current;
+    pendingFocus.current = null;
+    const active = document.activeElement;
+    const ours = active === generateRef.current || active === reviseRef.current;
+    if (active !== null && active !== document.body && active.isConnected && !ours) return;
+    if (draft !== undefined && draft.status !== 'approved' && approveRef.current !== null) approveRef.current.focus();
+    else if (asked === 'revise' && reviseRef.current !== null && !reviseRef.current.disabled) reviseRef.current.focus();
+    else if (generateRef.current !== null && !generateRef.current.disabled) generateRef.current.focus();
+  }, [busy, draft]);
   const stayInCard = (): void => {
     const asked = askedFrom.current;
     askedFrom.current = null;
+    pendingFocus.current = null;
     setAskReplace(null);
     (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
   };
@@ -345,7 +361,10 @@ export const SectionCard = ({
                   <>
                     {' '}
                     <button type="button" disabled={busy || needsFact}
-                      onClick={() => (mine ? setAskReplace('generate') : onGenerate())}>
+                      onClick={(event) => {
+                        if (document.activeElement === event.currentTarget) pendingFocus.current = 'generate';
+                        if (mine) setAskReplace('generate'); else onGenerate();
+                      }}>
                       {t('sections.draft_again')}
                     </button>
                   </>
@@ -439,7 +458,10 @@ export const SectionCard = ({
         <div style={buttonRowStyle}>
           <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
             style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
-            onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget) pendingFocus.current = 'generate';
+              if (mine) setAskReplace('generate'); else onGenerate();
+            }} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
             <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
           </button>
@@ -520,13 +542,16 @@ export const SectionCard = ({
             <button
               type="button"
               ref={reviseRef}
-              onClick={() => (mine ? setAskReplace('revise') : onRevise(instruction.trim()))}
+              onClick={(event) => {
+                if (document.activeElement === event.currentTarget) pendingFocus.current = 'revise';
+                if (mine) setAskReplace('revise'); else onRevise(instruction.trim());
+              }}
               disabled={instructionIsBlank || busy || needsFact}
             >
               {t('polish_paper.redraft')}
             </button>
             {/* While a paragraph of this section is open in its editor, Approve is a quiet button that asks first. */}
-            <button type="button" disabled={busy}
+            <button type="button" ref={approveRef} disabled={busy}
               onClick={() => {
                 if (editorOpen && !approved) { setApproveAsk(true); return; }
                 setApproveAsk(false);
@@ -584,6 +609,7 @@ export const SectionCard = ({
               // This button goes with the question: the one that asked takes the focus first, so the send preview
               // has a place to give it back to.
               (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
+              pendingFocus.current = asked;
               if (asked === 'generate') onGenerate();
               else onRevise(instruction.trim());
             }}>
