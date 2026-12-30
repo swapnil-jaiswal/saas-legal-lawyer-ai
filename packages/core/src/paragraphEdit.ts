@@ -141,17 +141,16 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
-  // A card's empty value ("not set") is an explicit choice, kept apart from a null passed to clear an own basis and
-  // follow the draft-wide choice again.
-  const explicitNotSet = (basis as string | null) === '';
+  // The contract's null ("not set") is an explicit choice on a paragraph that had no basis of its own yet: it keeps
+  // the paragraph apart from an untouched one and blocks beside a draft-wide basis. On a paragraph holding its own
+  // basis, null clears that basis so the paragraph follows the draft-wide choice again.
   const sameChoice = (paragraph: Paragraph): boolean => {
-    if (explicitNotSet) return paragraph.basis === null && paragraph.basisNotSet === true;
-    if (basis === null) return paragraph.basis === null && paragraph.basisNotSet !== true;
+    if (basis === null) return paragraph.basis === null && paragraph.basisNotSet === true;
     return paragraph.basis === basis && paragraph.basisNotSet !== true;
   };
   const nextParagraph = (paragraph: Paragraph): Paragraph => {
-    if (explicitNotSet) return { ...paragraph, basis: null, basisNotSet: true };
     if (basis === null) {
+      if (paragraph.basis === null) return { ...paragraph, basis: null, basisNotSet: true };
       if (paragraph.basisNotSet === undefined) return { ...paragraph, basis: null };
       const { basisNotSet: _cleared, ...rest } = paragraph;
       return { ...rest, basis: null };

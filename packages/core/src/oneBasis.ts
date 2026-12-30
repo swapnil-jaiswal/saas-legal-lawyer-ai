@@ -9,9 +9,9 @@ import { sectionAsksBasis } from './buildDocument'
 export const ONE_BASIS_SECTION = '__one_basis__' as SectionId
 
 /** The basis a paragraph is sworn on: its own when stated, else the draft-wide choice, else none. An explicit
- * "not set" (the stored mark, or an empty text from a card) is no basis and never inherits the draft-wide choice. */
+ * "not set" (the stored mark) is no basis and never inherits the draft-wide choice. */
 export const basisOf = (m: Pick<MatterBodyV1, 'oneBasis'>, p: Pick<Paragraph, 'basis' | 'basisNotSet'>): Basis | null => {
-  if (p.basisNotSet === true || (p.basis as string | null) === '') return null
+  if (p.basisNotSet === true) return null
   return p.basis ?? m.oneBasis ?? null
 }
 
@@ -40,7 +40,7 @@ const inheritsDraftBasis = (documents: readonly DocumentId[], id: SectionId, sec
     if (one !== undefined && one.rev === section.currentRev) { revision = one; break }
   }
   return revision !== undefined && revision.paragraphs.some((p) =>
-    p.basis === null && p.basisNotSet !== true && (p.basis as string | null) !== '' && p.text.trim() !== '')
+    p.basis === null && p.basisNotSet !== true && p.text.trim() !== '')
 }
 
 /** The matter with its draft-wide basis set, or with the key removed when cleared back to no choice. */

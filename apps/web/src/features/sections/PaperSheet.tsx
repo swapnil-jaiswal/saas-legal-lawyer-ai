@@ -572,7 +572,8 @@ export function PaperSheet({
                     {/* Round 2, item 7: a 16 px field, 8 px 12 px inside, 44 px on a laptop and 48 px on a phone. */}
                     <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 'var(--tap-target, 44px)' }}
                       value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''} disabled={busy === spec.id}
-                      onChange={(event) => onSetBasis?.(spec.id, paragraph.id, event.target.value as Basis)}>
+                      onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
+                        event.target.value === '' ? null : event.target.value as Basis)}>
                       <option value="">{t('polish_paper.choose_basis')}</option>
                       {BASIS_OPTIONS.map((option) => (
                         <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
