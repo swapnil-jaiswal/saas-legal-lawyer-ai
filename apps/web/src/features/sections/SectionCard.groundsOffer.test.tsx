@@ -52,6 +52,15 @@ describe('Grounds card: judgments offered once before drafting', () => {
     expect(screen.queryByText(/the judgments you rely on/)).not.toBeInTheDocument()
   })
 
+  it('offers judgments while the Grounds hold only blank words', () => {
+    const blank: SectionDraft = { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'g1', text: '   ', factIds: [], basis: 'legal_advice' }] }] }
+    setup({ sections: { grounds: blank } })
+    const card = within(screen.getByRole('region', { name: 'Grounds' }))
+    expect(card.getByText('Next: add the judgments you rely on, then draft the Grounds.')).toBeInTheDocument()
+  })
+
   it('asks to mark a passage when judgments are listed but none has one, and hides once one is marked', () => {
     setup({ authorities: [marked] })
     expect(screen.queryByText(/Next: add|Next: mark/)).not.toBeInTheDocument()
