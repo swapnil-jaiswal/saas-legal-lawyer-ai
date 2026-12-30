@@ -2,6 +2,12 @@
 
 **L2 workers running: 5, waiting: 10 (at 30 Dec 11:21 PM IST).** fv3-up1510ena-n1570b, rp-fv3-up1471hia-n1570b, ck-notice-words-r1, rp-fv3-up1471hib-n1570b, rp-fv3-up1550en-n1570b
 
+## 31 Dec 5:00 AM IST: FOR 1.58.0 USE l2/ready-next-1580a 76e8f9d6 (on 1570c 293df95a)
+- 51edc192 stages6.flow: the blank party row no longer holds 'Check what will be sent' - changed on purpose in 49e8cfcb ('a missing party is a step later in the rail'); the test now expects the Add a party line with the button enabled.
+- aa282705 merge of release 1.56.1 (main 910f1787): 86 files resolved keeping both sides; main's notice and template wording taken. Loss check 0 missing; 415 related test files pass in batches of 40; typecheck and eslint OK.
+- 9f05ea38 guide pages 18 and 27 quote today's screen words (docs/guide/pages.test.ts passes).
+- Next: at 3:30 PM IST a local trial merge of the current l1/next-1570 into 1580a; the next-step line is L1's (list only).
+
 ## 31 Dec 4:15 AM IST: PLAN CHANGE - 1.57.0 is L1's own join (l1/next-1570). L2's join line is for 1.58.0: l2/ready-next-1570c 293df95a now, then l2/ready-next-1580a (1570c + stages6 + guide quotes + main 1.56.1), pushed tonight. At 3:30 PM IST L2 makes a local trial merge of the then current l1/next-1570 into 1580a; our clean heads go on top after that.
 
 ## 31 Dec 3:50 AM IST: FOR 1.58.0 l2/ready-next-1570c 293df95a (replaces the next-1570b HOLD)
