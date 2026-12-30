@@ -89,7 +89,7 @@ import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
-import { useDrafts } from './useDrafts';
+import { NEW_DRAFT_LOST, useDrafts } from './useDrafts';
 import { shownVersions } from './useMatterAutosave';
 import { useNewVersion } from './useNewVersion';
 import { SYNC_FAILED } from './syncSession';
@@ -3332,10 +3332,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     : nothingFetched
       ? t('frame.sync.unfetched')
       : null;
-  const notice = usageError ?? drafts.notice ?? restoreNotice ?? fetchProblem ?? drafts.sync.message;
+  // Over the list the new-draft form itself says why the new draft could not be saved when it opens again: the frame's
+  // banner stays out of the way then, so the refusal is never said twice in sight. With no drafts, or with the form
+  // closed, the banner is the one place it is said.
+  const draftsNotice = drafts.notice === NEW_DRAFT_LOST && rows.length > 0 && newDraftFormOpen ? null : drafts.notice;
+  const notice = usageError ?? draftsNotice ?? restoreNotice ?? fetchProblem ?? drafts.sync.message;
   const allowanceState = allowanceBannerState(allowance, lastStop);
   // A change that was not saved because the draft is gone cannot be fixed by retrying it.
-  const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
+  const noticeRetryable = usageError !== null || (draftsNotice !== null && draftsNotice !== DELETED_ELSEWHERE);
   const dismissLost = (draftId: string): void => {
     if (sessionSub === null) return;
     setLostChanges((all) => clearLostChange(all, sessionSub, draftId));

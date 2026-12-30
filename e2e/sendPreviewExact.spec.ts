@@ -135,7 +135,11 @@ test('a stay section of a writ petition names the stay as shown here only, not s
   const alsoHeading = preview.getByRole('heading', { level: 3, name: 'Also sent' });
   await expect(alsoHeading).toHaveCount(1);
   const also = alsoHeading.locator('xpath=ancestor::section[1]');
-  // The whole list, exactly: the date and nothing else.
-  await expect(also.getByRole('listitem')).toHaveText([new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())]);
+  // The whole list, exactly: the date in words and nothing else.
+  const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const todayWords = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric',
+    timeZone: 'Asia/Kolkata' }).format(new Date());
+  expect(todayIso).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(also.getByRole('listitem')).toHaveText([todayWords]);
   expect(world.escaped, 'no real network').toEqual([]);
 });

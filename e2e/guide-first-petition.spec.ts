@@ -103,6 +103,9 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(partySheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_A);
   await partySheet.getByRole('button', { name: 'Address and other details', exact: true }).click();
   await expect(partySheet.getByText('Other spellings of this name', { exact: true })).toBeVisible();
+  await partySheet.getByLabel('Age', { exact: true }).fill('Invented age 41');
+  await partySheet.getByLabel('Parentage (for example son of ...)', { exact: true }).fill('son of Invented Father');
+  await partySheet.getByLabel('Address', { exact: true }).fill('Invented Lane');
   await partySheet.getByRole('button', { name: 'Add another spelling', exact: true }).click();
   await partySheet.getByLabel('Other spellings of this name').fill('Z. Quillfeather');
   await partySheet.getByRole('button', { name: 'Close', exact: true }).click();
@@ -128,6 +131,17 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Next topic', exact: true })).toBeVisible();
   await page.getByLabel('Where did the events in this case take place?').fill('The events took place in the invented city.');
   await page.getByRole('button', { name: 'Next topic', exact: true }).click();
+
+  // Court and counsel: the details the file prints, and the deponent named in the affidavit line.
+  await openStep(page, 'Court and counsel');
+  await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 11 of 2031');
+  await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Petitioner');
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
+  await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
+  await page.getByLabel('Date', { exact: true }).fill('10 February 2027');
+  await page.getByLabel('Date', { exact: true }).blur();
 
   // Minutes 8 to 10: read the masked text.
   await openStep(page, 'The order and the facts');
@@ -237,7 +251,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.locator('.first-draft-note:visible').first()).toHaveText(FIRST_DRAFT);
   const verdict = page.locator('.check-verdict').first();
   await expect(verdict).toBeVisible();
-  await expect(verdict).toHaveText('Ready to download. 6 things to look at first.');
+  await expect(verdict).toHaveText('Ready to download. 3 things to look at first.');
   const checksHeading = page.getByRole('heading', { name: 'Before the file is written', exact: true });
   await expect(checksHeading).toBeVisible();
   const verdictBox = await verdict.boundingBox();

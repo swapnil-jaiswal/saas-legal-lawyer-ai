@@ -472,8 +472,8 @@ describe('the wired boxes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Case diary' }))
     // PB2: the diary's boxes carry their date ahead of the field name in the bar's label.
     const cases: [string, string, string, Partial<Record<string, string>>][] = [
-      ['Order in short', '2026-04-02: Order in short', 'Matter adjourned.', { orderNote: 'Matter adjourned. dictated words' }],
-      ['What is to be done', '2026-04-02: What is to be done', 'File the counter affidavit', { toDo: 'File the counter affidavit dictated words' }],
+      ['Order in short', '2 Apr 2026: Order in short', 'Matter adjourned.', { orderNote: 'Matter adjourned. dictated words' }],
+      ['What is to be done', '2 Apr 2026: What is to be done', 'File the counter affidavit', { toDo: 'File the counter affidavit dictated words' }],
     ]
     for (const [label, barLabel, value, patch] of cases) {
       onChange.mockClear()

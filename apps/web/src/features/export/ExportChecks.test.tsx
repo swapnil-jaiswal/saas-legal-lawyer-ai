@@ -8,7 +8,7 @@ import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/ex
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { PaperSize } from '@arzi/core/types'
 import { englishLeft, renderHindi } from '../../i18n/testing'
-import { DownloadAction, ExportChecks, ExportLayoutNote, PLACES, PaperField, repairOf } from './ExportChecks'
+import { DownloadAction, ExportChecks, ExportLayoutNote, PLACES, PaperField, repairOf, repairsOf } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'party_role_missing', 'sections_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
@@ -367,6 +367,15 @@ describe('the repair link of a blocked check', () => {
     renderHindi(<ExportChecks gate={gate} gateText={gateText} onRepair={vi.fn()} />)
     expect(screen.getByText(hi.replace('{party}', 'Zorvan Quillfeather'))).toBeInTheDocument()
   })
+
+  it('names the deponent particulars in the party register words on a Hindi screen', () => {
+    const detail = ['deponent age', 'deponent parentage', 'deponent address']
+    renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', detail)])} gateText={gateText} />)
+    for (const key of ['parties.register.age', 'parties.register.parentage', 'parties.register.address']) {
+      expect(screen.getByText(UI_CATALOGUE[key]?.hi ?? '')).toBeInTheDocument()
+    }
+    for (const line of detail) expect(screen.queryByText(line)).toBeNull()
+  })
 })
 
 describe('the verdict line first (decision 6.9)', () => {
@@ -605,5 +614,98 @@ describe('the notice demand row buttons (gf230)', () => {
     const row = rowOf('cheque_demand_unclear')
     expect(within(row).queryByRole('button', { name: 'Add the demand' })).toBeNull()
     expect(within(row).getByRole('button', { name: 'Go to the paragraph that names the 15 days' })).toBeInTheDocument()
+  })
+})
+
+describe('the case details check opens the step that holds the missing detail', () => {
+  it.each([
+    [['court'], 'case'],
+    [['bench'], 'case'],
+    [['case number'], 'case'],
+    [['advocate name'], 'case'],
+    [['sender'], 'parties'],
+    [['addressee'], 'parties'],
+    [['sender address'], 'parties'],
+    [['addressee address'], 'parties'],
+    [['plaintiff'], 'parties'],
+    [['appellant'], 'parties'],
+    [['opposite party'], 'parties'],
+    [['deponent'], 'parties'],
+    [['deponent age'], 'parties'],
+    [['deponent parentage'], 'parties'],
+    [['deponent address'], 'parties'],
+    [['2 parties whose role is not printed'], 'parties'],
+  ] as const)('a single blank detail %s opens %s', (detail, fold) => {
+    expect(repairOf(item('details_missing', 'block', detail))).toEqual({ target: 'entry', fold })
+  })
+
+  it.each([
+    [['court', 'sender'], [{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'parties' }]],
+    [['bench', 'addressee address'], [{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'parties' }]],
+    [['sender', 'court'], [{ target: 'entry', fold: 'parties' }, { target: 'entry', fold: 'case' }]],
+    [['deponent age', 'court'], [{ target: 'entry', fold: 'parties' }, { target: 'entry', fold: 'case' }]],
+  ] as const)('blocking details in two steps %s give one repair each', (detail, repairs) => {
+    expect(repairsOf(item('details_missing', 'block', detail))).toEqual(repairs)
+  })
+
+  it.each([
+    [['case number', 'deponent age'], [{ target: 'entry', fold: 'parties' }]],
+    [['advocate name', 'court'], [{ target: 'entry', fold: 'case' }]],
+    [['place', 'case number', 'deponent parentage'], [{ target: 'entry', fold: 'parties' }]],
+  ] as const)('an advisory detail before a blocking one does not choose the step %s', (detail, repairs) => {
+    expect(repairsOf(item('details_missing', 'block', detail))).toEqual(repairs)
+  })
+
+  it('offers one button for each step when blockers lie in two steps, and names the step in each', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['case number', 'sender address', 'court'])])}
+      gateText={gateText} onRepair={onRepair} />)
+    const row = rowOf('details_missing')
+    const parties = within(row).getByRole('button', { name: 'Fix this in Brief · Parties' })
+    const court = within(row).getByRole('button', { name: 'Fix this in Brief · Court and counsel' })
+    expect(parties).not.toBe(court)
+    await userEvent.click(parties)
+    await userEvent.click(court)
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties'], ['entry', 'case']])
+  })
+
+  it('names the step in each repair button of the red panel when blockers lie in two steps', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['court', 'deponent age'])])}
+      gateText={gateText} onRepair={onRepair} />)
+    const panel = document.querySelector('.check-verdict') as HTMLElement
+    const court = within(panel).getByRole('button', { name: 'Repair in Brief · Court and counsel' })
+    const parties = within(panel).getByRole('button', { name: 'Repair in Brief · Parties' })
+    expect(court).not.toBe(parties)
+    await userEvent.click(court)
+    await userEvent.click(parties)
+    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['entry', 'parties']])
+  })
+
+  it('names the step of each repair button in Hindi when blockers lie in two steps', () => {
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
+    const repairIn = UI_CATALOGUE['design_m.repair_in']?.hi ?? ''
+    const brief = UI_CATALOGUE['workspace.tab.entry']?.hi ?? ''
+    const parties = UI_CATALOGUE['stagesix_brief.step.parties']?.hi ?? ''
+    const court = UI_CATALOGUE['stagesix_brief.step.court']?.hi ?? ''
+    renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', ['court', 'deponent age'])])}
+      gateText={gateText} onRepair={vi.fn()} />)
+    const heading = UI_CATALOGUE['export_panel.check.details_missing']?.hi ?? ''
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement
+    expect(within(row).getByRole('button', { name: fixIn.replace('{tab}', `${brief} · ${parties}`) })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: fixIn.replace('{tab}', `${brief} · ${court}`) })).toBeInTheDocument()
+    const panel = document.querySelector('.check-verdict') as HTMLElement
+    expect(within(panel).getByRole('button', { name: repairIn.replace('{tab}', `${brief} · ${parties}`) })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: repairIn.replace('{tab}', `${brief} · ${court}`) })).toBeInTheDocument()
+  })
+
+  it('opens only the Parties step when a party detail blocks and a case detail is advisory', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['case number', 'deponent age'])])}
+      gateText={gateText} onRepair={onRepair} />)
+    const buttons = within(rowOf('details_missing')).getAllByRole('button', { name: 'Fix this in Brief' })
+    expect(buttons).toHaveLength(1)
+    await userEvent.click(buttons[0]!)
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties']])
   })
 })

@@ -74,7 +74,7 @@ describe('CaseDiaryPanel row order while typing', () => {
     render(<CaseDiaryPanel entries={[entry('e1', T1), gone]} legacy={{ nextDate: null, orderNote: '' }} undoableId="e2"
       onAdd={() => undefined} onChange={() => undefined} onRemove={() => undefined} onUndo={(id) => { undone.push(id); }} />);
     await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Undo delete\s*2026-04-02$/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Undo delete\s*2 Apr 2026$/ }));
     expect(undone).toEqual(['e2']);
   });
 

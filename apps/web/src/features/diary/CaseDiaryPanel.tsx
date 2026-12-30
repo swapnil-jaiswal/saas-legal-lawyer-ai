@@ -281,7 +281,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, labelPrefix, undoable, onChange, o
           <Icon name="trash-2" size={16} />
           {word('diary.delete')}
         </button>
-        {hearing === '' ? null : <span id={hearingAloudId} style={aloudOnly}>{hearing}</span>}
+        {hearing === '' ? null : <span id={hearingAloudId} style={aloudOnly}>{screenDate(hearing, lang)}</span>}
         {undoable ? (
           <button type="button" style={button} onClick={() => onUndo(entry.id)}>
             {word('diary.undo')}
@@ -363,7 +363,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
     const number = liveAt + 1
     const labelPrefix = date === ''
       ? `${word('diary.entry')} ${number}`
-      : (dateCounts.get(date) ?? 0) > 1 ? `${date} (${number})` : date
+      : (dateCounts.get(date) ?? 0) > 1 ? `${screenDate(date, lang)} (${number})` : screenDate(date, lang)
     return {
       item,
       key: `entry:${own}`,
@@ -438,7 +438,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
             <div style={buttonRow}>
               <button type="button" style={button} onClick={() => onUndo(removed.id)}>
                 {word('diary.undo')}
-                {removedDate === '' ? null : <span>{removedDate}</span>}
+                {removedDate === '' ? null : <span>{screenDate(removedDate, lang)}</span>}
               </button>
             </div>
           )}

@@ -65,6 +65,7 @@ const parties = (): Party[] => Array.from({ length: 30 }, (_, i) => {
     : i === 5 ? `Smt. ${name} w/o ${ROOTS[27] as string} ${SURNAMES[6] as string}`
       : i >= 20 ? `The ${name} through Secretary` : name;
   return { id: `p-${i + 1}`, role, order: i + 1, name: typed,
+    ...(i === 1 ? { age: '40', parentage: 'son of Invented Father', address: 'Invented Lane' } : {}),
     aliases: i % 7 === 0 ? [`${ROOTS[i]} ${surnameOf(i) === 'Selk' ? 'Quillfeather' : 'Selk'}`] : [],
     description: i < 12 ? 'petitioner' : 'respondent' };
 });

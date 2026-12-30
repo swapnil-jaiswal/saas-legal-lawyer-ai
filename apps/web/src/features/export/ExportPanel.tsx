@@ -20,9 +20,9 @@ import { usePhone } from './phoneScreen';
 
 // The notes are framed by the screen around them: plain while the download is open, headed as optional items while
 // anything blocks it, and inside the phone's fold without a heading of their own, where the fold title is the heading.
-const NOTES_OPEN: NotesFraming = { blocked: false, headingInFold: false };
-const NOTES_BLOCKED: NotesFraming = { blocked: true, headingInFold: false };
-const NOTES_BLOCKED_FOLD: NotesFraming = { blocked: true, headingInFold: true };
+const NOTES_OPEN: NotesFraming = { blocked: false, headingInFold: false, countInVerdict: true };
+const NOTES_BLOCKED: NotesFraming = { blocked: true, headingInFold: false, countInVerdict: false };
+const NOTES_BLOCKED_FOLD: NotesFraming = { blocked: true, headingInFold: true, countInVerdict: false };
 
 /** The two documents a petition draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [

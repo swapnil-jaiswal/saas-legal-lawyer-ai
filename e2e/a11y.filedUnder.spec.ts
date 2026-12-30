@@ -83,6 +83,8 @@ const fillCaseDetails = async (page: Page): Promise<void> => {
   await setCaseDetail(page, 'Bench', 'Invented Bench at Qorvath');
   await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 11 of 2031');
   await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Petitioner');
   await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
   await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
   await page.getByLabel('Date', { exact: true }).fill('2031-04-05');
@@ -162,7 +164,7 @@ const answerInterview = async (page: Page): Promise<void> => {
 
 /** Drafts the two narrative sections and the affidavit, clears verification, and leaves Filed under blocking. */
 const reachBlockedExport = async (page: Page, world: World): Promise<void> => {
-  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_A, 'Petitioner', { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await addParty(page, NAME_B, 'Respondent');
   await fillCaseDetails(page);
   await answerInterview(page);
@@ -184,7 +186,7 @@ for (const width of WIDTHS) {
     await signIn(page);
     await openDraftOfType(page, `Invented a11y filed under ${width}`, 'interim_relief_application');
 
-    await addParty(page, NAME_A, 'Petitioner');
+    await addParty(page, NAME_A, 'Petitioner', { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
     await addParty(page, NAME_B, 'Respondent');
     await fillCaseDetails(page);
     await answerInterview(page);

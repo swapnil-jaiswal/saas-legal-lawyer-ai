@@ -15,6 +15,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { translate } from '@arzi/core/i18n';
+import { screenDate } from '@arzi/core/screenDate';
 import { docQuestionName, docTypeName } from '../doctype/docTypeName';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SentContent, TECHNICAL_KEYS } from './SentContent';
@@ -241,8 +242,12 @@ describe('SentContent', () => {
       'event', 'dateText', 'label', 'authority', 'title', 'citation']) {
       expect(strings.some((item) => item.key === key && item.text.trim() !== '')).toBe(true);
     }
+    // The request's own day is shown in words, the same way the date line shows it; every other string stays as sent.
+    const todayIso = (JSON.parse(json) as { today?: string }).today ?? '';
+    expect(readable).toContain(screenDate(todayIso, 'en'));
     const missing = strings
       .filter((item) => !TECHNICAL_KEYS.has(item.key) && item.text.trim() !== '')
+      .filter((item) => item.key !== 'today')
       .filter((item) => !readable.includes(item.text.trim()))
       .map((item) => `${item.key}: ${item.text}`);
     expect(missing).toEqual([]);

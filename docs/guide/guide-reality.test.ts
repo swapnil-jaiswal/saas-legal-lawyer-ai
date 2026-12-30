@@ -6,6 +6,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { draftCourtOf, withDraftCourt } from '@arzi/core/draftCourt';
+import { exportGate } from '@arzi/core/exportGate';
+import { emptyMatter } from '@arzi/core/matterOps';
+import { templatePrintsBlankBenchLine, templatePrintsCaseDetail } from '@arzi/core/printedTexts';
+import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
+import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
+import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { switchOn } from '../../apps/web/src/app/trySwitch';
 import { readReferencePapersSetting } from '../../apps/web/src/app/referencePapersSetting';
 
@@ -98,5 +105,58 @@ describe('a feature the build switches off', () => {
     const message = 'Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.';
     expect(words).toContain(message);
     expect(read('13-backup-and-restore.md')).toContain(`"${message}"`);
+  });
+});
+
+describe('a blank court or bench on the first petition', () => {
+  const template = (index: number): CourtTemplateV1 =>
+    structuredClone(COURT_TEMPLATE_DATA[index]) as CourtTemplateV1;
+  const DETAILS = { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented No. 7 of 2031',
+    advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'Invented Side',
+    deponent: 'Zorvan Quillfeather', place: 'Invented Town', date: 'Invented date line' };
+  const party = (id: string, role: Party['role'], order: number, name: string): Party =>
+    ({ id, role, order, name, address: 'Invented Address', aliases: [], description: '' });
+  const petition = (caseDetails: Record<string, string>): MatterBodyV1 => ({
+    ...emptyMatter(), paperLayout: 2, docTypeId: 'petition',
+    parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r-1', 'respondent', 2, 'Mirel Tandakar')],
+    caseDetails,
+  } as MatterBodyV1);
+  const gate = (m: MatterBodyV1, tpl: CourtTemplateV1) => exportGate({
+    matter: m, template: tpl, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+    annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'petition',
+  });
+  const detailsOf = (g: ReturnType<typeof exportGate>) => g.items.find((one) => one.id === 'details_missing');
+
+  it('says in the guide only what the first petition needs: filled court and bench, a blank court stops, a blank bench does not', () => {
+    // The default draft is shown the court and bench of its court format from the moment it opens.
+    const picked = draftCourtOf(undefined);
+    expect(picked?.court ?? '').not.toBe('');
+    expect(picked?.bench ?? '').not.toBe('');
+    const shown = withDraftCourt(emptyMatter());
+    expect(shown.caseDetails?.court).toBe(picked?.court);
+    expect(shown.caseDetails?.bench).toBe(picked?.bench);
+    // On the default format a blank court stops the download; a blank bench prints no line and stops nothing.
+    const defaultTpl = template(0);
+    expect(templatePrintsCaseDetail(petition({ ...DETAILS, court: '' }), 'petition', defaultTpl, 'court')).toBe(true);
+    expect(templatePrintsBlankBenchLine(petition({ ...DETAILS, bench: '' }), 'petition', defaultTpl)).toBe(false);
+    const noCourt = gate(petition({ ...DETAILS, court: '' }), defaultTpl);
+    expect(detailsOf(noCourt)?.status).toBe('block');
+    expect(noCourt.canExport).toBe(false);
+    const noBench = gate(petition({ ...DETAILS, bench: '' }), defaultTpl);
+    expect(detailsOf(noBench)?.status).toBe('warn');
+    expect(detailsOf(noBench)?.detail ?? []).toContain('bench');
+    expect(noBench.canExport).toBe(true);
+    // On the Delhi High Court format the court heading is fixed: neither a blank court nor a blank bench is named.
+    const delhi = gate(petition({ ...DETAILS, court: '', bench: '' }), template(1));
+    expect(detailsOf(delhi)?.detail ?? []).not.toContain('court');
+    expect(detailsOf(delhi)?.detail ?? []).not.toContain('bench');
+    expect(delhi.canExport).toBe(true);
+    // The guide's sentence says all of that, and never says a blank bench stops the download.
+    const text = flatten(read('01-first-petition.md'));
+    expect(text).toContain("Court and Bench start filled from the draft's court format.");
+    expect(text).toContain('A detail left empty prints as a blank line, except a blank bench, which prints no line.');
+    expect(text).toContain("The download stops while the court is blank, or while the deponent or the deponent's age, parentage and address are blank once the affidavit has text.");
+    expect(text).toContain('On the Delhi High Court format the court heading is fixed and neither a blank Court nor a blank Bench stops the download.');
+    expect(text).not.toContain('the download stops while the court, the bench');
   });
 });

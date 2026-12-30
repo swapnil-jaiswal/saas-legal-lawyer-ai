@@ -12,8 +12,11 @@ const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Mad
 const report: AnnexureReport = { items: [], complete: true }
 const party = (id: string, role: Party['role'], name: string, order = 1): Party =>
   ({ id, role, order, name, aliases: [], description: '' })
+// A new-draft court paper whose cause-title heading would print a blank court or bench line stops the download, so the
+// fixture names both: these tests are about the sides, not the heading.
 const body = (parties: Party[]): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', paperLayout: 2, impugnedOrder: null, bareFacts: 'Made-up facts.',
+  caseDetails: { court: 'Invented Court', bench: 'Invented Bench' },
   reliefSought: '', stay: { sought: false, interimRelief: '' }, parties, facts: [], chronology: [], annexures: [],
   interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
 })

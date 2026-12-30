@@ -434,7 +434,7 @@ for (const size of SIZES) {
     await openWeek(page);
 
     // The week holding the fixed day: Monday 7 to Sunday 13 December 2026, the overdue draft ahead of it.
-    await expect(page.getByText('Week of 2026-12-07 to 2026-12-13')).toBeVisible();
+    await expect(page.getByText('Week of 7 Dec 2026 to 13 Dec 2026')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Overdue drafts' })).toContainText(OVERDUE_TITLE);
     const wednesday = page.getByRole('region', { name: 'Wed 9 Dec 2026' });
     const friday = page.getByRole('region', { name: 'Fri 11 Dec 2026' });

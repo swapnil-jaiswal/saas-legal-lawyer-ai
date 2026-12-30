@@ -94,7 +94,7 @@ export const WeekView = ({ t, week, onOpen }: Omit<WeekViewProps, 'onOpen'> & { 
   return (
   <div className="week-view" style={pageStyle}>
     <h2 className="section-title" style={titleStyle}>{t('tracker.this_week')}</h2>
-    <h3 className="section-title muted" style={weekStyle}>{t('tracker.week_of', { monday: week.monday, sunday: week.sunday })}</h3>
+    <h3 className="section-title muted" style={weekStyle}>{t('tracker.week_of', { monday: screenDateBy(week.monday, t), sunday: screenDateBy(week.sunday, t) })}</h3>
 
     {empty ? (
       <EmptyState icon="calendar-days" text={t('design_e.week_empty')} />

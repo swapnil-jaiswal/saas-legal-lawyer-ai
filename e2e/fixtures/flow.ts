@@ -253,7 +253,14 @@ export const openStep = async (page: Page, name: string): Promise<void> => {
 
 export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party';
 
-export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 'Petitioner'): Promise<void> => {
+export type PartyParticulars = {
+  age: string;
+  parentage: string;
+  address: string;
+};
+
+export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 'Petitioner',
+  particulars?: PartyParticulars): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const dialog = page.getByRole('dialog');
@@ -263,6 +270,13 @@ export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   // exact: true, so the Case details box "Advocate name" is never the match for "Name".
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  if (particulars !== undefined) {
+    const more = dialog.getByRole('button', { name: 'Address and other details' });
+    if (await more.getAttribute('aria-expanded') === 'false') await more.click();
+    await dialog.getByLabel('Age', { exact: true }).fill(particulars.age);
+    await dialog.getByLabel('Parentage (for example son of ...)', { exact: true }).fill(particulars.parentage);
+    await dialog.getByLabel('Address', { exact: true }).fill(particulars.address);
+  }
   // The sheet stays open after Add; close it with its own Close button and wait until it is gone.
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();

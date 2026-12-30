@@ -90,8 +90,16 @@ const answerQuestions = async (
 
 /** Adds the two sides with their roles, pastes the bare facts, extracts them and confirms the fact. */
 const enterPartiesAndFacts = async (page: Page, world: World): Promise<void> => {
-  await addParty(page, NAME_A, 'Plaintiff');
+  await addParty(page, NAME_A, 'Plaintiff', { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await addParty(page, NAME_B, 'Defendant');
+  await openStep(page, 'Court and counsel');
+  await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Plaintiff');
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
+  await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
+  await page.getByLabel('Date', { exact: true }).fill('10 February 2027');
+  await page.getByLabel('Date', { exact: true }).blur();
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
