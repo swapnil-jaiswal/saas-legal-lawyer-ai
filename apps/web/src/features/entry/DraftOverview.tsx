@@ -28,8 +28,6 @@ export interface DraftOverviewProps {
   paper?: string;
   continueTo: ContinueTarget;
   onContinue(target: ContinueTarget): void;
-  /** The document type id when the caller has it; the notice wording also recognises the type name. */
-  paper?: string;
 }
 
 // The cause title shows in the header alone (final polish); `title` stays a prop so callers need not change.
@@ -45,7 +43,6 @@ export function DraftOverview({
   paper,
   continueTo,
   onContinue,
-  paper,
 }: DraftOverviewProps) {
   const t = useT();
   // The header's name is the type's own word; on a counter affidavit it is the reply wording throughout.
