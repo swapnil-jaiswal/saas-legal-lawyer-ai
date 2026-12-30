@@ -699,7 +699,7 @@ describe('the court and number a paper asks for as its own questions', () => {
 })
 
 describe('hearingSheet: the two sides of every paper type', () => {
-  it('names the paper sides of every type and no role the type does not have', () => {
+  it('names the paper sides of every type: the respondent side and its proforma name on every type, and the other person where the type has one', () => {
     for (const definition of ALL_DEFINITIONS) {
       const parties = [
         party('p1', 'petitioner', 'Asha Verma', { order: 1 }),
@@ -713,7 +713,7 @@ describe('hearingSheet: the two sides of every paper type', () => {
       expect(sheet.sides.first, definition.id).toEqual(['Asha Verma'])
       expect(sheet.sides.second, definition.id).toEqual([
         'Bhanu Rao',
-        ...(roles.has('proforma_respondent') ? ['Chand Iqbal'] : []),
+        'Chand Iqbal',
         ...(roles.has('other_person') ? ['Dev Sen'] : []),
       ])
     }
