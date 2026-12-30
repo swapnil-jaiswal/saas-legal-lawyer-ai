@@ -615,4 +615,22 @@ describe('the Word file of every paper type', () => {
     expect(validate(make(numbering('9', true))).some((fault) => fault.includes('abstract'))).toBe(true);
     expect(validate(make(null)).some((fault) => fault.includes('numbering definition'))).toBe(true);
   });
+
+  it('resolves absolute targets from the package root and skips external relationships', () => {
+    expect(resolveTarget('word/', '/word/styles.xml')).toBe('word/styles.xml');
+    expect(resolveTarget('word/', '../docProps/app.xml')).toBe('docProps/app.xml');
+    const b = built[0] as Built;
+    const rels = b.parts.get('word/_rels/document.xml.rels') ?? '';
+    const withRels = (...added: string[]) => ({
+      ...b,
+      parts: new Map(b.parts).set('word/_rels/document.xml.rels',
+        rels.replace('</Relationships>', `${added.join('')}</Relationships>`)),
+    });
+    const external = withRels('<Relationship Id="rIdLink1" Type="http://schemas.openxmlformats.org/'
+      + 'officeDocument/2006/relationships/hyperlink" Target="https://example.invalid" TargetMode="External"/>');
+    expect(validate(external).filter((fault) => fault.includes('target https://example.invalid'))).toEqual([]);
+    const absolute = withRels('<Relationship Id="rIdAbs1" Type="http://schemas.openxmlformats.org/'
+      + 'officeDocument/2006/relationships/styles" Target="/word/styles.xml"/>');
+    expect(validate(absolute).filter((fault) => fault.includes('target /word/styles.xml'))).toEqual([]);
+  });
 });
