@@ -39,7 +39,7 @@ const linesOf = (m: MatterBodyV1): string[] => {
     matter: m, document: 'petition', template: t, usedFallback: false, unconfirmed: [],
     paperSize: 'A4', title: 'काल्पनिक फ़ाइल', labels,
     values: { advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', place: 'काल्पनिक नगर', date: '2030-01-10', caseNumber: 'काल्पनिक वाद १', deponent: 'ज़ोरवन क्विलफ़ेदर' },
-    now: NOW, newId: () => `id-${++n}`,
+    now: NOW, newId: () => `id-${++n}`, hindiLines: true,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
   const out: string[] = []
   for (const sd of doc.sections) for (const b of sd.blocks) {
@@ -61,6 +61,6 @@ describe('Hindi fixed lines in the built paper', () => {
   })
 
   it('has a Hindi word for the Annexure column', () => {
-    expect(hindiFixedLine('Annexure')).toBe('अनुलग्नक')
+    expect(hindiFixedLine('Annexure', { language: 'hi', hindiLines: true })).toBe('अनुलग्नक')
   })
 })

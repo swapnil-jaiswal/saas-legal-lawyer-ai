@@ -118,7 +118,7 @@ describe('the fields', () => {
     expect(asPetition).toContain('court')
     expect(asPetition).toContain('bench')
     expect(asPetition).toContain('case_number')
-    expect(lines(build(applicationDraft, {}, 'petition')).slice(0, 3)).toEqual(['__________', '__________', '__________'])
+    expect(lines(build(applicationDraft, {}, 'petition')).slice(0, 3)).toEqual(['Court: __________', 'Bench: __________', 'Case number: __________'])
   })
 })
 

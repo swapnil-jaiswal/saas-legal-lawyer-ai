@@ -160,7 +160,7 @@ interface Built {
   readonly xmlText: string;
   readonly labels: ReadonlyMap<string, string>;
 }
-const build = (kind: DocKind, m: MatterBodyV1): Built => {
+const build = (kind: DocKind, m: MatterBodyV1, hindiLines?: boolean): Built => {
   const t = template();
   // The screen, the gate and the file read the same labels (paragraphLabels), and the export hands the writer the
   // draft's language settings (runExport.ts, languageSettingsFor), so this is the export path in memory.
@@ -169,6 +169,7 @@ const build = (kind: DocKind, m: MatterBodyV1): Built => {
   const doc = buildCaseDocument({
     matter: m, document: kind, template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Invented filing',
     labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
+    ...(hindiLines === undefined ? {} : { hindiLines }),
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
   const parts = buildDocxParts(doc, t, languageSettingsFor(m));
   return { doc, template: t, parts, lines: printedLines(doc), xmlLines: xmlParagraphs(parts.get('word/document.xml') ?? ''),
@@ -514,7 +515,7 @@ describe('Hindi dates the app writes itself', () => {
   // locked in Latin digits and was wrong; the release note promises the numerals the draft asks for.
   it('prints a Hindi month and the draft numerals on the Date line of a Hindi draft that asked for dates in words', () => {
     const m = { ...matterFor(COUNTER, 'hi', 'devanagari'), paperChoices: { dateStyle: 'dmy_words' } } as MatterBodyV1;
-    const line = build(COUNTER, m).lines.find((entry) => entry.startsWith('दिनांक:'));
+    const line = build(COUNTER, m, true).lines.find((entry) => entry.startsWith('दिनांक:'));
     expect(line).toBe('दिनांक: १० जनवरी २०३०');
   });
 });

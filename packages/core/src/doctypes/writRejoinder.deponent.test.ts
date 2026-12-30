@@ -30,7 +30,7 @@ function build(m: MatterBodyV1, document: string): CaseDocument {
   let n = 0
   return buildCaseDocument({
     matter: m, document, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
-    title: 'Invented filing', labels: new Map(), values, now: NOW, newId: () => `id-${++n}`,
+    title: 'Invented filing', labels: new Map(), values, now: NOW, newId: () => `id-${++n}`, hindiLines: true,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
 
@@ -95,8 +95,8 @@ describe('the rejoinder affidavit opening', () => {
 describe('the rejoinder oath stands above the first section that prints', () => {
   const OATH = 'I, Zorvan Quillfeather, aged about 41 years, son of Invented Father, resident of 12 Invented Lane, '
     + 'the deponent, do hereby solemnly affirm and state as under:'
-  const OATH_HI = 'मैं, Zorvan Quillfeather, आयु लगभग 41 वर्ष, son of Invented Father, निवासी 12 Invented Lane, '
-    + 'शपथकर्ता, इस प्रकार सत्यनिष्ठा से घोषणा एवं कथन करता/करती हूँ कि:'
+  const OATH_HI = 'मेरा, Zorvan Quillfeather, आयु लगभग 41 वर्ष, son of Invented Father, निवासी 12 Invented Lane, '
+    + 'शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है:'
   const headings = {
     en: { preliminary: 'Reply to the preliminary submissions', paraWise: 'Para-wise reply to the counter affidavit' },
     hi: { preliminary: 'प्रारंभिक प्रस्तुतियों का उत्तर', paraWise: 'प्रति शपथपत्र का पैरा-वार उत्तर' },

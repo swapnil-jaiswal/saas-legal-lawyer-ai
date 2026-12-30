@@ -69,7 +69,7 @@ const linesOf = (definition: (typeof LIVE)[number], numerals: 'latin' | 'devanag
     matter: m, document: definition.id, template: t, usedFallback: false, unconfirmed: [],
     paperSize: 'A4', title: 'काल्पनिक फ़ाइल', labels,
     values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
-    now: NOW, newId: () => `id-${++n}`,
+    now: NOW, newId: () => `id-${++n}`, hindiLines: true,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
   const outLabels: string[] = []
   const lines: string[] = []
