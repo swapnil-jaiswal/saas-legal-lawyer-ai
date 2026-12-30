@@ -487,6 +487,8 @@ export const SectionsScreen = ({
             onClick={() => {
               if (bulkBasis === '') return;
               for (const entry of applies) onSetBasis(entry.sectionId, entry.paragraphId, bulkBasis);
+              setPicked(new Set());
+              setBulkBasis('');
             }}
           >
             {t('sections.basis_selected_apply')}
