@@ -16,7 +16,7 @@ const P2 = party('p2', 'petitioner', 1, 'Invented Rohan')
 const R1 = party('r1', 'respondent', 1, 'Invented Board of Clerks')
 const NEW = party('n1', 'other_person', 5, 'Invented Trust')
 const MINOR = party('p3', 'petitioner', 3, 'Invented Minor', { age: '16' })
-const CASE = { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira',
+const CASE = { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira',
   advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1],
   caseDetails: CASE, ...over })

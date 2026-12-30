@@ -4,6 +4,9 @@ import type { MatterBodyV1, Party, PartyRole } from '../matter'
 import { indiaDayOf } from '../indiaTime'
 import { docAnswerOf } from '../docAnswers'
 import { isHiddenWord } from '../hiddenWords'
+import { definitionFor } from '../buildDocument'
+import { caseNumberFor } from '../caseNumber'
+import { hasVisibleText } from '../visibleText'
 import { MONTH_NAMES, MONTH_NAMES_HI } from '../monthNames'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
   type WriteVakalatnamaFieldFn } from './contract'
@@ -380,6 +383,17 @@ export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, valu
 
 export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields) => {
   const gaps: VakalatnamaGap[] = []
+  const definition = definitionFor(matter.docTypeId ?? 'petition')
+  const questions = definition?.causeTitleQuestions
+  if (questions !== undefined) {
+    if (!hasVisibleText(docAnswerOf(matter.docAnswers, questions.court))) gaps.push('court')
+    if (!hasVisibleText(docAnswerOf(matter.docAnswers, questions.suitNumber))) gaps.push('case_number')
+  } else {
+    const d = matter.caseDetails ?? {}
+    if (!hasVisibleText(d.court)) gaps.push('court')
+    if (!hasVisibleText(d.bench)) gaps.push('bench')
+    if (!hasVisibleText(caseNumberFor(matter, matter.docTypeId ?? 'petition'))) gaps.push('case_number')
+  }
   if (fields.clients.length === 0) gaps.push('clients')
   if (fields.advocates.trim() === '') gaps.push('advocates')
   if (fields.address.trim() === '') gaps.push('address')

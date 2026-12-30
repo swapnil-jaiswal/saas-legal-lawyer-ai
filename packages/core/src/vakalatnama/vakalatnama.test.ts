@@ -17,7 +17,7 @@ const P2 = party('p2', 'petitioner', 1, 'Invented Rohan')
 const R1 = party('r1', 'respondent', 1, 'Invented Board of Clerks')
 const HIDDEN = party('h1', 'petitioner', 9, 'Hidden Word', { hidden: true })
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1, HIDDEN],
-  caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
+  caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
 const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 let n = 0
 const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}) => buildVakalatnama({ matter: m, document: 'petition', template,
@@ -74,10 +74,16 @@ describe('the fields', () => {
     const m = matter({ fieldValues: { 'vakalatnama.clients': 'p1\ngone', 'vakalatnama.date': '2026-02-31', 'vakalatnama.settle': 'maybe' } })
     expect(readVakalatnamaFields(m)).toMatchObject({ clients: ['p1'], date: '', settle: false })
   })
-  it('name what is still blank', () => {
+  it('names the court, bench and case number lines that print blank', () => {
     const bare = matter({ parties: [], caseDetails: {} })
-    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare))).toEqual(['clients', 'advocates', 'address', 'mobile', 'place', 'date'])
+    expect(vakalatnamaGaps(bare, readVakalatnamaFields(bare))).toEqual(['court', 'bench', 'case_number', 'clients', 'advocates', 'address', 'mobile', 'place', 'date'])
     expect(vakalatnamaGaps(matter(), { ...readVakalatnamaFields(matter()), address: 'X', mobile: '1', date: '2026-12-24' })).toEqual([])
+    const answered = matter({ docTypeId: 'injunction_application', caseDetails: {},
+      docAnswers: { court: 'Invented District Court', suit_number: 'Invented Suit 7 of 2026' } })
+    const gaps = vakalatnamaGaps(answered, readVakalatnamaFields(answered))
+    expect(gaps).not.toContain('court')
+    expect(gaps).not.toContain('bench')
+    expect(gaps).not.toContain('case_number')
   })
 })
 
