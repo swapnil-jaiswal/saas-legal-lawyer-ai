@@ -363,13 +363,13 @@ export const sectionsWords: UiCatalogue = {
   },
   'sections.draft_all.judgments_ask': {
     en: 'No judgment has a marked passage under Authorities yet. Only marked passages reach the Grounds request.',
-    hi: 'अभी प्राधिकार में किसी निर्णय का चिह्नित अंश नहीं है। आधार अनुरोध तक केवल चिह्नित अंश पहुँचते हैं।',
+    hi: 'अभी नज़ीरों में किसी निर्णय का चिह्नित अंश नहीं है। आधार अनुरोध तक केवल चिह्नित अंश पहुँचते हैं।',
   },
   'sections.draft_all.add_judgments': { en: 'Add judgments', hi: 'निर्णय जोड़ें' },
   'sections.draft_all.without_judgments': { en: 'Go on without', hi: 'बिना निर्णय आगे बढ़ें' },
   'sections.draft_all.add_judgments_first': {
     en: 'Add a judgment and mark a passage under Authorities, then press Go on.',
-    hi: 'प्राधिकार में एक निर्णय जोड़ें और अंश चिह्नित करें, फिर आगे बढ़ें दबाएँ।',
+    hi: 'नज़ीरों में एक निर्णय जोड़ें और अंश चिह्नित करें, फिर आगे बढ़ें दबाएँ।',
   },
   'sections.draft_all.next_section': {
     en: 'Draft next section: {section}',

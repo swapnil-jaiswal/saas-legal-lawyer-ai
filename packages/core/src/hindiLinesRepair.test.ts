@@ -209,7 +209,8 @@ describe('point 6: the vakalatnama follows the switch for its side labels', () =
   const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string) =>
     ({ id, role, order, name, aliases: [], description: '' })
   const lines = (hindiLines?: boolean): string[] => {
-    const m = { ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'injunction_application',
+    // A new draft: an old draft keeps the English side words pinned by 50aecd18, a new draft prints the Hindi ones.
+    const m = { ...emptyMatter(), draftLanguage: 'hi', docTypeId: 'injunction_application', paperLayout: 2,
       parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r1', 'respondent', 1, 'Tavish Cordal')] } as unknown as MatterBodyV1
     let n = 0
     const doc = buildVakalatnama({ matter: m, document: 'injunction_application' as never, template: template(),
