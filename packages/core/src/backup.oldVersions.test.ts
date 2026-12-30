@@ -80,12 +80,17 @@ describe('backup files of earlier releases', () => {
     // A field nobody in this build writes stays where the file put it, and no parser throws on it.
     const withUnknown = {
       ...(payload as Record<string, unknown>),
+      futureTopField: { kept: true },
       drafts: [{
         ...((payload as BackupPayload).drafts[0] as unknown as Record<string, unknown>),
         futureDraftField: { a: 1 },
         meta: {
           ...((((payload as BackupPayload).drafts[0] as unknown as Record<string, unknown>).meta) as Record<string, unknown>),
           futureMetaField: 'kept',
+        },
+        body: {
+          ...((((payload as BackupPayload).drafts[0] as unknown as Record<string, unknown>).body) as Record<string, unknown>),
+          unknownBodyField: ['kept'],
         },
       }],
     };
@@ -103,11 +108,29 @@ describe('backup files of earlier releases', () => {
       expect(meta.diaryBy).toBeUndefined();
     }
     expect(body.bareFacts).toBe(`Invented facts for ${(one.meta as { id: string }).id}`);
+    expect(body.unknownBodyField).toEqual(['kept']);
     expect(one.futureDraftField).toEqual({ a: 1 });
     expect(meta.futureMetaField).toBe('kept');
+    expect((read as unknown as Record<string, unknown>).futureTopField).toEqual({ kept: true });
     if (version === '1.17') expect((read as unknown as Record<string, unknown>).defectChecks).toBeUndefined();
     else expect((read as unknown as Record<string, unknown>).defectChecks).toEqual(OLD_DEFECT_CHECKS);
     expect((read as unknown as Record<string, unknown>).settings).toEqual((payload as Record<string, unknown>).settings);
     expect(read.exportedAt).toBe(NOW);
+  });
+
+  it('keeps Hindi typed facts and unknown fields at every level without a crash', async () => {
+    const payload = {
+      schemaVersion: 1,
+      exportedAt: NOW,
+      futureTopField: { kept: true },
+      drafts: [draft('d-hindi', {}, { bareFacts: 'हिंदी तथ्य', unknownBodyField: ['kept'] })],
+    };
+    const file = await encryptBackup(payload as unknown as BackupPayload, PASSWORD, { iterations: 1000 });
+
+    const read = await decryptBackup(file, PASSWORD);
+    const one = read.drafts[0] as unknown as Record<string, unknown>;
+    expect((one.body as Record<string, unknown>).bareFacts).toBe('हिंदी तथ्य');
+    expect((one.body as Record<string, unknown>).unknownBodyField).toEqual(['kept']);
+    expect((read as unknown as Record<string, unknown>).futureTopField).toEqual({ kept: true });
   });
 });
