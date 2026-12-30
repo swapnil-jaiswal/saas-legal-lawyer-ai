@@ -50,7 +50,7 @@ A search result is shown to you and is not sent to the drafting step, which is w
 
 The court heading, the cause title and the signature block come from the format and from the case details you typed.
 
-A field you left empty prints a line to write on. The app says so first: "Fill case details under Brief: some blanks stop the download and some print as a blank line. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.".
+A field you left empty prints a line to write on. The app says so first: "Case details: blanks stop the download or print a line. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.".
 
 It never guesses a court, a bench, an enrolment number or a date.
 

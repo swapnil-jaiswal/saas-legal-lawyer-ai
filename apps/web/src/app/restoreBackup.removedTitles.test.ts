@@ -39,7 +39,7 @@ describe('the removed drafts of a restore', () => {
 
     const outcome = await restore(store, [tombstone('d-unknown', 'Invented unknown draft', 2)]);
 
-    expect(outcome).toEqual({ imported: 0, conflictCopies: 0, failed: 0 });
+    expect(outcome).toEqual({ imported: 0, conflictCopies: 0, failed: 0, deletedStored: 1 });
     expect(rows.get('d-unknown')?.meta.deleted).toBe(true);
   });
 
@@ -47,7 +47,7 @@ describe('the removed drafts of a restore', () => {
     const { store } = fakeStore([tombstone('d-gone', 'Invented gone draft', 2)]);
 
     expect(await restore(store, [tombstone('d-gone', 'Invented gone draft', 3)])).toEqual({
-      imported: 0, conflictCopies: 0, failed: 0,
+      imported: 0, conflictCopies: 0, failed: 0, deletedStored: 1,
     });
   });
 

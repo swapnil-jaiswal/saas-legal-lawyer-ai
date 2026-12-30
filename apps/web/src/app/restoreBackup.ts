@@ -223,7 +223,10 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
   if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
   if (clearedDateTitles.length > 0) outcome.clearedDateTitles = clearedDateTitles;
   if (removedTitles.length > 0) outcome.removedTitles = removedTitles;
-  if (deletedStored > 0) outcome.deletedStored = deletedStored;
+  // Reported only where the screen would otherwise say nothing was changed: deleted drafts are not on screen, so
+  // they are named only when they are the whole of what the restore did.
+  if (deletedStored > 0 && outcome.imported === 0 && outcome.conflictCopies === 0 && outcome.failed === 0
+    && removedTitles.length === 0) outcome.deletedStored = deletedStored;
 
   return outcome;
 };

@@ -345,7 +345,7 @@ export const PAGES: readonly PageSpec[] = [
       'Every output is a first draft. Read it through and check it before you rely on it.',
       'Not checked by the app',
       'Text may not be sent to the model',
-      'Fill case details under Brief: some blanks stop the download and some print as a blank line. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.',
+      'Case details: blanks stop the download or print a line. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.',
     ],
   },
   {

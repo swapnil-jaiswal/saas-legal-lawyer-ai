@@ -68,7 +68,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   cheque_demand_amount: 'Check that the amount demanded in the notice is the same as the cheque amount, with interest or costs apart, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
-  details_missing: 'Fill case details under Brief: some blanks stop the download and some print as a blank line. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.',
+  details_missing: 'Case details: blanks stop the download or print a line. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   required_answer_missing: 'A required answer for this document type is empty. Fill in the answers named here, then export again.',
   required_date_missing: 'A required date for this document type is empty. Fill in the dates named here. A date of the paper itself prints as a line to fill in by hand.',
