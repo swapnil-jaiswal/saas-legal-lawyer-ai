@@ -50,3 +50,23 @@ describe('section title in the selected-paragraphs list', () => {
     expect(within(group).getByRole('checkbox', { name: /Facts.*Invented fact paragraph\./ })).toBeInTheDocument();
   });
 });
+
+describe('verification preview when only not-set paragraphs are ticked', () => {
+  const pick = () => screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' });
+
+  it('shows no verification sentence and keeps Apply disabled in English', async () => {
+    render(<SectionsScreen {...screenProps({ sections: { facts: mixed } })} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Invented paragraph marked not set/ }));
+    await userEvent.selectOptions(pick(), 'records');
+    expect(screen.queryByText(/Verification will read:/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply to selected paragraphs' })).toBeDisabled();
+  });
+
+  it('shows no verification sentence and keeps Apply disabled in Hindi', async () => {
+    renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed } })} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Invented paragraph marked not set/ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
+    expect(screen.queryByText(/सत्यापन में लिखा जाएगा:/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
+  });
+});
