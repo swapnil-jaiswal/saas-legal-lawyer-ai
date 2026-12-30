@@ -101,9 +101,9 @@ describe('a saved empty Filed under beside an interview answer', () => {
 })
 
 describe('a required pleading section with no visible paragraph', () => {
-  it('prints its heading in an old draft', () => {
+  it('prints no bare heading in an old draft', () => {
     const m = filled(def('evidence_affidavit'), { sections: { deponent_particulars: sec('deponent_particulars', []) } })
-    expect(headingsOf(build(m, 'evidence_affidavit'), 'deponent_particulars')).toContain('The deponent and their particulars')
+    expect(headingsOf(build(m, 'evidence_affidavit'), 'deponent_particulars')).toEqual([])
   })
   it('prints no bare heading in a new draft', () => {
     const m = filled(def('evidence_affidavit'), { paperLayout: 2, sections: { deponent_particulars: sec('deponent_particulars', [para('p1', '   ')]) } })

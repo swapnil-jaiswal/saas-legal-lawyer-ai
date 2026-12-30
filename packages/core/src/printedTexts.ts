@@ -18,7 +18,6 @@ import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlie
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
 import { appealParticularsView } from './doctypes/appeals';
-import { sectionPrintsOnlyWithText } from './doctypes/pleadings';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { causeTitleQuestionsFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
@@ -441,8 +440,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       const revision = revisionInForce(m.sections[sectionId]);
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
-        printed = revision !== null && (revision.paragraphs.some(paragraphPrints)
-          || (!isNewPaperLayout(m) && section.required === true && !sectionPrintsOnlyWithText(definition, section, m)));
+        printed = revision !== null && revision.paragraphs.some(paragraphPrints);
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
       }
