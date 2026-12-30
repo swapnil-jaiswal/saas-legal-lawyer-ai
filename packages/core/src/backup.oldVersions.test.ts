@@ -1,0 +1,84 @@
+// Backup files written by older releases import through the core backup path: every typed word comes back, fields
+// this build does not know are kept, and nothing throws on them. Invented drafts and names only.
+import { describe, expect, it } from 'vitest';
+import type { BackupPayload, DraftRecord } from './types';
+import { decryptBackup, encryptBackup } from './backup';
+
+const PASSWORD = 'correct ' + 'horse 1';
+const NOW = '2026-12-21T10:00:00.000Z';
+
+const draft = (id: string, over: Partial<DraftRecord['meta']> = {}, body: Record<string, unknown> = {}): DraftRecord => ({
+  schemaVersion: 1,
+  meta: {
+    id,
+    title: `Invented draft ${id}`,
+    status: 'in_progress',
+    dueDate: null,
+    urgent: false,
+    nextDate: null,
+    orderNote: '',
+    paperSize: 'A4',
+    createdAt: '2026-12-18T10:00:00.000Z',
+    updatedAt: '2026-12-18T10:00:00.000Z',
+    versions: { 'dev-old': 1 },
+    revision: 1,
+    deleted: false,
+    ...over,
+  },
+  body: { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: `Invented facts for ${id}`, ...body },
+});
+
+// The shapes the release writers made: 1.17 wrote only schemaVersion, exportedAt and drafts, and its meta had no
+// restoredAt; 1.30 wrote settings and defectChecks and a local restoredAt; 1.47 also carried diaryBy.
+const shapes: Array<[string, unknown]> = [
+  ['1.17', {
+    schemaVersion: 1,
+    exportedAt: NOW,
+    drafts: [draft('d117')],
+  }],
+  ['1.30', {
+    schemaVersion: 1,
+    exportedAt: NOW,
+    drafts: [draft('d130', { restoredAt: '2026-12-19T08:00:00.000Z' } as Partial<DraftRecord['meta']>)],
+    defectChecks: { own: [], off: [] },
+    settings: { reportOrder: ['Invented Reporter'] },
+  }],
+  ['1.47', {
+    schemaVersion: 1,
+    exportedAt: NOW,
+    drafts: [draft('d147', {
+      restoredAt: '2026-12-19T08:00:00.000Z',
+      diaryBy: { nextDate: 'dev-old', diary: { h1: 'dev-old' } },
+    } as unknown as Partial<DraftRecord['meta']>, { diary: [] })],
+    defectChecks: { own: [], off: [] },
+    settings: { reportOrder: ['Invented Reporter'] },
+  }],
+];
+
+describe('backup files of earlier releases', () => {
+  it.each(shapes)('a %s file opens with every typed word and its unknown fields kept', async (_version, payload) => {
+    // A field nobody in this build writes stays where the file put it, and no parser throws on it.
+    const withUnknown = {
+      ...(payload as Record<string, unknown>),
+      drafts: [{
+        ...((payload as BackupPayload).drafts[0] as unknown as Record<string, unknown>),
+        futureDraftField: { a: 1 },
+        meta: {
+          ...((((payload as BackupPayload).drafts[0] as unknown as Record<string, unknown>).meta) as Record<string, unknown>),
+          futureMetaField: 'kept',
+        },
+      }],
+    };
+    const file = await encryptBackup(withUnknown as unknown as BackupPayload, PASSWORD, { iterations: 1000 });
+
+    const read = await decryptBackup(file, PASSWORD);
+
+    const one = read.drafts[0] as unknown as Record<string, unknown>;
+    const meta = one.meta as Record<string, unknown>;
+    const body = one.body as Record<string, unknown>;
+    expect(body.bareFacts).toBe(`Invented facts for ${(one.meta as { id: string }).id}`);
+    expect(one.futureDraftField).toEqual({ a: 1 });
+    expect(meta.futureMetaField).toBe('kept');
+    expect(read.exportedAt).toBe(NOW);
+  });
+});
