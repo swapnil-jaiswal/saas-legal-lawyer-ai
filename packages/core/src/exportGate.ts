@@ -43,6 +43,7 @@ import { unansweredCounterParas } from './rejoinderCoverage';
 import { isNewPaperLayout } from './paperLayout';
 import { NOTICE_FILL, noticeBodyTypedOpening, noticeDateLine, noticeOpening } from './noticeParties';
 import { printLanguageOf } from './hindiPrint';
+import { findNoticeSideWords, noticeSideWordsFor, previewNoticeSideWords } from './noticeSideWords';
 
 // The sections that stopped a download on 50aecd18 (their definitions marked blocksWhenEmpty then). A section that
 // only the later text rule (withRequiredSectionsHoldingText) marked blocks in a new draft; in an old draft it warns.
@@ -66,6 +67,7 @@ const OLD_BLOCKING_ITEM_IDS: ReadonlySet<ExportGateItemId> = new Set([
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'counter_paragraphs_unanswered', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount',
+  'notice_side_words',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -861,6 +863,15 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>
     question.origin === 'citation' && question.status === 'open').length;
+  // A notice body that still calls its sides the petitioner and the respondent: the words can be changed to my client
+  // or I and you, never inside a quotation or a case title. The warning only says so; it never changes the text.
+  const noticeBody = definition?.family === 'notice'
+    ? (revisionInForce(input.matter.sections.notice_body)?.paragraphs ?? []).map((p) => ({ id: p.id, text: p.text }))
+    : [];
+  const noticeSidePreview = definition?.family === 'notice'
+    ? previewNoticeSideWords(noticeBody, noticeSideWordsFor(input.matter, document)) : null;
+  const noticeSidesFound = [...new Set(noticeBody.flatMap((p) => findNoticeSideWords(p.text)
+    .map((hit) => (hit.side === 'sender' ? 'the petitioner' : 'the respondent'))))];
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
@@ -925,6 +936,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     cheque_demand_missing: { status: document === 'notice_ni_138' && bodyDemand === 'none' ? 'warn' : 'pass', detail: [] },
     cheque_demand_unclear: { status: document === 'notice_ni_138' && bodyDemand === 'unclear' ? 'warn' : 'pass', detail: [] },
     cheque_demand_amount: { status: demandAmount.status, detail: demandAmount.detail },
+    notice_side_words: { status: noticeSidePreview !== null && noticeSidePreview.changes.length > 0 ? 'warn' : 'pass',
+      detail: noticeSidesFound },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the
@@ -950,6 +963,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   };
   const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138'
     && (id === 'cheque_demand_amount' || id === 'cheque_demand_missing' || id === 'cheque_demand_unclear'))
+    && !(definition?.family !== 'notice' && id === 'notice_side_words')
     && !(input.matter.docTypeId !== 'writ_rejoinder_affidavit' && id === 'counter_paragraphs_unanswered')
     && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.

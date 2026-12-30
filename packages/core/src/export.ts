@@ -57,6 +57,7 @@ export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' 
   | 'sections_missing' | 'verification_missing' | 'verification_numbers' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
   | 'refs_missing' | 'token_unknown' | 'placeholder_left' | 'cheque_demand_missing' | 'cheque_demand_unclear' | 'cheque_demand_amount' | 'counter_paragraphs_unanswered'
+  | 'notice_side_words'
   // C6b: the two items of the case register. All are reported only when the caller hands over registerBlocks (the
   // switch is on and the paper is linked to a case), so with the switch off the gate reports exactly the items before.
   | 'register_undecided' | 'register_redraft' | 'register_unread';
