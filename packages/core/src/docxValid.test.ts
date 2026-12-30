@@ -524,11 +524,17 @@ describe('the Word file of every paper type', () => {
   }, 30000);
 
   it('builds a file for every type in English and Hindi, short and long', () => {
+    const ids = ALL_DEFINITIONS.map((definition) => definition.id);
     expect(ALL_DEFINITIONS.length).toBeGreaterThan(20);
+    expect(new Set(ids).size, 'definition ids are unique').toBe(ids.length);
+    expect(built.length).toBe(ids.length * 4);
     expect(built.map((one) => one.key)).toEqual(VARIANTS.map((one) => `${one.id} ${one.lang} ${one.size}`));
     for (const one of built) {
       expect(one.parts.keys().next().value, one.key).toBe('[Content_Types].xml');
       expect(one.doc.sections.length, one.key).toBeGreaterThan(0);
+      expect(one.doc.sections.some((section) => section.blocks.some((block) => block.kind !== 'pageBreak')), one.key)
+        .toBe(true);
+      expect(one.doc.warnings.some((warning) => warning.code === 'template_fallback'), one.key).toBe(false);
     }
   }, 30000);
 
