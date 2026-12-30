@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { nextStep } from '@arzi/core/nextStep';
+import { translate } from '@arzi/core/i18n';
 import { buildNextState } from './useNextState';
 
 const AT = '2026-12-29T10:00:00.000Z';
@@ -42,5 +43,20 @@ describe('buildNextState: the draft-wide basis', () => {
       definition, blockingCount: 0, lastDownloaded: null });
     expect(withChoice.basisParagraphs).toEqual([]);
     expect(nextStep(withChoice)).toMatchObject({ key: 'next_step.download', stage: 'check', place: 'download' });
+  });
+
+  it('names the section with each paragraph waiting for a basis', () => {
+    const state = buildNextState({ docType: 'petition', matter: matterOf(), definition, blockingCount: 0,
+      lastDownloaded: null });
+    expect(state.basisParagraphs).toEqual(['Facts, paragraph 1', 'Affidavit, paragraph 1', 'Verification, paragraph 1']);
+    const step = nextStep(state);
+    expect(step).toMatchObject({
+      key: 'next_step.basis_place_many', place: 'basis', stage: 'draft', count: 3,
+      params: { paras: 'Facts, paragraph 1; Affidavit, paragraph 1; Verification, paragraph 1' },
+    });
+    expect(translate('en', step.key, step.params))
+      .toBe('Next: choose the basis for Facts, paragraph 1; Affidavit, paragraph 1; Verification, paragraph 1');
+    expect(translate('hi', step.key, step.params))
+      .toBe('आगे: Facts, paragraph 1; Affidavit, paragraph 1; Verification, paragraph 1 के आधार चुनें');
   });
 });
