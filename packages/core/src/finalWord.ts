@@ -714,7 +714,7 @@ const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleve
 // A word ending in "s" before a predicate ("falls due", "costs more") is a verb, not a plural noun, so the count
 // word beside it is a sum.
 const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or)\\s+)(${BARE_COUNT_WORDS})`
-  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa|is|was|has|as|us|its|his|this|yes|plus|thus|does|goes|says|sees|gets|puts|lets|adds|pays|owes|uses|makes|takes|gives|comes|runs|owns|asks|buys|sells|dies|lies)\\b)(?![\\p{L}]{2,}s\\s+(?:due|payable|overdue|refundable|recoverable|outstanding|unpaid|more|less)\\b)[\\p{L}]{2,}s(?![\\p{L}]))', 'giu')
+  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa|is|was|has|as|us|its|his|this|yes|plus|thus|does|says|sees|gets|adds|pays|owes|comes|owns)\\b)(?![\\p{L}]{2,}s\\s+(?:due|payable|overdue|refundable|recoverable|outstanding|unpaid|more|less)\\b)[\\p{L}]{2,}s(?![\\p{L}]))', 'giu')
 const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
   source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
 
