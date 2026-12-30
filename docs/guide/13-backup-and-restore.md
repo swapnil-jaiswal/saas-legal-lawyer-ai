@@ -36,7 +36,7 @@ A draft that is the same on both sides is left alone. So is a draft with a newer
 
 A draft you deleted after the backup was made comes back. A draft that the backup holds as deleted is removed here unless this device has a newer change to it and the panel names each one removed.
 
-The panel then says how many drafts it wrote, such as "Imported 2 drafts.". A draft left alone is not counted. "Imported 0 drafts." with "No draft on this device was changed. A newer draft here stays as it is." means the file held no newer draft.
+The panel then says how many drafts it wrote, such as "Imported 2 drafts.". A draft left alone is not counted. "Imported 0 drafts." with "Nothing on this device was changed: each draft in this backup is already here or older than the draft on this device." means the file held no newer draft.
 
 The registry defect checks and the order of law reports in the backup replace those on this device. When that changes something, a line at the top of the screen says "Your registry defect checks were taken from the backup." or "The order of law reports was taken from the backup.".
 
