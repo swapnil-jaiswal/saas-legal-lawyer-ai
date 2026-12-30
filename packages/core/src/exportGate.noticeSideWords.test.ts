@@ -49,4 +49,13 @@ describe('the notice side words warning', () => {
   it('is not reported for a paper that is not a notice', () => {
     expect(item(body('The petitioner issued this notice.', undefined), 'petition')).toBeUndefined();
   });
+
+  it('warns for PETITIONER and RESPONDENT in block capitals', () => {
+    expect(item(body('PETITIONER issued this notice. RESPONDENT ignored it.'))?.status).toBe('warn');
+  });
+
+  it('names the Hindi words in Hindi for a Hindi draft', () => {
+    const m = { ...body('याची ने यह नोटिस दिया।'), draftLanguage: 'hi' as const };
+    expect(item(m)?.detail).toEqual(['याची']);
+  });
 });

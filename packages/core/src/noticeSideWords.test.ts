@@ -95,3 +95,34 @@ describe('previewing and applying the replacement', () => {
     expect(plan.changes).toEqual([]);
   });
 });
+
+describe('the notice side words in block capitals and possessives', () => {
+  it('finds PETITIONER and RESPONDENT in block capitals', () => {
+    const hits = findNoticeSideWords('PETITIONER issued this notice. RESPONDENT ignored it.');
+    expect(hits.map((hit) => hit.side)).toEqual(['sender', 'addressee']);
+    const plan = previewNoticeSideWords([{ id: 'p1', text: 'PETITIONER issued this notice. RESPONDENT ignored it.' }], EN_ADV);
+    expect(plan.paragraphs[0]?.text).toBe('My client issued this notice. You ignored it.');
+  });
+
+  it('replaces a possessive respondent with Your, never You\'s', () => {
+    const plan = previewNoticeSideWords([{ id: 'p1', text: "The respondent's cheque was dishonoured." }], EN_ADV);
+    expect(plan.changes).toEqual([
+      { paragraphId: 'p1', before: "The respondent's cheque was dishonoured.", after: 'Your cheque was dishonoured.' },
+    ]);
+    expect(plan.paragraphs[0]?.text).toBe('Your cheque was dishonoured.');
+  });
+
+  it('leaves the case title alone while changing the party words around it', () => {
+    const text = 'The petitioner relies on Mirel Tandakar v. Zorvan Quillfeather and the respondent must pay.';
+    expect(findNoticeSideWords(text).map((hit) => hit.side)).toEqual(['sender', 'addressee']);
+    const plan = previewNoticeSideWords([{ id: 'p', text }], EN_ADV);
+    expect(plan.paragraphs[0]?.text).toBe(
+      'My client relies on Mirel Tandakar v. Zorvan Quillfeather and you must pay.');
+  });
+
+  it('finds the feminine Hindi respondent word प्रतिवादिनी', () => {
+    expect(findNoticeSideWords('प्रतिवादिनी ने उत्तर नहीं दिया।').map((hit) => hit.side)).toEqual(['addressee']);
+    const plan = previewNoticeSideWords([{ id: 'p1', text: 'प्रतिवादिनी ने उत्तर नहीं दिया।' }], HI_ADV);
+    expect(plan.paragraphs[0]?.text).toBe('आपने उत्तर नहीं दिया।');
+  });
+});

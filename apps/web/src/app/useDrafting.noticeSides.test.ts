@@ -81,6 +81,29 @@ describe('a notice drafting request names the sides sender and addressee', () =>
     expect(request.matter.parties[0]?.role).toBe('petitioner');
   });
 
+  it('rewrites facts, chronology, descriptions and answers of a notice request', () => {
+    const m = matter({ docTypeId: 'notice_ni_138', draftLanguage: 'en',
+      caseDetails: { advocateName: 'Invented Advocate' },
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [],
+          description: 'Respondent no. 2 in the old case' },
+        { id: 'ra', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      facts: [{ id: 'f1', text: 'The petitioner issued a cheque to the respondent.', source: 'advocate',
+        status: 'confirmed', quote: null, createdAt: AT }],
+      chronology: [{ id: 'c1', dateText: '1 January 2031',
+        event: 'The petitioner demanded payment from the respondent.', annexureId: null, status: 'confirmed',
+        source: 'advocate', quote: null, createdAt: AT }],
+      docAnswers: { cheque_amount: '1,25,000', sender_label: 'Respondent landlord' } });
+    const request = build(m, 'notice_ni_138', 'notice_body');
+    const raw = JSON.stringify(request);
+    expect(raw).not.toMatch(/petitioner|respondent|याची|प्रतिवादी/iu);
+    expect(request.matter.facts[0]?.text).toBe('My client issued a cheque to the drawer.');
+    expect(request.matter.chronology[0]?.event).toBe('My client demanded payment from the drawer.');
+    expect(request.matter.parties[0]?.description).not.toMatch(/respondent/iu);
+    expect(request.matter.answers.every((entry) => !/respondent/iu.test(entry.answer))).toBe(true);
+  });
+
   it('sends a hidden word with the same token and role as the mask map gives it', () => {
     const m = matter({ docTypeId: 'notice_ni_138',
       parties: [
