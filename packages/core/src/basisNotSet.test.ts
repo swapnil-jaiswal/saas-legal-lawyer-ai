@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { basisOf, setOneBasis } from './oneBasis'
 import { setParagraphBasis } from './paragraphEdit'
 import { takeParagraphIntoSection } from './conflictCopies'
+import { buildSectionRequest } from './sections'
 import { parseMatterBody } from './matterOps'
 import { repairDraft } from './draftRepair'
 import { exportGate } from './exportGate'
@@ -120,5 +121,17 @@ describe('an explicit not set on a paragraph', () => {
     expect(p2.basisNotSet).toBe(true)
     expect(basisOf(out, p2)).toBeNull()
     expect(sworn(out)?.status).toBe('block')
+  })
+
+  it('refuses a verification request when a facts paragraph is explicitly not set beside a draft-wide basis', () => {
+    const factParagraph: Paragraph = { id: 'f1', text: 'Zorvan Quillfeather fact paragraph.', factIds: ['fact-1'],
+      basis: null, basisNotSet: true }
+    const m = base({ oneBasis: 'records', sections: {
+      ...base().sections,
+      facts: section('facts', [factParagraph]),
+    } })
+    expect(() => buildSectionRequest({ m, matterId: 'm1', requestId: 'r1', sectionId: 'verification',
+      instruction: null, passageText: () => null } as Parameters<typeof buildSectionRequest>[0]))
+      .toThrow('a sworn section needs a basis for every paragraph: facts/f1')
   })
 })

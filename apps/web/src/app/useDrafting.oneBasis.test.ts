@@ -49,4 +49,28 @@ describe('buildDocRequest reads the draft-wide basis', () => {
     } })
     expect(() => build(m, 'application_affidavit', 'Shorten it.')).toThrow(/basis/)
   })
+
+  it('refuses a verification request when a reply paragraph is explicitly not set beside a draft-wide basis', () => {
+    const replyParagraph: Paragraph = { id: 'r1', text: 'Zorvan Quillfeather reply paragraph.', factIds: ['fact-1'],
+      basis: null, basisNotSet: true }
+    const m = matter({ oneBasis: 'records', docTypeId: 'replication', sections: {
+      reply: draft('reply', [replyParagraph]),
+      verification: draft('verification', [para('v1', 'personal_knowledge')]),
+    } })
+    expect(() => buildDocRequest({ matter: m, matterId: 'd1', docType: 'replication', sectionId: 'verification',
+      instruction: null, requestId: 'r1', passageText: () => null }))
+      .toThrow('a sworn section needs a basis for every paragraph: reply/r1')
+  })
+
+  it('refuses a verification request when its own paragraph is explicitly not set beside a draft-wide basis', () => {
+    const ownParagraph: Paragraph = { id: 'v1', text: 'Zorvan Quillfeather verification paragraph.', factIds: [],
+      basis: null, basisNotSet: true }
+    const m = matter({ oneBasis: 'records', docTypeId: 'replication', sections: {
+      reply: draft('reply', [para('r1', 'records')]),
+      verification: draft('verification', [ownParagraph]),
+    } })
+    expect(() => buildDocRequest({ matter: m, matterId: 'd1', docType: 'replication', sectionId: 'verification',
+      instruction: null, requestId: 'r1', passageText: () => null }))
+      .toThrow('a sworn section needs a basis for every paragraph: verification/v1')
+  })
 })
