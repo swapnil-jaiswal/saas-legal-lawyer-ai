@@ -47,6 +47,7 @@ beforeEach(() => {
   });
   Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 });
   Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 0 });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 768 });
 });
 
 afterEach(() => {
@@ -82,5 +83,34 @@ describe('the Brief place when the Brief panel is hidden', () => {
     view.rerender(tree(false));
     await waitFor(() => expect(pane('facts')).not.toHaveAttribute('hidden'));
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 640));
+  });
+});
+
+describe('the Brief place kept while scrolling and closing', () => {
+  it('saves a scroll offset still waiting on its timer when the draft closes', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'overview' }));
+    const view = render(<Harness />);
+    await settle(50);
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 500 });
+    act(() => { fireEvent.scroll(window); });
+    view.unmount();
+    expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').scrollY).toBe(500);
+  });
+});
+
+describe('the Brief place beyond the page height', () => {
+  it('falls back to the stored scroll target when the stored offset is beyond the page', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'overview', scrollY: 1000000000, scrollTarget: 'step-overview' }));
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2000 });
+    render(<Harness />);
+    await waitFor(() => expect(scrolledInto.map((el) => el.id)).toContain('step-overview'));
+    expect(scrollTo).not.toHaveBeenCalledWith(0, 1000000000);
+  });
+
+  it('clamps an offset beyond the page when no target is stored', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'overview', scrollY: 1000000000 }));
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2000 });
+    render(<Harness />);
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 1232));
   });
 });
