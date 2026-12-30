@@ -49,6 +49,11 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
   const dateValues = Object.fromEntries(d.dateFields.map((field) => [field.key, '2026-02-02']))
   return { ...emptyMatter(), docTypeId: d.id, sections, docAnswers, dateValues, interview, ...over }
 }
+// The other required answers of the type, without the provision whose own default and blank the provision tests set.
+const requiredAnswers = (d: DocTypeDefinition): Readonly<Record<string, string | boolean>> => {
+  const { filed_under: _filedUnder, ...rest } = filled(d, { interview: [] }).docAnswers ?? {}
+  return rest
+}
 
 const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
 const NO_ANNEXURES: AnnexureReport = { items: [], complete: true }
@@ -126,7 +131,7 @@ describe('the provision line of the two applications', () => {
     const question = definition.questions.find((q) => q.key === 'filed_under')
     expect(question?.defaultAnswer).toBe(IMPLEADMENT_PROVISION)
     // Required answers stay in the fixture so the gate really checks only the provision question.
-    const required = filled(definition, { interview: [] }).docAnswers
+    const required = requiredAnswers(definition)
     // No answer saved: the suggestion still holds its untyped blank, so the paper prints the blank UNDER line and the
     // gate asks for the provision in the same words as for an empty provision.
     const m = filled(definition, { interview: [], docAnswers: required, draftLanguage: lang })
@@ -163,7 +168,7 @@ describe('the provision line of the two applications', () => {
 
   it.each(['en', 'hi'] as const)('a stored provision still holding the blank rule token blocks the download (%s)', (lang) => {
     const definition = def('other_party_application')
-    const required = filled(definition, { interview: [] }).docAnswers
+    const required = requiredAnswers(definition)
     const answered = {
       id: 'q1', origin: 'model' as const, sectionId: null,
       text: 'Filed under (section, order or rule, and the Act)', factKey: 'filed_under',
@@ -193,7 +198,7 @@ describe('the provision line of the two applications', () => {
   it('the stay vacation starts with no provision, prints no line and passes the gate; a typed one prints', () => {
     const definition = def('interim_order_application')
     expect(definition.questions.find((q) => q.key === 'filed_under')?.defaultAnswer).toBeUndefined()
-    const required = filled(definition, { interview: [] }).docAnswers
+    const required = requiredAnswers(definition)
     const m = filled(definition, { interview: [], docAnswers: required })
     const doc = build({ m, document: 'interim_order_application' })
     expect(underLines(doc)).toEqual([])
@@ -222,7 +227,7 @@ describe('the provision line of the two applications', () => {
   it('prints the blank provision line and blocks the download for every blank form in both applications', () => {
     for (const id of ['other_party_application', 'interim_order_application'] as const) {
       const definition = def(id)
-      const required = filled(definition, { interview: [] }).docAnswers
+      const required = requiredAnswers(definition)
       for (const blank of BLANK_PROVISION_TEXTS) {
         const m = filled(definition, { interview: [], docAnswers: { ...required, filed_under: blank } })
         const doc = build({ m, document: id })
