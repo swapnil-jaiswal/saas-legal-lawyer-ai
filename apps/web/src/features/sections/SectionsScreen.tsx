@@ -470,7 +470,7 @@ export const SectionsScreen = ({
               setBulkBasis(value === '' ? '' : value as Basis);
             }}
           >
-            <option value="">{t('sections.basis_not_set')}</option>
+            <option value="">{t('sections.basis_choose')}</option>
             {basisOptions.map((option) => (
               <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
             ))}
