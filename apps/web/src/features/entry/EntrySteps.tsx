@@ -225,37 +225,74 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   // Return visit: the Brief step and the scroll target kept on this device for the draft in the address are taken up
   // once, when the workspace opens anew (a reload or the next day). A fresh open from a list in the same session
   // keeps its rule: MatterWorkspace resets the step on every openNonce, and the stored place is not applied there.
-  const placeDone = useRef(false);
+  // The place belongs to the Brief panel: it is neither taken up nor recorded while that panel is hidden.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const placeRead = useRef(false);
+  const placeApplied = useRef(false);
   const placeRef = useRef<LastPlace>({});
   const draftIdRef = useRef<string | null>(null);
   const stepRef = useRef(step);
   stepRef.current = step;
+  const briefShown = (): boolean => {
+    const root = rootRef.current;
+    return root !== null && root.closest('[hidden]') === null;
+  };
   useEffect(() => {
     let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    const applyScroll = (place: LastPlace): void => {
+      const saved = place.scrollY ?? 0;
+      const viewport = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
+      const maxY = document.documentElement.scrollHeight > 0
+        ? Math.max(0, document.documentElement.scrollHeight - viewport)
+        : null;
+      const beyond = maxY !== null && saved > maxY;
+      let target: HTMLElement | null = null;
+      if (place.scrollTarget !== undefined) {
+        const found = document.getElementById(place.scrollTarget);
+        if (found !== null && found.closest('[hidden]') === null) target = found;
+      }
+      if (saved > 0 && !beyond) {
+        window.scrollTo(0, saved);
+        return;
+      }
+      if (target !== null) {
+        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+        return;
+      }
+      if (saved > 0) {
+        const y = maxY !== null ? Math.min(saved, maxY) : saved;
+        if (y > 0) window.scrollTo(0, y);
+      }
+    };
+    const apply = (): void => {
+      if (!placeRead.current || placeApplied.current) return;
+      if (!briefShown()) return;
+      placeApplied.current = true;
+      const place = placeRef.current;
+      if (place.step !== undefined && place.step !== stepRef.current) onStep(place.step);
+      scrollTimer = setTimeout(() => {
+        scrollTimer = null;
+        if (!briefShown()) return;
+        applyScroll(place);
+      }, 60);
+    };
     const timer = setTimeout(() => {
-      if (placeDone.current) return;
+      if (placeRead.current) return;
       const id = draftIdFromHash(window.location.hash);
       if (id === null) return;
       draftIdRef.current = id;
-      const place = readLastPlace(id);
-      placeRef.current = place;
-      placeDone.current = true;
-      if (place.step !== undefined && place.step !== stepRef.current) onStep(place.step);
-      scrollTimer = setTimeout(() => {
-        const y = place.scrollY ?? 0;
-        if (y > 0) {
-          window.scrollTo(0, y);
-          return;
-        }
-        if (place.scrollTarget === undefined) return;
-        const target = document.getElementById(place.scrollTarget);
-        if (target === null || target.closest('[hidden]') !== null) return;
-        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
-      }, 60);
+      placeRef.current = readLastPlace(id);
+      placeRead.current = true;
+      apply();
     }, 0);
+    const observer = new MutationObserver(() => {
+      if (briefShown()) apply();
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true });
     return () => {
       clearTimeout(timer);
       if (scrollTimer !== null) clearTimeout(scrollTimer);
+      observer.disconnect();
     };
     // Mount only: the place is taken up once for the draft that opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,7 +304,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
     return id;
   };
   useEffect(() => {
-    if (!placeDone.current) return;
+    if (!placeApplied.current || !briefShown()) return;
     const id = placeId();
     if (id === null) return;
     placeRef.current = { ...placeRef.current, step };
@@ -291,25 +328,32 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
       }
       return best?.id;
     };
+    const record = (): void => {
+      const id = placeId();
+      if (id === null) return;
+      const target = topTarget();
+      const y = typeof window.scrollY === 'number' && Number.isFinite(window.scrollY) ? window.scrollY : 0;
+      const next: LastPlace = { ...placeRef.current, scrollY: Math.round(y) };
+      if (target !== undefined) next.scrollTarget = target;
+      placeRef.current = next;
+      saveLastPlace(id, next);
+    };
     const onScroll = (): void => {
-      if (!placeDone.current) return;
+      if (!placeApplied.current || !briefShown()) return;
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        const id = placeId();
-        if (id === null) return;
-        const target = topTarget();
-        const y = typeof window.scrollY === 'number' && Number.isFinite(window.scrollY) ? window.scrollY : 0;
-        const next: LastPlace = { ...placeRef.current, scrollY: Math.round(y) };
-        if (target !== undefined) next.scrollTarget = target;
-        placeRef.current = next;
-        saveLastPlace(id, next);
+        record();
       }, 100);
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
-      if (timer !== null) clearTimeout(timer);
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+        if (placeApplied.current) record();
+      }
     };
   }, []);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
@@ -384,7 +428,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   // around the body changes: the rail and a plain heading on a wide screen, a fold head on a phone. The fold head
   // copies the markup of ui/Fold (section.fold, button.fold__button, .fold__body), which tests and links rely on.
   return (
-    <div className="entry-steps" data-wide={wide ? 'true' : 'false'}>
+    <div className="entry-steps" data-wide={wide ? 'true' : 'false'} ref={rootRef}>
       {wide ? (
         <nav className="entry-steps__rail" aria-label={t('stagesix_brief.rail_label')}>
           {steps.map((pane) => (
