@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import { switchOn } from '../../apps/web/src/app/trySwitch';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -122,5 +124,15 @@ describe('the court choice on the new-draft form', () => {
     const text = flatten(read('18-document-types.md'));
     expect(text).not.toContain('The form shows the court choice only for a writ petition.');
     expect(text).toContain('The form shows the court choice for a writ petition, a stay application and the other types that print a court line');
+  });
+
+  it('says on page 27 that the paper follows the court chosen and the hidden types start on Legal (F.S.)', () => {
+    const delhi = COURT_TEMPLATES.find((template) => template.id === DELHI_HC_COURT_TEMPLATE_ID);
+    expect(delhi?.defaultPaperSize).toBe('A4');
+    expect(DEFAULT_TEMPLATE.defaultPaperSize).toBe('legal');
+    const text = flatten(read('27-legal-paper.md'));
+    expect(text).not.toContain('A stay application and the other document types keep no court choice and start on "Legal (F.S.)".');
+    expect(text).toContain('The paper follows the court chosen on the form: a paper made for "Delhi High Court" starts on "A4".');
+    expect(text).toContain('The court choice is hidden only on "Application for temporary injunction" and the two notices; those types start on "Legal (F.S.)".');
   });
 });
