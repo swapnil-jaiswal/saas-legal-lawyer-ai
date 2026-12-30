@@ -83,10 +83,13 @@ describe('AnnexureList, suggested annexure on an empty list', () => {
     expect(screen.getByText('Suggested annexure: Impugned decree')).toBeInTheDocument();
   });
 
-  it('speaks the suggestion heading and add button in Hindi', () => {
-    renderHindi(<AnnexureList annexures={[]} onChange={vi.fn()} template={template} docType="first_appeal"
+  it('speaks the suggestion heading and add button in Hindi with the Hindi name of the decree', async () => {
+    const onChange = vi.fn<(next: Annexure[], numberedAgain?: boolean) => void>();
+    renderHindi(<AnnexureList annexures={[]} onChange={onChange} template={template} docType="first_appeal"
       suggestionMatter={matter()} />);
     expect(screen.getByText(translate('hi', 'doctype.suggestions.heading'))).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Impugned decree जोड़ें' })).toBeInTheDocument();
+    expect(screen.getByText('सुझाया गया संलग्नक: आक्षेपित डिक्री')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'आक्षेपित डिक्री जोड़ें' }));
+    expect(onChange.mock.calls.at(-1)![0][0]!.description).toBe('Impugned decree');
   });
 });
