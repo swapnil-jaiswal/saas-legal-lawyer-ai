@@ -98,3 +98,17 @@ describe('after one basis is applied to the selected paragraphs', () => {
     expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
   });
 });
+
+describe('empty option of the selected-paragraphs basis select', () => {
+  it('labels the empty option as a placeholder in English', () => {
+    render(<SectionsScreen {...screenProps()} />);
+    const select = screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' }) as HTMLSelectElement;
+    expect(select.selectedOptions[0]?.textContent).toBe('Choose a basis');
+  });
+
+  it('labels the empty option as a placeholder in Hindi', () => {
+    renderHindi(<SectionsScreen {...screenProps()} />);
+    const select = screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }) as HTMLSelectElement;
+    expect(select.selectedOptions[0]?.textContent).toBe('आधार चुनें');
+  });
+});
