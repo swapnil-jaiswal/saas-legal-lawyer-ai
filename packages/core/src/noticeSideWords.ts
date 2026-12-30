@@ -47,8 +47,8 @@ interface Span { start: number; end: number }
 
 const WORD_LEFT = '(?<![\\p{L}\\p{M}])';
 const WORD_RIGHT = '(?![\\p{L}\\p{M}])';
-const EN_SENDER = new RegExp(`${WORD_LEFT}(?:(?:the|The)\\s+)?([Pp]etitioners?)${WORD_RIGHT}`, 'gu');
-const EN_ADDRESSEE = new RegExp(`${WORD_LEFT}(?:(?:the|The)\\s+)?([Rr]espondents?)${WORD_RIGHT}`, 'gu');
+const EN_SENDER = new RegExp(`${WORD_LEFT}(?:(?:the|The)\\s+)?(Petitioners?)${WORD_RIGHT}`, 'giu');
+const EN_ADDRESSEE = new RegExp(`${WORD_LEFT}(?:(?:the|The)\\s+)?(Respondents?)${WORD_RIGHT}`, 'giu');
 const HI_SENDER = new RegExp(`${WORD_LEFT}(याचीगण|याचियों|याची)${WORD_RIGHT}`, 'gu');
 const HI_ADDRESSEE = new RegExp(`${WORD_LEFT}(प्रतिवादीगण|प्रतिवादियों|प्रतिवादी|प्रत्यर्थीगण|प्रत्यर्थियों|प्रत्यर्थी)${WORD_RIGHT}`, 'gu');
 const PROFORMA_BEFORE = /(?:proforma|प्रपत्र|औपचारिक)\s+$/iu;
