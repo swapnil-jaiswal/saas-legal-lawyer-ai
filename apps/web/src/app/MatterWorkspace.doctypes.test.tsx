@@ -257,7 +257,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     // Every check that passed is counted rather than given a row of its own.
     expect(screen.getByRole('button', { name: /^Show \d+ passed checks$/ })).toBeTruthy();
     // The layout note is the one the version 1 panel draws, in the same words.
-    expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeTruthy();
+    expect(screen.getByText(/The layout .* has not been confirmed by an advocate yet/)).toBeTruthy();
     const download = screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
     expect(download.disabled).toBe(false);
     await clickDownload();
