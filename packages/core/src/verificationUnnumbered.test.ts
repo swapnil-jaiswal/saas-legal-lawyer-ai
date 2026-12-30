@@ -61,6 +61,7 @@ const textsOf = (doc: CaseDocument, sectionId: SectionId): string[] =>
 const labelsOf = (doc: CaseDocument, sectionId: SectionId): (string | null)[] =>
   paragraphsOf(doc, sectionId).filter((b) => b.kind === 'paragraph' && b.label !== null).map((b) => b.label)
 
+// The narrative paragraph numbers carry the full stop the joined build prints (counter affidavit, rejoinder, replication).
 describe('a verification prints without a paragraph number', () => {
   const counter = () => matter({
     preliminary_submissions: sec('preliminary_submissions', [['ps1', 'Invented preliminary one.'], ['ps2', 'Invented preliminary two.']]),
@@ -78,8 +79,8 @@ describe('a verification prints without a paragraph number', () => {
     expect(labelsOf(doc, 'verification')).toEqual([])
     expect(textsOf(doc, 'verification')).toContain(
       'I, the deponent above named, do hereby verify that the contents of paragraphs 1 to 4 are true to my knowledge.')
-    expect(labelsOf(doc, 'preliminary_submissions')).toEqual(['1', '2'])
-    expect(labelsOf(doc, 'para_wise_reply')).toEqual(['3', '4'])
+    expect(labelsOf(doc, 'preliminary_submissions')).toEqual(['1.', '2.'])
+    expect(labelsOf(doc, 'para_wise_reply')).toEqual(['3.', '4.'])
     expect(textsOf(doc, 'para_wise_reply')[0]).toBe('Invented reply one, as in paragraph 2.')
     const labels = paragraphLabels(m, 'counter_affidavit', tpl().numbering)
     expect(['ps1', 'ps2', 'pr1', 'pr2'].map((id) => labels.get(id))).toEqual(['1', '2', '3', '4'])
@@ -94,8 +95,8 @@ describe('a verification prints without a paragraph number', () => {
     }, { draftLanguage: 'hi', draftNumerals: 'devanagari' })
     const doc = build('counter_affidavit', m)
     expect(labelsOf(doc, 'verification')).toEqual([])
-    expect(labelsOf(doc, 'preliminary_submissions')).toEqual(['१'])
-    expect(labelsOf(doc, 'para_wise_reply')).toEqual(['२'])
+    expect(labelsOf(doc, 'preliminary_submissions')).toEqual(['१.'])
+    expect(labelsOf(doc, 'para_wise_reply')).toEqual(['२.'])
     expect(textsOf(doc, 'verification')).toContain('काल्पनिक सत्यापन, अनुच्छेद 1 से 2 सही हैं।')
   })
 
@@ -119,7 +120,7 @@ describe('a verification prints without a paragraph number', () => {
     })
     const doc = build('replication', m)
     expect(labelsOf(doc, 'verification')).toEqual([])
-    expect(labelsOf(doc, 'reply')).toEqual(['1', '2'])
+    expect(labelsOf(doc, 'reply')).toEqual(['1.', '2.'])
     expect(textsOf(doc, 'verification')).toContain('I, the deponent above named, verify paragraphs 1 and 2.')
   })
 

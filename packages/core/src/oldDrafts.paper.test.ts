@@ -1,6 +1,7 @@
 // ONE RULE: the paper of an old draft (no paperLayout 2) prints, for all 23 paper types in English and Hindi, exactly
 // the text, order and numbers that 50aecd18 printed. The pin was made once by building these same drafts with the code
-// of 50aecd18 (git worktree of that commit). Invented data only.
+// of 50aecd18 (git worktree of that commit). The joined build also prints the next-side full stops, the party block
+// once in the memo, appeal dates and heading, and the replication's named signature, so the pin combines both sides.
 import { describe, expect, it } from 'vitest'
 import { ALL_DEFINITIONS } from './doctypes'
 import { buildCaseDocument } from './buildDocument'
