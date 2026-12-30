@@ -19,13 +19,26 @@ const PLAIN_NO = /^\s*(no|n(?!\.?\s*a\b)|नहीं|नही)(?![\p{L}\p{M}])
 // A written answer on earlier proceedings that plainly says none was filed, in English or Hindi.
 const NO_EARLIER_WORDS = /\bnot\s+(?:been\s+)?challenged\b|\bno\s+earlier\s+(?:proceeding|petition|case|application)s?\b|चुनौती\s+नहीं|कोई\s+पूर्व\s+(?:कार्यवाही|याचिका)|नहीं\s+दी/iu;
 
-// A clause that states a step taken on an earlier petition (filed, challenged, dismissed), and a clause that
-// carries a negative word. An answer with a clause of the first kind and no negative word in that clause is not
-// a wholly negative answer, whatever its first word says.
-const AFFIRMATIVE_CLAUSE = /\b(?:filed|challenged|dismissed)\b|चुनौती\s+दी|दायर\s+(?:की\s+गई|कर\s+दी|हुई)/iu;
-const NEGATIVE_IN_CLAUSE = /\b(?:not|never|none|neither|nor)\b|\bno\b(?!\.)|नहीं|नही/iu;
-const assertsAffirmative = (text: string): boolean =>
-  text.split(/[;,\n।]+/u).some((clause) => AFFIRMATIVE_CLAUSE.test(clause) && !NEGATIVE_IN_CLAUSE.test(clause));
+// A clause that states a step taken on an earlier petition (filed, challenged, dismissed, moved, preferred,
+// appealed) in English or Hindi. Each step word is affirmative unless a negative word stands right before it
+// (English) or right after it (Hindi); a negative elsewhere in the clause does not cover it, and clauses split
+// on a dash, a colon and the common joiners so "No —" cannot hide the step that follows.
+const CLAUSE_SPLIT = /[;,\n।:—–]+|\b(?:but|however|while|whereas)\b|किंतु|लेकिन|परंतु|परन्तु/iu;
+const AFFIRMATIVE_CLAUSE = /\b(?:filed|filing|challenged|challenge|dismissed|moved|preferred|instituted|presented|appealed|appeal|assailed)\b|चुनौती|दाखिल|दायर|अपील/iu;
+const NEGATED_BEFORE = /(?:\b(?:not|never|no|neither|nor|without|cannot|can't|didn't|doesn't|wasn't|isn't|hasn't|haven't|hadn't|won't)\b|नहीं|नही|बिना)(?:\s+[\p{L}\p{M}\d.]+){0,3}\s*$/iu;
+const NEGATED_AFTER = /^\s*(?:नहीं|नही)/u;
+const assertsAffirmative = (text: string): boolean => {
+  for (const clause of text.split(CLAUSE_SPLIT)) {
+    const steps = new RegExp(AFFIRMATIVE_CLAUSE.source, 'giu');
+    let step: RegExpExecArray | null;
+    while ((step = steps.exec(clause)) !== null) {
+      const before = clause.slice(0, step.index);
+      const after = clause.slice(step.index + step[0].length);
+      if (!NEGATED_BEFORE.test(before) && !NEGATED_AFTER.test(after)) return true;
+    }
+  }
+  return false;
+};
 
 // The advocate's choice on an earlier petition. Only the two exact values count; anything else stored, blank or
 // absent, is no choice at all, so nothing is declared for them. When the choice was not made and the written
@@ -40,7 +53,11 @@ export const earlierPetitionChoiceFromInterview = (
   if (given === undefined) return null;
   const text = given.answer.trim();
   if (PLAIN_YES.test(text) || assertsAffirmative(text)) return null;
-  return PLAIN_NO.test(text) || NO_EARLIER_WORDS.test(text) ? 'none_filed' : null;
+  // A leading "No" counts as none_filed only when nothing else is said, or when the whole answer carries one
+  // of the fixed negative phrases; any further words are not read as a declaration.
+  const openNo = PLAIN_NO.exec(text);
+  const rest = openNo === null ? null : text.slice(openNo[0].length).replace(/^[\s,.;:।—–-]+/u, '');
+  return rest === '' || NO_EARLIER_WORDS.test(text) ? 'none_filed' : null;
 };
 
 export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | null => {
