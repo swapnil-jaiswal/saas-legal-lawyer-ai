@@ -212,7 +212,7 @@ describe('a paper with no case, or with the switch off, sends what 1c58e15f sent
       });
       expect(screen.getByRole('dialog')).toBeTruthy();
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+        fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
         await new Promise((r) => setTimeout(r, 150));
       });
       const sent = calls.filter((call) => call.url.endsWith('/v1/model') && JSON.parse(call.body).task === 'extract');
@@ -237,7 +237,7 @@ describe('a paper with no case, or with the switch off, sends what 1c58e15f sent
       await userEvent.upload(screen.getByLabelText('Document to read'), file);
       await userEvent.click(await screen.findByRole('button', { name: 'See what will be sent' }));
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+        fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
         await new Promise((r) => setTimeout(r, 150));
       });
       const sent = calls.filter((call) => call.url.endsWith('/v1/reading'));
@@ -263,7 +263,7 @@ describe('the paper a case began with', () => {
     await waitFor(() => expect(screen.getByLabelText('Bare facts')).toBeTruthy(), { timeout: 5000 });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 150));
     });
     expect(extractsOf(calls)).toHaveLength(1);
@@ -278,7 +278,7 @@ describe('the paper a case began with', () => {
     await waitFor(() => expect(screen.getByLabelText('Bare facts')).toBeTruthy(), { timeout: 5000 });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(extractsOf(calls)).toHaveLength(0);
@@ -288,7 +288,7 @@ describe('the paper a case began with', () => {
     });
     expect(extractsOf(calls)).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 150));
     });
     expect(extractsOf(calls)).toHaveLength(1);
@@ -329,7 +329,7 @@ describe('the paper a case began with', () => {
     await screen.findByLabelText('Bare facts');
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Draft' })); await new Promise((r) => setTimeout(r, 100)); });
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!); await new Promise((r) => setTimeout(r, 200)); });
-    const send = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
+    const send = screen.getAllByRole('button', { name: 'Confirm and send' })[0]! as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     await act(async () => { fireEvent.click(send); await new Promise((r) => setTimeout(r, 200)); });
     const sent = calls.filter((call) => call.url.endsWith('/v1/model'));
@@ -379,7 +379,7 @@ describe('the paper a case began with', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 150));
     });
     expect(extractsOf(calls)).toHaveLength(1);

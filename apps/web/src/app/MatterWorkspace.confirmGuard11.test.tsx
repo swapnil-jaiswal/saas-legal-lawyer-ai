@@ -131,7 +131,7 @@ const typeOnPaperThenConfirm = async (): Promise<void> => {
   await press(screen.getByRole('button', { name: 'Reading view' }));
   await press(sheetRegion('Grounds').getByRole('button', { name: /^Edit paragraph/ }));
   fireEvent.change(boxIn('Grounds'), { target: { value: MINE } });
-  await press(screen.getByRole('button', { name: 'Confirm and send' }));
+  await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
 };
 
 beforeEach(() => {
@@ -177,7 +177,7 @@ describe('Review 11, A: Confirm and send asks about words typed in the section a
     // A fresh preview, built from the draft as it now stands, and a plain line saying it must be confirmed again.
     expect(previewShown()).toBe(true);
     expect(screen.getByText(REMADE).getAttribute('role')).toBe('status');
-    const confirm = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
+    const confirm = screen.getAllByRole('button', { name: 'Confirm and send' })[0]! as HTMLButtonElement;
     expect(confirm.disabled).toBe(false);
     await press(confirm);
     await waitFor(() => expect(sentBodies).toHaveLength(1));
@@ -213,7 +213,7 @@ describe('Review 11, A: Confirm and send asks about words typed in the section a
     fireEvent.change(boxIn('Facts'), { target: { value: 'My own facts.' } });
     await press(region('Grounds').getByRole('button', { name: 'Edit' }));
     fireEvent.change(boxIn('Grounds'), { target: { value: MINE } });
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Save all/ })).toBeNull();
     expect(sentBodies).toHaveLength(0);
@@ -227,7 +227,7 @@ describe('Review 11, A: Confirm and send asks about words typed in the section a
   it('sends at once when the section holds no unsaved words', async () => {
     mount();
     await openPreview();
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     await waitFor(() => expect(sentBodies).toHaveLength(1));
   });
@@ -245,7 +245,7 @@ describe('Review 11, B: an open box with no words follows the revision in force'
     await press(screen.getByRole('button', { name: 'Edit sections' }));
     fireEvent.change(region('Grounds').getByLabelText('Tell Arzi what to change'), { target: { value: 'Shorter' } });
     await press(region('Grounds').getByRole('button', { name: 'Redraft' }));
-    await press(await screen.findByRole('button', { name: 'Confirm and send' }));
+    await press((await screen.findAllByRole('button', { name: 'Confirm and send' }))[0]!);
     await waitFor(() => expect(groundsInForce()).toBe(MODEL_TEXT));
     expect(revisionInForce(stored().sections.grounds)?.paragraphs[0]?.id).toBe('p1');
     await wait();
