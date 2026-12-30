@@ -123,6 +123,31 @@ describe('an explicit not set on a paragraph', () => {
     expect(sworn(out)?.status).toBe('block')
   })
 
+  it('keeps the explicit not set when the paragraph already holds its own basis beside a draft-wide basis', () => {
+    const own: Paragraph = { id: 'f-1', text: 'Zorvan Quillfeather says f-1 for Mirel Tandakar.', factIds: ['fact-1'],
+      basis: 'personal_knowledge' }
+    const m = base({ oneBasis: 'records', sections: { ...base().sections, facts: section('facts', [own]) } })
+    const picked = setParagraphBasis(m, 'facts', 'f-1', null)
+    const paragraph = factsPara(picked)
+    expect(paragraph.basis).toBeNull()
+    expect(paragraph.basisNotSet).toBe(true)
+    expect(basisOf(picked, paragraph)).toBeNull()
+    expect(sworn(picked)?.status).toBe('block')
+    expect(sworn(picked)?.detail).toContain('Facts')
+    expect(gateOf(picked).canExport).toBe(false)
+  })
+
+  it('keeps the explicit not set when the paragraph already holds its own basis and a draft-wide basis is set later', () => {
+    const own: Paragraph = { id: 'f-1', text: 'Zorvan Quillfeather says f-1 for Mirel Tandakar.', factIds: ['fact-1'],
+      basis: 'personal_knowledge' }
+    const m = base({ sections: { ...base().sections, facts: section('facts', [own]) } })
+    const picked = setParagraphBasis(m, 'facts', 'f-1', null)
+    expect(factsPara(picked).basisNotSet).toBe(true)
+    const later = setOneBasis(picked, 'records')
+    expect(basisOf(later, factsPara(later))).toBeNull()
+    expect(sworn(later)?.status).toBe('block')
+  })
+
   it('refuses a verification request when a facts paragraph is explicitly not set beside a draft-wide basis', () => {
     const factParagraph: Paragraph = { id: 'f1', text: 'Zorvan Quillfeather fact paragraph.', factIds: ['fact-1'],
       basis: null, basisNotSet: true }
