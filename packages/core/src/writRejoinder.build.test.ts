@@ -115,6 +115,17 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     expect(none).not.toContain('Does the counter affidavit raise any new fact that must be answered?')
   })
 
+  it('keeps the typed dates out of the printed paper, in English and in Hindi', () => {
+    const m = filled({ dateValues: { filing_date: '2026-12-01', counter_received_date: '2026-11-20' } })
+    const en = printedLines(build(m)).join('\n')
+    expect(en).not.toContain('Date of filing')
+    expect(en).not.toContain('1 December 2026')
+    expect(en).not.toContain('20 November 2026')
+    const hi = printedLines(build({ ...m, draftLanguage: 'hi', draftNumerals: 'devanagari' })).join('\n')
+    expect(hi).not.toContain('दाख़िले की तिथि')
+    expect(hi).not.toContain('१ दिसंबर २०२६')
+  })
+
   it('prints the required date of filing in the paper, in English and Hindi', () => {
     const m = filled({ dateValues: { filing_date: '2026-12-01' } })
     const en = printedLines(build(m)).join('\n')
