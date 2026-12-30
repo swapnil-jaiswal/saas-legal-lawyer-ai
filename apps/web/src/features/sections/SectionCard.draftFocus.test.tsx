@@ -32,6 +32,7 @@ const twoOnes: SectionDraft = { ...drafted, currentRev: 1, revisions: [
 type ScreenProps = SectionsScreenProps & {
   instructions?: Readonly<Partial<Record<'grounds', string>>>;
   onInstruction?(sectionId: 'grounds', text: string): void;
+  onStopWaiting?(): void;
 };
 
 const baseProps = (over: Partial<ScreenProps> = {}): ScreenProps => ({

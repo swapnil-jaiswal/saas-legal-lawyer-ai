@@ -78,15 +78,15 @@ test('keyboard only at 1280: New draft to the downloaded Word file', async ({ pa
   const world = await fakeWorld(page);
   // Section drafts can be held open (to walk the wait) or refused; every other model call goes to the fake world.
   let sectionMode: 'ok' | 'hold' | 'fail' = 'ok';
-  let releaseSection: (() => void) | null = null;
+  const releaseSection: { fn: (() => void) | null } = { fn: null };
   await page.route('**/v1/model', async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fallback();
-    let body: { task?: string } = {};
-    try { body = JSON.parse(req.postData() ?? '{}') as { task?: string }; } catch { return route.fallback(); }
-    if (body.task !== 'draft_section' && body.task !== 'revise_section') return route.fallback();
+    let task: string | undefined;
+    try { task = (JSON.parse(req.postData() ?? '{}') as { task?: string }).task; } catch { return route.fallback(); }
+    if (task !== 'draft_section' && task !== 'revise_section') return route.fallback();
     const mode = sectionMode;
-    if (mode === 'hold') await new Promise<void>((resolve) => { releaseSection = resolve; });
+    if (mode === 'hold') await new Promise<void>((resolve) => { releaseSection.fn = resolve; });
     if (mode === 'fail') {
       const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
       return route.fulfill({
@@ -197,7 +197,7 @@ test('keyboard only at 1280: New draft to the downloaded Word file', async ({ pa
   await expect.poll(async () => (await readStop(page)).name).toMatch(/^Drafting now\.|^Stop waiting$/);
   await expectFocusKept(page, 'while a section draft runs');
   sectionMode = 'ok';
-  releaseSection?.();
+  releaseSection.fn?.();
   await expect.poll(async () => (await readStop(page)).what).toContain('Approve');
   await expectFocusKept(page, 'after a section draft arrives');
 
