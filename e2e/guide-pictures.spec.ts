@@ -120,6 +120,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await expect(page.getByText('Impugned order', { exact: true })).toBeVisible();
   await page.getByLabel('Impugned order').fill(ORDER);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await showUnderHeader(page.getByLabel('Impugned order'));
   await expectOnScreen(page.getByText('Impugned order', { exact: true }));
   await expectOnScreen(page.getByLabel('Impugned order'));
   await expectOnScreen(page.getByLabel('Bare facts'));
