@@ -151,6 +151,9 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await expect(partySheet.getByText('Other spellings of this name', { exact: true })).toBeVisible();
   await partySheet.getByRole('button', { name: 'Add another spelling', exact: true }).click();
   await partySheet.getByLabel('Other spellings of this name').fill('Z. Quillfeather');
+  await partySheet.getByLabel('Age', { exact: true }).fill('42');
+  await partySheet.getByLabel('Parentage (for example son of ...)', { exact: true }).fill('son of Invented Elder');
+  await partySheet.getByLabel('Address', { exact: true }).fill('1 Invented Lane, Invented Town');
   await shot(page, '07-party-sheet');
   await partySheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(partySheet).toBeHidden();
