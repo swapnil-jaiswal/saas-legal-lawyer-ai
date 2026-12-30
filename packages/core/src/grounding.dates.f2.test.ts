@@ -34,3 +34,15 @@ describe('a long fact read for sixty paragraphs', () => {
     expect(took).toBeLessThan(1000)
   })
 })
+
+describe('a future-date question whose date has wider spacing', () => {
+  const kept = (text: string): string[] => enforceGrounding({ paragraphs: [],
+    questions: [{ text, factKey: null }] }, ctx(new Map())).questions.map((q) => q.text)
+
+  it('drops a past date written with two spaces, a newline, or a non-breaking space', () => {
+    expect(kept('Is 1 November 2026 a future date?')).toEqual([])
+    expect(kept('Is 1  November 2026 a future date?')).toEqual([])
+    expect(kept('Is 1 November\n2026 a future date?')).toEqual([])
+    expect(kept('Is 1\u00A0November 2026 a future date?')).toEqual([])
+  })
+})
