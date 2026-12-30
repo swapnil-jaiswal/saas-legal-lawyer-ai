@@ -102,7 +102,7 @@ A new draft for the "Lucknow Bench" starts on "Legal (F.S.)" paper. Under "More 
 
 ## "Delhi High Court"
 
-A new writ petition can be made for the "Lucknow Bench" or for the "Delhi High Court". The form shows the court choice only for a writ petition. It starts on "Lucknow Bench".
+A new writ petition can be made for the "Lucknow Bench" or for the "Delhi High Court". The form shows the court choice for a writ petition, a stay application and the other types that print a court line. It hides the choice only on "Application for temporary injunction" and the two notices. It starts on "Lucknow Bench".
 
 Choose "Delhi High Court" to make the draft with the Delhi High Court format. That format carries its own court heading and its own lines for the stay application. Its paper starts on A4. The format is a placeholder like the other unconfirmed layouts, so the badge "Not yet confirmed" stays on the draft. A saved Lucknow page set is not applied to a Delhi draft.
 
