@@ -22,10 +22,11 @@ const NO_EARLIER_WORDS = /\bnot\s+(?:been\s+)?challenged\b|\bno\s+earlier\s+(?:p
 // A clause that states a step taken on an earlier petition (filed, challenged, dismissed), and a clause that
 // carries a negative word. An answer with a clause of the first kind and no negative word in that clause is not
 // a wholly negative answer, whatever its first word says.
-const AFFIRMATIVE_CLAUSE = /\b(?:filed|challenged|dismissed)\b|चुनौती\s+दी|दायर\s+(?:की\s+गई|कर\s+दी|हुई)/iu;
+const AFFIRMATIVE_CLAUSE = /\b(?:filed|pending|challenged|dismissed)\b|चुनौती\s+दी|दायर\s+(?:की\s+गई|कर\s+दी|हुई)|लंबित/iu;
 const NEGATIVE_IN_CLAUSE = /\b(?:not|never|none|neither|nor)\b|\bno\b(?!\.)|नहीं|नही/iu;
+const CLAUSE_BREAK = /[;,\n।]+|\b(?:and|but)\b|और|लेकिन|परंतु/iu;
 const assertsAffirmative = (text: string): boolean =>
-  text.split(/[;,\n।]+/u).some((clause) => AFFIRMATIVE_CLAUSE.test(clause) && !NEGATIVE_IN_CLAUSE.test(clause));
+  text.split(CLAUSE_BREAK).some((clause) => AFFIRMATIVE_CLAUSE.test(clause) && !NEGATIVE_IN_CLAUSE.test(clause));
 
 // The advocate's choice on an earlier petition. Only the two exact values count; anything else stored, blank or
 // absent, is no choice at all, so nothing is declared for them. When the choice was not made and the written
