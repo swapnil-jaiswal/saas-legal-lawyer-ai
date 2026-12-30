@@ -75,6 +75,19 @@ describe('CalendarFilePanel', () => {
     expect(text).toContain(UID_PREFIX);
   });
 
+  it('leaves a hidden-name mark out of the file even when a case carries one', async () => {
+    const { save } = setup({
+      cases: [{ ...CASE, reference: 'Writ petition, [[RESPONDENT_2]]', namedReference: 'Petition of [[PARTY_1]]',
+        fileReference: 'Writ petition, [[RESPONDENT_2]]', parties: ['[[RESPONDENT_2]]', 'Asha Verma'] }],
+    });
+    await userEvent.click(screen.getByLabelText('The case reference and the party names'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }));
+    const [, text] = save.mock.calls[0] as [string, string];
+    expect(text).not.toContain('[[');
+    expect(text).not.toContain('RESPONDENT_');
+    expect(text).not.toContain('PARTY_');
+  });
+
   it('saves a past hearing the advocate ticks back on', async () => {
     const { save } = setup({ offerNames: false });
     await userEvent.click(screen.getByLabelText('1 Dec 2026 (hearing)'));
