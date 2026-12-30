@@ -1097,14 +1097,17 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   }
   // A paper whose own title heading prints inserts it after the cause title.
   const printedTitle = documentTitleHeadingFor(definition, m);
+  const causeAt = body.findIndex((section) => section.part === 'cause_title');
+  // The slot just below the cause title; it moves past the paper's own title heading when that heading prints.
+  let afterCause = causeAt >= 0 ? causeAt + 1 : 0;
   if (definition.titleHeading === true && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
-    const causeAt = body.findIndex((section) => section.part === 'cause_title');
-    body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
+    body.splice(afterCause, 0, titleSection);
+    afterCause += 1;
   }
-  // The stay vacation states the date of the interim order it asks to vacate as an unnumbered line between the
-  // cause title and its first section, so the date the advocate entered reaches the paper.
+  // The stay vacation states the date of the interim order it asks to vacate as an unnumbered line below the
+  // paper's title heading and above its first section, so the date the advocate entered reaches the paper.
   const factDates = printedFactDateLines(m, definition);
   if (factDates.length > 0) {
     const dateSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
@@ -1112,8 +1115,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         kind: 'paragraph', id: i.newId(), label: null, runs: [runFor(line.text, null, null)],
         align: t.body.alignment, keepWithNext: false, bookmark: null,
       })) };
-    const causeAt = body.findIndex((section) => section.part === 'cause_title');
-    body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, dateSection);
+    body.splice(afterCause, 0, dateSection);
   }
 
   // Notices: the fixed opening and closing blocks stand outside the model-written sections. The fixed Dated line of
