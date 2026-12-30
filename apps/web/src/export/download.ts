@@ -6,6 +6,7 @@ const SUFFIX = '.docx';
 const MAX_BEFORE_SUFFIX = 80;                                   // characters the stem may use, suffix excluded
 const REFUSED = /[/\\:*?"<>|]/g;                                // characters a file system refuses
 const FALLBACK = 'draft';
+const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;  // device names Windows refuses on their own
 
 // Control characters (newline, tab, DEL) would reach the file system as surprises, so each becomes a space.
 const noControl = (s: string): string => Array.from(s, (c) => {
@@ -18,8 +19,17 @@ const noControl = (s: string): string => Array.from(s, (c) => {
 const safe = (s: string): string => noControl(s).replace(REFUSED, ' ').replace(/[.\s]+/g, ' ')
   .trim().replace(/[ -]+/g, '-').replace(/^-+|-+$/g, '');
 
-// Cut to the room the date leaves, then drop a dash the cut may have left at the end.
-const fit = (s: string, room: number): string => (room > 0 ? s.slice(0, room).replace(/-+$/, '') : '');
+// Cut to the room the date leaves by whole characters, so an emoji or an accented letter is never split in two,
+// then drop a dash the cut may have left at the end.
+const fit = (s: string, room: number): string => {
+  if (room <= 0) return '';
+  let out = '';
+  for (const c of s) {
+    if (out.length + c.length > room) break;
+    out += c;
+  }
+  return out.replace(/-+$/, '');
+};
 
 export const exportFileName: ExportFileNameFn = (title, document, date) => {
   const day = safe(date);
@@ -30,7 +40,8 @@ export const exportFileName: ExportFileNameFn = (title, document, date) => {
   // the petition's own file name, which carries the same title without the suffix.
   const mark = kind === '' ? '' : `-${kind}`;
   const room = MAX_BEFORE_SUFFIX - (day.length + 1);
-  const base = fit(named, room - mark.length) || fit(safe(FALLBACK), room - mark.length) || FALLBACK;
+  let base = fit(named, room - mark.length) || fit(safe(FALLBACK), room - mark.length) || FALLBACK;
+  if (RESERVED_NAME.test(base)) base = fit(`${base}-draft`, room - mark.length) || FALLBACK;
   return `${base}${mark}${day ? `-${day}` : ''}${SUFFIX}`;
 };
 
