@@ -802,10 +802,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // The court fee on a memo of appeal is required: missing it stops the download.
     appeal_particulars: { status: particulars.length > 0 ? 'block' : 'pass', detail: particulars },
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file —
-    // except a notice with no sender or addressee, and the stay vacation's blank court, bench or case number.
-    details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address') || noCounterRespondent || blankCauseTitle
-      ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
+    // except a notice with no sender or addressee name, and the stay vacation's blank court, bench or case number.
+    // A missing sender or addressee address prints a fill-in line, as the older build did, and only warns.
+    details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee')
+      || noCounterRespondent || blankCauseTitle ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',

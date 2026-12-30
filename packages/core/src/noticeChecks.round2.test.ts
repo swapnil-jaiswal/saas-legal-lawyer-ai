@@ -58,7 +58,7 @@ describe('a notice whose opening sentence is already in the body', () => {
   it.each([
     ['en', 'Under instructions from and on behalf of my client, I hereby serve upon you the following notice:'],
     ['hi', 'मेरे मुवक्किल के निर्देशानुसार मैं आपको निम्नलिखित नोटिस देता हूँ:'],
-  ] as const)('blocks a missing sender address while the sender block prints a blank (%s)', (lang, opening) => {
+  ] as const)('warns a missing sender address while the sender block prints a blank (%s)', (lang, opening) => {
     const m = make({
       draftLanguage: lang, caseDetails: { place: 'Lucknow' },
       parties: [party('s1', 'petitioner', 1, 'Zorvan Quillfeather'), party('a1', 'respondent', 2, 'Mirel Tandakar',
@@ -68,9 +68,9 @@ describe('a notice whose opening sentence is already in the body', () => {
     const paper = lines(build(m))
     expect(paper.at(-1)).toBe('________')
     const gate = gateOf(m)
-    expect(gate.canExport).toBe(false)
+    expect(gate.canExport).toBe(true)
     expect(gate.items.find((one) => one.id === 'details_missing')).toMatchObject({
-      status: 'block', detail: expect.arrayContaining(['sender address']),
+      status: 'warn', detail: expect.arrayContaining(['sender address']),
     })
   })
 })

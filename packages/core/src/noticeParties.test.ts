@@ -94,7 +94,7 @@ describe('notice opening and closing', () => {
     expect(doc.warnings.some((w) => w.code === 'placeholder_missing')).toBe(true)
   })
 
-  it.each(['en', 'hi'] as const)('blocks and notes missing sender and addressee addresses before download (%s)', (lang) => {
+  it.each(['en', 'hi'] as const)('warns and notes missing sender and addressee addresses before download (%s)', (lang) => {
     const m = make('notice_ni_138', { draftLanguage: lang, parties: [
       party('s1', 'petitioner', 1, 'Zorvan Quillfeather'),
       party('a1', 'respondent', 2, 'Mirel Tandakar'),
@@ -102,9 +102,9 @@ describe('notice opening and closing', () => {
     const gate = exportGate({ matter: m, documentId: 'notice_ni_138', template: tpl(), unconfirmed: [],
       citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
       importPending: false, defects: [] } as never)
-    expect(gate.canExport).toBe(false)
+    expect(gate.blockedBy).not.toContain('details_missing')
     expect(gate.items.find((one) => one.id === 'details_missing')).toMatchObject({
-      status: 'block', detail: expect.arrayContaining(['sender address', 'addressee address']),
+      status: 'warn', detail: expect.arrayContaining(['sender address', 'addressee address']),
     })
     const notes = notesBeforeDownload({ matter: m, document: 'notice_ni_138', template: tpl(), left: [] })
     expect(notes.filter((one) => one.kind === 'party_address')).toHaveLength(2)

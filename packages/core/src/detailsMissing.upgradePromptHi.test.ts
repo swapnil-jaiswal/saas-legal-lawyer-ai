@@ -1,6 +1,7 @@
 // A Hindi draft restored from the older build carries party rows with no address and no notice address answer.
-// The gate stops its download and names the sender and addressee addresses. The blocked message tells the
-// advocate the new mandatory fields and the Party register they are filled in, in English and Hindi. Invented data only.
+// The gate exports the file and names the sender and addressee addresses as warnings to fill in, as the older
+// build did when it printed the notice. The message tells the advocate where the fields are filled in, in English
+// and Hindi. Invented data only.
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { messageFor, messageIn } from './messages'
@@ -47,11 +48,11 @@ const gateOf = (m: MatterBodyV1) => exportGate({
 } as never)
 
 describe('a restored Hindi notice with no sender or addressee address', () => {
-  it('names the missing notice addresses and stops the file', () => {
+  it('names the missing notice addresses and exports the file', () => {
     const gate = gateOf(oldHindiNotice())
-    expect(gate.canExport).toBe(false)
+    expect(gate.canExport).toBe(true)
     expect(gate.items.find((one) => one.id === 'details_missing')).toMatchObject({
-      status: 'block', detail: expect.arrayContaining(['sender address', 'addressee address']),
+      status: 'warn', detail: expect.arrayContaining(['sender address', 'addressee address']),
     })
   })
 
