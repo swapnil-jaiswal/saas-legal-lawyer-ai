@@ -1040,7 +1040,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     // The write is started here, but the page can go before it ends. So while words are not stored yet the browser asks
     // first: staying stores them, and only leaving all the same gives them up. With nothing unsaved it says nothing.
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      const unsaved = !droppedRef.current && (pendingRef.current || busyRef.current);
+      const unsaved = !droppedRef.current
+        && ((pendingRef.current && !sameBody(bodyOf(matterRef.current), baseRef.current.body)) || busyRef.current);
       writeNow();
       if (!unsaved) return;
       event.preventDefault();
