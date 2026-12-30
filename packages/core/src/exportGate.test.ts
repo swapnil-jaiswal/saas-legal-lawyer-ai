@@ -30,8 +30,10 @@ const DETAILS = { court: 'Zq Invented Court', bench: 'Zq Invented Bench', caseNu
   advocateName: 'Zq Invented Advocate', advocateEnrolment: 'ENR-9-9', counselFor: 'Zq Invented Side',
   deponent: 'Zorvan Quillfeather', place: 'Zq Invented Town', date: 'Zq 1 of Month, 2030' }
 const SIDES: MatterBodyV1['parties'] = [
-  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One', aliases: [], description: '' },
-  { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two', aliases: [], description: '' },
+  { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', address: 'Invented Address One',
+    age: '40', parentage: 'son of Invented Father', aliases: [], description: '' },
+  { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two',
+    aliases: [], description: '' },
 ]
 // A matter whose case details are filled in and whose two sides are there: everything the gate checks can pass.
 const matter = (sections: MatterBodyV1['sections'] = {}): MatterBodyV1 => ({
@@ -95,9 +97,7 @@ describe('exportGate', () => {
       expect(item(g, 'sworn_basis')?.status).toBe('block')
       expect(item(g, 'sworn_basis')?.detail).toEqual([title])
       expect(item(g, 'sworn_basis')?.detail).not.toContain('sworn-9')
-      expect(g.blockedBy).toEqual(sid === 'verification' ? ['sworn_basis']
-        : sid === 'stay_affidavit' ? ['sworn_basis', 'details_missing', 'verification_missing']
-          : ['sworn_basis', 'verification_missing'])
+      expect(g.blockedBy).toEqual(sid === 'verification' ? ['sworn_basis'] : ['sworn_basis', 'verification_missing'])
     })
   }
 

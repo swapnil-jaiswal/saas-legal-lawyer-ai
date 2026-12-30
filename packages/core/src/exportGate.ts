@@ -2,7 +2,7 @@
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
-import type { CourtTemplateV1 } from './courtFormat';
+import type { BlockSpec, CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
 import type { Authority, AuthorityEntry, ManualConfirmationRecord } from './citations';
 import { sanitizeManualConfirmations } from './manualCitation';
@@ -591,6 +591,15 @@ function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
   return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
 }
 
+// The template's opening line prints a deponent placeholder only where one of its own lines holds it. A template
+// without the part's data stays conservative, as it does for the cause-title details: a part the template does not
+// describe is read as before.
+function openingPrintsPlaceholder(template: CourtTemplateV1 | null, block: BlockSpec | undefined,
+  placeholder: string): boolean {
+  if (block !== undefined) return holdsPlaceholder(block, placeholder);
+  return template?.parts === undefined;
+}
+
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
 // parties have a role the cause title does not print. The count is a number; no name is ever listed. A hidden word is
 // no party and is never counted (hiddenWords.ts). A party whose role the advocate has not chosen yet is not counted
@@ -616,17 +625,23 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
       detail.push(label);
     }
   }
-  // The affidavit's opening line prints the deponent's age, parentage and address from the register entry; a value
-  // the register does not hold prints as the ruled blank, so each one is named here and holds the download.
-  const OPENING_BLOCK_DOCS: readonly DocumentId[] = ['stay', 'rejoinder', 'evidence_affidavit'];
-  const printsOpening = OPENING_BLOCK_DOCS.includes(document)
-    && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(m, id));
+  // The affidavit's opening line prints the deponent's name and his age, parentage and address from the register
+  // entry, each of the particulars only where the template's own opening line holds its placeholder: a line written
+  // without it prints nothing there. A value the entry does not hold prints as the ruled blank, so each blank is named
+  // here and holds the download.
+  const openingBlock = template?.parts?.affidavitOpening;
+  const printsOpening = sectionsOf(document).some((id) =>
+    AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(m, id));
   if (printsOpening) {
     const typedDeponent = typeof typed.deponent === 'string' && hasVisibleText(typed.deponent) ? typed.deponent : ''
     const printedName = typedDeponent !== '' ? typedDeponent : deponentOnRegister(m)?.name ?? null
     const entry = deponentEntry(m, printedName)
-    for (const [field, label] of [['age', 'deponent age'], ['parentage', 'deponent parentage'],
-      ['address', 'deponent address']] as const) {
+    for (const [field, label, placeholder] of [
+      ['age', 'deponent age', 'deponent_age'],
+      ['parentage', 'deponent parentage', 'deponent_parentage'],
+      ['address', 'deponent address', 'deponent_address'],
+    ] as const) {
+      if (!openingPrintsPlaceholder(template, openingBlock, placeholder)) continue
       if (entry === null || !hasVisibleText(entry[field])) detail.push(label)
     }
   }
@@ -750,8 +765,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // Advisories only: a blank detail is printed as a line to fill in by hand, so nothing here blocks the file.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
       || d === 'sender address' || d === 'addressee address' || d.startsWith('deponent ')
-      || (d === 'deponent' && definition !== null && sectionsOf(document).some((id) =>
-        AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(input.matter, id))))
+      || (d === 'deponent' && definition !== null
+        && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
+        && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
+          && sectionHasText(input.matter, id))))
       ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
