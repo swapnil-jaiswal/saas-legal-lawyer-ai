@@ -177,8 +177,6 @@ describe('the scans tool among them', () => {
   it('opens one tool at a time: choosing another closes the scans, and the new heading takes the focus', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
     expect(await screen.findByRole('heading', { name: NAME })).toHaveFocus();
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
@@ -190,8 +188,6 @@ describe('the scans tool among them', () => {
   it('asks before closing scans that hold pages, stays when told, and loses them when told', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
     fireEvent.change(await screen.findByLabelText('Add photos or PDFs'), { target: { files: [scanFile()] } });
     await waitFor(() => expect(screen.getAllByTestId('scan-page').length).toBeGreaterThan(0));
     openMenu();
@@ -218,8 +214,6 @@ describe('the scans tool among them', () => {
     const onClose = vi.fn();
     await mount([...ALL, 'scans'], onClose);
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
     fireEvent.change(await screen.findByLabelText('Add photos or PDFs'), { target: { files: [scanFile()] } });
     await waitFor(() => expect(screen.getAllByTestId('scan-page').length).toBeGreaterThan(0));
     // Back to drafts would lose the pages: the question comes first and the draft stays.
@@ -242,8 +236,6 @@ describe('the scans tool among them', () => {
     const onClose = vi.fn();
     await mount([...ALL, 'scans'], onClose);
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
     fireEvent.change(await screen.findByLabelText('Add photos or PDFs'), { target: { files: [scanFile()] } });
     await waitFor(() => expect(screen.getAllByTestId('scan-page').length).toBeGreaterThan(0));
     // The menu chose the Hearing sheet first; then the draft's own Close was pressed while the ask stood.
@@ -258,8 +250,6 @@ describe('the scans tool among them', () => {
     expect(screen.queryByRole('heading', { name: 'Hearing sheet' })).toBeNull();
     // The flag was used up: scans opened again with nothing chosen close alone and never close the draft.
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
     fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -268,16 +258,13 @@ describe('the scans tool among them', () => {
   it('uses a leave ask once: scans opened again after another tool was chosen once stay open', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
+    await screen.findByRole('heading', { name: NAME });
     // Choosing another tool with nothing chosen closes the scans at once: the leave is honoured and used up.
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
     expect(await screen.findByRole('heading', { name: 'Hearing sheet' })).toBeInTheDocument();
     // The scans opened again must not honour that old leave on the way in: the panel stays on the screen.
     await openTool(NAME);
-    // The scans panel is fetched when the tool opens; await that fetch so a busy machine does not race the queries below.
-    await import('../features/scans/ScansPanel');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
     expect(screen.getByRole('heading', { name: NAME })).toBeInTheDocument();
     expect(screen.getByLabelText('Add photos or PDFs')).toBeInTheDocument();
