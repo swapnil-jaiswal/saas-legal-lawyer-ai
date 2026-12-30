@@ -6,9 +6,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ExportGate } from '@arzi/core/export'
 import type { CaseDocument, ExportWarning } from '@arzi/core/document'
+import type { MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '@arzi/core/matter'
 import { emptyMatter } from '@arzi/core/matterOps'
 import { messageFor } from '@arzi/core/messages'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
 import { exportGate } from '@arzi/core/exportGate'
+import { UiLangProvider } from '../i18n/language'
 import type { RunExport } from '../contract45'
 import { useExport, warningLines } from './useExport'
 
@@ -234,5 +237,66 @@ describe('the gate of a document type other than petition', () => {
     await act(async () => { result.current.onExport() });
     await waitFor(() => { expect(result.current.error).toBe(messageFor('gate_blocked')) });
     expect(steps.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('the case details row when the affidavit opening line prints blanks', () => {
+  // The real gate and the real template data; only the document build and the browser save are stubbed.
+  const steps = (): Parameters<RunExport>[1] => ({
+    gate: exportGate,
+    buildDocument: () => ({ kind: 'case-document', sections: [], warnings: [] } as unknown as CaseDocument),
+    parts: () => new Map(),
+    write: () => new Uint8Array([1, 2, 3]),
+    save: vi.fn(),
+  });
+  const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string): Party =>
+    ({ id, role, order, name, aliases: [], description: '' });
+  const paragraph = (id: string, text: string): Paragraph =>
+    ({ id, text, factIds: [], basis: 'records' });
+  const section = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft => ({
+    sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs }],
+  });
+  const counterWithBlankOpening = (): MatterBodyV1 => ({
+    ...emptyMatter(),
+    docTypeId: 'counter_affidavit',
+    parties: [
+      { ...party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), address: 'Invented Address One' },
+      party('r1', 'respondent', 2, 'Mirel Tandakar'),
+    ],
+    caseDetails: { court: 'Invented High Court of Qorvath', bench: 'Invented Bench at Qorvath',
+      caseNumber: 'Writ Petition No. 7 of 2031', advocateName: 'Adv. L. Wrenfield', advocateEnrolment: 'INV/1234',
+      counselFor: 'the respondent', deponent: 'Mirel Tandakar', place: 'Invented Qorvath', date: '5 April 2031' },
+    sections: {
+      preliminary_submissions: section('preliminary_submissions', [paragraph('ps1', 'Invented reply paragraph.')]),
+    },
+  });
+  const mountCounter = (lang: 'en' | 'hi' = 'en') => renderHook(() => useExport({
+    matter: counterWithBlankOpening(), title: 'Invented counter', labels: new Map(), documentId: 'counter_affidavit',
+    onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+    citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+    now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: steps(),
+  }), { wrapper: ({ children }) => <UiLangProvider value={lang}>{children}</UiLangProvider> });
+
+  it('blocks the download and says the download is held, not that a line can be written by hand', () => {
+    const { result } = mountCounter();
+    const item = result.current.gate.items.find((entry) => entry.id === 'details_missing');
+    expect(item?.status).toBe('block');
+    expect(item?.detail).toEqual([
+      'Affidavit opening, line 1, deponent age',
+      'Affidavit opening, line 1, deponent parentage',
+      'Affidavit opening, line 1, deponent address',
+    ]);
+    expect(result.current.gate.canExport).toBe(false);
+    const words = result.current.gateText('details_missing');
+    expect(words).not.toMatch(/line to write on/);
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held']?.en);
+  });
+
+  it('says the same in Hindi', () => {
+    const { result } = mountCounter('hi');
+    const words = result.current.gateText('details_missing');
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held']?.hi);
+    expect(words).toMatch(/[\u0900-\u097F]/);
   });
 });
