@@ -65,7 +65,8 @@ const BODY_HEAD = /^(?:Ministry|Department|Government|State|Union|Board|Council|
 const countInRow = (name: string): number => {
   const text = name.trim();
   if (text === '') return 0;
-  if (NAMES_SEVERAL.test(text) || NAMES_SEVERAL_HINDI.test(text)) return 2;
+  const bare = text.replace(/[\s.,;:।]+$/u, '');
+  if (NAMES_SEVERAL.test(bare) || NAMES_SEVERAL_HINDI.test(bare)) return 2;
   const joined = /\s+and\s+/i.exec(text);
   if (joined === null || BODY_HEAD.test(text) || FIRM_OR_BODY.test(text)) return 1;
   const left = text.slice(0, joined.index).trim();
