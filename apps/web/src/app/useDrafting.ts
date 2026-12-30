@@ -1052,7 +1052,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     sent: Set<ModelSectionId>;
     judgmentsAsked?: boolean;
     askJudgments?: boolean;
-    flaggedNames?: readonly string[];
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
@@ -1150,7 +1149,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (order.length === 0) {
       publishBatch({ phase: 'idle', order: [], items: [], previews: new Map(), done: 0, total: 0, current: null,
         message: t('sections.draft_all.none'), canGoOn: false, sent: batchRef.current?.sent ?? new Set(),
-        judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
+        judgmentsAsked: batchRef.current?.judgmentsAsked });
       return;
     }
     const items: DraftAllItem[] = [];
@@ -1164,7 +1163,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         publishBatch({ phase: 'stopped', order, items: [], previews: new Map(),
           done: restrict !== undefined ? 0 : batchRef.current?.done ?? 0, total: order.length,
           current: null, message: built.message, canGoOn: true, sent, askJudgments: false,
-          judgmentsAsked: batchRef.current?.judgmentsAsked, flaggedNames: batchRef.current?.flaggedNames });
+          judgmentsAsked: batchRef.current?.judgmentsAsked });
         return;
       }
       const title = definition?.sections.find((one) => one.key === sectionId)?.title ?? sectionId;
@@ -1174,8 +1173,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
     publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
-      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked,
-      flaggedNames: batchRef.current?.flaggedNames });
+      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked });
   }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t, titleInLang]);
 
   const startDraftAll = useCallback((): void => {
@@ -1244,15 +1242,14 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         const runDefinition = definitionFor(typeOfRun ?? 'petition');
         const had = new Set(possibleNamesOf(latest.current, runDefinition, null, listed.request)
           .map((one) => one.toLowerCase()));
-        const flagged = new Set((b.flaggedNames ?? []).map((one) => one.toLowerCase()));
         const fresh = possibleNamesOf(latest.current, runDefinition, null, built.preview.request)
-          .filter((one) => !had.has(one.toLowerCase()) || flagged.has(one.toLowerCase()));
+          .filter((one) => !had.has(one.toLowerCase()));
         if (fresh.length > 0) {
           running.current = false;
           setBusy(null);
           publishBatch({ ...b, phase: 'paused', current: null, done,
             message: t('sections.draft_all.possible_name', { names: fresh.join(', ') }), canGoOn: true,
-            askJudgments: false, flaggedNames: Array.from(new Set([...flagged, ...fresh.map((one) => one.toLowerCase())])) });
+            askJudgments: false });
           showPreviewRef.current(sectionId, null);
           return;
         }
