@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter';
 import type { ModelRequest } from '@arzi/core/api';
-import { ALL_DEFINITIONS } from '@arzi/core/doctypes';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
 import { buildDocRequest } from './useDrafting';
 import { buildOutgoing } from '../drafting/outgoing';

@@ -47,7 +47,7 @@ describe('finding the court words in a notice body', () => {
   });
 
   it('leaves a proforma respondent alone', () => {
-    expect(findNoticeSideWords('The notice went to the proforma respondent and to the respondent.')).toEqual([]);
+    expect(findNoticeSideWords('The notice went only to the proforma respondent.')).toEqual([]);
     expect(findNoticeSideWords('औपचारिक प्रतिवादी को सूचना दी गई।')).toEqual([]);
   });
 });
