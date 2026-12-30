@@ -231,7 +231,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // and the case number does not ask them here: a blank one of the three is hidden, and one that already holds
   // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
   const needed = new Set(neededCaseDetailsFor(docType, { paperLayout }).map(({ field }) => field));
-  const unprinted = unprintedCaseDetailsFor(docType);
+  const unprinted = unprintedCaseDetailsFor(docType, { paperLayout });
   // The stay application's number and the earlier-petition declaration print only in a writ petition and its stay
   // application. Another paper is not asked for them, but shows one it already holds, and keeps showing it while the
   // screen is open so that changing it does not take the box away.
