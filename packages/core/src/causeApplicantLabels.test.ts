@@ -149,6 +149,7 @@ describe('applicant and opposite party labels for the five general applications'
         en: 'c81752dface2f4a0c69e5aeffa9626423a14a46a2c189e9149c3353a29d4953d',
         hi: '65e45e285744bfeb643dbee519c939e00d64e25e600ecf709f06935915451fff',
       },
+      // An old draft (no paperLayout 2) prints as 50aecd18 did in both languages.
       injunction_application: {
         en: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',
         hi: 'fefe3250a7abceb52dfea7c83771e175a74e4f88037c485745529c8d41053216',

@@ -18,6 +18,8 @@ import { IkCreditMark } from './IkNotice';
 import { Icon } from '../../ui/Icon';
 import { definiteFinding, checkCitationOf, differingDetailsOf, quotationDoubtOf } from '@arzi/core/checks';
 import type { DifferingDetail } from '@arzi/core/checks';
+import { citationGapKinds } from '@arzi/core/selfCheck';
+import { supportGapKey } from './supportGapWords';
 import type { T } from '../../contractNext';
 import type {
   CitationStatus,
@@ -130,6 +132,24 @@ const cellStyle: CSSProperties = {
 
 const badgeStyle: CSSProperties = { marginRight: 6 };
 
+// A link-style button to one citation row: a 44 px target that shows its colour by its words.
+const gapLinkStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  minHeight: 44,
+  padding: '4px 0',
+  margin: 0,
+  font: 'inherit',
+  color: 'var(--accent)',
+  background: 'transparent',
+  border: 0,
+  textAlign: 'start',
+  textDecoration: 'underline',
+  textUnderlineOffset: '0.15em',
+  cursor: 'pointer',
+  overflowWrap: 'anywhere',
+};
+
 const noteStyle: CSSProperties = { margin: '0 0 8px', maxWidth: '100%', overflowWrap: 'anywhere' };
 
 const hintStyle: CSSProperties = {
@@ -224,6 +244,7 @@ const quotationKey: Record<QuotationCheck, string> = {
 const supportKey: Record<SupportCheck, string> = {
   supported: 'citations.support.supported',
   unsupported: 'citations.support.unsupported',
+  unclear: 'citations.support.unclear',
   not_checked: 'citations.support.not_checked',
 };
 
@@ -231,6 +252,7 @@ const statusKey: Record<CitationStatus, string> = {
   found: 'citations.status.found',
   found_details_differ: 'citations.status.found_details_differ',
   found_passage_unsupported: 'citations.status.found_passage_unsupported',
+  found_passage_unclear: 'citations.status.found_passage_unclear',
   not_found: 'citations.status.not_found',
   lookup_failed: 'citations.status.lookup_failed',
   not_checked: 'citations.status.not_checked',
@@ -249,6 +271,8 @@ type CheckPanelProps = Omit<CitationCheckPanelProps, 'onRecheck' | 'gate'> & {
   onRecheck(key: string, confirmed?: string): void;
   /** `selfChecked`: the citations that pass only because the advocate checked them. */
   gate: CitationCheckPanelProps['gate'] & { selfChecked?: readonly string[] };
+  /** The keys of citations that pass only because the advocate confirmed the judgment by hand. */
+  manualCoveredKeys?: readonly string[];
 } & SupportControls & { selfCheck?: SelfCheckControls };
 
 export const CitationCheckPanel = ({
@@ -269,6 +293,7 @@ export const CitationCheckPanel = ({
   supportSkipped,
   supportBusy,
   selfCheck,
+  manualCoveredKeys = [],
 }: CheckPanelProps) => {
   const t: T = useT();
   const lang = useUiLang();
@@ -319,6 +344,24 @@ export const CitationCheckPanel = ({
   // Nothing is cited and nothing stands outside the list: the panel says so instead of showing a pass.
   const nothingToCheck = checks.length === 0 && gate.allowed && gate.unlisted === 0;
 
+  // A citation the advocate confirmed (or checked himself) whose support check did not pass: the gate is open on the
+  // advocate's word, so the panel never says "Citation checks passed", it warns and links to each such citation.
+  const selfCheckedKeys = new Set(gate.selfChecked ?? []);
+  // One core rule over every citation (marker, plain text, confirmed by hand): the list of {kind, count} this panel
+  // speaks from, and the same list the download gate and the export row speak from.
+  const manualKeys = new Set(manualCoveredKeys);
+  const gapGroups = nothingToCheck ? [] : citationGapKinds(checks, (check) => {
+    const key = check.occurrence.key;
+    return states.get(key) === 'current' || selfCheckedKeys.has(key) || manualKeys.has(key);
+  });
+  const goToRow = (key: string): void => {
+    const row = globalThis.document.getElementById(`citation-check-${key}`);
+    if (row === null) return;
+    if (!row.hasAttribute('tabindex')) row.setAttribute('tabindex', '-1');
+    if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'start' });
+    if (typeof row.focus === 'function') row.focus({ preventScroll: true });
+  };
+
   return (
     <div className="card" style={{ maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ fontSize: '1.1em', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -360,6 +403,9 @@ export const CitationCheckPanel = ({
             const locatable = hasLocatableText(key);
             const finding = definiteFinding(check);
             const doubt = quotationDoubtOf(check);
+            // A verdict of unclear is named partial in the support row even on a row whose support still reads
+            // not_checked, rather than as a check that never ran.
+            const supportWord: SupportCheck = check.supportOutcome === 'unclear' ? 'unclear' : check.support;
             const lookupFailed =
               check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed';
             const held = supportHold?.(key) ?? null;
@@ -380,7 +426,7 @@ export const CitationCheckPanel = ({
               : t('citations.overall', { status: t(statusKey[status(check)]) });
 
             return (
-              <li key={key} style={itemStyle}>
+              <li key={key} id={`citation-check-${key}`} style={itemStyle}>
                 <p className="muted" style={labelStyle}>{t('citations.proposition')}</p>
                 {/* The advocate's own sentence: data, never translated. */}
                 <p style={textStyle}>{check.proposition}</p>
@@ -425,7 +471,7 @@ export const CitationCheckPanel = ({
                       <th scope="row" style={headCellStyle}>
                         {t('citations.row_support')}
                       </th>
-                      <td style={cellStyle}>{t(supportKey[check.support])}</td>
+                      <td style={cellStyle}>{t(supportKey[supportWord])}</td>
                     </tr>
                     <tr>
                       <th scope="row" style={headCellStyle}>
@@ -572,19 +618,42 @@ export const CitationCheckPanel = ({
       )}
 
       <section role="region" aria-label={t('design_q.citation_checks')}
-        className={nothingToCheck ? 'callout callout--info' : gate.allowed ? 'callout callout--ok' : 'callout callout--danger'}
+        className={nothingToCheck ? 'callout callout--info'
+          : gate.allowed ? (gapGroups.length > 0 ? 'callout callout--warn' : 'callout callout--ok')
+            : 'callout callout--danger'}
         style={gateStyle}>
         <h3 className="section-title" style={gateHeadingStyle}>
-          <Icon name={nothingToCheck ? 'info' : gate.allowed ? 'circle-check' : 'lock'} size={18} />
+          <Icon name={nothingToCheck ? 'info' : gate.allowed ? (gapGroups.length > 0 ? 'triangle-alert' : 'circle-check') : 'lock'} size={18} />
           {t('design_q.citation_checks')}
         </h3>
-        <p style={textStyle}>{t(nothingToCheck ? 'citations.gate_nothing' : gate.allowed ? 'design_q.citation_checks_passed' : 'citations.gate_blocked')}</p>
-        <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
+        {nothingToCheck || !gate.allowed || gapGroups.length === 0 ? (
+          <p style={textStyle}>{t(nothingToCheck ? 'citations.gate_nothing'
+            : gate.allowed ? 'design_q.citation_checks_passed' : 'citations.gate_blocked')}</p>
+        ) : null}
+        {gapGroups.map((group) => (
+          <div key={group.kind}>
+            <span className="badge badge--warn" style={badgeStyle}>{t('export_panel.status.warn')}</span>
+            <p style={textStyle}>{t(supportGapKey(group.kind, group.count), { count: group.count })}</p>
+            <p style={buttonRowStyle}>
+              {group.keys.map((key) => (
+                <button key={key} type="button" style={gapLinkStyle} onClick={() => { goToRow(key); }}>
+                  {citationName(key)}
+                </button>
+              ))}
+            </p>
+          </div>
+        ))}
+        {gapGroups.length === 0 || gate.blocking.length > 0 ? (
+          <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
+        ) : null}
         <p style={textStyle}>{t(unlistedKey(gate.unlisted), { count: gate.unlisted })}</p>
         {nothingToCheck ? null : gate.allowed ? (
-          /* A citation the advocate checked himself is neither confirmed by the app nor always on the list. */
-          <p style={textStyle}>{t((gate.selfChecked?.length ?? 0) > 0
-            ? 'citations.gate_allowed_self_note' : 'citations.gate_allowed_note')}</p>
+          /* A citation the advocate checked himself is neither confirmed by the app nor always on the list. The notes
+             that read as a clearance appear only when the list of gap kinds is empty. */
+          gapGroups.length > 0 ? null : (
+            <p style={textStyle}>{t((gate.selfChecked?.length ?? 0) > 0
+              ? 'citations.gate_allowed_self_note' : 'citations.gate_allowed_note')}</p>
+          )
         ) : (
           <p style={textStyle}>{t('citations.gate_blocked_note')}</p>
         )}

@@ -221,6 +221,8 @@ const readPdf = async (file: PickedFile, limits: { maxPages: number }, load: (()
     }
     const numPages = doc.numPages
     if (!Number.isInteger(numPages) || numPages < 0) return failed('damaged')
+    // A PDF with no pages at all has nothing in it: not a scan, which is a paper of pages with no text.
+    if (numPages === 0) return failed('empty')
     // Too many pages is refused before a single page is read, and the count is named so the screen can say it.
     if (numPages > pageCap(limits)) return failed('too_many_pages', numPages)
     const pages: ReadPage[] = []

@@ -263,8 +263,12 @@ const visitAllScreens = async (page: Page, lang: UiLang, width: number,
   await page.getByRole('button', { name: t(lang, 'reading.close'), exact: true }).click();
   await expect(page.getByRole('heading', { name: t(lang, 'reading.heading'), exact: true })).toHaveCount(0);
 
-  // The help behind "How it works".
-  const help = page.getByRole('button', { name: t(lang, 'design_p.hindi_how_it_works') });
+  // The help behind "Typing in Hindi" (closed at first for an English draft), then "How it works".
+  const typing = page.getByRole('button', { name: t(lang, 'hindi.typing.title'), exact: true });
+  await expect(typing).toBeVisible();
+  if ((await typing.getAttribute('aria-expanded')) !== 'true') await typing.click();
+  await expect(typing).toHaveAttribute('aria-expanded', 'true');
+  const help = page.getByRole('button', { name: t(lang, 'design_p.hindi_how_it_works'), exact: true });
   await expect(help).toBeVisible();
   await help.click();
   await expect(help).toHaveAttribute('aria-expanded', 'true');

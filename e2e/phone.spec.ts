@@ -37,6 +37,8 @@ test('360 px: the import notice for pages with no readable text fits, before Kee
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented no text pages writ');
+  // Parties is the first step still needed at phone width, so the order fold starts closed; open it.
+  await openStep(page, 'The order and the facts');
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
     page.getByRole('button', { name: 'Upload the order' }).click(),
@@ -339,7 +341,7 @@ const draftFacts = async (page: Page): Promise<void> => {
   await expect(card).toContainText(NAME_A);
 };
 
-const openView = async (page: Page, label: 'Due' | 'Drafts' | 'Backup'): Promise<void> => {
+const openView = async (page: Page, label: 'Dates due' | 'Drafts' | 'Backup'): Promise<void> => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label }).click();
@@ -410,8 +412,8 @@ for (const size of SIZES) {
     await expect(page.getByRole('button', { name: '+ New draft' })).toBeFocused();
 
     // The due list, with the same drafts.
-    await openView(page, 'Due');
-    await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+    await openView(page, 'Dates due');
+    await expect(page.getByRole('heading', { name: 'Dates due', exact: true })).toBeVisible();
     await expect(page.getByText('Urgent').first()).toBeVisible();
     await expectPhoneScreen(page, size.width, `Due ${size.label}`);
     await expectNoHorizontalScroll(page, size.width, `Due ${size.label} after the meter`);
@@ -429,7 +431,7 @@ for (const size of PORTRAIT) {
     const nav = page.getByRole('navigation', { name: 'Main' });
     await expect(nav.getByRole('button')).toHaveCount(4);
     await expectPhoneScreen(page, size.width, `Bar ${size.label}`);
-    for (const name of ['Due', 'Drafts', 'Backup', 'Settings']) {
+    for (const name of ['Dates due', 'Drafts', 'Backup', 'Settings']) {
       await expectFocusReachable(page, nav.getByRole('button', { name, exact: true }), `Bar ${size.label}`);
     }
 
@@ -512,10 +514,12 @@ for (const size of SIZES) {
     await openStep(page, 'The order and the facts');
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
-    // Case details.
+    // Case details: the Court is shown from the profile as a "Court: ..." line with its own Change button.
     await openStep(page, 'Court and counsel');
-    await page.getByRole('region', { name: 'Case details' }).getByLabel('Court', { exact: true })
-      .fill('Invented Court Line');
+    const details = page.getByRole('region', { name: 'Case details' });
+    await expect(details.getByText(/^Court: /)).toBeVisible();
+    await details.getByText(/^Court: /).locator('..').getByRole('button', { name: 'Change' }).click();
+    await details.getByLabel('Court', { exact: true }).fill('Invented Court Line');
     // An annexure, attached and dated.
     await openStep(page, 'Annexures');
     await page.getByRole('button', { name: 'Add annexure' }).click();
@@ -728,7 +732,7 @@ for (const size of SIZES) {
     await expect(previewSheet).toBeHidden();
 
     // The due list holds the same long title.
-    await openView(page, 'Due');
+    await openView(page, 'Dates due');
     await expect(page.getByRole('button', { name: LONG_TITLE, exact: true })).toBeVisible();
     await expectPhoneScreen(page, size.width, `Due with a 120-character title ${size.label}`);
   });
@@ -764,9 +768,9 @@ for (const size of SIZES) {
     await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
     await walk('New draft');
 
-    await openView(page, 'Due');
-    await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
-    await walk('Due');
+    await openView(page, 'Dates due');
+    await expect(page.getByRole('heading', { name: 'Dates due', exact: true })).toBeVisible();
+    await walk('Dates due');
 
     await openView(page, 'Backup');
     await expect(page.getByRole('heading', { name: 'Export a backup' })).toBeVisible();

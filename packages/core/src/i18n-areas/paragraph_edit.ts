@@ -44,7 +44,12 @@ export const paragraphEditWords: UiCatalogue = {
   // What the box keeps of the text as the draft stores it.
   'paragraph_edit.marks_kept': {
     en: 'Marks of an authority and of a paragraph stay in the text.',
-    hi: 'प्राधिकार और अनुच्छेद के चिह्न पाठ में बने रहते हैं।',
+    hi: 'नज़ीर और अनुच्छेद के चिह्न पाठ में बने रहते हैं।',
+  },
+  // Said beside the box once the words change while the paragraph has a basis: saving clears the basis.
+  'paragraph_edit.basis_reset': {
+    en: 'The words changed; choose the basis again.',
+    hi: 'शब्द बदल गए हैं; आधार फिर से चुनें।', // translator: check
   },
   // Said before saving, because saving new words is what lapses the checks.
   'paragraph_edit.lapse_note': {

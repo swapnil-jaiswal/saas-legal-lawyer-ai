@@ -16,7 +16,7 @@ const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Mad
 const draft = (sectionId: string, text: string): SectionDraft => ({ sectionId, status: 'approved', currentRev: 1,
   staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
     paragraphs: [{ id: `${sectionId}-p`, text, factIds: [], basis: 'records' }] }] }) as SectionDraft
-const matter = (over: Partial<MatterBodyV1>): MatterBodyV1 => ({ kind: 'matter', version: 1, entryMode: 'full_form',
+const matter = (over: Partial<MatterBodyV1>): MatterBodyV1 => ({ kind: 'matter', version: 1, entryMode: 'full_form', paperLayout: 2,
   impugnedOrder: null, bareFacts: '', reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [],
   chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [],
   confirmations: [], ...over })
@@ -80,14 +80,15 @@ describe('the blanks the gate names are blanks the file has', () => {
 
   // A notice lays out no cause title and no affidavit: its file holds no line for a court or a party's name.
   it.each(['notice_tpa_106', 'notice_ni_138'])('names no cause title or deponent blank for %s', (id) => {
-    expect(missing(id)).toEqual(['advocate name', 'advocate enrolment', 'counsel for', 'place', 'date'])
+    expect(missing(id)).toEqual(['advocate name', 'advocate enrolment', 'counsel for', 'place', 'sender', 'addressee'])
   })
 
   // The filing side is named as the paper's own cause title names it.
-  it.each([['first_appeal', 'appellant'], ['second_appeal', 'appellant'], ['fafo', 'appellant'],
-    ['special_appeal', 'appellant'], ['replication', 'petitioner']])('names no deponent for %s, whose file never prints the typed name', (id, filing) => {
+  it.each([['first_appeal', 'appellant', 'respondent'], ['second_appeal', 'appellant', 'respondent'],
+    ['fafo', 'appellant', 'respondent'], ['special_appeal', 'appellant', 'respondent'],
+    ['replication', 'plaintiff', 'defendant']])('names no deponent for %s, whose file never prints the typed name', (id, filing, other) => {
     expect(missing(id)).not.toContain('deponent')
-    expect(missing(id)).toEqual(expect.arrayContaining(['court', 'case number', filing, 'respondent']))
+    expect(missing(id)).toEqual(expect.arrayContaining(['court', 'case number', filing, other]))
   })
 
   it.each(['petition', 'stay', 'misc_application', 'rejoinder', 'evidence_affidavit', 'criminal_application',

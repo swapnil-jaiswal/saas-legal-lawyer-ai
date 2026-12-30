@@ -14,12 +14,12 @@ const SOURCE: MatterBodyV1 = { ...emptyMatter(), facts: [fact('f1', 'confirmed')
 const run = (facts: boolean, chronology: boolean) => carryFacts({ source: SOURCE, picks: { facts, chronology } })
 
 const carried = <T extends Fact | ChronologyEntry>(one: T): T =>
-  ({ ...one, status: 'proposed' as const, carriedFrom: 'earlier_paper' as const })
+  ({ ...one, status: 'confirmed' as const, carriedFrom: 'earlier_paper' as const })
 
 describe('carryFacts', () => {
-  // Decision (owner's coordinator, safer default): carried facts and rows arrive unconfirmed, marked as from the
-  // earlier paper, so the advocate confirms them again in the new paper.
-  it('brings confirmed facts only, unconfirmed and marked from the earlier paper', () => {
+  // Carried facts and rows were confirmed in the earlier paper and arrive confirmed, marked as from the earlier
+  // paper: the advocate is not asked to confirm them again.
+  it('brings confirmed facts only, confirmed and marked from the earlier paper', () => {
     expect(run(true, false)).toEqual({ facts: [carried(SOURCE.facts[0]!), carried(SOURCE.facts[2]!)],
       chronology: [] })
   })
@@ -28,10 +28,8 @@ describe('carryFacts', () => {
     const { facts, chronology } = run(false, true)
     expect(facts).toEqual([])
     expect(chronology).toEqual([
-      carried(row('c1', { annexureId: null, proposedBy: 'model', factIds: [] })),
-      carried(row('c3', { annexureId: null, date: null, quote: null, proposedBy: 'model', factIds: [] }))])
-    // The mark an older open tab understands: see newPaperFacts.oldTab.test.ts.
-    expect(chronology[0]).toHaveProperty('proposedBy', 'model')
+      carried(row('c1', { annexureId: null, factIds: [] })),
+      carried(row('c3', { annexureId: null, date: null, quote: null, factIds: [] }))])
   })
 
   it('keeps a link only to a fact that comes along', () => {

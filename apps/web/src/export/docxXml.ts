@@ -8,6 +8,7 @@ import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
 import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '@arzi/core/draftLanguage';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from '@arzi/core/pageFormat';
+import { isSampleHeaderLine } from '@arzi/core/sampleCase';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -52,6 +53,9 @@ const STYLE_CELL = 'Cell';
 // A header, a footer and the page number are lines of their own: centred by default, at the margin and single-spaced,
 // never part of a justified body paragraph and never carrying its first-line indent.
 const STYLE_PAGE = 'HeaderFooter';
+// The sample mark is printed large and grey, both in the page header of every part and as the first line of the body.
+const SAMPLE_MARK_COLOR = '808080';
+const SAMPLE_MARK_SIZE_PT = 20;
 
 // One inch is 2.54 cm and ten millimetres to a centimetre. Word measures length in twips (1440 to the inch),
 // font size in half-points, spacing in twentieths of a point and a line in 240ths of a line.
@@ -598,11 +602,21 @@ const isHeaderPlace = (place: PageNumberPlace): boolean => place.startsWith('hea
 const placeAlign = (place: PageNumberPlace): BlockAlign =>
   (place.endsWith('left') ? 'left' : place.endsWith('right') ? 'right' : 'center');
 
+// The sample mark: the ordinary run with a direct colour and size, so it prints large and grey over the header style.
+function sampleMarkRun(text: string): string {
+  const run = textRun(text, false, false);
+  if (run === '') return '';
+  const size = halfPoints(SAMPLE_MARK_SIZE_PT);
+  return run.replace('<w:r>', `<w:r><w:rPr><w:color w:val="${SAMPLE_MARK_COLOR}"/>`
+    + `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`);
+}
+
 // A header or footer line takes the page style: centred by default, at the margin, single-spaced and never justified.
-// The template's own alignment is stated direct where it is not the centre the style carries.
+// The template's own alignment is stated direct where it is not the centre the style carries. The sample's own mark
+// is set large and grey; every other line is the template's ordinary line.
 function linesXml(lines: readonly string[], align: BlockAlign): string {
   return lines.map((line) => `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>` +
-    `<w:jc${attr('w:val', just(align))}/></w:pPr>${textRun(line, false, false)}</w:p>`).join('');
+    `<w:jc${attr('w:val', just(align))}/></w:pPr>${isSampleHeaderLine(line) ? sampleMarkRun(line) : textRun(line, false, false)}</w:p>`).join('');
 }
 
 function pageFieldXml(place: PageNumberPlace): string {
@@ -972,10 +986,15 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     if (closesRun && section.blocks.length === 0) body += `<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`;
   }
 
+  // The sample's own mark stands as the first line of the body too: a copy that loses its header still says SAMPLE.
+  const sampleLine = t.header?.lines.find(isSampleHeaderLine) ?? null;
+  const sampleFirst = sampleLine === null ? '' : `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>`
+    + `<w:jc w:val="center"/></w:pPr>${sampleMarkRun(sampleLine)}</w:p>`;
+
   // The body's own section ends the file. When the index carries the page numbers' start, this one only continues:
   // the numbers of the pages after the index are the numbers they were.
   const documentXml = `${XML_DECL}<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>`
-    + `${body}${sectPrXml(doc, t, references, { restarts: !hidesIndexNumbers, continuous: false })}`
+    + `${sampleFirst}${body}${sectPrXml(doc, t, references, { restarts: !hidesIndexNumbers, continuous: false })}`
     + '</w:body></w:document>';
 
   const parts = new Map<string, string>();

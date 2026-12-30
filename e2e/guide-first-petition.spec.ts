@@ -56,8 +56,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Sign in to Arzi', exact: true })).toBeVisible();
   await signIn(page);
 
-  // Minutes 2 to 4: start the draft. The app opens on Due.
-  await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+  // Minutes 2 to 4: start the draft. The app opens on Dates due.
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Case title', exact: true }).fill(TITLE);
   await expect(page.getByRole('group', { name: 'Document type' })).toBeVisible();
@@ -76,7 +76,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   }
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   const rail = page.getByRole('navigation', { name: 'Steps of the brief' });
-  const steps = ['Overview', 'The order and the facts', 'Parties', 'Questions about the case',
+  const steps = ['Overview', 'Parties', 'The order and the facts', 'Questions about the case',
     'Court and counsel', 'Annexures', 'Check facts and dates', 'Hearing diary'];
   await expect(rail.locator('.entry-steps__rail-name')).toHaveText(steps);
   await expect(page.locator('.first-draft-note:visible').first()).toHaveText(FIRST_DRAFT);
@@ -87,17 +87,20 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Upload the order', exact: true })).toBeVisible();
   await page.getByLabel('Impugned order').fill(ORDER);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await expect(page.getByRole('button', { name: 'Continue to Parties', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue to Questions about the case', exact: true })).toBeVisible();
 
-  // Parties: the side sheet, the name label, the role, spellings and Close.
+  // Parties: found names are the way in; the side sheet, the name label, the role, spellings and Close.
   await openStep(page, 'Parties');
-  await page.getByRole('button', { name: 'Add party', exact: true }).click();
+  const foundA = page.getByRole('group', { name: `Role of ${NAME_A}` });
+  await expect(foundA).toBeVisible();
+  await foundA.getByRole('button', { name: 'Petitioner', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const partySheet = page.getByRole('dialog');
   await expect(partySheet).toBeVisible();
   await expect(partySheet.getByText('Name as it should appear on the paper', { exact: true })).toBeVisible();
   await expect(partySheet.getByText('Choose the role', { exact: true })).toBeVisible();
-  await page.getByLabel('Choose the role').last().selectOption({ label: 'Petitioner' });
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await expect(partySheet.getByLabel('Choose the role')).toHaveValue('petitioner');
+  await expect(partySheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_A);
   await partySheet.getByRole('button', { name: 'Address and other details', exact: true }).click();
   await expect(partySheet.getByText('Other spellings of this name', { exact: true })).toBeVisible();
   await partySheet.getByRole('button', { name: 'Add another spelling', exact: true }).click();
@@ -105,11 +108,15 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await partySheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(partySheet).toBeHidden();
 
-  await page.getByRole('button', { name: 'Add party', exact: true }).click();
+  const foundB = page.getByRole('group', { name: `Role of ${NAME_B}` });
+  await expect(foundB).toBeVisible();
+  await foundB.getByRole('button', { name: 'Respondent', exact: true }).click();
+  await expect(page.getByText(NAME_B, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).last().click();
   const secondSheet = page.getByRole('dialog');
   await expect(secondSheet).toBeVisible();
-  await page.getByLabel('Choose the role').last().selectOption({ label: 'Respondent' });
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_B);
+  await expect(secondSheet.getByLabel('Choose the role')).toHaveValue('respondent');
+  await expect(secondSheet.getByLabel('Name', { exact: true })).toHaveValue(NAME_B);
   await secondSheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(secondSheet).toBeHidden();
 
@@ -221,7 +228,9 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(checkRow.getByRole('blockquote')).toHaveText(PASSAGE);
   await expect(checkRow).toContainText(BARE_FACTS);
   await checkRow.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
+  // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
+  await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
+  await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
 
   // Minutes 17 to 19: the Word file.
   await openTab(page, 'Check and download');

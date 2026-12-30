@@ -174,7 +174,7 @@ describe('Connect Google Drive with dictation waiting (finding B)', () => {
     renderApp(one.auth);
     await openDraft();
     await startPendingDictation();
-    await goTo('Due');
+    await goTo('Dates due');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
     expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy();
@@ -193,7 +193,7 @@ describe('Connect Google Drive with dictation waiting (finding B)', () => {
     const one = fakeOneSignIn({ granted: false, current: sessionA });
     renderApp(one.auth);
     await openDraft();
-    await goTo('Due');
+    await goTo('Dates due');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
     await waitFor(() => expect(one.auth.begin).toHaveBeenCalledWith({ drive: true }));

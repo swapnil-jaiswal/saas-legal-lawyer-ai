@@ -115,7 +115,7 @@ describe('the screens outside an open draft, at their edges', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'सप्ताह' }));
     expect(screen.getByRole('heading', { name: 'इस सप्ताह' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'गुरु 2026-12-10' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'गुरु 10 दिसम्बर 2026' })).toBeInTheDocument();
   });
 
   it('offers every definition and stores the one chosen, confirmed or not', async () => {

@@ -33,13 +33,13 @@ export const authoritiesWords: UiCatalogue = {
   'authorities.link.label': { en: 'Indian Kanoon link', hi: 'इंडियन कानून लिंक' },
   'authorities.link.submit': { en: 'Add link', hi: 'लिंक जोड़ें' },
   'authorities.link.empty': { en: 'Paste an Indian Kanoon link first.', hi: 'पहले इंडियन कानून लिंक चिपकाएँ।' },
-  'authorities.link.added': { en: 'Authority added.', hi: 'प्राधिकार जोड़ दिया गया।' },
+  'authorities.link.added': { en: 'Authority added.', hi: 'नज़ीर जोड़ दी गई।' },
   'authorities.link.duplicate': { en: 'This judgment is already on the list.', hi: 'यह निर्णय पहले से सूची में है।' },
   'authorities.link.failed': { en: 'The link could not be read. Try again.', hi: 'लिंक पढ़ा नहीं जा सका। दोबारा कोशिश करें।' },
 
   // The list of the matter's authorities.
-  'authorities.title': { en: 'Authorities', hi: 'प्राधिकार' },
-  'authorities.empty': { en: 'No authorities yet.', hi: 'अभी कोई प्राधिकार नहीं है।' },
+  'authorities.title': { en: 'Authorities', hi: 'नज़ीरें' },
+  'authorities.empty': { en: 'No authorities yet.', hi: 'अभी कोई नज़ीर नहीं है।' },
   'authorities.open': { en: 'Open', hi: 'खोलें' },
   'authorities.remove': { en: 'Remove', hi: 'हटाएँ' },
   'authorities.retry': { en: 'Retry', hi: 'दोबारा कोशिश करें' },

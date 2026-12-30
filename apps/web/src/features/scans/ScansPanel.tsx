@@ -31,11 +31,22 @@ type Outcome =
   | { kind: 'ready'; bytes: Uint8Array; lines: ReportLine[]; pages: number; size: string; downloaded: boolean }
   | { kind: 'failed'; text: string };
 
-export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture = pagePicture, safeTotalMb }) => {
+// The extras are the draft's workspace asking for the heading to take the focus when the tool is opened or asked for
+// again, and the answer "Stay here" to a leave asked for another tool.
+export interface ScansPanelExtras {
+  /** Counts the times the reader asked for this tool again: its heading takes the focus. */
+  focusAsked?: number;
+  /** The answer "Stay here" to that ask: no other tool is opened and this one stays. */
+  onStay?: () => void;
+}
+
+export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture = pagePicture, safeTotalMb,
+  focusAsked, leaveAsked, onStay }) => {
   const headingId = useId();
   const inputId = useId();
   const askId = useId();
   const rootRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const limitInput = useRef<HTMLInputElement>(null);
   const noRef = useRef<HTMLButtonElement>(null);
@@ -77,6 +88,11 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
   useEffect(() => {
     if (asking) noRef.current?.focus();
   }, [asking]);
+
+  // Its heading takes the focus when the tool is opened or asked for again from the menu.
+  useEffect(() => {
+    if (focusAsked !== undefined && focusAsked > 0) headingRef.current?.focus();
+  }, [focusAsked]);
 
   // After a move, a removal or a making, the focus goes where the keyboard user was, once the new buttons are drawn.
   useLayoutEffect(() => {
@@ -360,6 +376,21 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
     leave();
   };
 
+  // The workspace asked to close this tool for another one chosen from the menu: what would be lost is asked about
+  // first, and pages that were already downloaded or never chosen close at once.
+  // Mounted with a leave already asked (the choice made while the lazy chunk loaded): the count must exceed the
+  // seen one, so a count already standing counts as the leave to honour now, not as one already answered.
+  const leaveOnMount = leaveAsked ?? 0;
+  const leaveAskedSeen = useRef(leaveOnMount > 0 ? leaveOnMount - 1 : 0);
+  useEffect(() => {
+    const count = leaveAsked ?? 0;
+    if (count <= leaveAskedSeen.current) return;
+    leaveAskedSeen.current = count;
+    requestClose();
+    // requestClose reads the refs of the latest render, so the counter alone decides when it is asked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaveAsked]);
+
   const busy = making !== null;
   const { entries } = store;
   const hasPages = entries.length > 0;
@@ -367,7 +398,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
 
   return (
     <section className="scans" ref={rootRef} aria-labelledby={headingId}>
-      <h2 id={headingId} className="scans__heading">{t('scans.open')}</h2>
+      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="scans__heading">{t('scans.open')}</h2>
       <p className="scans__intro">{t('scans.intro')}</p>
       <p className="scans__kept">{t('scans.not_kept')}</p>
       {/* The browser's own file control writes English on a Hindi screen, so the shared button carries the words. */}
@@ -479,6 +510,7 @@ export const ScansPanel: FC<ScansPanelProps> = ({ t, title, save, onClose, open 
             onClick={() => {
               setAsking(false);
               focusNext.current = ['close'];
+              onStay?.();
             }}
           >
             {t('scans.close_no')}

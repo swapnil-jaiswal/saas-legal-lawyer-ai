@@ -123,6 +123,11 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   await expect(page.getByRole('checkbox', { name: 'Legacy font (Shusha)' })).toHaveCount(0)
   await expect(page.getByText('Legacy font (Shusha)')).toHaveCount(0)
   await expect(page.getByText('More typing options', { exact: true })).toHaveCount(0)
+  // The switches now sit behind the quiet "Typing in Hindi" line, closed at first for an English draft.
+  const typingLine = page.getByRole('button', { name: 'Typing in Hindi', exact: true })
+  await expect(typingLine).toHaveAttribute('aria-expanded', 'false')
+  await typingLine.click()
+  await expect(typingLine).toHaveAttribute('aria-expanded', 'true')
   const sound = page.getByRole('checkbox', { name: 'Type Hindi with English letters' })
   await expect(sound).not.toBeChecked()
   await sound.check()
@@ -165,7 +170,10 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   await facts.click()
   await page.keyboard.press('Control+V')
   await expect(facts).toHaveValue(/aadesh $/)
-  // Final design check, item 6: in the Brief the help folds behind "How it works".
+  // Final design check, item 6: in the Brief the help folds behind "How it works", inside "Typing in Hindi".
+  const typingInBrief = page.getByRole('button', { name: 'Typing in Hindi', exact: true });
+  if ((await typingInBrief.getAttribute('aria-expanded')) !== 'true') await typingInBrief.click();
+  await expect(typingInBrief).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('button', { name: 'How it works' }).click();
   await page.getByRole('button', { name: 'Convert the pasted text', exact: true }).click();
   await expect(facts).toHaveValue(/आदेश $/)
@@ -191,6 +199,9 @@ test('Hindi by sound is off at first, then turns English letters into Devanagari
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav).toBeVisible({ timeout: 20_000 })
   await nav.getByRole('button', { name: 'Settings' }).click()
+  const typingLineAgain = page.getByRole('button', { name: 'Typing in Hindi', exact: true })
+  await expect(typingLineAgain).toBeVisible()
+  if ((await typingLineAgain.getAttribute('aria-expanded')) !== 'true') await typingLineAgain.click()
   await expect(page.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeChecked()
 })
 
@@ -207,7 +218,10 @@ test('the words of court Hindi, typed letter by letter through the real field', 
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true')
   await openStep(page, 'The order and the facts')
 
-  // The switch is turned on beside the fields of the draft.
+  // The switch is turned on beside the fields of the draft, inside the "Typing in Hindi" line closed for an English draft.
+  const typingInBrief2 = page.getByRole('button', { name: 'Typing in Hindi', exact: true });
+  if ((await typingInBrief2.getAttribute('aria-expanded')) !== 'true') await typingInBrief2.click();
+  await expect(typingInBrief2).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('checkbox', { name: 'Type Hindi with English letters' }).check()
   const facts = page.getByLabel('Bare facts')
   await facts.click()

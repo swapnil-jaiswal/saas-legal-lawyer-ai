@@ -220,14 +220,14 @@ describe('editing a paragraph by hand', () => {
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
     expect(p.onUndoParagraphEdit).toHaveBeenCalledTimes(1);
     expect(p.onUndoParagraphEdit).toHaveBeenCalledWith('grounds', 'g1',
-      { text: STORED, editedBy: undefined, editedAt: undefined });
+      { text: STORED, basis: null, editedBy: undefined, editedAt: undefined });
     // One step only: the undo is gone once it has been used.
     expect(card('Grounds').queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
   it('offers undo after a split, holding the new parts the core returned', async () => {
     const coreBefore = {
-      text: STORED, editedBy: undefined, editedAt: undefined,
+      text: STORED, basis: null, editedBy: undefined, editedAt: undefined,
       added: [{ id: 'g1-part-2-invented-by-core', text: 'Second paragraph.' }],
     };
     const p = setup({ onEditParagraph: vi.fn(() => coreBefore) });
@@ -391,6 +391,25 @@ describe('a card with no one to save for', () => {
     setup({ onEditParagraph: undefined, onUndoParagraphEdit: undefined });
     expect(card('Grounds').queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
+  });
+});
+
+describe('the basis said beside the box', () => {
+  const basisSection = (): SectionDraft => {
+    const base = grounds();
+    const revision = base.revisions[0]!;
+    return { ...base, revisions: [{ ...revision,
+      paragraphs: [{ ...revision.paragraphs[0]!, basis: 'records' }] }] };
+  };
+
+  it('says the words changed and the basis must be chosen again when words change, and not for punctuation alone', async () => {
+    setup({ sections: { grounds: basisSection(), affidavit } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    expect(card('Grounds').queryByText('The words changed; choose the basis again.')).not.toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: `${STORED}!` } });
+    expect(card('Grounds').queryByText('The words changed; choose the basis again.')).not.toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: `${STORED} Again.` } });
+    expect(card('Grounds').getByText('The words changed; choose the basis again.')).toBeInTheDocument();
   });
 });
 

@@ -66,6 +66,17 @@ describe('paperName', () => {
     expect(paperName('counter_affidavit')).toBe('Counter affidavit');
   });
 
+  it('names appeals and notices by their menu names, not their printed headings', () => {
+    expect(paperName('first_appeal')).toBe('First appeal');
+    expect(paperName('second_appeal')).toBe('Second appeal');
+    expect(paperName('fafo')).toBe('First appeal from order');
+    expect(paperName('special_appeal')).toBe('Special appeal');
+    expect(paperName('notice_ni_138')).toBe('Notice under section 138 of the Negotiable Instruments Act');
+    expect(paperName('notice_tpa_106')).toBe('Notice under section 106 of the Transfer of Property Act');
+    expect([...['first_appeal', 'second_appeal', 'fafo', 'special_appeal', 'notice_ni_138', 'notice_tpa_106']]
+      .map((key) => paperName(key as never))).not.toContain('MEMO OF APPEAL');
+  });
+
   it('names the document tasks and the overflow key in plain words, and keeps an unknown key as it is', () => {
     expect(paperName('summary')).toBe('Summary');
     expect(paperName('review')).toBe('Review');

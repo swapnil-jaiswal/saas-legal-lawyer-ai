@@ -84,7 +84,7 @@ describe('ImportPanel in Hindi', () => {
     const { element } = panel({ pending: true, lastResult: pdfResult });
     renderHindi(element);
     expect(screen.getByRole('heading', { name: 'पाठ प्रतीक्षा में है' })).toBeInTheDocument();
-    expect(screen.getByText('ऐप PDF नहीं रखता। यह अनुलग्नकों की सूची में एक पंक्ति जोड़ता है; दायर करते समय फ़ाइल आप खुद जोड़ें।'))
+    expect(screen.getByText('ऐप PDF नहीं रखता। यह संलग्नकों की सूची में एक पंक्ति जोड़ता है; दायर करते समय फ़ाइल आप खुद जोड़ें।'))
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'आयात किया पाठ रखें' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'आयात किया पाठ हटाएँ' })).toBeInTheDocument();

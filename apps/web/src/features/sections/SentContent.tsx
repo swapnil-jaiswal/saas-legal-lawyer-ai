@@ -2,16 +2,18 @@
 // matter: it is the same masked text that is sent, so nothing unmasked can appear here. Parts the body does not carry
 // are left out; every part with words that it does carry is shown, under its own heading or under "Also sent". The
 // exact body stays behind a fold as a cross-check; a body that cannot be read shows only that fold, open.
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useT, useUiLang } from '../../i18n/language';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { docAnswerScreenLine } from '@arzi/core/docAnswers';
+import { resolveContextText } from '@arzi/core/contextRefs';
+import type { PrintedLabelSource } from '@arzi/core/contextRefs';
 import type { ScreenLanguage } from '@arzi/core/docAnswers';
 import type { DocumentId } from '@arzi/core/matter';
 import { applicationSidesOfParty } from '@arzi/core/causeLabels';
 import { Fold } from '../../ui/Fold';
-import { readableNodes, tokenLabels } from '../matter/MaskPreview';
+import { hiddenMarkWords, readableNodes, tokenLabels } from '../matter/MaskPreview';
 import { sectionName } from '../questions/questionGroups';
 import { docTypeName } from '../doctype/docTypeName';
 import type { NamedParty } from '../matter/MaskPreview';
@@ -30,6 +32,12 @@ export interface SentContentProps {
    * sends no type). It is never read into the body, so the bytes sent stay the same.
    */
   docType?: string;
+  /**
+   * The printed labels of the stored paper, when the workspace has them. A paragraph mark left in a context text is
+   * shown as the label that paper prints; without them the neutral words stand ("an earlier paragraph"). The list
+   * position is never a label: grounds print as letters or roman numerals, not as 1, 2, 3.
+   */
+  contextLabels?: PrintedLabelSource;
 }
 
 const partStyle: CSSProperties = { margin: '0 0 12px', minWidth: 0, maxWidth: '100%' };
@@ -97,6 +105,7 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
 
 const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
   language: ScreenLanguage, docTypeLine: (id: string) => string, workspaceDocType = '',
+  contextLabels: PrintedLabelSource = { get: () => undefined },
 ): OutgoingParts | null => {
   let parsed: unknown;
   try {
@@ -177,14 +186,22 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
       : '')));
   }
 
-  const paragraphLines = (section: Rec, path: string): string[] => listIn(section.paragraphs).map((item, index) => (isRec(item)
-    ? take(item.text, `${path}/paragraphs/${index}/text`) : ''));
+  const paragraphLines = (section: Rec, path: string, resolve?: (text: string) => string): string[] => listIn(section.paragraphs).map((item, index) => {
+    if (!isRec(item)) return '';
+    const text = take(item.text, `${path}/paragraphs/${index}/text`);
+    return resolve === undefined ? text : resolve(text);
+  });
   if (isRec(parsed.current)) addGroup(label('current'), paragraphLines(parsed.current, '/current'));
+  // A paragraph mark left in a context text is shown with the label the stored paper prints, or the neutral words
+  // when that label is not known, through the same function the request builder uses; a body already resolved by the
+  // builder passes through unchanged. The list position is never used as a label.
+  const contextLanguage = parsed.language === 'hi' ? 'hi' : 'en';
+  const resolveContext = (text: string): string => resolveContextText(text, contextLabels, contextLanguage);
   for (const [index, section] of listIn(parsed.context).entries()) {
     if (!isRec(section)) continue;
     const name = textIn(section.sectionId);
     addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name)}`,
-      paragraphLines(section, `/context/${index}`));
+      paragraphLines(section, `/context/${index}`, resolveContext));
   }
 
   const instruction = take(parsed.instruction, '/instruction');
@@ -219,22 +236,26 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   };
 };
 
-export function SentContent({ json, parties = NO_PARTIES, docType = '' }: SentContentProps) {
+export function SentContent({ json, parties = NO_PARTIES, docType = '', contextLabels }: SentContentProps) {
   const t = useT();
   const language = useUiLang();
   // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
   const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
-    (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`, docType),
-    [json, t, language, docType]);
+    (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`, docType,
+    contextLabels),
+    [json, t, language, docType, contextLabels]);
   // The chips come from the register the masker numbered, by the same rule as MaskPreview: [[PARTY_n]] is the n-th
-  // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token.
+  // registered party. A relative, a hidden word and a party whose role is not chosen yet keep their literal token,
+  // or read as a hidden name with what the register knows, never as raw code.
   const newNames = applicationSidesOfParty(parties[0]);
   const labels = useMemo(() => tokenLabels(parties, t, docType === '' ? undefined : docType, newNames),
     [parties, t, docType, newNames]);
+  const hiddenMark = useCallback((number: string): string =>
+    hiddenMarkWords(parties, Number(number), t, docType === '' ? undefined : docType), [parties, t, docType]);
   // Every line of the readable view is drawn with its party tokens as role chips; the exact text keeps the tokens.
-  const readable = (text: string, keyPrefix: string): ReactNode[] => readableNodes(text, labels, keyPrefix);
+  const readable = (text: string, keyPrefix: string): ReactNode[] => readableNodes(text, labels, keyPrefix, hiddenMark);
 
   const exact = (
     <Fold title={t('stagesix_sheet.exact_body')} defaultOpen={parts === null}>

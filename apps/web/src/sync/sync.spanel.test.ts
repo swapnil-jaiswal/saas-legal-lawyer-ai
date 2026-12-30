@@ -82,6 +82,10 @@ describe('a damaged record holding the newest words', () => {
     await untouched(draft('d1', {}, { groundsNumbering: 'roman' }));
   });
 
+  it('is left where it is when the Drive copy holds only the application sides flag', async () => {
+    await untouched(draft('d1', {}, { applicationSides: 'applicant' }));
+  });
+
   it('is left where it is when the Drive copy holds only ids and links the app fills in itself', async () => {
     const empty = { kind: 'matter', version: 1, entryMode: 'interview', bareFacts: '', parties: [] };
     await untouched(draft('d1', {}, { ...empty, caseLink: { root: 'd1', sourceDraftId: 'd1' } }));

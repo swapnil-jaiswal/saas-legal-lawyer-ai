@@ -228,6 +228,8 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   await openNewDraft(page, 'Invented surname writ');
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
+  // At phone width one step is open at a time: the parties step stays open after a party is added.
+  await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed; Tandakar signed the order on 3 March 2026.`);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();

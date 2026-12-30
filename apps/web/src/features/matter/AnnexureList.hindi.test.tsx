@@ -32,8 +32,8 @@ const allowed = () => englishLeft(document.body, DATA);
 describe('AnnexureList in Hindi', () => {
   it('says an empty list is empty and offers the one action, with no English left', () => {
     renderHindi(<AnnexureList annexures={[]} onChange={vi.fn()} template={template} />);
-    expect(screen.getByText('अभी कोई अनुलग्नक नहीं है')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'अनुलग्नक जोड़ें' })).toBeInTheDocument();
+    expect(screen.getByText('अभी कोई संलग्नक नहीं है')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'संलग्नक जोड़ें' })).toBeInTheDocument();
     expect(allowed()).toEqual([]);
   });
 
@@ -58,12 +58,18 @@ describe('AnnexureList in Hindi', () => {
     expect(allowed()).toEqual([]);
   });
 
+  it('says in Hindi that the Word index and the joined PDF follow the saved filing order', () => {
+    renderHindi(<AnnexureList annexures={[a1, a2]} onChange={vi.fn()} template={template} filingOrder />);
+    expect(screen.getByText('वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़, पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।')).toBeInTheDocument();
+    expect(allowed()).toEqual([]);
+  });
+
   it('asks the advocate to read the draft first, in Hindi, when no text names an annexure', async () => {
     const onChange = vi.fn();
     renderHindi(<AnnexureList annexures={[a2, a1]} onChange={onChange} template={template} />);
     await userEvent.click(screen.getByRole('button', { name: 'इसी क्रम में फिर से अंक दें' }));
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByText('ऐसा कोई पाठ नहीं मिला जिसमें किसी अनुलग्नक का नाम हो। पहले मसौदा खुद पढ़कर देखें।')).toBeInTheDocument();
+    expect(screen.getByText('ऐसा कोई पाठ नहीं मिला जिसमें किसी संलग्नक का नाम हो। पहले मसौदा खुद पढ़कर देखें।')).toBeInTheDocument();
     expect(allowed()).toEqual([]);
   });
 
@@ -81,7 +87,7 @@ describe('AnnexureList in Hindi', () => {
     const refs = [named('', 'f9', 'Facts, paragraph 9')];
     renderHindi(<AnnexureList annexures={[a2, a1]} onChange={vi.fn()} template={template} references={refs} />);
     await userEvent.click(screen.getByRole('button', { name: 'इसी क्रम में फिर से अंक दें' }));
-    expect(screen.getByText('Facts, paragraph 9 में एक अनुलग्नक का ज़िक्र है')).toBeInTheDocument();
+    expect(screen.getByText('Facts, paragraph 9 में एक संलग्नक का ज़िक्र है')).toBeInTheDocument();
     expect(allowed()).toEqual([]);
   });
 
@@ -102,7 +108,7 @@ describe('AnnexureList in Hindi', () => {
 
     const hindi = vi.fn();
     renderHindi(<AnnexureList annexures={[a1, a2]} onChange={hindi} template={template} />);
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक जोड़ें' }));
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक जोड़ें' }));
     await userEvent.click(within(items()[1]!).getByRole('button', { name: 'नीचे ले जाएँ' }));
     await userEvent.click(within(items()[0]!).getByRole('button', { name: 'हटाएँ' }));
     const inHindi = values(hindi.mock.calls.map((call) => call[0] as Annexure[]).at(-1)!);

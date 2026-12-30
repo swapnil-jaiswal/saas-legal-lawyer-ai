@@ -16,6 +16,8 @@ export interface ContinueCardProps {
   onNew(): void;
   /** While a limit stops drafting, "Start your first draft" stays plain, never the page's filled button. */
   plainStart?: boolean;
+  /** Opens the sample case kept in this browser, beside "Start your first draft" on the empty Due screen. */
+  onOpenSample?: () => void;
 }
 
 // Labels can be long (a stage name in either language), so a button never forces the row wider than the screen.
@@ -46,7 +48,7 @@ const titleLineStyle: CSSProperties = {
 const stageLabelKey = (stage: Stage | undefined): string =>
   (STAGES.find((entry) => entry.id === stage) ?? STAGES[0])?.labelKey ?? 'stagesix_header.stage.brief';
 
-export function ContinueCard({ last, onContinue, onNew, plainStart = false }: ContinueCardProps) {
+export function ContinueCard({ last, onContinue, onNew, plainStart = false, onOpenSample }: ContinueCardProps) {
   const t = useT();
   const titleId = useId();
   if (last === null) {
@@ -60,6 +62,11 @@ export function ContinueCard({ last, onContinue, onNew, plainStart = false }: Co
         >
           {t('stagesix_home.start_first')}
         </button>
+        {onOpenSample === undefined ? null : (
+          <button type="button" className="continue-card__new" style={buttonStyle} onClick={onOpenSample}>
+            {t('sample_case.open')}
+          </button>
+        )}
       </div>
     );
   }

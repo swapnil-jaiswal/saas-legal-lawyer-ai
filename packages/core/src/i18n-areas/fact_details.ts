@@ -25,8 +25,15 @@ export const factDetailsWords: UiCatalogue = {
   'fact_details.kind.place': { en: 'place', hi: 'स्थान' },
   'fact_details.kind.person': { en: 'person', hi: 'व्यक्ति' },
 
-  // The two things the advocate may do, and the way the app already revises a section.
+  // What the advocate may do: leave the detail out, or ask the Facts card to keep it (one sentence put into that
+  // card's instruction box, nothing sent), or, for a detail whose fact is not yet confirmed, the way to that fact.
   'fact_details.leave_out': { en: 'Leave it out', hi: 'इसे छोड़ दें' },
+  'fact_details.keep': { en: 'Keep it', hi: 'इसे रखें' },
+  'fact_details.confirm_first': { en: 'Confirm this fact first', hi: 'पहले इस तथ्य की पुष्टि करें' }, // translator: check
+  'fact_details.keep_instruction': {
+    en: 'Keep the {kind} {detail} from my facts in this draft.',
+    hi: 'मेरे तथ्यों में दिया {kind} {detail} इस मसौदे में रखें।', // translator: check
+  },
   'fact_details.revise_hint': {
     en: 'To keep a detail, ask for a revision in the card below and name it in your instruction.',
     hi: 'कोई विवरण रखना हो तो नीचे के कार्ड में संशोधन माँगें और अपने निर्देश में उसे लिखें।',

@@ -25,6 +25,8 @@ const controlStyle: CSSProperties = {
 
 const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--danger)' };
 
+const offerStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' };
+
 const noticeStyle: CSSProperties = { margin: '12px 0 0', fontSize: 'var(--small-text, 13px)', color: 'var(--ink-soft)' };
 
 // The one thing to say about a field, or null when there is nothing to say. A missing required field comes first:
@@ -36,7 +38,9 @@ const problemFor = (row: DateFieldRow, missingRequired: readonly string[]): stri
   return null;
 };
 
-export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => {
+export const DateFieldsPanel = ({ t, view, onChange, offers, onUseOffer }: DateFieldsPanelProps & {
+  offers?: Readonly<Record<string, string>>; onUseOffer?: (key: string) => void
+}) => {
   // One prefix per panel, so two panels on one page still give every input and message its own id.
   const prefix = useId();
 
@@ -64,6 +68,12 @@ export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => 
                   onChange={(event) => onChange(row.key, event.target.value)}
                 />
                 <DateWords id={inputId} value={row.value} />
+                {offers?.[row.key] === undefined ? null : (
+                  <p style={offerStyle}>
+                    <span>{t('date.from_facts', { date: offers[row.key]! })}</span>{' '}
+                    <button type="button" onClick={() => onUseOffer?.(row.key)}>{t('date.use_this_date')}</button>
+                  </p>
+                )}
                 {problem === null ? null : (
                   <p id={messageId} style={messageStyle}>
                     {t(problem)}

@@ -11,6 +11,7 @@ import { safeCourtName } from './caseReference';
 import type { T } from '../../contractNext';
 import { neutralCaseReference } from './draftsCalendar';
 import { calendarCaseNumberOf } from '@arzi/core/caseNumber';
+import { isSampleMatter } from '@arzi/core/sampleCase';
 
 /**
  * The diary as the calendar reads it when the stored record has moved on: entry by entry and field by field. The base
@@ -103,6 +104,8 @@ const partyNamesOf = (matter: MatterBodyV1): string[] =>
 
 /** One case for the open draft: safe by default, with the free title and party names only if the advocate chooses. */
 export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, t?: T): CalendarPanelCase[] => {
+  // The sample case, and any paper made from it, is not written to the calendar.
+  if (isSampleMatter(meta) || isSampleMatter(matter)) return [];
   const partyNames = partyNamesOf(matter);
   const caseNumber = calendarCaseNumberOf(matter, meta.docType || matter.docTypeId || 'petition').trim();
   const rawCourt = (matter.caseDetails?.court ?? '').trim() || (meta.court ?? '').trim();
@@ -132,7 +135,9 @@ export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, 
 export const calendarItemsOfOpenDraft = (
   meta: DraftMeta,
   diaryEntries: readonly DiaryEntry[],
+  matter?: MatterBodyV1,
 ): CalendarDateItem[] => {
+  if (isSampleMatter(meta) || isSampleMatter(matter)) return [];
   const seen = new Set<string>();
   const out: CalendarDateItem[] = [];
   const add = (date: string | null, kind: CalendarDateItem['kind']): void => {

@@ -17,6 +17,11 @@ export const stayTitleWords: UiCatalogue = {
     hi: 'यह मसौदा यहाँ संपादित शीर्षक छापता है।',
   },
   'stay_title.line': { en: 'Line {number}', hi: 'पंक्ति {number}' },
+  'stay_title.change': { en: 'Change title', hi: 'शीर्षक बदलें' }, // translator: check
+  'stay_title.missing': {
+    en: 'This title cannot be filled yet. Missing: {items}.',
+    hi: 'यह शीर्षक अभी भरा नहीं जा सकता। कमी: {items}।', // translator: check
+  },
   'stay_title.remove': { en: 'Remove line {number}', hi: 'पंक्ति {number} हटाएँ' },
   'stay_title.add': { en: 'Add a line', hi: 'एक पंक्ति जोड़ें' },
   'stay_title.reset': { en: 'Reset to court default', hi: 'न्यायालय के मानक पर लौटें' },

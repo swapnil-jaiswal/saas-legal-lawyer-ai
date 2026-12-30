@@ -5,7 +5,7 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const annexuresWords: UiCatalogue = {
   // The annexure list: what each row says.
-  'annexures.list.empty': { en: 'No annexures yet', hi: 'अभी कोई अनुलग्नक नहीं है' },
+  'annexures.list.empty': { en: 'No annexures yet', hi: 'अभी कोई संलग्नक नहीं है' },
   'annexures.list.description': { en: 'Description', hi: 'विवरण' },
   // Q15: which application an annexure is filed with. The labels are the application names in both languages.
   'annexures.list.filed_with': { en: 'Filed with', hi: 'किसके साथ दायर' },
@@ -26,19 +26,24 @@ export const annexuresWords: UiCatalogue = {
   'annexures.list.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
   'annexures.list.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
   'annexures.list.remove': { en: 'Remove', hi: 'हटाएँ' },
-  'annexures.list.add': { en: 'Add annexure', hi: 'अनुलग्नक जोड़ें' },
+  'annexures.list.add': { en: 'Add annexure', hi: 'संलग्नक जोड़ें' },
   // translator: check
-  'annexures.list.removed': { en: 'The annexure was removed.', hi: 'अनुलग्नक हटा दिया गया।' },
+  'annexures.list.removed': { en: 'The annexure was removed.', hi: 'संलग्नक हटा दिया गया।' },
   'annexures.list.labels_in_force': {
     en: 'The numbers stay as they are, because the text refers to them.',
     hi: 'अंक वैसे ही रहेंगे, क्योंकि पाठ में उनका ज़िक्र है।',
   },
   'annexures.list.number_again': { en: 'Number again in this order', hi: 'इसी क्रम में फिर से अंक दें' },
+  // translator: check
+  'annexures.list.filing_order_note': {
+    en: 'The Word index and the joined PDF follow the filing order saved in the PDF panel, not the order shown here.',
+    hi: 'वर्ड इंडेक्स और जुड़ी हुई पीडीएफ़, पीडीएफ़ पैनल में सहेजे गए फ़ाइलिंग क्रम का अनुसरण करते हैं, यहाँ दिखाए गए क्रम का नहीं।',
+  },
 
   // The annexure list: the places a text names an annexure, which the advocate corrects by hand.
   'annexures.list.places_none': {
     en: 'No text was found that names an annexure. Read the draft for one yourself first.',
-    hi: 'ऐसा कोई पाठ नहीं मिला जिसमें किसी अनुलग्नक का नाम हो। पहले मसौदा खुद पढ़कर देखें।',
+    hi: 'ऐसा कोई पाठ नहीं मिला जिसमें किसी संलग्नक का नाम हो। पहले मसौदा खुद पढ़कर देखें।',
   },
   'annexures.list.places_heading': {
     en: 'The text refers to these places. Correct those sentences yourself first.',
@@ -50,7 +55,7 @@ export const annexuresWords: UiCatalogue = {
   },
   'annexures.list.check_heading': {
     en: 'These places must be checked: their number now belongs to another annexure.',
-    hi: 'ये जगहें जाँची जानी चाहिए: इनका अंक अब किसी दूसरे अनुलग्नक का है।',
+    hi: 'ये जगहें जाँची जानी चाहिए: इनका अंक अब किसी दूसरे संलग्नक का है।',
   },
   'annexures.list.check_note': {
     en: 'The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded.',
@@ -58,13 +63,13 @@ export const annexuresWords: UiCatalogue = {
   },
   // One place a text names: the label and the place are data and go in as written.
   'annexures.list.place_named': { en: '{label} is named in {place}', hi: '{label} का ज़िक्र {place} में है' },
-  'annexures.list.place_unnamed': { en: 'An annexure is mentioned in {place}', hi: '{place} में एक अनुलग्नक का ज़िक्र है' },
+  'annexures.list.place_unnamed': { en: 'An annexure is mentioned in {place}', hi: '{place} में एक संलग्नक का ज़िक्र है' },
 
   // The import panel.
   'annexures.import.heading': { en: 'Import text', hi: 'पाठ आयात करें' },
   'annexures.import.intro': {
     en: 'Paste the text of an order, or choose a file. The file stays on this device and is not sent anywhere. A .pdf file is read here, in this browser, and is also listed as an annexure; the file itself is never kept.',
-    hi: 'किसी आदेश का पाठ चिपकाएँ, या फ़ाइल चुनें। फ़ाइल इसी डिवाइस पर रहती है और कहीं नहीं भेजी जाती। .pdf फ़ाइल यहीं, इसी ब्राउज़र में पढ़ी जाती है, और अनुलग्नक के रूप में भी सूची में जुड़ती है; फ़ाइल खुद कभी नहीं रखी जाती।',
+    hi: 'किसी आदेश का पाठ चिपकाएँ, या फ़ाइल चुनें। फ़ाइल इसी डिवाइस पर रहती है और कहीं नहीं भेजी जाती। .pdf फ़ाइल यहीं, इसी ब्राउज़र में पढ़ी जाती है, और संलग्नक के रूप में भी सूची में जुड़ती है; फ़ाइल खुद कभी नहीं रखी जाती।',
   },
   'annexures.import.pdf_scanned': {
     en: 'No text could be read from this PDF. It may be a scan, a locked or damaged file, or typed in an old Hindi font. Paste the text you need, or check the file yourself.',
@@ -98,7 +103,7 @@ export const annexuresWords: UiCatalogue = {
   'annexures.import.accepted_types': { en: 'Accepted types: {types}.', hi: 'स्वीकार किए जाने वाले प्रकार: {types}।' },
   'annexures.import.pdf_not_stored': {
     en: 'The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.',
-    hi: 'ऐप PDF नहीं रखता। यह अनुलग्नकों की सूची में एक पंक्ति जोड़ता है; दायर करते समय फ़ाइल आप खुद जोड़ें।',
+    hi: 'ऐप PDF नहीं रखता। यह संलग्नकों की सूची में एक पंक्ति जोड़ता है; दायर करते समय फ़ाइल आप खुद जोड़ें।',
   },
   'annexures.import.waiting_heading': { en: 'Text waiting', hi: 'पाठ प्रतीक्षा में है' },
   'annexures.import.waiting_hint': {
@@ -109,12 +114,12 @@ export const annexuresWords: UiCatalogue = {
   'annexures.import.discard': { en: 'Discard imported text', hi: 'आयात किया पाठ हटाएँ' },
 
   // The annexure check. The labels, the status words and the queries come from the report and are never translated here.
-  'annexures.check.heading': { en: 'Annexure check', hi: 'अनुलग्नक की जाँच' },
-  'annexures.check.empty': { en: 'No annexures to check.', hi: 'जाँचने के लिए कोई अनुलग्नक नहीं है।' },
-  'annexures.check.col_annexure': { en: 'Annexure', hi: 'अनुलग्नक' },
+  'annexures.check.heading': { en: 'Annexure check', hi: 'संलग्नक की जाँच' },
+  'annexures.check.empty': { en: 'No annexures to check.', hi: 'जाँचने के लिए कोई संलग्नक नहीं है।' },
+  'annexures.check.col_annexure': { en: 'Annexure', hi: 'संलग्नक' },
   'annexures.check.col_status': { en: 'Status', hi: 'स्थिति' },
   'annexures.check.col_query': { en: 'Query', hi: 'प्रश्न' },
-  'annexures.check.open': { en: 'Open annexures', hi: 'अनुलग्नक खोलें' },
+  'annexures.check.open': { en: 'Open annexures', hi: 'संलग्नक खोलें' },
   'annexures.check.defects': { en: 'Registry defects', hi: 'रजिस्ट्री की त्रुटियाँ' },
   'annexures.check.severity_stop': { en: 'Stop', hi: 'रोकें' },
   'annexures.check.severity_fix': { en: 'Fix', hi: 'ठीक करें' },

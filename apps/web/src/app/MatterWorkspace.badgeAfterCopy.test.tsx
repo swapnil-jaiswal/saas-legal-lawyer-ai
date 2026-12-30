@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { withDraftCourt } from '@arzi/core/draftCourt';
 import type { DraftRecord } from '@arzi/core/types';
 import { DEVICE, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
@@ -52,7 +53,9 @@ const tick = async (ms = 0) => {
   });
 };
 
-const body = (bareFacts: string): Record<string, unknown> => ({ ...emptyMatter(), bareFacts });
+// A saved body carries the court and bench of its draft's template once it is saved (withDraftCourt, b8a7bb8a): the
+// other device's saved words hold them too, as the workspace's own edit does when the draft is saved.
+const body = (bareFacts: string): Record<string, unknown> => ({ ...withDraftCourt({ ...emptyMatter(), bareFacts }) });
 
 /** Another device stores its own words, with its own version counts, so this editor's next write is refused. */
 const otherDeviceStores = (rows: Map<string, DraftRecord>, bareFacts: string, versions: Record<string, number>) => {

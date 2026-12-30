@@ -43,9 +43,9 @@ export const WRIT_REJOINDER_DEFINITIONS: readonly DocTypeDefinition[] = [
     limitationCheck: false,
     numbering: {
       // One continuous run through the two narrative sections, so the verification's "paragraph 1" names one paragraph.
+      // The verification is a clause, not a numbered paragraph, so it takes no number and prints none.
       rejoinder_preliminary: { group: 'writ_rejoinder', style: 'arabic' },
       rejoinder_para_wise: { group: 'writ_rejoinder', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
     },
   },
 ]

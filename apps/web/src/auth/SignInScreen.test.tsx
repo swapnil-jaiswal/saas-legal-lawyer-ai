@@ -12,7 +12,7 @@ describe('SignInScreen', () => {
     expect(renderGoogleButton.mock.calls[0]?.[0]).toBeInstanceOf(HTMLDivElement);
   });
 
-  it('states that party names are masked before the text goes to the AI model, and the Google button is navy', () => {
+  it('states that party names are hidden before anything goes to the AI, and the Google button is navy', () => {
     render(
       <SignInScreen
         status="signed_out"
@@ -20,7 +20,10 @@ describe('SignInScreen', () => {
         oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }}
       />,
     );
-    expect(screen.getByText('Party names you enter are masked before your text is sent to the AI model.')).toBeInTheDocument();
+    expect(screen.getByText('The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.')).toBeInTheDocument();
+    expect(screen.getByText('Arzi drafts court papers from your order and facts. You check every line, then download the Word file.')).toBeInTheDocument();
+    // The old masking sentence that said the same is gone.
+    expect(screen.queryByText(/Party names you enter are masked/)).toBeNull();
     const google = screen.getByRole('button', { name: 'Continue with Google' });
     expect(google.getAttribute('style')).toContain('background: var(--accent)');
     const card = document.querySelector('main.sign-in');
@@ -187,26 +190,30 @@ describe('SignInScreen', () => {
     expect(brand).toHaveAttribute('aria-hidden', 'true');
     const heading = screen.getByRole('heading', { level: 1, name: 'Sign in to Arzi' });
     const sentence = screen.getByText('Use the Google account the office has approved for you.');
-    const note = screen.getByText('Party names you enter are masked before your text is sent to the AI model.');
+    const intro = screen.getByText('Arzi drafts court papers from your order and facts. You check every line, then download the Word file.');
+    const note = screen.getByText('The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.');
     const host = renderGoogleButton.mock.calls[0]?.[0] as HTMLElement;
     const follows = (first: Node, second: Node): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(follows(brand as Node, heading)).toBe(true);
     expect(follows(heading, sentence)).toBe(true);
-    expect(follows(sentence, host)).toBe(true);
+    expect(follows(sentence, intro)).toBe(true);
+    expect(follows(intro, host)).toBe(true);
     expect(follows(host, note)).toBe(true);
     view.unmount();
 
-    // With one sign-in the Google button comes first, then the masking note under the buttons.
+    // With one sign-in the line stands right above the Google button and the small note under the buttons.
     const one = render(
       <SignInScreen status="signed_out" renderGoogleButton={vi.fn()}
         oneSignIn={{ notice: null, onBegin: vi.fn(), onChoose: vi.fn() }} />,
     );
     const oneSentence = screen.getByText('Use the Google account the office has approved for you.');
+    const oneIntro = screen.getByText('Arzi drafts court papers from your order and facts. You check every line, then download the Word file.');
     const google = screen.getByRole('button', { name: 'Continue with Google' });
-    const oneNote = screen.getByText('Party names you enter are masked before your text is sent to the AI model.');
+    const oneNote = screen.getByText('The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.');
     expect(one.container.querySelector('.sign-in__brand')).not.toBeNull();
-    expect(follows(oneSentence, google)).toBe(true);
+    expect(follows(oneSentence, oneIntro)).toBe(true);
+    expect(follows(oneIntro, google)).toBe(true);
     expect(follows(google, oneNote)).toBe(true);
     one.unmount();
   });

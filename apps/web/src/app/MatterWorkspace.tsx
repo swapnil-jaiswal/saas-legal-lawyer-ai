@@ -36,14 +36,15 @@ import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize 
 import type { MarginOverride } from '@arzi/core/margins';
 import type { MarginStore } from '@arzi/core/margins';
 import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, storedMarginsOutOfRange, withDocumentMargins } from '@arzi/core/margins';
-import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId, SectionSpec } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
+import { demandDayParagraphIndex, insertDemandParagraph, needsAppDemand } from '@arzi/core/noticeDemand';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { printedChronology, sectionsOf } from '@arzi/core/printedTexts';
+import { byRegisterOrder, printedChronology, sectionsOf } from '@arzi/core/printedTexts';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -52,7 +53,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
-import { withDateFacts } from '@arzi/core/dateFacts';
+import { dateOffersFromFacts, withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
 import { paperStateOf, standsInCase } from '@arzi/core/caseMembership';
 import { readCaseLink } from '@arzi/core/newPaperCase';
@@ -63,12 +64,17 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
+import { docLabels } from '@arzi/core/contextLabels';
 import { CONTRADICTION_SECTIONS, findContradictions } from '@arzi/core/consistency';
 import { listOfDates, markStale } from '@arzi/core/matterOps';
+import { withDraftCourt, withoutShownDraftCourt } from '@arzi/core/draftCourt';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
+import { paragraphPrints } from '@arzi/core/paragraphPrints';
+import { hasPreliminaryToAnswer, leftOutParagraphs, preliminaryMentionedInFacts, unansweredCounterParas } from '@arzi/core/rejoinderCoverage';
+import { hiddenPartyMarks } from '@arzi/core/partyMarks';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withoutGuardMarks, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -77,6 +83,7 @@ import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core
 import { citeOccurrences, identityFromMeta, overallStatus, propositionFor } from '@arzi/core/checks';
 import { extractQuotations } from '@arzi/core/quotation';
 import { bumpVersion } from '@arzi/core/drafts';
+import { isSampleMatter } from '@arzi/core/sampleCase';
 import type { BuildOutgoing, CallResult, DraftStore, ModelClient } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
@@ -97,9 +104,11 @@ import { AnnexureList } from '../features/matter/AnnexureList';
 import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
-import { DetailGaps } from '../features/sections/DetailGaps';
+import { DetailGaps, keepInstruction, withKeepInstruction } from '../features/sections/DetailGaps';
+import { readClientQuestionsMemo, saveClientQuestionsMemo, type ClientQuestionsMemo } from '../features/clientQuestions/clientQuestionsMemo';
 import { detailGaps, leftOutEntry } from '@arzi/core/factDetails';
 import type { DetailGap } from '@arzi/core/factDetails';
+import { stayTitlePreview as stayTitlePreviewOf } from '@arzi/core/parts';
 import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice, OpenParagraphEditor } from '../features/sections/SectionsScreen';
 import { hasPendingParagraphEdit } from '../features/sections/ParagraphEditor';
@@ -111,13 +120,15 @@ import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
 import { partiesLineOf } from '../features/entry/partiesLine';
 import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
 import { docTypeName, docTypeDisplayTitle } from '../features/doctype/docTypeName';
+import { docAnswerHints } from '@arzi/core/doctypeAnswerHints';
 import { DocSuggestions } from '../features/doctype/DocSuggestions';
 import { DocQuestionsPanel } from '../features/doctype/DocQuestionsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { sectionName } from '../features/questions/questionGroups';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
-import { answerQuestionGroup, dismissQuestionGroup, groupQuestions } from '../features/questions/questionGroups';
+import { answerQuestionGroup, dismissQuestionGroup, firstGroups, restGroups, restoreQuestions, visibleOpenGroups }
+  from '../features/questions/questionGroups';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
@@ -219,6 +230,7 @@ import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
 import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
 import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
+import { HindiTypingGroup } from '../features/hindi/HindiTypingGroup';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { outgoingFreeTexts, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden } from '../drafting/docAnswerNames';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
@@ -349,6 +361,8 @@ export interface MatterWorkspaceProps {
   draftTools?: readonly DraftTool[];
   /** F1: starts a new paper from this case, opening the form on the suggestion's type. Absent: plain suggestions. */
   onStartPaper?(id: DocTypeId): void;
+  /** After the download of the sample case: opens the new draft form so the advocate starts his own draft. */
+  onStartOwnDraft?(): void;
   /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
   onMenuClosed?(): void;
   /** The list the draft was opened from, where its Back returns (Due or Drafts). Absent: Drafts, as before. */
@@ -385,6 +399,16 @@ const NOTES_OPEN_FRAMING: NotesFraming = { blocked: false, headingInFold: false 
 const NOTES_BLOCKED_FRAMING: NotesFraming = { blocked: true, headingInFold: false };
 // The view that is not shown holds no open paragraph editor: one stable empty list for it.
 const NO_OPEN_EDITORS: readonly OpenParagraphEditor[] = [];
+// A paragraph the checks left out leaves its words and its reason in a question; the card reads both back.
+const LEFT_OUT_REASON_KEYS: Readonly<Record<string, string>> = {
+  no_fact: 'sections.left_out_reason.no_fact',
+  unknown_fact: 'sections.left_out_reason.unknown_fact',
+  unsupported_date: 'sections.left_out_reason.unsupported_date',
+  unsupported_amount: 'sections.left_out_reason.unsupported_amount',
+  unknown_token: 'sections.left_out_reason.unknown_token',
+  citation_not_listed: 'sections.left_out_reason.citation_not_listed',
+  citation_marker: 'sections.left_out_reason.citation_marker',
+};
 // One paragraph of one section: paragraph ids repeat across sections, so both are in every per-paragraph key.
 const paragraphKey = (sectionId: string, paragraphId: string): string => `${sectionId}\u0000${paragraphId}`;
 // The unsaved paragraph edits of one section, as ParagraphEditor reports them (paragraph:<sectionId>:<paragraphId>).
@@ -692,10 +716,12 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, marginError, marginNotes }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, onOpenDemandParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string, fold?: string, fieldId?: string): void; marginError?: boolean; marginNotes?: readonly number[] }) {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void; onOpenDemandParagraph?(): void;
+  openQuestionId?: string; onOpenQuestion?(questionId: string): void;
+  marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -730,7 +756,10 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} definition={definition}
+          selfChecked={selfChecked} onRepair={onRepair} onAddDemand={onAddDemand}
+          onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId}
+          onOpenQuestion={onOpenQuestion} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -815,6 +844,10 @@ const numberOfLabel = (label: string, style: string | undefined): number | null 
   }
   return null
 }
+
+// The brief's steps in the order the stage draws them, the one list the panes, the rail, the folds and the screen
+// reader all follow (Parties stands above The order and the facts).
+const STEP_ORDER: ReadonlyMap<string, number> = new Map(ENTRY_STEPS.map((entry, index) => [entry.id, index]));
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
@@ -923,6 +956,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [step, setStep] = useState<EntryStep>('overview');
   const [draftView, setDraftView] = useState<DraftView>(wide ? 'sheet' : 'cards');
   const [questionsOpen, setQuestionsOpen] = useState(false);
+  // A question a link led to (a status line, a check of Check and download): its panel opens and its group opens
+  // with it, and the nonce focuses the question again when a link leads to it a second time.
+  const [revealQuestion, setRevealQuestion] = useState<{ id: string; nonce: number } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   // A word typed into the send sheet's "Word or name to hide" and not yet hidden outlives the sheet: system Back,
   // Cancel and Close shut it, and reopening it for this matter brings the word back with Confirm and send still off.
@@ -931,7 +967,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [heldSendWord, setHeldSendWord] = useState<{ account: string; word: string }>({ account: accountKey, word: '' });
   const sendWordHeld = heldSendWord.account === accountKey ? heldSendWord.word : '';
   const [factNonce, setFactNonce] = useState(0);
+  // The fact the notice above the cards asked to confirm (null: the first unconfirmed fact, as before).
+  const [factToConfirm, setFactToConfirm] = useState<string | null>(null);
+  // The "Tell Arzi what to change" box the notice above the cards asked to focus, bumped for each request.
+  const [instructionFocus, setInstructionFocus] = useState<{ sectionId: string; nonce: number } | null>(null);
+  const instructionFocusNonce = useRef(0);
   const [partyFocusNonce, setPartyFocusNonce] = useState(0);
+  // A missing party detail named by a note or a repair: the party register opens that party's sheet with the details
+  // unfolded and the keyboard in the box, keyed by a nonce so the same box asked for twice is focused again.
+  const [partyDetail, setPartyDetail] = useState<{ partyId: string; field: string; nonce: number } | null>(null);
+  const partyDetailNonce = useRef(0);
+  const requestPartyDetail = useCallback((partyId: string, field: string): void => {
+    partyDetailNonce.current += 1;
+    setPartyDetail({ partyId, field, nonce: partyDetailNonce.current });
+  }, []);
   // Bumped whenever a link (a repair, Continue, a status-line jump) asks for a step to be revealed, even when that
   // step is already the one shown: EntrySteps opens, scrolls to and focuses it on the nonce, wide or narrow.
   const [revealNonce, setRevealNonce] = useState(0);
@@ -940,7 +989,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [revealFocus, setRevealFocus] = useState<'head' | 'target'>('target');
   // The exact field a repair asked for, handed to EntrySteps with the nonce so it focuses that box after its reveal.
   const [revealField, setRevealField] = useState<string | null>(null);
+  // The stage whose place a link asked for (a repair to its step or answer box, a note to its paragraph): a change
+  // to that stage keeps the place the link goes to and does not open the stage at its top.
+  const askedStage = useRef<Stage | null>(null);
+  // Set while a popstate is in hand: a stage the browser's Back or Forward brings keeps the place the browser saved.
+  const byHistory = useRef(false);
   const requestReveal = useCallback((focus: 'head' | 'target' = 'target', field: string | null = null): void => {
+    askedStage.current = 'brief';
     setRevealFocus(focus);
     setRevealField(field);
     setRevealNonce((nonce) => nonce + 1);
@@ -956,19 +1011,42 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     onStage(next);
   }, [onStage]);
   const goStage = useCallback((next: Stage): void => {
-    guard(() => { setStage(next); });
+    guard(() => {
+      setStage(next);
+      // The new stage's tab takes the focus, so it never falls to the page (e.g. after Next: Draft).
+      globalThis.document.getElementById(`tab-${next}`)?.focus();
+    });
   }, [guard, setStage]);
 
-  // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. Entry
-  // keeps its place, and the Entry panel keeps the text typed into it. Declared before the place-and-focus effect
-  // below so a link that opens one paragraph scrolls to that paragraph last.
+  // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. The
+  // stage's own panel is scrolled to, not the header (which sticks to the window and so cannot scroll), and the page's
+  // scroll padding keeps the panel's top clear under the header. Entry keeps its place, and the Entry panel keeps the
+  // text typed into it. A link that asked for a place on the stage it opens keeps that place, and a stage brought by
+  // the browser's Back or Forward keeps the place the browser saved. Declared before the place-and-focus effect below
+  // so a link that opens one paragraph scrolls to that paragraph last.
   const openedStage = useRef<Stage>(stage);
+  useEffect(() => {
+    const mark = (): void => { byHistory.current = true; };
+    const own = (): void => { byHistory.current = false; };
+    window.addEventListener('popstate', mark);
+    window.addEventListener('pointerdown', own, true);
+    window.addEventListener('keydown', own, true);
+    return () => {
+      window.removeEventListener('popstate', mark);
+      window.removeEventListener('pointerdown', own, true);
+      window.removeEventListener('keydown', own, true);
+    };
+  }, []);
   useEffect(() => {
     if (openedStage.current === stage) return;
     openedStage.current = stage;
-    if (stage === 'brief') return;
-    const header = headerRef.current;
-    if (header !== null && typeof header.scrollIntoView === 'function') header.scrollIntoView({ block: 'start' });
+    const asked = askedStage.current === stage;
+    askedStage.current = null;
+    const history = byHistory.current;
+    byHistory.current = false;
+    if (stage === 'brief' || asked || history) return;
+    const panel = globalThis.document.getElementById(`panel-${stage}`);
+    if (panel !== null && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'start' });
   }, [stage]);
 
   // Whether the advocate pressed the check: the result itself is always read from the matter as it stands now.
@@ -999,6 +1077,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const next: Stage | null = target ?? (briefStep !== null ? 'brief'
       : kind === 'paragraph' || kind === 'section' || kind === 'question' ? 'draft' : null);
     if (next === null) return;
+    askedStage.current = next;
     setStage(next);
     if (next === 'draft' && kind === 'section') setDraftView('cards');
     if (next === 'draft' && kind === 'question') setQuestionsOpen(true);
@@ -1278,11 +1357,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const hostCopy = holdsNoCase && copiedRecord !== undefined
     && (copiedRecord === 'missing' ? saysInCase : copiedRecord === null || !copiedRecord.deleted);
   // The marks of the name guard count only while the paper stands in a case and the switch is on.
-  const matter = useMemo(() => {
+  const storedMatter = useMemo(() => {
     if (caseSwitchOn && (hostRoot || standsInCase(stored as unknown as Record<string, unknown>))) return stored;
     return stored.parties.some((party) => (party as { guard?: unknown }).guard !== undefined)
       ? { ...stored, parties: withoutGuardMarks(stored.parties) } : stored;
   }, [stored, caseSwitchOn, hostRoot]);
+  // The court and bench chosen when the draft was made (its court template) stand in the Court and Bench fields of
+  // the Brief's Court and counsel step from the moment it opens, also on a draft saved before this rule. A field
+  // the advocate typed is never replaced (draftCourt.ts); nothing is written until the draft is saved.
+  const matter = useMemo(() => withDraftCourt(storedMatter), [storedMatter]);
+  // The stored paper this draw's matter was made from: a preview made from it compares equal to the saved paper.
+  const storedForMatter = useRef(storedMatter);
+  storedForMatter.current = storedMatter;
+  // The body as drawn (a template court and bench standing in) and the body as stored. An edit made on the drawn
+  // body leaves out a court or bench only shown, so it never reaches the saved draft (draftCourt.ts).
+  const shownCourt = useRef({ shown: storedMatter, stored: storedMatter });
+  shownCourt.current = { shown: matter, stored: storedMatter };
 
   const [caseOpen, setCaseOpen] = useState(false);
   // The small tools of the open draft (hearing sheet, final Word check, client questions): one open at a time.
@@ -1290,17 +1380,27 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [draftTool, setDraftTool] = useState<DraftTool | null>(null);
   // Counts the times a tool was asked for, so choosing the same tool again from the menu takes the reader back to it.
   const [draftToolAsked, setDraftToolAsked] = useState(0);
-  // The client question list's typed line and ticks, in memory for this open paper only, per draft.
-  const clientQuestionsMemo = useRef(new Map<string, { ticks: Record<string, boolean>; opening: string | null }>());
-  // The pages in the scans tool live only there, so opening another tool must not take it away: it stands on its own
-  // until it is closed. The number counts the times it was asked for; 0 is closed.
-  const [scansAsked, setScansAsked] = useState(0);
+  // The tool chosen while the scans were open: the pages in the scans tool live only there, so the scans are asked
+  // first, and the chosen tool opens only after the answer that loses them, never on "Stay here".
+  const [toolAfterScans, setToolAfterScans] = useState<DraftTool | null>(null);
+  const [scansLeaveAsked, setScansLeaveAsked] = useState(0);
+  // The draft's own Close pressed while the scans are open: the scans ask before their pages are lost, and the draft
+  // closes only after the answer that lets them go; "Stay here" keeps both the draft and the scans.
+  const [closeAfterScans, setCloseAfterScans] = useState(false);
+  // The client question list's typed line and ticks, kept with this draft on this device (never synced).
+  const [clientQuestionsMemo, setClientQuestionsMemo] = useState<ClientQuestionsMemo>(
+    () => readClientQuestionsMemo(accountKey, draftId) ?? { ticks: {}, opening: null });
   const openDraftTool = (tool: DraftTool) => {
-    if (tool === 'scans') setScansAsked((n) => n + 1);
-    else {
-      setDraftTool(tool);
-      setDraftToolAsked((n) => n + 1);
+    if (draftTool === 'scans' && tool !== 'scans') {
+      setToolAfterScans(tool);
+      // A tool chosen from the menu replaces a draft Close still waiting on the scans' answer.
+      setCloseAfterScans(false);
+      setScansLeaveAsked((n) => n + 1);
+      return;
     }
+    setToolAfterScans(null);
+    setDraftTool(tool);
+    setDraftToolAsked((n) => n + 1);
   };
   const caseFiled = caseHost?.filed ?? false;
   const caseOn = caseHost !== undefined;
@@ -1344,7 +1444,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const guardOn = casePeople !== null || caseBlockedMessage !== null;
   const applyGuardedMatter = useCallback((guarded: MatterBodyV1, base: MatterBodyV1): boolean =>
     editCasePaper((current) => {
-      if (current === base) return guarded;
+      // The matter a preview is built from is the stored paper with the draft court's blank fields standing in
+      // (withDraftCourt), so the stored paper behind that matter is the same paper and takes the guard's matter as
+      // it stands: a preview made from it then compares equal to the saved paper.
+      if (current === base || current === storedForMatter.current) return guarded;
       const known = new Set(current.parties.map((party) => party.id));
       // A hidden word the paper already holds under that very name is never added twice: two roads may guard the same
       // press before the first save has drawn again. Another spelling is its own word, so each comes back as typed.
@@ -1477,8 +1580,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     [calendarMeta, matter, t],
   );
   const calendarItems = useMemo<CalendarDateItem[]>(
-    () => calendarItemsOfOpenDraft(calendarMeta, diaryEntries),
-    [calendarMeta, diaryEntries],
+    () => calendarItemsOfOpenDraft(calendarMeta, diaryEntries, matter),
+    [calendarMeta, diaryEntries, matter],
   );
   const loadCalendarLatest = async (): Promise<{ cases: readonly CalendarPanelCase[];
     items: readonly CalendarDateItem[] } | null> => {
@@ -1515,7 +1618,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const matterForLatest = { ...matter, caseDetails: { ...(matter.caseDetails ?? {}), court } };
     return {
       cases: calendarCasesOfOpenDraft(metaForLatest, matterForLatest, t),
-      items: calendarItemsOfOpenDraft(metaForLatest, diaryForLatest),
+      items: calendarItemsOfOpenDraft(metaForLatest, diaryForLatest, matterForLatest),
     };
   };
 
@@ -1549,6 +1652,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return null;
     }
   }, [matter.templateId]);
+  // The stay title as the stay paper prints it: the draft's own lines (or the court default) with every placeholder
+  // filled from the draft's case details and party register, and the placeholders that could not be filled named.
+  const stayTitleLines = useMemo(() => {
+    if (pageStandard === null) return null;
+    const lines = readStayTitleOverride(matter)?.lines ?? defaultStayTitleLines(pageStandard);
+    return stayTitlePreviewOf(matter, pageStandard, 'stay', lines);
+  }, [pageStandard, matter]);
   const onAddPartyFromPaste = useCallback((): void => {
     guard(() => {
       setStep('parties');
@@ -1565,29 +1675,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A-33: an Export repair link followed leaves a quiet way back on the stage it opened, until it is used or the
   // Check stage is shown again.
   const [repairFrom, setRepairFrom] = useState(false);
-  const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string): void => {
-    const next = stageOfTab(target);
-    if (next === null) return;
-    guard(() => {
-      setStage(next);
-      setRepairFrom(next !== 'check');
-      if (target !== 'entry') return;
-      if (fold === 'case') setStep('court');
-      else if (fold === 'import') setStep('order');
-      else if (fold === 'parties') setStep('parties');
-      else if (fold === 'facts') setStep('facts');
-      else if (fold === 'annexures') setStep('annexures');
-      else if (fold === 'questions') setStep('questions');
-      else if (fieldId !== undefined) {
-        // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
-        setStep('questions');
-        requestReveal('target', fieldId);
-        return;
-      }
-      else return;
-      requestReveal();
-    });
-  }, [guard, setStage, requestReveal]);
+  // A role pressed on the download checks: the party register opens with that role chosen or given to the named party.
+  const [partyAddRequest, setPartyAddRequest] = useState<{ role: Party['role']; name?: string; nonce: number } | undefined>(undefined);
+  const partyAddNonce = useRef(0);
   useEffect(() => {
     if (stage === 'check') setRepairFrom(false);
   }, [stage]);
@@ -1595,6 +1685,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [checksFocus, setChecksFocus] = useState(0);
   const returnToChecks = useCallback((): void => {
     setRepairFrom(false);
+    askedStage.current = 'check';
     setStage('check');
     returnChecksNonce.current += 1;
     setChecksFocus(returnChecksNonce.current);
@@ -1629,7 +1720,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // A request made from the paper (`paper: true`) is kept after the cards carry it out, so the paper can focus that
   // paragraph again on the way back; the paper clears it once used, and the cards clear any other request once used.
   const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number;
-    paper?: true } | null>(null);
+    paper?: true; basis?: true } | null>(null);
   // One editor per paragraph, app-wide: the workspace holds which paragraphs are open, and where they are open is
   // where the advocate is (the paper in the Reading view, the cards in Edit sections). A switch of view carries an
   // open editor and its typed words across; the other view's editor for that paragraph stays closed.
@@ -1648,6 +1739,147 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     setFocusParagraph((current) => (current === null || current.paper === true ? current : null));
   }, []);
   const focusNonceRef = useRef(0);
+  // The repair link of a blocked check opens its stage and lands on the exact place the check names: a sworn
+  // paragraph on its basis choice, a section on its heading, a party on its sheet and the empty box.
+  const visitRepairSection = useCallback((sectionId: string, documentId: DocumentId, paragraphId: string,
+    basis = false): void => {
+    setDraftView('cards');
+    if (documentId !== document) setDocument(documentId);
+    focusNonceRef.current += 1;
+    setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current, ...(basis ? { basis: true as const } : {}) });
+  }, [document, setDocument]);
+  const onExportRepair = useCallback((target: string, fold?: string, fieldId?: string, anchor?: string): void => {
+    const next = stageOfTab(target);
+    if (next === null) return;
+    const findSpec = (wanted: string): SectionSpec | null => {
+      const want = wanted.trim().toLowerCase().replace(/\.$/, '');
+      const matches = ALL_CATALOGUE.filter((spec) => spec.id === wanted
+        || spec.title.trim().toLowerCase().replace(/\.$/, '') === want);
+      return matches.find((spec) => spec.document === document) ?? matches[0] ?? null;
+    };
+    const kind = anchor === undefined ? null : anchor.slice(0, anchor.indexOf(':'));
+    const value = anchor === undefined ? '' : anchor.slice(anchor.indexOf(':') + 1);
+    const cleanPlace = value.split(':')[0] ?? '';
+    guard(() => {
+      setStage(next);
+      setRepairFrom(next !== 'check');
+      if (target === 'entry') {
+        // A party check or a party place opens that party's sheet at the detail it names.
+        if (kind === 'partyrole') {
+          const name = value.replace(/^Choose a role for /, '').trim();
+          const party = realParties(matter.parties).find((one) => one.name.trim() === name);
+          if (party !== undefined) requestPartyDetail(party.id, 'role');
+          setStep('parties');
+          requestReveal('target', party === undefined ? null : `party-edit-${party.id}`);
+          return;
+        }
+        if (kind === 'place') {
+          const partyPlace = /^Party register, row (\d+)(?:, (name|address|description))?$/.exec(cleanPlace);
+          if (partyPlace !== null) {
+            const ordered = [...realParties(matter.parties)].sort(byRegisterOrder);
+            const party = ordered[Number(partyPlace[1]) - 1];
+            const field = partyPlace[2] ?? 'name';
+            if (party !== undefined) requestPartyDetail(party.id, field);
+            setStep('parties');
+            requestReveal('target', party === undefined ? null : `party-edit-${party.id}`);
+            return;
+          }
+        }
+        if (fold === 'case') {
+          setStep('court');
+          // A required date names its own box, so the keyboard lands on the date the check named.
+          if (fieldId !== undefined) {
+            requestReveal('target', fieldId);
+            return;
+          }
+        }
+        else if (fold === 'import') setStep('order');
+        else if (fold === 'parties') {
+          const add = fieldId === undefined ? null : /^party-add:([a-z_]+)$/.exec(fieldId);
+          const set = fieldId === undefined ? null : /^party-set:([a-z_]+):(.*)$/.exec(fieldId);
+          if (add !== null) {
+            partyAddNonce.current += 1;
+            setPartyAddRequest({ role: add[1] as Party['role'], nonce: partyAddNonce.current });
+            setStep('parties');
+            // The token names the sheet that opens, never a page element: the sheet keeps the keyboard.
+            requestReveal();
+            return;
+          }
+          if (set !== null) {
+            partyAddNonce.current += 1;
+            setPartyAddRequest({ role: set[1] as Party['role'], name: set[2] ?? '', nonce: partyAddNonce.current });
+            setStep('parties');
+            requestReveal();
+            return;
+          }
+          setStep('parties');
+        }
+        else if (fold === 'facts') setStep('facts');
+        else if (fold === 'annexures') setStep('annexures');
+        else if (fold === 'questions') setStep('questions');
+        else if (fieldId !== undefined) {
+          // A repair to an empty answer names its own field on the Questions step (finding 3, review 2).
+          setStep('questions');
+          requestReveal('target', fieldId);
+          return;
+        }
+        else return;
+        if (fieldId !== undefined) requestReveal('target', fieldId);
+        else requestReveal();
+        return;
+      }
+      if (target !== 'sections' || kind === null) return;
+      if (kind === 'sworn') {
+        // The very paragraph without a basis, its basis choice focused; the verification card is read too.
+        const want = value.trim().toLowerCase().replace(/\.$/, '');
+        const titled = ALL_CATALOGUE.filter((spec) => spec.title.trim().toLowerCase().replace(/\.$/, '') === want
+          || spec.id === value);
+        const orderedSpecs = [...titled.filter((spec) => spec.document === document), ...titled.filter((spec) => spec.document !== document)];
+        for (const spec of orderedSpecs) {
+          const missing = revisionInForce(matter.sections[spec.id])?.paragraphs.find((p) => !p.basis && paragraphPrints(p));
+          if (missing !== undefined) { visitRepairSection(spec.id, spec.document, missing.id, true); return; }
+        }
+        const any = orderedSpecs[0] ?? null;
+        if (any !== null) visitRepairSection(any.id, any.document, '', false);
+        return;
+      }
+      if (kind === 'verification') {
+        const own = definition?.sections.find((section) => section.title.trim().toLowerCase() === 'verification'
+          || section.key === 'verification');
+        const spec = own === undefined ? null : findSpec(own.title);
+        if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        return;
+      }
+      if (kind === 'revision') {
+        const spec = ALL_CATALOGUE.find((entry) => entry.id === value) ?? null;
+        if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        return;
+      }
+      if (kind === 'refs' || kind === 'section') {
+        const wanted = kind === 'refs' ? value.split(':')[0] ?? '' : value;
+        const spec = findSpec(wanted.trim()) ?? ALL_CATALOGUE.find((entry) => entry.id === wanted.trim()) ?? null;
+        if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        return;
+      }
+      if (kind === 'place') {
+        const paragraphPlace = /^(.+), paragraph (\d+)$/.exec(cleanPlace);
+        if (paragraphPlace !== null) {
+          const spec = findSpec(paragraphPlace[1] ?? '');
+          if (spec !== null) {
+            const paragraph = revisionInForce(matter.sections[spec.id])?.paragraphs[Number(paragraphPlace[2]) - 1];
+            visitRepairSection(spec.id, spec.document, paragraph?.id ?? '');
+          }
+          return;
+        }
+        const headingPlace = /^Section heading, (.+)$/.exec(cleanPlace);
+        if (headingPlace !== null) {
+          const id = (headingPlace[1] ?? '').trim();
+          const spec = ALL_CATALOGUE.find((entry) => entry.id === id) ?? findSpec(id);
+          if (spec !== null) visitRepairSection(spec.id, spec.document, '');
+        }
+      }
+    });
+  }, [definition, document, guard, matter, requestPartyDetail, requestReveal, setStage, visitRepairSection]);
   const onOpenContradictionParagraph = useCallback((sectionId: string, paragraphId: string): void => {
     // A question already open refuses this press before it changes the document or the view (review 20).
     if (isAsking()) {
@@ -1668,7 +1900,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The stay application of a petition draft is the one other file of the same draft: it keeps its own before-filing
   // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
   const stayDocument = document === 'stay' && docType === 'petition';
-  metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
+  // The court written to DraftMeta is one the advocate's own body holds: a court only shown from the template is
+  // not a change to the draft and does not patch the stored meta.
+  const writtenCourt = withoutShownDraftCourt(matter, matter, storedMatter).caseDetails?.court ?? '';
+  metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: writtenCourt.trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change. A document
   // stored before paper size was kept has no stored size: it stays on A4, never the new legal default.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize ?? 'A4');
@@ -1914,7 +2149,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   })();
 
   const edit = useCallback((next: MatterBodyV1): void => {
-    autosave.edit(next);
+    autosave.edit(withoutShownDraftCourt(next, shownCourt.current.shown, shownCourt.current.stored));
   }, [autosave]);
   // Made on the newest body, not the one last drawn, so fast typing loses neither a letter nor a mark.
   const editAnswer = (change: (current: MatterBodyV1) => MatterBodyV1): void => {
@@ -2226,9 +2461,21 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
 
   const labels = useMemo(() => paragraphLabels(matter, document, template.numbering), [matter, document, template]);
+  // The labels a paragraph of any section prints in this document type, for the send preview's context text.
+  // Only read while a preview is open: typing in a draft with no preview open numbers no other document.
+  const contextLabels = useMemo(() => (drafting.preview === null ? new Map<string, string>() : docLabels(matter, docType)),
+    [matter, docType, drafting.preview]);
 
   // The dates this document type asks for. The advocate types each one; nothing here works out a period or a last day,
-  // and the limitation notice is shown only because the definition asks for it.
+  // and the limitation notice is shown only because the definition asks for it. A blank field that a confirmed fact
+  // holds the date of is only offered beside the field; the field stays empty until the advocate presses to use it.
+  const dateOffers = useMemo(() => dateOffersFromFacts(matter, definition), [matter, definition]);
+  // The whole fact stands beside the field, so the advocate sees which cheque (or memo) the offered date belongs to.
+  const dateOfferWords = useMemo(() => {
+    const words: Record<string, string> = {};
+    for (const [key, offer] of Object.entries(dateOffers)) words[key] = offer.fact;
+    return words;
+  }, [dateOffers]);
   const dateView = useMemo(() => (definition === null ? null
     : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, liveDay, definition.limitationCheck)),
     [definition, matter.dateValues, liveDay]);
@@ -2239,6 +2486,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const onDateValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
   }, [edit, matter]);
+  const onUseDateOffer = useCallback((key: string): void => {
+    const offer = dateOffers[key];
+    if (offer !== undefined) onDateValue(key, offer.date);
+  }, [dateOffers, onDateValue]);
 
   // The typed particulars of an appeal (the court fee and the optional ones), saved with the matter in fieldValues
   // so the export gate sees them. A type that is not an appeal has no fields and shows no panel.
@@ -2594,6 +2845,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       guard(() => {
         setStage('brief');
         setStep(entry);
+        // A missing detail of a party opens that party's sheet with its details unfolded and the box focused.
+        const detail = note.kind === 'deponent_particulars' ? note.detail
+          : note.kind === 'party_address' ? 'address'
+            : note.kind === 'party_unnamed' ? 'name' : null;
+        if (detail !== null && note.itemId !== null) requestPartyDetail(note.itemId, detail);
         // The list is missing from the paper while its rows still wait for Confirm: the first of them is the place.
         const waiting = note.sectionId === 'list_of_dates' && note.itemId === null
           ? matter.chronology.find((row) => row.status === 'proposed') : undefined;
@@ -2602,10 +2858,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       return;
     }
     if (note.document !== document) setDocument(note.document);
+    askedStage.current = 'draft';
     guard(() => { setStage('draft'); });
     setDraftView('cards');
     setPlaceToOpen(noteAnchor(note));
-  }, [document, guard, isAsking, matter.chronology, requestReveal, setDocument, setStage]);
+  }, [document, guard, isAsking, matter.chronology, requestPartyDetail, requestReveal, setDocument, setStage]);
   useEffect(() => {
     if (placeToOpen === null) return;
     // `document` here is the document of the draft, so the page is asked through globalThis.
@@ -2620,10 +2877,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     setPlaceToOpen(null);
   }, [placeToOpen, stage]);
 
-  // The advocate reads the case a paragraph cites, never the marker the app stores for it.
+  // The advocate reads the case a paragraph cites, never the marker the app stores for it. A party's stand-in mark
+  // still in double brackets in a stored paragraph is never put back from the register as it stands now — the
+  // numbering moves when parties change — it is shown as the app's words for a hidden name, never raw code.
+  const hiddenName = useCallback((number: string): string => t('workspace.hidden_name', { n: number }), [t]);
   const renderText = useCallback((text: string): string =>
-    citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
-    [labels, matter.authorities, t]);
+    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities,
+      t('workspace.citation_unknown')), hiddenName),
+    [labels, matter.authorities, hiddenName, t]);
   // The reading view numbers as the file does: a Hindi draft that chose Devanagari numerals shows them on the paper
   // and in its references to paragraphs (buildCaseDocument applies the same rule to the same labels).
   const paperLabels = useMemo(() => {
@@ -2632,12 +2893,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       : new Map([...labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
   }, [labels, matter]);
   const paperText = useCallback((text: string): string =>
-    citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities, t('workspace.citation_unknown')),
-    [paperLabels, matter.authorities, t]);
-  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest.
+    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities,
+      t('workspace.citation_unknown')), hiddenName),
+    [paperLabels, matter.authorities, hiddenName, t]);
+  // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest,
+  // and a party mark still in double brackets is shown as a hidden name there too.
   const sheetRenderText = useCallback((text: string): string =>
-    resolveExportRefs(text, paperLabels, matter.authorities).text,
-    [paperLabels, matter.authorities]);
+    hiddenPartyMarks(resolveExportRefs(text, paperLabels, matter.authorities).text, hiddenName),
+    [paperLabels, matter.authorities, hiddenName]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
@@ -2650,6 +2913,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   const onDismissQuestion = useCallback((id: string): void => {
     autosave.editWith((current) => dismissQuestionGroup(current, id));
+  }, [autosave]);
+
+  const onRestoreQuestion = useCallback((id: string): void => {
+    autosave.editWith((current) => restoreQuestions(current, [id]));
   }, [autosave]);
 
   // Choosing another revision, or taking a paragraph in as a new one, puts another revision in force under the
@@ -2735,6 +3002,46 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     }
     return kept;
   }, [autosave, now, afterTextChange]);
+
+  // Adds the section 138 demand paragraph to the notice body as an ordinary editable paragraph, after the last
+  // paragraph that is not a closing one. It goes the way any change of paragraphs goes, with one step of Undo beside
+  // the paragraph it stands with, and a stale section keeps its stale mark and reason. Never twice.
+  const onAddDemand = useCallback((): void => {
+    let hostId: string | null = null;
+    let before: ParagraphSnapshot | null = null;
+    let rev = 0;
+    let after = '';
+    const changed = autosave.editWith((current) => {
+      const outcome = insertDemandParagraph(current, { id: newId(), at: now() });
+      if (outcome === null) return current;
+      hostId = outcome.hostId;
+      before = outcome.before;
+      const inForce = revisionInForce(outcome.matter.sections.notice_body);
+      rev = inForce?.rev ?? 0;
+      after = inForce?.paragraphs.find((one) => one.id === outcome.hostId)?.text ?? '';
+      return outcome.matter;
+    });
+    if (changed && hostId !== null && before !== null) {
+      const host = hostId;
+      const snapshot: ParagraphSnapshot = before;
+      setUndos((map) => new Map(map).set(paragraphKey('notice_body', host), { before: snapshot, rev, after }));
+    }
+  }, [autosave, newId, now]);
+  // The unclear demand: opens the paragraph that names the 15 days, in the cards, with its focus.
+  const onOpenDemandParagraph = useCallback((): void => {
+    const paragraphs = revisionInForce(matter.sections.notice_body)?.paragraphs ?? [];
+    const at = demandDayParagraphIndex(paragraphs.map((p) => p.text));
+    const target = at >= 0 ? paragraphs[at] : undefined;
+    guard(() => { setDraftView('cards'); setStage('draft'); });
+    if (target !== undefined) {
+      focusNonceRef.current += 1;
+      setFocusParagraph({ sectionId: 'notice_body', paragraphId: target.id, nonce: focusNonceRef.current });
+    }
+  }, [matter, guard, setStage]);
+  const noticeBodyTexts = (revisionInForce(matter.sections.notice_body)?.paragraphs ?? []).map((p) => p.text);
+  const noticeBodyDrafted = noticeBodyTexts.some((p) => p.trim() !== '');
+  // The button is offered only when a press adds the demand: a body holding a figure or 15 days takes nothing.
+  const canAddDemand = noticeBodyDrafted && needsAppDemand(noticeBodyTexts);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
     before: ParagraphSnapshot): void => {
@@ -2990,14 +3297,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     edit({ ...matter, leftOutDetails: [] });
   }, [edit, matter]);
 
+  // "Keep it" beside a detail writes one sentence naming the detail (as the fact typed it) into the Facts card's
+  // "Tell Arzi what to change" box, after what stands there and never twice, then focuses the box. Nothing is sent.
+  const onKeepDetail = useCallback((gap: DetailGap): void => {
+    const sentence = keepInstruction(t, gap);
+    const standing = drafting.instructions.facts ?? '';
+    const next = withKeepInstruction(standing, sentence);
+    if (next !== standing.trim()) drafting.setInstruction('facts', next);
+    setDraftView('cards');
+    instructionFocusNonce.current += 1;
+    setInstructionFocus({ sectionId: 'facts', nonce: instructionFocusNonce.current });
+  }, [drafting, t]);
+  const onInstructionFocusUsed = useCallback((): void => { setInstructionFocus(null); }, []);
+
   const onAnalyzeContradictions = useCallback((): void => {
     setContradictionsAsked(true);
   }, []);
 
-  const onAddName = useCallback((name: string): void => {
-    // A name from the text joins the parties, never the hidden words, with a number past every party's own.
+  const onAddName = useCallback((name: string, role: Party['role'] = 'other_person'): void => {
+    // A name from the text joins the parties, never the hidden words, with a number past every party's own. The role
+    // is the one the advocate pressed beside the name; nothing is filed under Other person unless that was pressed.
     const next: Party = {
-      id: newId(), role: 'other_person', order: highestOrder(realParties(matter.parties)) + 1, name, aliases: [], description: '',
+      id: newId(), role, order: highestOrder(realParties(matter.parties)) + 1, name, aliases: [], description: '',
     };
     edit({ ...matter, parties: realFirstThenHidden([...realParties(matter.parties), next], hiddenWordsOf(matter.parties)) });
   }, [edit, matter, newId]);
@@ -3223,6 +3544,34 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     () => withDateFacts(matter, definitionFor(docType)).facts.some((fact) => fact.status === 'confirmed'),
     [matter, docType],
   );
+  // The rejoinder affidavit's own lines on its cards: a counter paragraph a confirmed fact answers that the draft
+  // leaves unanswered, a preliminary section with nothing to answer, and every paragraph the checks left out, with
+  // the reason and a way to draft the section again.
+  const sectionNoticesOf = (sectionId: string): { text: string; draftAgain?: boolean }[] => {
+    if (matter.docTypeId !== 'writ_rejoinder_affidavit') return [];
+    const notices: { text: string; draftAgain?: boolean }[] = [];
+    if (sectionId === 'rejoinder_para_wise') {
+      for (const n of unansweredCounterParas(matter)) {
+        notices.push({ text: t('sections.counter_para_unanswered', { n }), draftAgain: true });
+      }
+    }
+    if (sectionId === 'rejoinder_preliminary' && revisionInForce(matter.sections.rejoinder_preliminary) === null) {
+      // The facts hold no preliminary submissions only when no confirmed fact speaks of them at all; the
+      // 'came back with no text' line stands only after a real attempt left an open question on this section.
+      if (!hasPreliminaryToAnswer(matter) && !preliminaryMentionedInFacts(matter)) {
+        notices.push({ text: t('sections.preliminary_nothing') });
+      } else if (matter.questions.some((question) => question.sectionId === 'rejoinder_preliminary' && question.status === 'open')) {
+        notices.push({ text: t('sections.section_came_back_empty'), draftAgain: true });
+      }
+    }
+    for (const dropped of leftOutParagraphs(matter, sectionId as Parameters<typeof leftOutParagraphs>[1])) {
+      const reasonKey = LEFT_OUT_REASON_KEYS[dropped.reason];
+      if (reasonKey === undefined) continue;
+      notices.push({ text: dropped.text === '' ? t(reasonKey)
+        : t('sections.left_out_paragraph', { text: dropped.text, reason: t(reasonKey) }), draftAgain: true });
+    }
+    return notices;
+  };
   // A line that belongs to the Sections cards ("The section was drafted...") stands only in Draft: never on the
   // Questions panel, on Brief, on Authorities or on Check.
   const statusHidden = drafting.statusSurface === 'sections'
@@ -3302,9 +3651,11 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       requestReveal('head');
     } else goStage(target.stage);
   }, [goStage, requestReveal]);
-  // One question asked for several sections is one card in the panel, so it counts once.
-  const openQuestionCount = groupQuestions(matter.questions.filter((question) => question.status === 'open')).length
-    + matterContradictions.length;
+  // One question asked for several sections is one card in the panel, so it counts once. The number on the tab counts
+  // only the questions that stop the paper being complete; the folded ones still open the panel.
+  const visibleGroups = visibleOpenGroups(matter.questions, matter);
+  const openQuestionCount = firstGroups(visibleGroups).length + matterContradictions.length;
+  const foldedQuestionCount = restGroups(visibleGroups).length;
   // The next court date the overview shows: the newest stored meta, with the live diary applied the same way the save
   // applies it, so a hearing added or removed while the draft is open shows at once. A hand-set date is kept as it is.
   const overviewNextDate = useMemo<string | null>(() => {
@@ -3312,7 +3663,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       { nextDate: calendarMeta.nextDate, nextDateFrom: calendarMeta.nextDateFrom }, diaryEntries);
     return patch === null ? (calendarMeta.nextDate ?? null) : patch.nextDate;
   }, [calendarMeta, diaryEntries]);
-  const focusFactId = firstUnconfirmedFact(matter.facts);
+  const focusFactId = factToConfirm ?? firstUnconfirmedFact(matter.facts);
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
 
@@ -3369,6 +3720,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               ...(change.bareFacts === undefined ? {} : { bareFacts: change.bareFacts }),
             })}
             onAddName={onAddName}
+            onAddNameRole={onAddName}
             onAddParty={onAddPartyFromPaste}
             orderFile={(
               <ImportPanel
@@ -3386,13 +3738,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onSubmit={() => { setPreviewStale(false); setPreviewOpen(true); }}
             onRefreshPreview={() => { setPreviewStale(false); setPreviewOpen(true); }}
             busy={drafting.extracting}
-            // Final design check, item 8: "Read a document" stands in the same column as "Check what will be sent",
+            // Final design check, item 8: "Summarise a document" stands in the same column as "Check what will be sent",
             // 8 px under it, while the panel is closed.
             readingButton={reading.open ? undefined : <ReadingToggleButton t={t} onToggle={reading.onToggle} />}
             // Final design check, item 6: the one-line Hindi typing switch sits immediately under the order box,
             // before the bare facts and the buttons, its help behind "How it works" (review 24, Sol 3).
             underOrder={p.hindiSound === undefined && p.hindiShusha === undefined ? undefined : (
-              <>
+              <HindiTypingGroup t={t} draftLanguage={matter.draftLanguage} accountKey={p.accountKey}>
                 {p.hindiSound === undefined ? null : (
                   <HindiSoundToggle
                     t={t}
@@ -3412,7 +3764,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                     compact
                   />
                 )}
-              </>
+              </HindiTypingGroup>
             )}
           />
           <ReadingPanel
@@ -3468,7 +3820,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
-        onSheetClose={partyMarks.close} />,
+        addRoleRequest={partyAddRequest}
+        suggestedNames={suggestedNotInRegister} foundText={`${orderText}\n${matter.bareFacts}`} onAddNameRole={onAddName}
+        onSheetClose={partyMarks.close} openDetail={partyDetail} />,
     },
     {
       id: 'questions' as const,
@@ -3493,6 +3847,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DocQuestionsPanel
               definition={(stayDocument ? definitionFor('stay') : definition)!}
               answers={matter.docAnswers ?? {}}
+              hints={docAnswerHints((stayDocument ? definitionFor('stay') : definition)!, matter)}
               onChange={(key, value) => editAnswer((current) => {
                 const docAnswers = { ...(current.docAnswers ?? {}) };
                 // A cleared answer leaves no key, exactly as a question the advocate never answered.
@@ -3516,12 +3871,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       status: stepStatusOf('court', matter, extraStatus),
       content: (
         <div>
-          <CaseDetails docType={docType} details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          <CaseDetails docType={docType} details={matter.caseDetails ?? {}} accountKey={accountKey}
+            fromMyDetails={matter.myDetailsFields} templateId={matter.templateId} paperLayout={matter.paperLayout}
+            onChange={(caseDetails) => {
+              // A field the advocate changes stops being one that came from My details, so its note goes with it.
+              const before = matter.caseDetails ?? {};
+              const still = (matter.myDetailsFields ?? []).filter((field) => {
+                const key = field as keyof typeof before;
+                return caseDetails[key] === before[key];
+              });
+              const next: MatterBodyV1 = { ...matter, caseDetails };
+              if (still.length === 0) delete next.myDetailsFields;
+              else next.myDetailsFields = still;
+              edit(next);
+            }} />
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
               <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>
               {/* With the box below, the line that the app works out no limitation would be untrue; the box has its own warning. */}
-              <DateFieldsPanel t={t} view={chequeBoxOn ? { ...dateView, showLimitationNotice: false } : dateView} onChange={onDateValue} />
+              <DateFieldsPanel t={t} view={chequeBoxOn ? { ...dateView, showLimitationNotice: false } : dateView}
+                onChange={onDateValue} offers={dateOfferWords} onUseOffer={onUseDateOffer} />
               {chequeBoxOn ? (
                 <ChequeDatesBox t={t} lang={uiLang} values={matter.dateValues ?? {}} today={liveDay} stamp={now()} draftId={draftId}
                   rules={chequeDates} onChange={onDateValue} />
@@ -3605,34 +3974,55 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             onRemove={onDiaryRemove}
             onUndo={onDiaryUndo}
           />
-          <CalendarFilePanel
-            cases={calendarCases}
-            items={calendarItems}
-            today={liveDay}
-            stamp={now()}
-            offerNames
-            loadLatest={loadCalendarLatest}
-          />
+          {calendarItems.length === 0 ? null : (
+            <CalendarFilePanel
+              cases={calendarCases}
+              items={calendarItems}
+              today={liveDay}
+              stamp={now()}
+              offerNames
+              loadLatest={loadCalendarLatest}
+            />
+          )}
         </div>
       ),
     },
   ];
 
-  const openFacts = useCallback((): void => {
+  const openFacts = useCallback((factId?: string): void => {
     guard(() => {
+      setFactToConfirm(factId ?? null);
       setStage('brief');
       setStep('facts');
       setFactNonce((nonce) => nonce + 1);
       requestReveal();
     });
   }, [guard, setStage, requestReveal]);
-  const openQuestionsInDraft = useCallback((): void => {
+  // The link on a part the app builds itself (cause title, list of dates): opens the Brief step it is filled from.
+  const openBriefStep = useCallback((next: EntryStep): void => {
     guard(() => {
+      setStage('brief');
+      setStep(next);
+      requestReveal();
+    });
+  }, [guard, setStage, requestReveal]);
+  const openQuestionInDraft = useCallback((questionId: string | null): void => {
+    guard(() => {
+      setStage('draft');
       setQuestionsOpen(true);
+      if (questionId !== null) {
+        setRevealQuestion((held) => ({ id: questionId, nonce: (held?.nonce ?? 0) + 1 }));
+      }
       const el = globalThis.document.getElementById('questions-in-draft');
       if (el !== null && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
     });
-  }, [guard]);
+  }, [guard, setStage]);
+  const openQuestionsInDraft = useCallback((): void => {
+    openQuestionInDraft(null);
+  }, [openQuestionInDraft]);
+  // The open question a citation taken out left behind, for the citations check of Check and download.
+  const citationQuestionId = matter.questions.find((question) =>
+    question.origin === 'citation' && question.status === 'open')?.id;
 
   // A body this app cannot read is never opened as a blank form and never written over.
   if (unreadable) {
@@ -3759,9 +4149,22 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             <DraftToolButtons t={t} tools={draftTools} onOpen={openDraftTool} />
             {p.headerActions}
           </>
-        )} onClose={() => leave(close)}
+        )} onClose={() => {
+          // The scans hold pages only while the tool is open: it asks before they are lost, and only then the draft
+          // closes. With nothing to lose the panel closes itself at once and the close goes on from its answer.
+          if (draftTool === 'scans') {
+            // The draft's own Close replaces any tool chosen from the menu: the pending Close wins when answered.
+            setToolAfterScans(null);
+            setCloseAfterScans(true);
+            setScansLeaveAsked((n) => n + 1);
+            return;
+          }
+          leave(close);
+        }}
         onMenuClosed={p.onMenuClosed} {...(p.backTo === undefined ? {} : { backTo: p.backTo })} t={t}
-        metaBadge={definition.confirmed ? null : (
+        metaBadge={isSampleMatter(initial.meta) ? (
+          <span className="badge">{t('sample_case.badge')}</span>
+        ) : definition.confirmed ? null : (
           // A definition nobody has confirmed says so, on every screen of its draft, on the type line.
           <span role="status" className="badge badge--warn">
             <Icon name="triangle-alert" size={16} />
@@ -3793,23 +4196,50 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           onOpen={() => { setCaseOpen(true); }} onClose={() => { setCaseOpen(false); }} />
       )}
 
-      {([scansAsked > 0 ? 'scans' : null, draftTool] as const).map((tool) => (tool === null || !draftTools.includes(tool) ? null : (
-        <DraftToolPanel key={tool} t={t} tool={tool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
+      {draftTool === null || !draftTools.includes(draftTool) ? null : (
+        <DraftToolPanel key={draftTool} t={t} tool={draftTool} matter={printedMatter} title={initial.meta.title} court={headerCourt}
           nextDate={(nextDatePatch(calendarMeta, diaryEntries) ?? calendarMeta).nextDate ?? null}
           orderNote={calendarMeta.orderNote ?? ''} annexureLabelOf={annexureLabelOf} document={document} renderText={sheetRenderText}
           draftInput={rawExporter.draftInput} steps={rawExporter.steps} onFieldValues={onFieldValues}
           documentLabel={documentChoices.length > 1 ? (documentChoices.find((choice) => choice.id === document)?.label ?? '') : undefined}
           savePdf={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
-          asked={tool === 'scans' ? scansAsked : draftToolAsked}
-          clientQuestionsMemo={clientQuestionsMemo.current.get(draftId) ?? { ticks: {}, opening: null }}
-          onClientQuestionsMemo={(next) => { clientQuestionsMemo.current.set(draftId, next); }}
+          asked={draftToolAsked}
+          leaveScansAsked={scansLeaveAsked}
+          onScansStay={() => { setToolAfterScans(null); setCloseAfterScans(false); }}
+          clientQuestionsMemo={clientQuestionsMemo}
+          onClientQuestionsMemo={(next) => {
+            setClientQuestionsMemo(next);
+            saveClientQuestionsMemo(accountKey, draftId, next);
+          }}
           onClose={() => {
-            if (tool === 'scans') setScansAsked(0);
-            else setDraftTool(null);
+            if (draftTool === 'scans') {
+              // A leave ask is used up by the one close it asked for: the scans opened again start with none standing.
+              setScansLeaveAsked(0);
+            }
+            if (draftTool === 'scans' && closeAfterScans) {
+              // The scans asked, and the reader chose to lose them: the draft's Close goes on as it was pressed,
+              // and it is used up, as is any tool chosen earlier from the menu.
+              setCloseAfterScans(false);
+              setToolAfterScans(null);
+              setDraftTool(null);
+              leave(close);
+              return;
+            }
+            if (draftTool === 'scans' && toolAfterScans !== null) {
+              // The scans asked, and the reader chose to lose them: the tool chosen from the menu opens now.
+              const next = toolAfterScans;
+              setToolAfterScans(null);
+              setCloseAfterScans(false);
+              setDraftTool(next);
+              setDraftToolAsked((n) => n + 1);
+              return;
+            }
+            setToolAfterScans(null);
+            setDraftTool(null);
             // The keyboard goes back to the menu button that led here.
             headerRef.current?.querySelector<HTMLElement>('.draft-header__more > button')?.focus();
           }} />
-      )))}
+      )}
 
       {/* A-33: the quiet way back to the checks, at the top of the stage a repair link from Check opened. */}
       {repairFrom && stage !== 'check' ? (
@@ -3879,12 +4309,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {' '}
             <button type="button" onClick={() => {
               if (drafting.statusTab === 'questions') {
-                guard(() => {
-                  setStage('draft');
-                  setQuestionsOpen(true);
-                  const el = globalThis.document.getElementById('questions-in-draft');
-                  if (el !== null && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
-                });
+                openQuestionInDraft(drafting.statusQuestionId);
               } else openFacts();
             }}>
               {t(drafting.statusTab === 'questions' ? 'workspace.msg.open_questions_tab' : 'workspace.msg.open_entry_tab')}
@@ -3900,7 +4325,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       ) : null}
 
       <StagePanel id="brief" shown={stage === 'brief'}>
-        <EntrySteps steps={stepPanes} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
+        <EntrySteps steps={[...stepPanes].sort((a, b) =>
+          (STEP_ORDER.get(a.id) ?? 0) - (STEP_ORDER.get(b.id) ?? 0))} step={step} onStep={setStep} wide={wide} revealNonce={revealNonce}
           revealFocus={revealFocus} revealField={revealField} openNonce={p.openNonce}
           onFinish={() => goStage('draft')}
           finishLabel={t('stagesix_brief.next', { step: t('stagesix_header.stage.draft') })} />
@@ -3966,6 +4392,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onShowWord={onShowWord}
               maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
+              contextLabels={contextLabels}
               onHidePart={onHideNamePart}
               onConfirm={onConfirmSend}
               onCancel={onCancelSend}
@@ -3977,6 +4404,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             leftOutCount={(matter.leftOutDetails ?? []).length}
             onLeaveOut={onLeaveOutDetail}
             onBringBack={onBringBackDetails}
+            onKeep={onKeepDetail}
+            facts={settledForChecks.facts}
+            onConfirmFact={(factId) => { openFacts(factId); }}
           />
           {/* The cards come first in the tree, though hidden in the Reading view: an editor handed from a card to the
               paper closes on the card before the paper's editor reports its unsaved words under the same id. */}
@@ -4010,6 +4440,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               authorities={matter.authorities}
               hasConfirmedFact={hasConfirmedFact}
               onOpenEntry={openFacts}
+              sectionNotices={sectionNoticesOf}
               focusParagraph={focusParagraph}
               onFocusUsed={onCardsFocusUsed}
               openEditors={editorPlace === 'cards' ? openEditors : NO_OPEN_EDITORS}
@@ -4017,7 +4448,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               stayTitleDefault={pageStandard === null ? undefined : defaultStayTitleLines(pageStandard)}
               stayTitlePlaceholders={pageStandard === null ? undefined : stayTitlePlaceholdersFor(pageStandard)}
               stayTitleOverride={readStayTitleOverride(matter)}
+              stayTitlePreview={stayTitleLines ?? undefined}
               onStayTitleOverride={onStayTitleOverride}
+              focusInstruction={instructionFocus}
+              onInstructionFocusUsed={onInstructionFocusUsed}
             />
           </div>
           {draftView === 'sheet' ? (
@@ -4034,6 +4468,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               returnTo={focusParagraph}
               onReturnUsed={onPaperReturnUsed}
               onAddDates={openFacts}
+              onOpenBriefStep={openBriefStep}
               onApprove={(sectionId) => onApproveSection(sectionId as Parameters<typeof onApproveSection>[0])}
               onSetBasis={(sectionId, paragraphId, basis) =>
                 onSetBasis(sectionId as Parameters<typeof onSetBasis>[0], paragraphId, basis)}
@@ -4072,17 +4507,23 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             documentIds={documentChoices.map((choice) => choice.id)}
             onTakeParagraph={onTakeParagraph}
           />
-          <QuestionsInDraft count={openQuestionCount}
-            answered={matter.questions.filter((question) => question.status === 'answered').length} open={questionsOpen} onToggle={setQuestionsOpen}>
+          <QuestionsInDraft count={openQuestionCount} folded={foldedQuestionCount}
+            answered={matter.questions.filter((question) => question.status === 'answered').length}
+            dismissed={matter.questions.filter((question) => question.status === 'dismissed').length}
+            open={questionsOpen} onToggle={setQuestionsOpen}>
             <QuestionsPanel
               questions={matter.questions}
+              matter={matter}
               contradictions={matterContradictions}
               placeOf={placeOfContradiction}
               contradictionCoverage={contradictionCoverage}
               limit={null}
               onAnswer={onAnswerQuestion}
               onDismiss={onDismissQuestion}
+              onRestore={onRestoreQuestion}
               onOpenParagraph={onOpenContradictionParagraph}
+              {...(revealQuestion === null ? {} : { revealQuestionId: revealQuestion.id,
+                revealQuestionNonce: revealQuestion.nonce })}
               showHeading
             />
           </QuestionsInDraft>
@@ -4131,6 +4572,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             states={authorities.states}
             passageText={authorities.passageText}
             gate={authorities.gate}
+            manualCoveredKeys={authorities.manualCoveredKeys}
             hasLocatableText={authorities.hasLocatableText}
             onConfirm={authorities.onConfirm}
             onRecheck={authorities.onRecheck}
@@ -4196,16 +4638,24 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               selfChecked={freedBySelfCheck(exporter.gate)}
               checklist={filingChecklist}
               onRepair={onExportRepair}
+              onOpenDemandParagraph={onOpenDemandParagraph}
+              openQuestionId={citationQuestionId}
+              onOpenQuestion={openQuestionInDraft}
               notesCount={openNotes.length}
               notes={notesPanel}
+              notesStayOpen
               fileTools={exportFileTools}
+              {...(isSampleMatter(initial.meta) || isSampleMatter(matter) ? { sample: true } : {})}
+              {...(p.onStartOwnDraft === undefined ? {} : { onStartOwnDraft: p.onStartOwnDraft })}
             />
           ) : (
             <>
               <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
                 marginError={marginErrorByDoc[document] === true}
                 marginNotes={marginNotes}
-                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
+                selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair}
+                onAddDemand={canAddDemand ? onAddDemand : undefined} onOpenDemandParagraph={onOpenDemandParagraph}
+                openQuestionId={citationQuestionId} onOpenQuestion={openQuestionInDraft} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}

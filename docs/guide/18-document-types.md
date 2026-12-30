@@ -40,7 +40,7 @@ Pleadings and an affidavit. None of these four is confirmed.
 
 - "Replication to a written statement"
 - "Rejoinder to a replication"
-- "Evidence affidavit"
+- "EVIDENCE AFFIDAVIT"
 - "Counter affidavit"
 
 Appeals. None of these four is confirmed.
@@ -94,7 +94,7 @@ The particulars print under the memo of parties, each with its label and your wo
 
 The file does not print the decree or order under appeal, its date or its court from your boxes by itself. The drafting request carries what you answer to "Which decree is under appeal?" or "Which order is under appeal?" and the date you type. Check that the drafted paragraphs say which court passed it and on what date.
 
-An appeal also asks whether it is filed after the limitation period. A yes answer suggests a follow-up draft: an application for condonation of delay. The same panel suggests the impugned decree or the impugned order as the annexure to add. An appeal lists only its impugned order or decree in its index. Any other annexure you enter is left out of the index and the export gate warns about it.
+An appeal also asks whether it is filed after the limitation period. A yes answer suggests a follow-up draft: an application for condonation of delay. The same panel suggests the impugned decree or the impugned order as the annexure to add. An appeal lists its ticked impugned order or decree first in its index, then every other annexure you enter in your own order; every annexure is listed and none is left out.
 
 ## Legal (F.S.) paper by default
 

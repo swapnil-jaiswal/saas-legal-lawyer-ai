@@ -9,7 +9,8 @@ export const DRAFTED_MEANWHILE_REASON = 'what this section was drafted from chan
 
 const oneReason = (reason: string, t: T): string =>
   reason === 'a fact changed' ? t('sections.stale_fact')
-    : reason === CASE_STALE_REASON ? t('sections.stale_words_changed')
+    : reason === 'an answer changed' ? t('sections.stale_answer')
+      : reason === CASE_STALE_REASON ? t('sections.stale_words_changed')
       : reason === DRAFTED_MEANWHILE_REASON ? t('sections.stale_while_drafted')
         : reason === PARTY_NAME_REASON ? t('sections.stale_party')
           : reason;

@@ -14,3 +14,5 @@ export interface HindiShushaStore { load(): boolean; save(on: boolean): void }
 export type CreateHindiShushaStore = (storage: Pick<Storage, 'getItem' | 'setItem'> | null) => HindiShushaStore
 export const HINDI_SHUSHA_STORAGE_KEY = 'arzi.hindiShusha' as const
 export const HINDI_SHUSHA_SHORTCUT_KEY = 'j' as const
+// Sent by an app write into a field before its text lands (dictation Insert): a waiting typed word is settled first.
+export const HINDI_SHUSHA_SETTLE_EVENT = 'arzi.hindiShusha.settle' as const

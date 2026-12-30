@@ -19,6 +19,7 @@ import { DOCX_MIME } from '../contract45';
 
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_PARTS = ['Zorvan', 'Quillfeather'];
+const ADDRESSEE_NAME = ['Mirel', 'Tandakar'].join(' ');
 const NOTICE = 'notice_tpa_106';
 const NOTICE_TITLE = 'Notice under section 106 of the Transfer of Property Act';
 const APPEAL = 'second_appeal';
@@ -35,8 +36,10 @@ vi.mock('@arzi/core/templateData', async (importOriginal) => {
 // is for that work alone: each step below waits for the state it needs and never counts milliseconds.
 vi.setConfig({ testTimeout: 20000 });
 
+// A petition prints a cause title and is held back before download while either side has no named party.
 const parties: Party[] = [
   { id: 'p1', role: 'petitioner', order: 1, name: NAME_A, aliases: [], description: 'the sender' },
+  { id: 'r1', role: 'respondent', order: 2, name: ADDRESSEE_NAME, aliases: [], description: '' },
 ];
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties, ...over });
 
@@ -170,17 +173,36 @@ const flushEdits = async () => {
 };
 
 /** One party in the register, with its role chosen: a party left without a role holds the export gate. */
-const addParty = (name: string, role: 'petitioner' | 'respondent' = 'petitioner') => {
+const addParty = (name: string, role: 'petitioner' | 'respondent' = 'petitioner', address = '') => {
   fireEvent.click(screen.getByRole('button', { name: 'Add party' }));
   // Add party opens the party's sheet with its Name box focused; choose the role and close the sheet after typing.
   fireEvent.change(screen.getByLabelText('Name', { exact: true }), { target: { value: name } });
   fireEvent.change(screen.getByLabelText('Choose the role'), { target: { value: role } });
+  if (address !== '') {
+    const sheet = screen.getByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Address and other details' }));
+    fireEvent.change(within(sheet).getByRole('textbox', { name: /^Address/ }), { target: { value: address } });
+  }
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+};
+
+/** The Court box of the Brief's Court and counsel step. The draft's court template stands in the Court line from
+ *  the moment the draft opens (draftCourt.ts), so Change beside that line opens the box before anything is typed. */
+const changeCourt = (value: string) => {
+  // The box may already be open from an earlier edit that has not blurred (the same box stays open while typed).
+  if (screen.queryByLabelText('Court') === null) {
+    const line = screen.getAllByText(/^Court: /).map((el) => el.closest('p')).find((p) => p !== null);
+    const change = line?.id ? document.querySelector(`button[aria-describedby="${line.id}"]`) : null;
+    if (change === null) throw new Error('no Change button beside the Court line');
+    fireEvent.click(change);
+  }
+  fireEvent.change(screen.getByLabelText('Court'), { target: { value } });
 };
 
 describe('a new draft of another type, from empty to a downloaded file', () => {
   it('a notice: the type is written to the matter and the meta, the date is kept, the section is drafted and the file follows its layout', async () => {
-    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, {})]);
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE },
+      { ...emptyMatter(), paperLayout: 2 })]);
     const f = modelFetch('The tenancy is an invented tenancy of a made-up shop.');
     mount({ store, fetchImpl: f.impl });
     await opened();
@@ -198,12 +220,15 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
 
     // The Entry tab shows the dates this type asks for, and nothing works out a period from them.
     await goTab('Brief');
-    addParty(NAME_A, 'petitioner');
+    // A complete notice prints each side's address: the sender's in the opening sentence and closing block,
+    // the addressee's under the addressee's name.
+    addParty(NAME_A, 'petitioner', '14 Mall Road, Invented Town');
+    addParty(ADDRESSEE_NAME, 'respondent', '22 Station Road, Invented Town');
     expect(screen.getByText('Dates this document type asks for')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Date of the notice'), { target: { value: '2026-03-03' } });
     fireEvent.change(screen.getByLabelText('Date the tenancy began'), { target: { value: '2024-01-01' } });
     expect(screen.getByText(/does not work out limitation/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Court'), { target: { value: 'Invented Court Line' } });
+    changeCourt('Invented Court Line');
     // A notice is filed under a provision: the Questions step asks it, and the download waits for the answer.
     fireEvent.change(screen.getByLabelText('Filed under (section, order or rule, and the Act)'), {
       target: { value: 'Section 106 of the Transfer of Property Act' },
@@ -262,19 +287,26 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(text).toContain('invented tenancy');
     expect(text).not.toContain('SYNOPSIS');
     expect(text).not.toContain('GROUNDS');
-    for (const part of NAME_PARTS) expect(text).not.toContain(part); // no party name was ever typed into the matter's text
+    // The fixed opening names the sender and addressee; the drafted section text carries no party name.
+    expect(text).toContain(NAME_A);
+    expect(text).toContain(ADDRESSEE_NAME);
+    expect(text).toContain('invented tenancy');
   });
 
   it('an appeal: its own tab, its own sections and numbering, and a downloaded file in its layout', async () => {
-    const { store } = fakeStore([record({ id: 'd1', title: 'Invented appeal', docType: APPEAL }, {})]);
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented appeal', docType: APPEAL },
+      { ...emptyMatter(), paperLayout: 2 })]);
     const f = modelFetch('Whether an invented question of law arises for decision.');
     mount({ store, fetchImpl: f.impl });
     await opened();
 
     addParty(NAME_A, 'petitioner');
-    // The appeal cannot be downloaded without the three particulars its file requires: the provision it is filed
-    // under (the Questions step), the court fee on the memo of appeal (the Court step) and the annexure ticked as the
-    // impugned order or decree (the Annexures step).
+    // An appeal prints a cause title, so its second side too is named before the download (decision first-parties).
+    addParty(ADDRESSEE_NAME, 'respondent');
+    // The appeal cannot be downloaded without the particulars its file requires: the provision it is filed
+    // under (the Questions step), the court fee on the memo of appeal (the Court step), the annexure ticked as the
+    // impugned order or decree (the Annexures step) and the date of the decree (the Brief step's date fields).
+    fireEvent.change(screen.getByLabelText('Date of the decree'), { target: { value: '2026-03-05' } });
     fireEvent.change(screen.getByLabelText('Filed under (section, order or rule, and the Act)'), {
       target: { value: 'Section 100 of the Code of Civil Procedure' },
     });
@@ -342,7 +374,9 @@ describe('a version 1 draft', () => {
 
     fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: 'Typed after opening.' } });
     await flushEdits();
-    // Neither the type nor the court is invented for a draft that named neither.
+    // Neither the type nor a court of the advocate's is invented for a draft that named neither: the type stays
+    // out, and the Court box holds the draft's own court template, Allahabad High Court (draftCourt.ts), which is
+    // only shown there and is never written into the saved draft or its meta (withoutShownDraftCourt).
     expect(bodyOf(rows)).not.toHaveProperty('docTypeId');
     expect(rows.get('d1')?.meta).not.toHaveProperty('docType');
     expect(rows.get('d1')?.meta).not.toHaveProperty('court');
@@ -527,9 +561,9 @@ describe('the tracker fields of a draft', () => {
 
     mount({ store, fetchImpl: modelFetch('unused').impl });
     await opened();
-    fireEvent.change(screen.getByLabelText('Court'), { target: { value: FIRST } });
+    changeCourt(FIRST);
     await flushEdits();
-    fireEvent.change(screen.getByLabelText('Court'), { target: { value: SECOND } });
+    changeCourt(SECOND);
     await flushEdits();
     release();
     await settle();

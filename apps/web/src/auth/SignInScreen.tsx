@@ -58,6 +58,8 @@ export const SignInScreen = ({
         <>
           <p>{t('backup.sign_in_use_approved_account')}</p>
           {noticeText ? <p role="alert">{noticeText}</p> : null}
+          {/* One line above the button: what Arzi does, and what the advocate does before the download. */}
+          <p className="sign-in__intro">{t('polish_q.signin_intro')}</p>
           {oneSignIn ? (
             <div className="sign-in__choices">
               {/* Google's custom button rules: its words, a neutral light button and no drawn logo. */}

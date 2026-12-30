@@ -11,6 +11,25 @@ const meta = (id: string, over: Partial<TrackedMeta> = {}): TrackedMeta => ({
 })
 const ids = (rows: { meta: { id: string } }[]): string[] => rows.map((r) => r.meta.id)
 
+describe('the sample is in no tracker row, week view or option', () => {
+  const sample = meta('sample1', { sample: true, status: 'in_progress', nextDate: '2031-03-05' })
+  const ordinary = meta('ordinary', { nextDate: '2031-03-05' })
+
+  it('leaves the sample out of the week view', () => {
+    const w = weekView([sample, ordinary], '2031-03-03')
+    const weekIds = w.days.flatMap((day) => day.rows.map((row) => row.meta.id))
+    expect(weekIds).toEqual(['ordinary'])
+    expect(w.overdue.map((row) => row.meta.id)).toEqual([])
+  })
+
+  it('leaves the sample out of rows with any filter and out of options', () => {
+    expect(ids(trackerRows([sample, ordinary], {}, '2031-03-03'))).toEqual(['ordinary'])
+    expect(ids(trackerRows([sample], { status: 'in_progress' }, '2031-03-03'))).toEqual([])
+    expect(trackerOptions([sample, ordinary]).courts).toEqual([])
+    expect(trackerOptions([sample]).docTypes).toEqual([])
+  })
+})
+
 describe('trackerRows', () => {
   const drafts = [
     meta('a', { dueDate: '2026-12-20', docType: 'misc_application', court: 'High Court at Testpur' }),

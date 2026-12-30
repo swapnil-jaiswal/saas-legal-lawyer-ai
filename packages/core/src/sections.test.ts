@@ -4,6 +4,7 @@ import type * as S from './signatures'
 import type { MatterBodyV1, ModelSectionId, Paragraph, SectionDraft, SectionId, SectionRevision, SectionSpec } from './matter'
 import type { AuthorityEntry } from './citations'
 import { DEFAULT_TEMPLATE, type CourtTemplate } from './template'
+import { buildMaskMapFromParties, maskDeep, unmaskDeep } from './masking'
 
 interface SectionsModule {
   SECTION_CATALOGUE: readonly SectionSpec[]; toPromptMatter: S.ToPromptMatterFn; buildSectionRequest: S.BuildSectionRequestFn
@@ -88,6 +89,99 @@ describe('toPromptMatter', () => {
     const pm = (await load()).toPromptMatter(m)
     expect(pm.parties).toEqual([{ name: 'Mirel Tandakar', role: 'respondent', description: 'officer' }])
   })
+
+  it('leaves out an unnamed row that holds an alternate spelling, and still hides that spelling', async () => {
+    const parties = [
+      { id: 'p0', role: 'other_person' as const, order: 1, name: '', aliases: ['Mirel Tandakar'],
+        description: 'Witness is staying in the blue room behind the east gate.' },
+      { id: 'p1', role: 'respondent' as const, order: 2, name: 'Zorvan Quillfeather', aliases: [], description: 'officer' },
+    ]
+    const m = matter({ parties, facts: [{ id: 'f1', text: 'Mirel Tandakar called at noon.', source: 'advocate',
+      status: 'confirmed', quote: null, createdAt: NOW }] })
+    const pm = (await load()).toPromptMatter(m)
+    expect(pm.parties).toEqual([{ name: 'Zorvan Quillfeather', role: 'respondent', description: 'officer' }])
+    expect(JSON.stringify(pm)).not.toContain('blue room')
+    const map = buildMaskMapFromParties(parties)
+    const sent = maskDeep(pm, map)
+    expect(sent.parties.map((p) => p.name)).toEqual(['[[PARTY_2]]'])
+    expect(sent.facts[0]?.text).not.toContain('Mirel')
+    expect(unmaskDeep(sent.facts[0]?.text ?? '', map)).toBe('Mirel Tandakar called at noon.')
+  })
+
+  it('leaves out a name made only of white space and invisible signs, with no description sent', async () => {
+    const blank = ['\u00AD', '\u200B\u200C', '\u034F', '\u115F\u1160\u3164\uFFA0', ' \u00A0\t', '\u2060\uFEFF']
+    for (const name of blank) {
+      const parties = [{ id: 'p0', role: 'other_person' as const, order: 1, name, aliases: [],
+        description: 'Witness is staying in the blue room behind the east gate.' }]
+      const pm = (await load()).toPromptMatter(matter({ parties }))
+      expect(pm.parties).toEqual([])
+      expect(JSON.stringify(pm)).not.toContain('blue room')
+    }
+  })
+
+  it('puts hidden words after the real parties, as the mask model does', async () => {
+    const parties = [
+      { id: 'h1', role: 'other_person' as const, order: 1, name: 'Zentapur School', aliases: [], description: '', hidden: true as const },
+      { id: 'p1', role: 'petitioner' as const, order: 2, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'p2', role: 'respondent' as const, order: 3, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ]
+    const m = matter({ parties })
+    const pm = (await load()).toPromptMatter(m)
+    const map = buildMaskMapFromParties(parties)
+    expect(maskDeep(pm, map).parties.map((p) => p.name)).toEqual(['[[PARTY_1]]', '[[PARTY_2]]', '[[PARTY_3]]'])
+    expect(pm.parties[2]?.description).toContain('not a party')
+  })
+
+  it('lists a titled, relation-bearing or minor party by its place in the register', async () => {
+    const { toPromptMatter } = await load()
+    for (const name of ['Smt. Mirel Tandakar', 'Mirel Tandakar s/o Rovan Selk', 'Mirel Tandakar (minor)']) {
+      const parties = [{ id: 'pa', role: 'petitioner' as const, order: 1, name, aliases: [], description: 'teacher' }]
+      const pm = toPromptMatter(matter({ parties }))
+      expect(pm.parties).toEqual([{ name, role: 'petitioner', description: 'teacher' }])
+      const map = buildMaskMapFromParties(parties)
+      expect(maskDeep(pm, map).parties[0]?.name).toContain('[[PARTY_1]]')
+    }
+  })
+
+  it('keeps two parties with the same name, each in its own place', async () => {
+    const { toPromptMatter } = await load()
+    const parties = [
+      { id: 'p2', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', aliases: [], description: 'officer' },
+      { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Mirel Tandakar', aliases: [], description: 'teacher' },
+    ]
+    const pm = toPromptMatter(matter({ parties }))
+    expect(pm.parties).toEqual([
+      { name: 'Mirel Tandakar', role: 'petitioner', description: 'teacher' },
+      { name: 'Mirel Tandakar', role: 'respondent', description: 'officer' },
+    ])
+  })
+
+  it('numbers parties with equal orders the same way the mask map does', async () => {
+    const parties = [
+      { id: 'p2', role: 'respondent' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ]
+    const m = matter({ parties })
+    const pm = (await load()).toPromptMatter(m)
+    const map = buildMaskMapFromParties(parties)
+    expect(maskDeep(pm, map).parties.map((p) => p.name)).toEqual(['[[PARTY_1]]', '[[PARTY_2]]'])
+  })
+
+  it('keeps a stored request on the same party numbers when its answer comes back later', async () => {
+    const { toPromptMatter } = await load()
+    const parties = [
+      { id: 'p0', role: 'other_person' as const, order: 1, name: '', aliases: ['Zorvan Quillfeather'], description: '' },
+      { id: 'h1', role: 'other_person' as const, order: 0, name: 'Zentapur School', aliases: [], description: '', hidden: true as const },
+      { id: 'p1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ]
+    const m = matter({ parties })
+    const stored = JSON.parse(JSON.stringify(toPromptMatter(m))) as ReturnType<typeof toPromptMatter>
+    const map = buildMaskMapFromParties(parties)
+    const sent = maskDeep(stored, map)
+    expect(sent.parties.map((p) => p.name)).toEqual(['[[PARTY_2]]', '[[PARTY_3]]'])
+    const answer = maskDeep('[[PARTY_2]] paid [[PARTY_1]].', map)
+    expect(unmaskDeep(answer, map)).toBe('Mirel Tandakar paid Zorvan Quillfeather.')
+  })
 })
 
 describe('buildSectionRequest', () => {
@@ -96,7 +190,7 @@ describe('buildSectionRequest', () => {
     const m = matter()
     const r = buildSectionRequest(req(m, 'facts'))
     expect(r.task).toBe('draft_section')
-    expect(Object.keys(r).sort()).toEqual(['authorities', 'context', 'matter', 'matterId', 'requestId', 'sectionId', 'task'])
+    expect(Object.keys(r).sort()).toEqual(['authorities', 'context', 'matter', 'matterId', 'requestId', 'sectionId', 'task', 'today'])
     expect(r).toMatchObject({ matterId: 'mat-1', requestId: 'req-1', sectionId: 'facts' })
     expect(r.matter).toEqual(toPromptMatter(m))
   })
@@ -105,7 +199,7 @@ describe('buildSectionRequest', () => {
     const { buildSectionRequest } = await load()
     const r = buildSectionRequest(req(matter({ sections: { facts: section('facts', [para('p1')]) } }), 'facts', 'make it shorter'))
     expect(r.task).toBe('revise_section')
-    expect(Object.keys(r).sort()).toEqual(['authorities', 'context', 'current', 'instruction', 'matter', 'matterId', 'requestId', 'sectionId', 'task'])
+    expect(Object.keys(r).sort()).toEqual(['authorities', 'context', 'current', 'instruction', 'matter', 'matterId', 'requestId', 'sectionId', 'task', 'today'])
     if (r.task === 'revise_section') {
       expect(r.instruction).toBe('make it shorter')
       expect(r.current).toEqual({ sectionId: 'facts', paragraphs: [{ id: 'p1', text: 'text p1', factIds: ['f1'], basis: null }] })

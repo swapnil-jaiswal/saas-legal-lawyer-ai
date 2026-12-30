@@ -1,7 +1,7 @@
 // End-to-end review of a document (piece OR-3). Same fakes as e2e/reading.spec.ts: Google and the relay are faked
 // with page.route and every body sent to /v1/** is recorded. The PDF is made here with pdf-lib: page 1 has text,
 // page 2 is blank (scanned). Labels come from the catalogue areas reading and reading_result in English.
-// Steps: sign in, open a draft, add a party, open "Read a document", choose the PDF, click Review (matched by its
+// Steps: sign in, open a draft, add a party, open "Summarise a document", choose the PDF, click Review (matched by its
 // start, so the longer wording another piece gives it still matches), see what will be sent (masked), confirm, then
 // check the six review headings in their fixed order, the page and quote on every point, the point whose quote is not
 // on its page kept apart under "Not found in the document", and the text Copy puts on the clipboard.
@@ -132,7 +132,7 @@ const openReviewAndConfirm = async (page: Page): Promise<void> => {
   await openNewDraft(page, 'Rent suit review');
   await addParty(page, NAME);
   await openStep(page, 'The order and the facts');
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'written-statement.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
   await expect(page.getByText(/page 2 was not read/i)).toBeVisible();
   await page.getByRole('button', { name: /^Review/ }).click();

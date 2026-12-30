@@ -158,6 +158,53 @@ describe('MaskPreview', () => {
     expect(row).toHaveStyle({ position: 'sticky', bottom: '0px' });
   });
 
+  it('reads a mark with no role word as a hidden name with what the register knows, never raw code', () => {
+    const marked: Preview = { masked: 'Order against [[PARTY_1]] and [[PARTY_3]].', spans: [], unmaskedHits: [], warnings: [] };
+    setup({
+      preview: marked,
+      parties: [
+        { id: 'pa', name: 'Zorvan Quillfeather', aliases: [], role: 'petitioner', order: 1, roleChosen: false },
+        { id: 'pb', name: 'Mirel Tandakar', aliases: [], role: 'respondent', order: 2 },
+      ],
+    });
+    const readable = screen.getByRole('region', { name: 'Readable view' });
+    expect(readable.textContent).toBe('Order against Hidden name 1 (Petitioner) and Hidden name 3 (not in Parties).');
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent)
+      .toBe('Order against [[PARTY_1]] and [[PARTY_3]].');
+  });
+
+  it('reads a party mark in another case, with spaces or Devanagari digits as a hidden name, never raw code', () => {
+    const marked: Preview = { masked: 'Order against [[ party_1 ]] and [[PARTY_२]].', spans: [], unmaskedHits: [], warnings: [] };
+    setup({
+      preview: marked,
+      parties: [{ id: 'pa', name: 'Zorvan Quillfeather', aliases: [], role: 'petitioner', order: 1 }],
+    });
+    const readable = screen.getByRole('region', { name: 'Readable view' });
+    expect(readable.textContent).toBe('Order against Hidden name 1 (Petitioner) and Hidden name 2 (not in Parties).');
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent)
+      .toBe('Order against [[ party_1 ]] and [[PARTY_२]].');
+  });
+
+  it('reads a single-bracketed or bare mark as a hidden name, never raw code', () => {
+    const marked: Preview = {
+      masked: 'Order against [PARTY_1] and PARTY_1 and party_2.', spans: [], unmaskedHits: [], warnings: [],
+    };
+    setup({
+      preview: marked,
+      parties: [{ id: 'pa', name: 'Zorvan Quillfeather', aliases: [], role: 'petitioner', order: 1 }],
+    });
+    const readable = screen.getByRole('region', { name: 'Readable view' });
+    expect(readable.textContent).toBe(
+      'Order against Hidden name 1 (Petitioner) and Hidden name 1 (Petitioner) and Hidden name 2 (not in Parties).');
+  });
+
+  // Decision: the names not yet settled stand above the Confirm button, where the advocate can act on them.
+  it('stands the possible names above the Confirm button', () => {
+    setup({ suggestedNotInRegister: ['Mirel Tandakar'] });
+    const heading = screen.getByRole('heading', { level: 3, name: 'Possible names, please check' });
+    expect(heading.compareDocumentPosition(confirmBtn()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // Decision 6.10: the heading over the names found in the text says they are possible names to check.
   it('heads the names found in the text as possible names, please check', () => {
     setup({ suggestedNotInRegister: ['Mirel Tandakar'] });

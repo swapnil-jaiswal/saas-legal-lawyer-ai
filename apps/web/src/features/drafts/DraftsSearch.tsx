@@ -124,6 +124,7 @@ const docTypeEnglish = (docType: string): string => definitionFor(docType as Doc
 interface FoldedText {
   revision: number
   text: string
+  court: string
 }
 
 const NEXT_CHOICES: { value: NextDateFilter; key: string }[] = [
@@ -161,12 +162,15 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   const cacheRef = useRef(new Map<string, FoldedText>())
   const storeRef = useRef<DraftStore | null>(null)
   const [bodies, setBodies] = useState<ReadonlyMap<string, string>>(new Map())
+  // The court the stored body holds, for an old draft whose list row never got one.
+  const [bodyCourts, setBodyCourts] = useState<ReadonlyMap<string, string>>(new Map())
 
   useEffect(() => {
     if (storeRef.current !== store) {
       storeRef.current = store
       cacheRef.current = new Map()
       setBodies(new Map())
+      setBodyCourts(new Map())
     }
     if (store === null) return undefined
     const live = drafts.filter((draft) => !draft.deleted)
@@ -187,7 +191,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       const cache = new Map(cacheRef.current)
       for (const { draft, record } of read) {
         const fields = record === null || record.meta.deleted
-          ? { parties: [], caseNumber: '', diaryNotes: [] }
+          ? { parties: [], caseNumber: '', court: '', diaryNotes: [] }
           : bodySearchFields(record.body)
         cache.set(draft.id, {
           revision: draft.revision,
@@ -196,6 +200,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
             caseNumber: fields.caseNumber,
             diaryNotes: fields.diaryNotes,
           }),
+          court: fields.court,
         })
       }
       // An entry whose draft is gone from the list is not kept: the list of the account is what the search reads.
@@ -203,6 +208,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       for (const id of [...cache.keys()]) if (!liveIds.has(id)) cache.delete(id)
       cacheRef.current = cache
       setBodies(new Map([...cache].map(([id, held]) => [id, held.text])))
+      setBodyCourts(new Map([...cache].map(([id, held]) => [id, held.court])))
     })()
     return () => { cancelled = true }
   }, [store, drafts])
@@ -212,9 +218,12 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
     .filter((draft) => !draft.deleted)
     .map((draft) => {
       const type = docTypeOf(draft)
+      const metaCourt = typeof draft.court === 'string' ? draft.court : ''
+      // An old draft's meta has no court: the court its case details hold is searched instead.
+      const court = metaCourt.trim() === '' ? (bodyCourts.get(draft.id) ?? '') : metaCourt
       const metaText = draftSearchText({
         title: draft.title,
-        court: typeof draft.court === 'string' ? draft.court : '',
+        court,
         docType: `${docTypeWords(type, t)} ${docTypeEnglish(type)} ${type}`,
         orderNote: typeof draft.orderNote === 'string' ? draft.orderNote : '',
       })
@@ -226,7 +235,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
         nextDate: typeof draft.nextDate === 'string' ? draft.nextDate : null,
         searchText: bodyText === '' ? metaText : `${metaText} ${bodyText}`,
       }
-    }), [drafts, bodies, t])
+    }), [drafts, bodies, bodyCourts, t])
 
   const typeChoices = useMemo(() => [...new Set(entries.map((entry) => entry.docType ?? V1_DOC_TYPE))]
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), [entries])

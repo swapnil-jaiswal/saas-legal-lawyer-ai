@@ -36,16 +36,27 @@ export const setTrial = (on: boolean): boolean => {
  */
 export const applyTryParam = (search: string, replace: (url: string) => void): boolean => {
   if (search === '') return false;
-  const params = new URLSearchParams(search);
-  if (!params.has('try')) return false;
-  const value = params.get('try');
+  const query = search.startsWith('?') ? search.slice(1) : search;
+  const parts = query.split('&');
+  const keyOf = (part: string): string => {
+    const raw = part.split('=')[0] ?? '';
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, ' '));
+    } catch {
+      return raw;
+    }
+  };
+  const tryParts = parts.filter((part) => keyOf(part) === 'try');
+  if (tryParts.length === 0) return false;
+  const value = (tryParts[0] ?? '').split('=')[1];
   if (value === '1') setTrial(true);
   else if (value === '0') setTrial(false);
-  params.delete('try');
-  const rest = params.toString();
+  // Every other part stays exactly as written: never re-encoded through URLSearchParams.
+  const kept = parts.filter((part) => keyOf(part) !== 'try');
+  const rest = kept.length === 0 ? '' : `?${kept.join('&')}`;
   const pathname = typeof window === 'undefined' ? '' : window.location.pathname;
   const hash = typeof window === 'undefined' ? '' : window.location.hash;
-  replace(`${pathname}${rest === '' ? '' : `?${rest}`}${hash}`);
+  replace(`${pathname}${rest}${hash}`);
   return true;
 };
 

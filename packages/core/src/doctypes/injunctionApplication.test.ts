@@ -135,6 +135,10 @@ describe('the injunction application definition', () => {
             .toBe('Order I Rule __ of the Code of Civil Procedure, 1908')
           continue
         }
+        if (definition.id === 'notice_ni_138' && q.key === 'filed_under') {
+          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Section 138 of the Negotiable Instruments Act')
+          continue
+        }
         expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBeUndefined()
       }
     }
@@ -174,7 +178,7 @@ describe('the injunction application definition', () => {
     for (const key of ['prima_facie_case', 'balance_of_convenience', 'irreparable_injury']) {
       expect(d.sections.find((s) => s.key === key)?.blocksWhenEmpty, key).toBe(true)
     }
-    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBeUndefined()
+    expect(d.sections.find((s) => s.key === 'brief_facts')?.blocksWhenEmpty).toBe(true)
     const urgency = d.sections.find((s) => s.key === 'urgency_and_ex_parte_relief')!
     expect(urgency.required).toBe(false)
     expect(urgency.printOnlyWithText).toBe(true)
@@ -427,13 +431,18 @@ describe('the three necessary conditions and the court heading', () => {
     expect(all.canExport).toBe(true)
   })
 
-  it('no other document type gains a blocking condition, but the rejoinder para-wise reply blocks as its own definition says', () => {
+  it('the suit papers block every required empty section, the case applications block their own, and the others gain nothing', () => {
     for (const definition of ALL_DEFINITIONS) {
       if (definition.id === ID) continue
       // The case applications block an empty section, each of their own sections. The rejoinder affidavit blocks an
-      // empty section too (its own tests say which).
+      // empty section too (its own tests say which). The three suit papers share one rule: every required section
+      // that holds only whitespace blocks.
       const blocking = CASE_APPLICATION_IDS.includes(definition.id) ? definition.sections.map((section) => section.key)
-        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise'] : []
+        : definition.id === 'writ_rejoinder_affidavit' ? ['rejoinder_para_wise']
+          : definition.id === 'replication' ? ['reply', 'verification']
+            : definition.id === 'rejoinder' ? ['reply', 'rejoinder_affidavit']
+              : definition.id === 'evidence_affidavit'
+                ? ['deponent_particulars', 'statement_of_facts', 'affidavit_closing'] : []
       for (const section of definition.sections) {
         if (blocking.includes(section.key)) expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBe(true)
         else expect(section.blocksWhenEmpty, `${definition.id}.${section.key}`).toBeUndefined()
@@ -663,23 +672,29 @@ describe('the forum and High Court leftovers', () => {
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit.
       notice_tpa_106: 'c75142fefd46797869ec1a55cc1be10fc92cec13e565a6b07c3e279f5ce1b4d5',
-      // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
-      // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
-      notice_ni_138: 'f1926e02a110d0d872765acc67f15d809577cb87903a332cce1d9648ba640186',
-      replication: 'b76d5cd8916603d504fde365367d56caeece1793d01823a14a378714ceb94f62',
-      rejoinder: '2835e3ef1ee98051d5453a6e4901547b634f9814825db8af707f488ec4a420c6',
-      evidence_affidavit: 'bea6733d7356b3fe3d3284cb68d1111375ce304078f0e1026ce33f7fa01f9857',
+      // The section 138 notice prints its title (LEGAL NOTICE) as a heading in the body (titleHeading, 187a831c) and
+      // pre-fills its filed under answer from the type (FILED_UNDER_138, 021db5ad): both change its definition. The
+      // pin the join brought (f1926e02) lacked the pre-filled filed under answer and moved with neither change.
+      // The join with required dates (b493ae97) renamed its return memo date label to "Date of the bank's return memo".
+      notice_ni_138: '8c9afdd9f971756b6e526649279986f5a160962d54dddd514a3fc2c9b9b4c976',
+      // The three pleadings keep the joined plain-with-required-sections rule: each required section carries
+      // blocksWhenEmpty and printOnlyWithText (withRequiredSectionsHoldingText, pleadings.ts).
+      // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
+      // verification paragraph prints the blank and blocks the download (verification references).
+      replication: '7edb54f2c6a0caa7d5f174eceb3b5fd4c1a23bbd7ce37db86d57e59cd87574df',
+      rejoinder: '4042b69671ff9ecf48d31a5521677737f30de2f51154f2852be008bee92860c1',
+      evidence_affidavit: 'fb90a27d666d0632b205698b750ef35bd8f69e902b23695f066c2b22f39bb4e1',
       first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
       second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
       fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
       special_appeal: 'e2391b96495bbb87c7ab7e4e1ea974d6b1acaeb37d41d51da1e06f92a003257a',
-      counter_affidavit: '148c99f37d7ab64e4d0456752fbd45c6a167d81a4b5285d5f8282318c62430d6',
+      counter_affidavit: '69194dd8b6ef27ea3896e6cca7dada25ae89af889da5f6f7c91d7767f82bbf75',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
       other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
       criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
-      writ_rejoinder_affidavit: '02e68c18ddf5fc70ca533acaf7b19e221d482a0781b7d3634c2b555a64e15b0f',
+      writ_rejoinder_affidavit: 'b3370b891607240eded05b464dc526e04b1ef91630eb5561bff12050054765ab',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
     // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.
@@ -687,6 +702,6 @@ describe('the forum and High Court leftovers', () => {
       if (d.id === ID) continue
       expect(createHash('sha256').update(JSON.stringify(d)).digest('hex'), d.id).toBe(expected[d.id])
     }
-    expect(ALL_DEFINITIONS.filter((d) => d.causeTitleQuestions !== undefined).map((d) => d.id)).toEqual([ID])
+    expect(ALL_DEFINITIONS.filter((d) => d.causeTitleQuestions !== undefined).map((d) => d.id)).toEqual([ID, 'evidence_affidavit'])
   })
 })

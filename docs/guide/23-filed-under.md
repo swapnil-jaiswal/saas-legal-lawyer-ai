@@ -37,7 +37,7 @@ Four appeals ask for it:
 
 The "Stay application" asks for it too. Its box can stay empty. An empty box prints no line under the case number and does not hold the download back.
 
-The "Writ petition", the "Counter affidavit", the "Replication to a written statement", the "Rejoinder to a replication" and the "Evidence affidavit" do not ask for it.
+The "Writ petition", the "Counter affidavit", the "Replication to a written statement", the "Rejoinder to a replication" and the "EVIDENCE AFFIDAVIT" do not ask for it.
 
 ## What the answer prints
 

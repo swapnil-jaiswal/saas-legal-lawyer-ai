@@ -12,7 +12,7 @@ const hi = (key: string) => translate('hi', key);
 const en = (key: string) => translate('en', key);
 
 // Words that stay as they are in both languages: the product name, the account name and the Drive name.
-const SIGNS = ['Arzi', 'Google', 'Drive'];
+const SIGNS = ['Arzi', 'Google', 'Drive', 'Word', 'AI'];
 const MESSAGE = 'Invented message from the caller';
 
 describe('SignInScreen in Hindi', () => {

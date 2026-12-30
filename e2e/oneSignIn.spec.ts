@@ -43,7 +43,9 @@ test('the first sign-in with Drive starts saving by itself', async ({ page }) =>
   await expect(page.getByRole('button', { name: CONTINUE })).toBeVisible();
   await expect(page.getByText(DRIVE_WORDS)).toBeVisible();
   await expect(page.getByRole('button', { name: DEVICE_ONLY })).toBeVisible();
-  await page.getByRole('button', { name: CONTINUE }).click();
+  // Wait for the return page to load before asking for the signed-in screen, so the reload is not spent inside the
+  // screen's expect budget.
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: CONTINUE }).click()]);
   await signedInReady(page);
 
   // The authorization request follows the exact shape in docs/ONE_SIGN_IN.md.
@@ -258,7 +260,7 @@ test('after sign-out the next press asks Google with prompt=select_account', asy
   await expect(page.getByRole('button', { name: CONTINUE })).toBeVisible();
   const before = world.authRequests.length;
 
-  await page.getByRole('button', { name: CONTINUE }).click();
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: CONTINUE }).click()]);
   await expect.poll(() => world.authRequests.length).toBe(before + 1);
   const next = world.authRequests[before];
   expect(next?.searchParams.get('prompt')).toBe('select_account');
@@ -276,7 +278,7 @@ test('the renewal key is in no storage, no address and no request but renew and 
   await page.clock.install({ time: new Date() });
   const world = await fakeOneSignIn(page);
   await page.goto('/');
-  await page.getByRole('button', { name: CONTINUE }).click();
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: CONTINUE }).click()]);
   await signedInReady(page);
   await expect.poll(() => world.drive.list).toBeGreaterThan(0);
 
@@ -326,7 +328,7 @@ test('a session saved on this device only never gets a Drive token from renew', 
   await page.clock.install({ time: new Date() });
   const world = await fakeOneSignIn(page);
   await page.goto('/');
-  await page.getByRole('button', { name: DEVICE_ONLY }).click();
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: DEVICE_ONLY }).click()]);
   await signedInReady(page);
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device only' }).first()).toBeVisible();
   expect(world.codeCalls[0]?.drive).toBe(false);

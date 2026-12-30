@@ -4,6 +4,7 @@
 import { definitionFor } from '@arzi/core/buildDocument';
 import { translate } from '@arzi/core/i18n';
 import { isIsoDate } from '@arzi/core/drafts';
+import { isSampleMatter } from '@arzi/core/sampleCase';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
@@ -12,7 +13,7 @@ import { caseNumberOf, safeCourtName } from './caseReference';
 
 /** A draft that is finished, archived or deleted is not a coming date: it is left out of the file. */
 const isOpen = (meta: DraftMeta): boolean =>
-  !meta.deleted && meta.status !== 'filed' && meta.status !== 'archived';
+  !meta.deleted && !isSampleMatter(meta) && meta.status !== 'filed' && meta.status !== 'archived';
 
 const courtOf = (meta: DraftMeta): string | null => {
   const court = (meta.court ?? '').trim();

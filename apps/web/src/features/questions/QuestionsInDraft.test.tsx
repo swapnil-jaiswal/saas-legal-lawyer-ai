@@ -76,6 +76,22 @@ describe('QuestionsInDraft', () => {
     expect(container.querySelector('#hidden-answer')).not.toBeVisible();
   });
 
+  it('stays open to its dismissed questions when nothing is left open', async () => {
+    const WithDismissed = () => {
+      const [open, setOpen] = useState(true);
+      return (
+        <QuestionsInDraft count={0} dismissed={1} open={open} onToggle={setOpen}>
+          <p>Dismissed (1)</p>
+        </QuestionsInDraft>
+      );
+    };
+    render(<WithDismissed />);
+    const head = screen.getByRole('button', { name: 'No open questions' });
+    expect(head).toBeEnabled();
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Dismissed (1)')).toBeVisible();
+  });
+
   it('still opens at count 0 when there are answered questions to read', async () => {
     const Answered = () => {
       const [open, setOpen] = useState(false);

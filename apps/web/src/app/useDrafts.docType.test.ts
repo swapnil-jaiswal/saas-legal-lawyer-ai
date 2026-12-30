@@ -59,6 +59,6 @@ describe('useDrafts and the document type', () => {
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
     await act(() => hook.result.current.createDraft({ title: 'Invented petition', paperSize: 'A4', draftLanguage: 'en',
       draftNumerals: 'devanagari' }));
-    expect(store.put.mock.calls[0]?.[0]?.body).toEqual({});
+    expect(store.put.mock.calls[0]?.[0]?.body).toEqual({ paperLayout: 2 });
   });
 });

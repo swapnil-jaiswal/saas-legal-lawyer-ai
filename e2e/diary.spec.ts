@@ -19,6 +19,7 @@ const TITLE = 'Invented diary matter';
 const HEARING = '2026-04-02';
 const NOTE = 'Invented order, matter adjourned.';
 const NEXT = '2026-05-20';
+const NEXT_IN_WORDS = '20 May 2026';
 
 const fakeWorldAndOpen = async (page: Page): Promise<World> => {
   const world = await fakeWorld(page);
@@ -79,7 +80,7 @@ test('the diary of a draft stays with the draft and never reaches the relay', as
   const tracked = page.getByRole('row', { name: new RegExp(TITLE) });
   await expect(tracked).toHaveCount(1);
   // The sixth cell is Next date. A day already gone reads with the word Overdue beside it.
-  await expect(tracked.getByRole('cell').nth(5)).toContainText(NEXT);
+  await expect(tracked.getByRole('cell').nth(5)).toContainText(NEXT_IN_WORDS);
 
   // Nothing that left the browser carried the order note or the next step: the entries are client facts.
   for (const request of world.sent) {
@@ -105,7 +106,7 @@ test('a next date shows in the tracker at once when the draft is left through th
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
   const tracked = page.getByRole('row', { name: new RegExp(TITLE) });
   await expect(tracked).toHaveCount(1);
-  await expect(tracked.getByRole('cell').nth(5)).toContainText(NEXT);
+  await expect(tracked.getByRole('cell').nth(5)).toContainText(NEXT_IN_WORDS);
   expect(world.escaped).toEqual([]);
 });
 

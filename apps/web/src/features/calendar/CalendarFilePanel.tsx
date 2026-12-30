@@ -13,6 +13,7 @@
 // 3. Every control is a keyboard stop of at least 44 px: the name choice is a radio group, the dates are checkboxes
 //    with a label each, and the save is one button that does nothing while no date is ticked.
 import { useId, useState } from 'react';
+import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties } from 'react';
 import { buildCalendar, calendarFileName } from '@arzi/core/calendarFile';
 import type { CalendarCase, CalendarDateItem, CalendarNameMode, CalendarReminder } from '@arzi/core/calendarFile';
@@ -219,7 +220,7 @@ export const CalendarFilePanel = ({
                   style={choiceBox}
                 />
                 <span className="figures" style={choiceWords}>
-                  {`${item.date} (${say(`calendar.kind.${item.kind}`)})${whose}`}
+                  {`${screenDateBy(item.date, t)} (${say(`calendar.kind.${item.kind}`)})${whose}`}
                 </span>
               </label>
             );

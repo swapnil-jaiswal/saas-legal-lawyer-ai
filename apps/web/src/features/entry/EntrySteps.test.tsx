@@ -220,7 +220,7 @@ describe('EntrySteps on a wide screen', () => {
     expect(within(rail).getByRole('button', { name: /The order and the facts/ })).toHaveAccessibleName(/Needed for drafting/);
     expect(within(rail).getByRole('button', { name: /Parties/ })).toHaveAccessibleName(/Needed for drafting/);
     expect(within(rail).getByRole('button', { name: /Questions about the case/ })).toHaveAccessibleName(/Done/);
-    expect(within(rail).getByRole('button', { name: 'Court and counsel' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: /Court and counsel/ })).toHaveAccessibleName(/Needed for the Word file/);
     expect(within(rail).getByRole('button', { name: /Annexures/ })).toHaveAccessibleName(/Optional/);
     expect(within(rail).getByRole('button', { name: /Hearing diary/ })).toHaveAccessibleName(/Optional/);
     expect(within(rail).getByRole('button', { name: /Check facts and dates/ })).toHaveAccessibleName(/Facts need checking/);
@@ -230,18 +230,45 @@ describe('EntrySteps on a wide screen', () => {
     expect(within(rail).getByRole('button', { name: /Questions about the case/ }).querySelector('svg')).not.toBeNull();
   });
 
+  it('stands Parties above The order and the facts, and the screen reader meets the steps in the order shown', () => {
+    const { rerender } = render(<Harness wide onFinish={vi.fn()} />);
+    const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
+    const names = within(rail).getAllByRole('button')
+      .map((row) => row.querySelector('.entry-steps__rail-name')?.textContent ?? '');
+    expect(names.indexOf('Parties')).toBeLessThan(names.indexOf('The order and the facts'));
+    const panes = [...document.querySelectorAll('.entry-steps__pane')].map((element) => element.id);
+    expect(panes).toEqual(ENTRY_STEPS.map((entry) => `step-${entry.id}`));
+    // The stacked folds on a phone are in the same order as the rail.
+    rerender(<Harness wide={false} onFinish={vi.fn()} />);
+    const folds = [...document.querySelectorAll('section.fold .fold__body')].map((element) => element.id);
+    expect(folds).toEqual(ENTRY_STEPS.map((entry) => `step-${entry.id}`));
+  });
+
+  it('marks Questions about the case as to check before filing and Court and counsel Needed for the Word file, on the heading too', () => {
+    render(<Harness wide onFinish={vi.fn()} initial="questions" />);
+    const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ }))
+      .toHaveAccessibleName(/Not needed to draft; check before filing/);
+    expect(within(rail).getByRole('button', { name: /Questions about the case/ })).not.toHaveAccessibleName(/Optional/);
+    expect(within(rail).getByRole('button', { name: /Court and counsel/ })).toHaveAccessibleName(/Needed for the Word file/);
+    // The heading over each pane carries the same word, so a reader hears it where the eyes see it.
+    expect(document.getElementById('step-questions-heading')).toHaveTextContent('Questions about the case');
+    expect(document.getElementById('step-questions-heading')).toHaveTextContent('Not needed to draft; check before filing');
+    expect(document.getElementById('step-court-heading')).toHaveTextContent('Needed for the Word file');
+  });
+
   it('has no Back on the first step and goes back with an outline button on a later one', async () => {
     const user = userEvent.setup();
     render(<Harness wide onFinish={vi.fn()} initial="overview" />);
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
     const rail = screen.getByRole('navigation', { name: 'Steps of the brief' });
-    await user.click(within(rail).getByRole('button', { name: /Parties/ }));
+    await user.click(within(rail).getByRole('button', { name: /The order and the facts/ }));
     const back = screen.getByRole('button', { name: 'Back' });
     expect(back).not.toHaveClass('btn-primary');
     await user.click(back);
-    // Back steps one place: Parties -> The order and the facts -> Overview.
-    expect(pane('order')).toBeVisible();
-    expect(pane('parties')).toHaveAttribute('hidden');
+    // Back steps one place: The order and the facts -> Parties -> Overview.
+    expect(pane('parties')).toBeVisible();
+    expect(pane('order')).toHaveAttribute('hidden');
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(pane('overview')).toBeVisible();
   });
@@ -256,11 +283,11 @@ describe('EntrySteps on a wide screen', () => {
     await user.click(within(rail).getByRole('button', { name: /The order and the facts/ }));
     expect(pane('order')).toBeVisible();
     expect(document.getElementById('step-order-heading')).not.toHaveClass('visually-hidden');
-    const next = screen.getByRole('button', { name: 'Continue to Parties' });
+    const next = screen.getByRole('button', { name: 'Continue to Questions about the case' });
     expect(next).not.toHaveClass('btn-primary');
     await user.click(next);
-    expect(pane('parties')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Next: Questions about the case' })).toHaveClass('btn-primary');
+    expect(pane('questions')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Next: Court and counsel' })).toHaveClass('btn-primary');
   });
 
   it('on the last step the filled foot button reads finishLabel and calls onFinish', async () => {
@@ -350,7 +377,8 @@ describe('EntrySteps reveal on a nonce', () => {
       content: entry.id === 'overview'
         ? <button type="button" onClick={onContinue}>Continue: Parties</button>
         : <input aria-label={`Note for ${entry.id}`} />,
-      status: statusOf(entry.id),
+      // Parties done, so the first step still needed is the order step (started) and Parties starts closed.
+      status: entry.id === 'parties' ? { kind: 'done' } : statusOf(entry.id),
     }));
     const view = (step: EntryStep, nonce: number) => (
       <EntrySteps steps={stepsWithContinue} step={step} onStep={vi.fn()} wide={false} onFinish={onFinish}
@@ -406,17 +434,17 @@ describe('EntrySteps reveal on a nonce', () => {
       <EntrySteps steps={STEPS} step={step} onStep={vi.fn()} wide={false} onFinish={onFinish} finishLabel="Next: Draft" />
     );
     const { rerender } = render(view('overview'));
-    const orderButton = (): HTMLElement => {
-      const fold = (document.getElementById('step-order') as HTMLElement).closest('section.fold');
+    const partiesButton = (): HTMLElement => {
+      const fold = (document.getElementById('step-parties') as HTMLElement).closest('section.fold');
       const button = fold?.querySelector('button.fold__button');
       if (!(button instanceof HTMLElement)) throw new Error('fold button not found');
       return button;
     };
-    fireEvent.click(orderButton());
-    expect(orderButton()).toHaveAttribute('aria-expanded', 'false');
-    rerender(view('order'));
-    expect(orderButton()).toHaveAttribute('aria-expanded', 'true');
-    expect(document.activeElement).toBe(screen.getByLabelText('Note for order'));
+    fireEvent.click(partiesButton());
+    expect(partiesButton()).toHaveAttribute('aria-expanded', 'false');
+    rerender(view('parties'));
+    expect(partiesButton()).toHaveAttribute('aria-expanded', 'true');
+    expect(document.activeElement).toBe(screen.getByLabelText('Note for parties'));
   });
 });
 
@@ -474,11 +502,11 @@ describe('EntrySteps on a phone', () => {
       expect(document.getElementById(`step-${entry.id}`)).toBeInTheDocument();
       expect(screen.getByLabelText(`Note for ${entry.id}`)).toBeInTheDocument();
     }
-    // Item 7: Overview and the first step still to be done (order, started here) are open; the rest start closed.
+    // Item 7: Overview and the first step still to be done (Parties, not started here) are open; the rest start closed.
     expect(foldButtonOf('overview')).toHaveAttribute('aria-expanded', 'true');
-    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Note for order')).toBeVisible();
-    for (const id of ['parties', 'questions', 'court', 'annexures', 'facts', 'diary'] as const) {
+    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Note for parties')).toBeVisible();
+    for (const id of ['order', 'questions', 'court', 'annexures', 'facts', 'diary'] as const) {
       expect(foldButtonOf(id), id).toHaveAttribute('aria-expanded', 'false');
       const input = screen.getByLabelText(`Note for ${id}`);
       expect(input).toBeInTheDocument();
@@ -488,13 +516,13 @@ describe('EntrySteps on a phone', () => {
   });
 
   it('opens the first step still needed when the earlier one is done', () => {
-    // Order done: the first step still needed is Parties, so Overview and Parties open and Order starts closed.
-    const orderDone: readonly EntryStepPane[] = STEPS.map((pane) =>
-      (pane.id === 'order' ? { ...pane, status: { kind: 'done' } } : pane));
-    render(<Harness wide={false} onFinish={vi.fn()} steps={orderDone} />);
+    // Parties done: the first step still needed is the order step, so Overview and Order open and Parties starts closed.
+    const partiesDone: readonly EntryStepPane[] = STEPS.map((pane) =>
+      (pane.id === 'parties' ? { ...pane, status: { kind: 'done' } } : pane));
+    render(<Harness wide={false} onFinish={vi.fn()} steps={partiesDone} />);
     expect(foldButtonOf('overview')).toHaveAttribute('aria-expanded', 'true');
-    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'false');
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'true');
+    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'false');
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'true');
     expect(foldButtonOf('facts')).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -515,9 +543,9 @@ describe('EntrySteps on a phone', () => {
     render(<Harness wide={false} onFinish={onFinish} />);
     // No Back on a phone, and Overview carries its own Continue button, not a foot bar.
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
-    // The open order step ends with an outlined Next: Parties (Check what will be sent is its filled button).
-    const nextParties = screen.getByRole('button', { name: 'Next: Parties' });
-    expect(nextParties).not.toHaveClass('btn-primary');
+    // The open parties step ends with a filled Next: The order and the facts.
+    const nextOrder = screen.getByRole('button', { name: 'Next: The order and the facts' });
+    expect(nextOrder).toHaveClass('btn-primary');
     // One Next: Draft in the page, in the facts fold (the last needed step); the optional diary has no finish.
     const finishes = screen.getAllByRole('button', { name: 'Next: Draft', hidden: true });
     expect(finishes).toHaveLength(1);
@@ -528,11 +556,11 @@ describe('EntrySteps on a phone', () => {
     const diarySection = foldButtonOf('diary').closest('section') as HTMLElement;
     expect(within(diarySection).queryByRole('button', { name: /^Next: /, hidden: true })).toBeNull();
 
-    // Open every other fold: each step's foot names the step after it, filled except on the order step.
-    for (const id of ['parties', 'questions', 'court', 'annexures', 'facts', 'diary'] as const) {
+    // Open every other fold: each step's foot names the step after it, the order step outlined, the rest filled.
+    for (const id of ['order', 'questions', 'court', 'annexures', 'facts'] as const) {
       await user.click(foldButtonOf(id));
     }
-    expect(screen.getByRole('button', { name: 'Next: Questions about the case' })).toHaveClass('btn-primary');
+    expect(screen.getByRole('button', { name: 'Next: Questions about the case' })).not.toHaveClass('btn-primary');
     expect(screen.getByRole('button', { name: 'Next: Court and counsel' })).toHaveClass('btn-primary');
     expect(screen.getByRole('button', { name: 'Next: Annexures' })).toHaveClass('btn-primary');
     expect(screen.getByRole('button', { name: 'Next: Check facts and dates' })).toHaveClass('btn-primary');
@@ -545,39 +573,39 @@ describe('EntrySteps on a phone', () => {
   it("a press on a phone's Next opens the next fold with its head button focused and the keyboard down", async () => {
     const user = userEvent.setup();
     render(<Harness wide={false} onFinish={vi.fn()} />);
-    const partiesButton = foldButtonOf('parties');
-    expect(partiesButton).toHaveAttribute('aria-expanded', 'false');
-    await user.click(screen.getByRole('button', { name: 'Next: Parties' }));
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Note for parties')).toBeVisible();
-    expect(document.activeElement).toBe(foldButtonOf('parties'));
-    expect(document.activeElement).not.toBe(screen.getByLabelText('Note for parties'));
+    const orderButton = foldButtonOf('order');
+    expect(orderButton).toHaveAttribute('aria-expanded', 'false');
+    await user.click(screen.getByRole('button', { name: 'Next: The order and the facts' }));
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Note for order')).toBeVisible();
+    expect(document.activeElement).toBe(foldButtonOf('order'));
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Note for order'));
   });
 
   it('a second press of Next opens the fold again and focuses its head after the fold was closed by hand', async () => {
     const user = userEvent.setup();
     render(<Harness wide={false} onFinish={vi.fn()} />);
-    const nextParties = screen.getByRole('button', { name: 'Next: Parties' });
-    await user.click(nextParties);
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'true');
-    // Close Parties with its own head: the step stays selected.
-    await user.click(foldButtonOf('parties'));
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByLabelText('Note for parties')).not.toBeVisible();
-    // Move the focus away, then press the same Next again: it opens Parties and focuses its head once more.
-    nextParties.focus();
-    expect(document.activeElement).toBe(nextParties);
-    await user.click(nextParties);
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Note for parties')).toBeVisible();
-    expect(document.activeElement).toBe(foldButtonOf('parties'));
+    const nextOrder = screen.getByRole('button', { name: 'Next: The order and the facts' });
+    await user.click(nextOrder);
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'true');
+    // Close Order with its own head: the step stays selected.
+    await user.click(foldButtonOf('order'));
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Note for order')).not.toBeVisible();
+    // Move the focus away, then press the same Next again: it opens Order and focuses its head once more.
+    nextOrder.focus();
+    expect(document.activeElement).toBe(nextOrder);
+    await user.click(nextOrder);
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Note for order')).toBeVisible();
+    expect(document.activeElement).toBe(foldButtonOf('order'));
     // And a third time, after another close by hand.
-    await user.click(foldButtonOf('parties'));
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'false');
-    nextParties.focus();
-    await user.click(nextParties);
-    expect(foldButtonOf('parties')).toHaveAttribute('aria-expanded', 'true');
-    expect(document.activeElement).toBe(foldButtonOf('parties'));
+    await user.click(foldButtonOf('order'));
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'false');
+    nextOrder.focus();
+    await user.click(nextOrder);
+    expect(foldButtonOf('order')).toHaveAttribute('aria-expanded', 'true');
+    expect(document.activeElement).toBe(foldButtonOf('order'));
   });
 
   it('shows the status word on every fold', () => {
@@ -662,7 +690,7 @@ describe('EntrySteps on a wider screen with stacked folds (a tablet, 640 to 1023
       render(<Harness wide={false} onFinish={vi.fn()} />);
       // The phone rules apply below 640 px only: every fold is open and only the last step (the diary) finishes.
       expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(ENTRY_STEPS.length);
-      expect(screen.queryByRole('button', { name: 'Next: Parties' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Next: The order and the facts' })).not.toBeInTheDocument();
       const finish = screen.getByRole('button', { name: 'Next: Draft' });
       expect(finish.closest('section')).toBe(
         (document.getElementById('step-diary') as HTMLElement).closest('section'));
@@ -749,16 +777,16 @@ describe('EntrySteps across 1024 px', () => {
     expect(input.closest('section')).toBe(section);
     expect(section).toHaveClass('fold');
     ENTRY_STEPS.forEach((entry, index) => expect(screen.getByLabelText(`Note for ${entry.id}`)).toBe(inputs[index]));
-    // Phone rules (item 7): only Overview and the first step still needed (order, started) start open.
-    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Question 3', hidden: true })).toBeInTheDocument();
-    // Open the questions fold: its own state (Question 2) and its typed value are still there.
+    // Phone rules (item 7): Overview, the first step still needed (parties, not started) and the step in use are open.
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
+    // The questions step stays open: its own state (Question 2) and its typed value are still there.
+    expect(input).toBeVisible();
     const questionsButton = (): HTMLElement => {
       const button = section.querySelector('button.fold__button');
       if (!(button instanceof HTMLElement)) throw new Error('fold button not found');
       return button;
     };
-    await user.click(questionsButton());
+    expect(questionsButton()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'Question 3' })).toBeVisible();
 
     // Typed on the phone layout, then back over 1024 px: the same nodes again, on the same step.

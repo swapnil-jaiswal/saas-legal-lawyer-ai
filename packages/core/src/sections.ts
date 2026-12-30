@@ -2,7 +2,7 @@
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
 import type {
-  Basis, DocumentId, MatterBodyV1, Paragraph, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+  Basis, DocumentId, MatterBodyV1, Paragraph, Party, PromptMatter, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
 } from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
@@ -14,7 +14,13 @@ import { FILED_UNDER_KEY } from './filedUnder'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
+import { buildMaskMapFromParties, compareForm } from './masking'
 import { paragraphPrints } from './paragraphPrints'
+import { printedLabelOf } from './paragraphLabels'
+import { indiaDay } from './indiaTime'
+import { contextLang, resolveContextText, type PrintedLabelSource } from './contextRefs'
+import { draftNumerals } from './draftLanguage'
+import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from './template'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -59,18 +65,73 @@ const FILED_UNDER_PROMPT_LABEL = 'Filed under (section, order or rule, and the A
 // A provision holding a standalone underscore run ("Rule __") is no answer: never sent to the model.
 const holdsBlankProvision = (answer: string): boolean =>
   answer.trim() !== '' && provisionWithoutBlank(answer) === ''
+// The number the mask map gives a token: [[PARTY_<n>]] is n.
+const registerNumberOf = (token: string): number => {
+  const digits = /PARTY_(\d+)/.exec(token)?.[1]
+  return digits === undefined ? Number.MAX_SAFE_INTEGER : Number(digits)
+}
+
+// The register order the mask map numbers parties in: real parties first, hidden words after, each by order and id.
+const registerOrder = (parties: readonly Party[]): Party[] =>
+  [...parties].sort((a, b) => (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0)
+    || a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+
+// The numbers the mask map assigns to the hidden-word rows, in the same register order the map walks them. Each row is
+// matched to its own place in the map's hidden entries, never by comparing the words it holds.
+const hiddenNumbers = (parties: readonly Party[], map: ReturnType<typeof buildMaskMapFromParties>): Map<Party, number> => {
+  const numbers = new Map<Party, number>()
+  const hiddenEntries = map.entries.filter((entry) => entry.hidden === true)
+  const hiddenParties = registerOrder(parties).filter((party) => party.hidden === true)
+  const guardHeld = hiddenParties.some((party) => (party as Party & { guard?: true }).guard === true)
+  const seen = new Set(map.entries.filter((entry) => entry.hidden !== true).map((entry) => compareForm(entry.original)))
+  const hiddenHeld = new Set<string>()
+  let cursor = 0
+  for (const party of hiddenParties) {
+    const guard = (party as Party & { guard?: true }).guard === true
+    for (const raw of [party.name, ...(party.aliases ?? [])]) {
+      if (guardHeld) {
+        const original = (raw ?? '').trim()
+        const key = original === '' ? '' : compareForm(original)
+        if (key === '' || hiddenHeld.has(original) || (!guard && seen.has(key))) continue
+        hiddenHeld.add(original)
+      } else {
+        const key = compareForm(raw ?? '')
+        if (key === '' || seen.has(key)) continue
+        seen.add(key)
+      }
+      const entry = hiddenEntries[cursor]
+      if (entry === undefined) break
+      cursor += 1
+      if (!numbers.has(party)) numbers.set(party, registerNumberOf(entry.token))
+    }
+  }
+  return numbers
+}
 
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
 // A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
 // it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
 export const toPromptMatter: ToPromptMatterFn = (m) => {
-  // A party row with no name is left out of the sent register: an empty party tells the model nothing and there is no
-  // name to read. Its non-blank aliases are still masked from the full register before the request is built.
-  const parties = [...m.parties].sort((a, b) => a.order - b.order).filter((p) => p.name.trim() !== '')
+  // The sent party list keeps the number the mask map gives each party: the one function that numbers them decides
+  // the order and the number, so the list, the masked text and a request stored for a later answer cannot disagree.
+  // A party is matched to its number by its own place in the register, never by its name text, so a title, relation
+  // or "(minor)" note cannot lose it. A row with no name is not sent at all, neither its description nor its other
+  // fields; an alternate spelling it holds is still masked from the full register in every other text.
+  const map = buildMaskMapFromParties(m.parties)
+  const numbers = hiddenNumbers(m.parties, map)
+  registerOrder(m.parties).filter((party) => party.hidden !== true)
+    .forEach((party, index) => numbers.set(party, index + 1))
+  const rows = m.parties.flatMap((party) => {
+    const named = party.name ?? ''
+    const number = numbers.get(party)
+    if (!hasVisibleText(named) || number === undefined) return []
+    return [{ party, shown: named, number }]
+  }).sort((a, b) => a.number - b.number)
+  const parties = rows.map(({ party, shown }) => (isHiddenWord(party)
+    ? { name: shown, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }
+    : { name: shown, role: party.role, description: party.description }))
   return {
-    parties: parties.map((p) => (isHiddenWord(p)
-      ? { name: p.name, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }
-      : { name: p.name, role: p.role, description: p.description })),
+    parties,
     facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
     chronology: m.chronology.filter((c) => c.status === 'confirmed')
@@ -116,12 +177,32 @@ export const promptMatterFreeTexts = (view: PromptMatter): string[] => [
   ...view.answers.map((entry) => entry.answer),
 ].filter((text) => text.trim() !== '')
 
-// Only the sections the catalogue allows as context, each taken from its current revision.
+// Only the sections the catalogue allows as context, each taken from its current revision. A paragraph reference
+// inside that text is shown as the number the paper prints (or "an earlier paragraph"), never as the stored mark.
+// The label comes from printedLabelOf, the same function the paper and the checks read, so a blank paragraph takes
+// no number here either: the context and the file never disagree on what paragraph a reference names.
+const v1ContextLabels = (m: MatterBodyV1): PrintedLabelSource => {
+  const template: CourtTemplate = COURT_TEMPLATES.find((t) => t.id === (m.templateId ?? DEFAULT_TEMPLATE.id))
+    ?? DEFAULT_TEMPLATE
+  return {
+    get: (id: string) => printedLabelOf(m, 'petition', template.numbering, id)
+      ?? printedLabelOf(m, 'stay', template.numbering, id) ?? undefined,
+  }
+}
+
 const contextFor = (m: MatterBodyV1, spec: SectionSpec): PromptSection[] => {
   const out: PromptSection[] = []
+  const labels = v1ContextLabels(m)
+  const lang = contextLang(m)
+  const numerals = draftNumerals(m)
   for (const id of spec.contextFrom) {
     const rev = currentRevision(m, id)
-    if (rev) out.push(toPromptSection(id, rev))
+    if (rev) {
+      const section = toPromptSection(id, rev)
+      out.push({ ...section, paragraphs: section.paragraphs.map((p) => ({
+        ...p, text: resolveContextText(p.text, labels, lang, numerals),
+      })) })
+    }
   }
   return out
 }
@@ -179,7 +260,7 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const answers = definition === null ? matter.answers
     : [...matter.answers, ...docAnswerLines(definition, i.m.docAnswers)]
   const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    sectionId: i.sectionId, matter: { ...matter, answers }, context, authorities }
+    sectionId: i.sectionId, matter: { ...matter, answers }, context, authorities, today: i.today ?? indiaDay(Date.now()) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
   if (i.m.draftLanguage === 'hi') base.language = 'hi'
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.

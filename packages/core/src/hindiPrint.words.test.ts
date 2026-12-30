@@ -12,8 +12,21 @@ describe('Hindi print words chosen strictly', () => {
   });
 
   it('keeps a word English when two catalogue entries for it hold different Hindi', () => {
-    // The catalogue holds both प्राधिकार and नज़ीरें for 'Authorities'.
-    expect(hindiPartyLabel('Authorities')).toBeNull();
+    const catalogue = UI_CATALOGUE as Record<string, { en: string; hi: string }>;
+    const first = 'probe.word.one';
+    const second = 'probe.word.two';
+    catalogue[first] = { en: 'Probe word', hi: 'परीक्षण शब्द' };
+    catalogue[second] = { en: 'Probe word', hi: 'दूसरा शब्द' };
+    try {
+      expect(hindiPartyLabel('Probe word')).toBeNull();
+    } finally {
+      delete catalogue[first];
+      delete catalogue[second];
+    }
+  });
+
+  it('gives Authorities one Hindi word, the one the tab carries', () => {
+    expect(hindiPartyLabel('Authorities')).toBe('नज़ीरें');
   });
 
   it('keeps a heading English when its title and section id hold different Hindi', () => {

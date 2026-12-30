@@ -9,7 +9,7 @@ You can set the four margins of a document in inches. The app checks each value 
 3. Below "Paper size" is the group headed "Margins (inches)".
 4. The four fields are "Top", "Bottom", "Left" and "Right".
 
-Each field starts on the default for the document. That is the value from your page settings. Where you have set none, it is the value the court format uses.
+Each field starts on the default for the document. That is the value from your page settings. Your page settings are in the "Settings" view, inside the fold "Court formats (advanced)". That fold is closed at first, so open it to reach the panel "Page settings for courts and forums". Where you have set none, it is the value the court format uses.
 
 ## The range and the decimal mark
 

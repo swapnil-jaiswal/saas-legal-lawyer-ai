@@ -13,8 +13,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, addParty, fakeWorld, openStep, openTab, readDocxPart, signIn, showDrafts,
-  wordText, type World,
+  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, addParty, fakeWorld, openStep, openTab, readDocxPart, setCaseDetail, signIn,
+  showDrafts, wordText, type World,
 } from './fixtures/flow';
 
 const REPLY_BEING_ANSWERED = 'Writ Petition No. 7 of 2031 between the petitioner and the respondent';
@@ -42,8 +42,10 @@ const openDraftOfType = async (page: Page, title: string, docType: string): Prom
 /** The case details the filed document prints in its cause title, verification block and advocate block. */
 const fillCaseDetails = async (page: Page): Promise<void> => {
   await openStep(page, 'Court and counsel');
-  await page.getByLabel('Court', { exact: true }).fill('Invented High Court of Qorvath');
-  await page.getByLabel('Bench', { exact: true }).fill('Invented Bench at Qorvath');
+  await setCaseDetail(page, 'Court', 'Invented High Court of Qorvath');
+  await setCaseDetail(page, 'Bench', 'Invented Bench at Qorvath');
+  // A counter affidavit's date of filing is a fact date of this type: an empty one blocks the download.
+  await page.getByLabel('Date of filing', { exact: true }).fill('2031-04-05');
   await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 7 of 2031');
   await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
   // The respondent swears the counter affidavit, so the respondent is the deponent of this draft.

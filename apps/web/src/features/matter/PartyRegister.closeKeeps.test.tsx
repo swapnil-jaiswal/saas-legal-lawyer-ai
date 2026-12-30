@@ -166,6 +166,41 @@ describe('PartyRegister: closing a new party keeps a row with any typed field', 
     expect(lastSaved(saved)[1]?.roleChosen).toBeUndefined();
   });
 
+  it('drops the row a role pressed on the check added when its sheet is closed with nothing typed', async () => {
+    const saved = vi.fn<(next: Party[]) => void>();
+    const RoleHarness = () => {
+      const [parties, setParties] = useState<Party[]>([zorvan]);
+      return (
+        <PartyRegister parties={parties}
+          onChange={(next) => { saved(next); setParties(next); }}
+          addRoleRequest={{ role: 'respondent', nonce: 1 }} />
+      );
+    };
+    render(<RoleHarness />);
+    const sheet = await screen.findByRole('dialog', { name: 'New party' });
+    await closeSheet(sheet);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(lastSaved(saved).map((party) => party.id)).toEqual(['p1']);
+    expect(items()).toHaveLength(1);
+  });
+
+  it('keeps the row a role pressed on the check added when a name is typed in it', async () => {
+    const saved = vi.fn<(next: Party[]) => void>();
+    const RoleHarness = () => {
+      const [parties, setParties] = useState<Party[]>([zorvan]);
+      return (
+        <PartyRegister parties={parties}
+          onChange={(next) => { saved(next); setParties(next); }}
+          addRoleRequest={{ role: 'respondent', nonce: 1 }} />
+      );
+    };
+    render(<RoleHarness />);
+    const sheet = await screen.findByRole('dialog', { name: 'New party' });
+    await userEvent.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Mirel Tandakar');
+    await closeSheet(sheet);
+    expect(lastSaved(saved).map((party) => party.role)).toEqual(['petitioner', 'respondent']);
+  });
+
   // Other person is the value a new party is stored with as a placeholder (roleChosen false). Picking it by hand is a
   // chosen role like any other, so the row stays; a check keyed on that placeholder value instead of roleChosen fails.
   it('keeps the row when the role is chosen as Other person', async () => {

@@ -1,9 +1,26 @@
 // Replication, rejoinder and the evidence affidavit (piece N-4-doctype-notices-pleadings). Data only.
 // Each one is filed in a court, so it opens with a cause title and closes with the advocate's block. A pleading
 // verifies its reply; an evidence affidavit swears every section it carries. Nothing here is worded or computed.
-import type { DocTypeDefinition } from '../doctype'
+import type { DocTypeDefinition, DocSectionDef } from '../doctype'
+import { isNewPaperLayout } from '../paperLayout'
 
-export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
+// One rule for all three papers: a required section that holds only whitespace prints no bare heading and blocks the
+// download, exactly as an empty one does.
+export const withRequiredSectionsHoldingText = (definition: DocTypeDefinition): DocTypeDefinition => ({
+  ...definition,
+  sections: definition.sections.map((section) => section.required && section.source === 'model'
+    ? { ...section, blocksWhenEmpty: true, printOnlyWithText: true } : section),
+})
+
+// The papers whose required sections were first marked printOnlyWithText by the rule above. An old draft keeps the
+// 50aecd18 reading there: its required sections printed their heading even with no paragraph under it.
+const LATER_TEXT_RULE_IDS: ReadonlySet<string> = new Set(['replication', 'rejoinder', 'evidence_affidavit'])
+export const sectionPrintsOnlyWithText = (definition: DocTypeDefinition | null, section: DocSectionDef,
+  matter: { paperLayout?: unknown }): boolean =>
+  section.printOnlyWithText === true
+  && (isNewPaperLayout(matter) || definition === null || !LATER_TEXT_RULE_IDS.has(definition.id))
+
+export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = ([ 
   {
     kind: 'arzi-doctype', version: 1,
     id: 'replication',
@@ -30,8 +47,8 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
     ],
     limitationCheck: false,
     numbering: {
+      // The verification is a clause, not a numbered paragraph, so it takes no number and prints none.
       reply: { group: 'reply', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
     },
   },
   {
@@ -68,8 +85,11 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
   {
     kind: 'arzi-doctype', version: 1,
     id: 'evidence_affidavit',
-    title: 'Evidence affidavit',
-    family: 'affidavit', forum: 'district_court', confirmed: false, parent: null,
+    title: 'EVIDENCE AFFIDAVIT',
+    family: 'affidavit', forum: 'district_court', confirmed: false, parent: null, titleHeading: true,
+    // A suit paper, as the injunction application is: the cause title prints the court and the suit number the
+    // advocate types into the paper's own questions, and no bench line (a district court has no bench).
+    causeTitleQuestions: { court: 'court', suitNumber: 'suit_number' },
     parties: [{ role: 'petitioner', label: 'Plaintiff' }, { role: 'respondent', label: 'Defendant' },
       { role: 'deponent', label: 'Witness' }],
     sections: [
@@ -92,6 +112,8 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       { kind: 'part', part: 'advocate_block', sectionId: null },
     ],
     questions: [
+      { key: 'court', label: 'Court', interviewKey: null },
+      { key: 'suit_number', label: 'Suit number and date of filing', interviewKey: null },
       { key: 'deponent_knowledge', label: 'How the deponent knows the facts', interviewKey: null },
     ],
     dateFields: [],
@@ -105,4 +127,4 @@ export const PLEADING_DEFINITIONS: readonly DocTypeDefinition[] = [
       affidavit_closing: { group: 'affidavit', style: 'arabic' },
     },
   },
-]
+] as DocTypeDefinition[]).map(withRequiredSectionsHoldingText)

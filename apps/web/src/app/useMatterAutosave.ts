@@ -322,14 +322,17 @@ export const BODY_CHANGE = {
   confirmations: 'setting', // export confirmation marks only
   annexureNumberUsed: 'setting',
   caseDetails: 'setting', // court and file particulars: no request carries them
+  myDetailsFields: 'setting', // the names of My details fields filled once; no request carries them
   docTypeId: 'answer', dateValues: 'answer', // withDateFacts adds typed dates to the prompt matter
   groundsNumbering: 'setting', // how the grounds of the petition print; no request carries it
+  paperLayout: 'setting', // the saved paper layout mark; app-set, no request carries it
   draftLanguage: 'answer', draftNumerals: 'answer', // the request's language, and Hindi date facts
   fieldValues: 'setting', // printed particulars of an appeal or vakalatnama
   docAnswers: 'answer', // docAnswerLines puts them in the request
   filingChecks: 'setting', stayFilingChecks: 'setting', diary: 'setting',
   selfChecks: 'setting', leftOutDetails: 'setting', readings: 'setting', referencePapers: 'setting',
   caseLink: 'setting',
+  sample: 'setting', // the sample case's own mark; no drafting request carries it
   [DRAFT_PAGE_SETTINGS_KEY]: 'setting', [PAPER_CHOICES_KEY]: 'setting', [STAY_TITLE_OVERRIDE_KEY]: 'setting',
   [CASE_PAPER_KEY]: 'setting', [ANNEXURE_RECORDS_KEY]: 'setting', [ANNEXURE_DISMISSED_KEY]: 'setting',
   [QUOTATION_FINDINGS_KEY]: 'setting', [DRAFT_FILING_KEY]: 'setting', [LEFT_NOTES_KEY]: 'setting',

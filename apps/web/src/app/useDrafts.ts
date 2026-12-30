@@ -8,16 +8,21 @@ import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@
 import { bumpVersion, goodDate } from '@arzi/core/drafts';
 import { translate } from '@arzi/core/i18n';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { NEW_PAPER_LAYOUT } from '@arzi/core/paperLayout';
+import { isSampleMatter } from '@arzi/core/sampleCase';
 import { bodyHasTypedWords } from '@arzi/core/draftRepair';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
 import { isGeneralApplicationDocType } from '@arzi/core/causeLabels';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
+import { withMyDetails } from '@arzi/core/myDetailsFill';
+import type { MyDetailsFill } from '@arzi/core/myDetailsFill';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DraftStore, UnreadableDraft, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 import type { OneSignIn } from '../contractAuth';
+import { clearClientQuestionsMemo, clearGoneClientQuestionsMemos } from '../features/clientQuestions/clientQuestionsMemo';
 
 /** The snapshot the quiet line reads: pending true while a local change waits for Drive. */
 export interface DraftsSyncSnapshot extends SyncSnapshot {
@@ -76,7 +81,11 @@ export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: 
   pageSettings?: DraftPageSettings;
   /** "New paper from this case": the body the draft starts with (buildPaperFromCase). The type, the template, the
    *  language and the page values above always win over what it holds. Not read yet: useDrafts.startBody.test.ts. */
-  startBody?: MatterBodyV1 }
+  startBody?: MatterBodyV1;
+  /** The sample case: kept in this browser and marked in the list and under its title. Absent on every ordinary draft. */
+  sample?: true
+  /** The advocate's own details from My details, kept in this browser only; a never-written field takes them. */
+  myDetails?: MyDetailsFill }
 
 /** A change that could not be saved, written out so the advocate can copy it. */
 export interface UnsavedChange {
@@ -129,6 +138,12 @@ export interface UseDraftsOptions {
    * runs `go` itself. `onNotSaved` shows the not-saved notice when a save fails after the answer.
    */
   guardLeave?: (go: () => void, onNotSaved: () => void) => boolean;
+  /**
+   * Asks the workspace's unsaved-edit question before Connect Google Drive leaves the page, as Sign out does: a
+   * pending paragraph edit is saved, discarded or kept by the advocate's answer before `proceed` runs. `leaves`
+   * says the open draft goes with the page, so an answer still on its way is asked about too.
+   */
+  askUnsaved?: (proceed: () => void, refuse: () => void, leaves?: boolean) => void;
   /**
    * The id and versions of the open draft as this tab's own last save stored them, or null when this tab has not
    * saved it. Read only after a flush that answered true.
@@ -236,6 +251,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   flushOpenRef.current = o.flushOpenDraft;
   const guardLeaveRef = useRef(o.guardLeave);
   guardLeaveRef.current = o.guardLeave;
+  const askUnsavedRef = useRef(o.askUnsaved);
+  askUnsavedRef.current = o.askUnsaved;
   const ownSavedRef = useRef(o.ownSavedOpenDraft);
   ownSavedRef.current = o.ownSavedOpenDraft;
   const openIdRef = useRef<string | null>(openId);
@@ -279,9 +296,13 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     metasRef.current = rows;
     setDrafts(rows);
     setDamaged(found);
+    // A draft deleted on another device or in another tab is gone here too, and its client questions memo with it.
+    if (accountKey !== null && found !== null && found.length === 0) {
+      clearGoneClientQuestionsMemos(accountKey, new Set(rows.filter((row) => !row.deleted).map((row) => row.id)));
+    }
     // A read that works clears its own failure line, and no other notice.
     setNotice((shown) => (shown === LIST_UNREADABLE ? null : shown));
-  }, []);
+  }, [accountKey]);
 
   const keepDamaged = useCallback(async (draft: UnreadableDraft): Promise<boolean> => {
     const current = accountRef.current;
@@ -504,6 +525,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         // A general application begun with this version names its sides Applicant and Opposite party; a draft begun
         // before that rule carries no mark and keeps Petitioner and Respondent.
         ...(isGeneralApplicationDocType(input.docType) ? { applicationSides: 'applicant' as const } : {}),
+        ...(input.sample === true || isSampleMatter(input.startBody) ? { sample: true as const } : {}),
+        ...(input.sample !== true && isSampleMatter(input.startBody) ? { sampleCopy: true as const } : {}),
       };
 
       try {
@@ -519,8 +542,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         const romanGrounds = input.docType === undefined || input.docType === 'petition';
         const applicantSides = isGeneralApplicationDocType(input.docType);
         if (input.startBody === undefined) {
+          // Anything beyond the layout mark starts from a complete empty matter, so the saved body always parses.
           const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
-            && input.pageSettings === undefined && input.templateId === undefined
+            && input.pageSettings === undefined && input.templateId === undefined && input.myDetails === undefined
             ? null
             : { ...emptyMatter(),
               ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
@@ -538,6 +562,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           delete copy.draftNumerals;
           delete copy.groundsNumbering;
           delete copy.applicationSides;
+          // A paper made from the sample is a sample in every respect: its row and body both carry the mark, so it
+          // is never synced, filed, listed in due, tracker or calendar, and prints the sample line on every page.
           delete copy[DRAFT_PAGE_SETTINGS_KEY];
           if (input.docType !== undefined) copy.docTypeId = input.docType;
           if (input.templateId !== undefined) copy.templateId = input.templateId;
@@ -551,6 +577,13 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           body = input.pageSettings === undefined ? copy
             : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         }
+        if (input.myDetails !== undefined) {
+          body = withMyDetails(body as unknown as MatterBodyV1, input.myDetails) as unknown as Record<string, unknown>;
+        }
+        // A body that holds anything at all is a complete matter: no field is written into an empty object.
+        if (Object.keys(body).length > 0 && body.kind === undefined) body = { ...emptyMatter(), ...body };
+        // Every draft created now carries the mark of the new paper layout; an old draft has no mark.
+        body.paperLayout = NEW_PAPER_LAYOUT;
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
@@ -600,6 +633,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
             setNotice(DRAFT_DELETED_ELSEWHERE);
             return false;
           }
+
+          // A sample is not for filing: a write that would mark it Filed is refused and stores nothing.
+          if ((isSampleMatter(loaded.meta) || isSampleMatter(loaded.body)) && patch.status === 'filed') return false;
 
           const next: DraftRecord = {
             ...loaded,
@@ -788,10 +824,12 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
       setOpenId((open) => (open === id ? null : open));
       setNotice(null);
+      // The deleted draft's client questions memo goes with it, so it cannot return if the draft is restored.
+      if (accountKey !== null) clearClientQuestionsMemo(accountKey, id);
       await reload();
       return undefined;
     },
-    [now, reload],
+    [accountKey, now, reload],
   );
 
   const connectDrive = useCallback((): void => {
@@ -835,9 +873,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           one.begin({ drive: true });
         })();
       };
-      // Dictation still waiting asks in the page before anything is flushed or Google is asked for the grant.
-      const guardLeave = guardLeaveRef.current;
-      if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
+      // Unfinished edits ask first, as Sign out does; then dictation still waiting asks in the page before anything
+      // is flushed or Google is asked for the grant. The page leaves with the open draft, so a section answer still
+      // on its way is asked about too (`leaves`).
+      const ask = askUnsavedRef.current;
+      const guarded = (): void => {
+        const guardLeave = guardLeaveRef.current;
+        if (guardLeave === undefined || !guardLeave(leave, notSaved)) leave();
+      };
+      if (ask === undefined) guarded(); else ask(guarded, () => undefined, true);
       return;
     }
     if (syncRef.current !== null) askDrive(syncRef.current);

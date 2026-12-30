@@ -112,9 +112,11 @@ describe('PasteEntry', () => {
     expect(p.onChange).toHaveBeenCalledWith({ bareFacts: 'Other facts' });
   });
 
-  it('adds a suggested name to the register', async () => {
+  it('adds a suggested name to the register in the role pressed beside it', async () => {
     const p = setup({ suggestedNames: ['Mirel Tandakar'] });
     await userEvent.click(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' }));
+    expect(p.onAddName).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Petitioner' }));
     expect(p.onAddName).toHaveBeenCalledWith('Mirel Tandakar');
   });
 
@@ -263,12 +265,12 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
     expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(note.id);
   });
 
-  // Final design check, item 8: the Brief's second button ("Read a document") is stacked under "Check what will be
+  // Final design check, item 8: the Brief's second button ("Summarise a document") is stacked under "Check what will be
   // sent" in one column, with an 8px gap between stacked buttons and 12px between the note and the button.
   it('stacks the send button and a button handed in beside it in one column, 8px apart', () => {
-    setup({ readingButton: <button type="button">Read a document</button> });
+    setup({ readingButton: <button type="button">Summarise a document</button> });
     const check = screen.getByRole('button', { name: 'Check what will be sent' });
-    const read = screen.getByRole('button', { name: 'Read a document' });
+    const read = screen.getByRole('button', { name: 'Summarise a document' });
     expect(read.parentElement).toBe(check.parentElement);
     const column = check.parentElement as HTMLElement;
     expect(column.style.flexDirection).toBe('column');
@@ -284,12 +286,12 @@ describe('PasteEntry stage 6: the heading, the two choices and the type sizes', 
   // bare facts, before every button of the card.
   it('puts a slot handed in under the order field between the order box and the bare facts, before the buttons', () => {
     setup({ underOrder: <section aria-label="Hindi switch slot">Hindi switch</section>,
-      readingButton: <button type="button">Read a document</button> });
+      readingButton: <button type="button">Summarise a document</button> });
     const order = screen.getByRole('textbox', { name: 'Impugned order' });
     const facts = screen.getByRole('textbox', { name: 'Bare facts' });
     const slot = screen.getByRole('region', { name: 'Hindi switch slot' });
     const check = screen.getByRole('button', { name: 'Check what will be sent' });
-    const read = screen.getByRole('button', { name: 'Read a document' });
+    const read = screen.getByRole('button', { name: 'Summarise a document' });
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(before(order, slot)).toBe(true);

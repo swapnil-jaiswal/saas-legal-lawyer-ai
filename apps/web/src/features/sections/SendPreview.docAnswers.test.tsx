@@ -66,6 +66,8 @@ describe('document-type answers in the send preview', () => {
     expect(screen.getByRole('heading', { name: 'Possible names, please check' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add Ravi Shankar Pillai to register' })).toBeTruthy();
     const confirm = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
+    expect(screen.getByRole('heading', { name: 'Possible names, please check' })
+      .compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(confirm.disabled).toBe(true);
     fireEvent.click(confirm);
     expect(onConfirm).not.toHaveBeenCalled();

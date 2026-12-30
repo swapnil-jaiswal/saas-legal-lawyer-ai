@@ -117,7 +117,7 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
     'Invented note for this draft: check the annexures, list the dates of the impugned orders and the ' +
     'interim application, and confirm the vakalatnama is signed. InventedUnbrokenSuffixForWidth.';
 
-  const openView = async (label: 'Due' | 'Drafts' | 'Backup') => {
+  const openView = async (label: 'Dates due' | 'Drafts' | 'Backup') => {
     const menu = page.getByRole('button', { name: 'Menu' });
     if (await menu.isVisible()) await menu.click();
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label }).click();
@@ -149,9 +149,9 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
   await expectNoHorizontalScroll('open draft');
 
   // Due, with the long title in the list. The bar at the top names the draft that is still open.
-  await openView('Due');
+  await openView('Dates due');
   await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
-  await expectNoHorizontalScroll('Due');
+  await expectNoHorizontalScroll('Dates due');
 
   // Backup, with the export and import forms.
   await openView('Backup');

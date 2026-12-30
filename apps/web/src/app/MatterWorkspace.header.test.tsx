@@ -3,7 +3,7 @@
 // actions" menu that holds the draft's own actions (Delete), the quiet Continue buttons at the foot of each tab but
 // Export, and the announced tab. Closing the menu tells the owner through onMenuClosed.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -175,6 +175,19 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
   });
 
+  it('moves the focus to the new stage tab when Continue to the next stage is pressed', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
+    mount({ store });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+    const button = screen.getByRole('button', { name: 'Continue to Authorities' });
+    button.focus();
+    fireEvent.click(button);
+    const tab = screen.getByRole('tab', { name: 'Authorities' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab);
+  });
+
   it('says the new tab name in the app announcer when the tab changes', async () => {
     const region = document.createElement('p');
     region.id = 'app-announcer';
@@ -221,17 +234,44 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     (Element.prototype as unknown as { scrollIntoView: (arg?: unknown) => void }).scrollIntoView = scroll;
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store });
-    const heading = await screen.findByRole('heading', { level: 1, name: TITLE });
-    const header = heading.closest('.draft-header');
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    const header = screen.getByRole('heading', { level: 1, name: TITLE }).closest('.draft-header') as HTMLElement;
 
     fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+    // The stage's own panel is scrolled to its top; the sticky header cannot scroll, and the page's scroll padding
+    // keeps the panel's top clear of it.
     expect(scroll).toHaveBeenCalledTimes(1);
-    expect(scroll.mock.instances[0]).toBe(header);
+    expect(scroll.mock.instances[0]).toBe(document.getElementById('panel-draft'));
     expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+    expect(scroll.mock.instances[0]).not.toBe(header);
 
     scroll.mockClear();
     fireEvent.click(screen.getByRole('tab', { name: 'Brief' }));
     expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it('keeps the browser\'s place on Back: a stage changed with a popstate is not scrolled to its top', async () => {
+    const scroll = vi.fn();
+    (Element.prototype as unknown as { scrollIntoView: (arg?: unknown) => void }).scrollIntoView = scroll;
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
+    const props = {
+      draftId: 'd1', store, deviceId: DEVICE, templates, relayBaseUrl: 'https://relay.example.com', getIdToken,
+      accountKey: 'sub-0001', fetchImpl: noFetch, now, newId, onRelayCall: noRelayCall, onClose: (): void => undefined,
+    };
+    const view = render(<MatterWorkspace {...props} stage="draft" />);
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    // The heading can be found before the effect that listens for popstate has run: let the effects finish first.
+    await act(async () => { await Promise.resolve(); });
+    scroll.mockClear();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    view.rerender(<MatterWorkspace {...props} stage="check" />);
+    expect(scroll.mock.instances.map((el) => (el as Element | null)?.id ?? '')).toEqual([]);
+
+    // A press on a tab after that still opens its stage at its top.
+    fireEvent.pointerDown(document.body);
+    view.rerender(<MatterWorkspace {...props} stage="draft" />);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.instances[0]).toBe(document.getElementById('panel-draft'));
   });
 
   it('reads the new words in Hindi too', async () => {

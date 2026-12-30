@@ -149,6 +149,11 @@ describe('runChecks', () => {
     expect(f?.support).toBe('not_checked');
   });
 
+  it('a verdict that only partly supports is unclear, never shown as not checked', async () => {
+    const [u] = await run([NO_QUOTE], setup({ verdict: 'unclear' }).deps);
+    expect(u).toMatchObject({ support: 'unclear', supportOutcome: 'unclear' });
+  });
+
   it('checks quotations: exact, differs, not_applicable', async () => {
     const rows = await run([`It was held that "${HELD}" {{cite:a1#p1}}.`,
       '"No order of eviction may ever be passed against a tenant in any case" {{cite:a1#p1}}.', NO_QUOTE], setup().deps);

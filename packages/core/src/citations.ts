@@ -4,7 +4,7 @@ import type { IsoDate, IsoDateTime } from './types';
 // not_checked: the look-up has not run for this citation yet. It is never shown as found.
 export type IdentityCheck = 'found' | 'details_differ' | 'not_found' | 'lookup_failed' | 'not_checked';
 export type QuotationCheck = 'exact' | 'differs' | 'not_checked' | 'not_applicable';   // not_applicable: no quotation
-export type SupportCheck = 'supported' | 'unsupported' | 'not_checked';
+export type SupportCheck = 'supported' | 'unsupported' | 'unclear' | 'not_checked';
 export type LaterTreatmentCheck = 'not_checked';   // the app never checks later treatment
 export interface CitationChecks { identity: IdentityCheck; quotation: QuotationCheck; support: SupportCheck; laterTreatment: LaterTreatmentCheck }
 export interface Authority { id: string; ikDocId: string; title: string; citation: string; court: string; date: IsoDate | null; fetchedAt: IsoDateTime }
@@ -658,7 +658,7 @@ export const parseIndianKanoonUrl = (url: string): { docId: string } | null => {
   return docId === undefined ? null : { docId }
 }
 
-export type CitationStatus = 'found' | 'found_details_differ' | 'found_passage_unsupported' | 'not_found' | 'lookup_failed' | 'not_checked';
+export type CitationStatus = 'found' | 'found_details_differ' | 'found_passage_unsupported' | 'found_passage_unclear' | 'not_found' | 'lookup_failed' | 'not_checked';
 export const CITE_MARKER_SOURCE = '\\{\\{cite:([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)\\}\\}';
 export interface AuthorityPassage { id: string; start: number; end: number; sha256: string }   // offsets into IkDocResponse.text; no text stored
 // The advocate's own confirmation of a judgment that is not on Indian Kanoon: the paragraph number, the https source
@@ -685,7 +685,12 @@ export type ConfirmationState = 'current' | 'lapsed' | 'missing';
 // unlisted counts every citation that still blocks the download: the ones removed from the text and the listed ones
 // that stand in plain text without a confirmed marker. A listed citation left as plain text is kept in the draft, so
 // it blocks until the advocate replaces it with a confirmed marker or removes it.
-export interface DownloadGate { allowed: boolean; blocking: { key: string; reason: 'missing' | 'lapsed' | 'not_found' | 'lookup_failed' }[]; unlisted: number }
+// A support check that did not pass on a citation the advocate confirmed: the download is open on the advocate's word,
+// and the app's check says the passage does not support the point, only partly supports it, or could not be checked.
+export type SupportGapKind = 'does_not_support' | 'unclear' | 'not_checked'
+// One kind of support gap: what the check said, how many citations it covers, and their keys (`keys.length === count`).
+export interface SupportGapGroup { kind: SupportGapKind; count: number; keys: readonly string[] }
+export interface DownloadGate { allowed: boolean; blocking: { key: string; reason: 'missing' | 'lapsed' | 'not_found' | 'lookup_failed' }[]; unlisted: number; supportGaps?: readonly SupportGapGroup[] }
 // Exempt only explicit earlier proceeding references. Replace other unlisted spans with [citation removed].
 
 const REMOVED = '[citation removed]'

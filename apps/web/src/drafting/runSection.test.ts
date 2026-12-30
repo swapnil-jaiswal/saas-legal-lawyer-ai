@@ -150,6 +150,7 @@ describe('runSection', () => {
     expect([...(ctx?.facts.keys() ?? [])]).toEqual(['f1', 'date:cheque_date']);
     expect(dated.facts.map((f) => f.id)).toEqual(['f1', 'f2']);
     const saved = r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs ?? [];
+    // The drafted paragraph keeps its date fact; the app adds no paragraph of its own beside it.
     expect(saved.map((p) => p.factIds)).toEqual([['date:cheque_date']]);
   });
 
@@ -297,5 +298,39 @@ describe('runSection', () => {
     const r = await runSection(callInput, deps);
     expect(r).toMatchObject({ ok: true });
     expect(call).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the app-added demand', () => {
+  const noticeMatter = () => ({ ...matter(), docTypeId: 'notice_ni_138', docAnswers: { cheque_amount: '1,25,000' } }) as M.MatterBodyV1;
+  const call = (m: M.MatterBodyV1) => ({ ...input(m, null), sectionId: 'notice_body' as M.SectionId });
+
+  it('never adds a demand paragraph of its own; the saved words are the model reply verbatim', async () => {
+    const reply = 'Zorvan Quillfeather received the cheque on 2026-01-05 and it was dishonoured.';
+    const { deps } = setup({ output: { paragraphs: [
+      { id: 'new-1', text: reply, factIds: ['f1'] }], questions: [] } });
+    const r = await runSection(call(noticeMatter()) as unknown as Parameters<typeof runSection>[0], deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs.map((p) => p.text)).toEqual([reply]);
+    expect(r).not.toHaveProperty('demandAdded');
+  });
+
+  it('adds nothing when the model wrote the demand itself', async () => {
+    const { deps } = setup({ output: { paragraphs: [{ id: 'new-1',
+      text: '[[PARTY_1]] is called upon to pay Rs. 1,25,000 within 15 days of receipt of this notice.', factIds: ['f1'] }],
+      questions: [] } });
+    const r = await runSection(call(noticeMatter()) as unknown as Parameters<typeof runSection>[0], deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs).toHaveLength(1);
+  });
+
+  it('adds nothing when the section holds 15 days alone or a currency figure alone', async () => {
+    for (const text of ['[[PARTY_1]] must reply within 15 days of this letter.',
+      '[[PARTY_1]] received Rs. 50,000 by cheque.']) {
+      const { deps } = setup({ output: { paragraphs: [{ id: 'new-1', text, factIds: ['f1'] }], questions: [] } });
+      const r = await runSection(call(noticeMatter()) as unknown as Parameters<typeof runSection>[0], deps);
+      if (!r.ok) throw new Error(r.code);
+      expect(r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs, text).toHaveLength(1);
+    }
   });
 });

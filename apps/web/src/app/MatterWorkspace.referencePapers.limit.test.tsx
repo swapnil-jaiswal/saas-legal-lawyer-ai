@@ -54,7 +54,7 @@ describe('M1: a fixed reference-paper page limit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove forty-five.pdf' }))
     await waitFor(() => expect(screen.queryByText('forty-five.pdf', { selector: '.papers-panel__name' })).toBeNull())
 
-    fireEvent.click(screen.getByRole('button', { name: 'Read a document' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Summarise a document' }))
     expect(await screen.findByText('A PDF, a Word file or a text file, up to 40 pages and 25 MB.')).toBeInTheDocument()
 
     await add()

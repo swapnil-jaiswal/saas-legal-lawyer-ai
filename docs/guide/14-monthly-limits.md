@@ -1,6 +1,6 @@
 # The monthly limits
 
-The office sets a monthly allowance on the account. Two lines under "Settings" tell you where you stand. When two drafts or fewer are left, "Due" and "Drafts" say so too, such as "1 draft left" or "No drafts left".
+The office sets a monthly allowance on the account. Two lines under "Settings" tell you where you stand. When two drafts or fewer are left, "Dates due" and "Drafts" say so too, such as "1 draft left" or "No drafts left".
 
 ## The two lines
 

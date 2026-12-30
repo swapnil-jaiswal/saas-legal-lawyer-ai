@@ -417,7 +417,8 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
                 supportOutcome = named.verdict;
                 supportReason = named.reason;
                 support = output.verdict === 'supports' ? 'supported'
-                  : output.verdict === 'does_not_support' ? 'unsupported' : NEVER_CHECKED;
+                  : output.verdict === 'does_not_support' ? 'unsupported'
+                    : output.verdict === 'unclear' ? 'unclear' : NEVER_CHECKED;
               } else {
                 supportReason = BODY_REFUSED;
               }

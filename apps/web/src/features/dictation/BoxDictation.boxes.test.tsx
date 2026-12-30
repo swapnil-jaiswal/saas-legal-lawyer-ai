@@ -126,7 +126,7 @@ it('SectionCard instruction: dictated text lands at the cursor once, stays in th
 })
 
 const PARAGRAPH: Paragraph = { id: 'g1', text: 'Hello', factIds: [], basis: null }
-const PARAGRAPH_BEFORE: ParagraphSnapshot = { text: 'Hello', editedBy: undefined, editedAt: undefined }
+const PARAGRAPH_BEFORE: ParagraphSnapshot = { text: 'Hello', basis: null, editedBy: undefined, editedAt: undefined }
 
 const ParagraphHarness = ({
   onSave,
@@ -143,14 +143,14 @@ const ParagraphHarness = ({
       render={renderText}
       disabled={false}
       onSave={(id, text) => {
-        const before: ParagraphSnapshot = { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
+        const before: ParagraphSnapshot = { text: paragraph.text, basis: paragraph.basis, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
         onSave(id, text)
         setParagraph({ ...paragraph, text, editedBy: 'advocate', editedAt: '2026-02-02T10:00:00.000Z' })
         return before
       }}
       onUndo={(id, before) => {
         onUndo(id, before)
-        setParagraph({ ...paragraph, text: before.text, editedBy: before.editedBy, editedAt: before.editedAt })
+        setParagraph({ ...paragraph, text: before.text, basis: before.basis, editedBy: before.editedBy, editedAt: before.editedAt })
       }}
     />
   )
@@ -324,7 +324,7 @@ it('Interview: an answer box and the interim relief box take dictated text once,
 })
 
 const QUESTIONS: Question[] = [{
-  id: 'q1', origin: 'model', sectionId: 'facts', text: 'When?', factKey: null, status: 'open',
+  id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When?', factKey: null, status: 'open',
   answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null,
 }]
 const QUESTIONS_PROPS: QuestionsPanelProps = {

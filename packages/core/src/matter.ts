@@ -105,6 +105,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // numbered past it. Absent: nothing was removed yet, and the list itself says which numbers are used.
   annexureNumberUsed?: number;
   caseDetails?: CaseDetails;   // optional, so a matter saved before stage 4 opens unchanged and CONTRACT_VERSION stays
+  // The caseDetails fields of a new draft that came from "My details" (kept in this browser only), so the form can
+  // say so once. Absent on a draft that took none, so every older matter opens and saves exactly as it was.
+  myDetailsFields?: string[];
   // After version 1, all optional, so a matter saved before them opens and saves back exactly as it was. No
   // key means the version 1 petition, no date values and an English draft. docTypeId may name a document type this
   // build has no definition for: the matter still opens, and the export gate refuses the file with a plain message.
@@ -158,6 +161,12 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // The link of a new paper back to the case it came from (newPaperCase.ts): the root draft of the chain and the
   // draft it was started from. A top-level body key so an older build keeps it unchanged; absent on older drafts.
   caseLink?: { root: string; sourceDraftId: string };
+  // Set only on the sample case kept in this browser. A new paper made from the sample carries it too, so its file
+  // keeps the sample header. Absent on every other paper, so an older build ignores it.
+  sample?: true;
+  // The layout of the saved paper: 2 on a draft created now (useDrafts.createDraft writes it, nothing else), absent or
+  // any other value on an old draft, which keeps the build it was written in (paperLayout.ts).
+  paperLayout?: number;
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

@@ -18,7 +18,7 @@ A change is copied to your Drive about 20 seconds after you stop or when you lea
 
 Changes from your other devices do not arrive by themselves in a page that is already open. They arrive when you load the page, when you press "Sync now" and when the page sends a change of its own.
 
-The Drive lines under "Settings" say where the work has got to. At the foot of "Due" and "Drafts" one short line says it too, such as "Saved to Drive" or "Saved on this device only".
+The Drive lines under "Settings" say where the work has got to. At the foot of "Dates due" and "Drafts" one short line says it too, such as "Saved to Drive" or "Saved on this device only".
 
 - "Not synced yet" until the first copy is up.
 - "Syncing…" while it runs. The button reads the same word and cannot be pressed.
@@ -50,7 +50,7 @@ Two other Drive messages are worth knowing: "Google Drive could not be checked f
 
 ## On a phone
 
-The layout folds to one column. Below 640 pixels wide the views stand in a bar at the foot of the screen: "Due", "Drafts", "Backup" and "Settings".
+The layout folds to one column. Below 640 pixels wide the views stand in a bar at the foot of the screen: "Dates due", "Drafts", "Backup" and "Settings".
 
 On a phone held upright the bar stays in sight while the page moves, so one touch takes you from any screen to another. Sideways, or with the page enlarged a lot, it stands under the header. On a laptop the same four stand in a column on the left.
 

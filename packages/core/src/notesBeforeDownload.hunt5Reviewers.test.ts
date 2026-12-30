@@ -30,14 +30,15 @@ const hasBlank = (m: MatterBodyV1) => notes(m).some((one) => one.kind === 'blank
 describe('notesBeforeDownload: reviewer sentences keep the release result for references', () => {
   it.each([
     ['The said application was allowed by the trial court', ['application']],
-    ['The said application is still pending before the Sessions Court', ['application']],
-    ['The said application was withdrawn', ['application']],
-    ['The said application was refused', ['application']],
-    ['The said application was returned', ['application']],
-    ['The application filed before this Court is pending', ['application']],
-    ['The application moved by the applicant is pending', ['application']],
-    ['If dismissed, the application shall be restored', ['application']],
+    ['The said application is still pending before the Sessions Court', []],
+    ['The said application was withdrawn', []],
+    ['The said application was refused', []],
+    ['The said application was returned', []],
+    ['The application filed before this Court is pending', []],
+    ['The application moved by the applicant is pending', []],
+    ['If dismissed, the application shall be restored', []],
   ])('application sentence %s on an application paper', (text, expected) => {
+    // An application paper speaks of itself: "the said application" is this paper, so it needs no note (gf28).
     const m = paper('misc_application', {
       application: sec('application', text),
       application_affidavit: sec('application_affidavit', 'I say on oath that the facts are true.'),
@@ -46,8 +47,8 @@ describe('notesBeforeDownload: reviewer sentences keep the release result for re
   })
 
   it.each([
-    ['उक्त आवेदन अभी लंबित है', ['application']],
-    ['उक्त आवेदन नामंजूर कर दिया', ['application']],
+    ['उक्त आवेदन अभी लंबित है', []],
+    ['उक्त आवेदन नामंजूर कर दिया', []],
   ])('Hindi application sentence %s on an application paper', (text, expected) => {
     const m = paper('misc_application', {
       application: sec('application', text),
@@ -56,12 +57,12 @@ describe('notesBeforeDownload: reviewer sentences keep the release result for re
     expect(refs(m)).toEqual(expected)
   })
 
-  it('The impugned judgment is bad when the facts date only an adjournment order', () => {
+  it('The impugned judgment is bad when the facts date an adjournment order', () => {
     const m = paper('petition', {
       facts: sec('facts', 'The adjournment order dated 12 April 2021 was passed.'),
       grounds: sec('grounds', 'The impugned judgment is bad.'),
     })
-    expect(refs(m)).toEqual(['judgment'])
+    expect(refs(m)).toEqual([])
   })
 
   it('The impugned order when the facts give order No. 4412/B', () => {
@@ -77,8 +78,9 @@ describe('notesBeforeDownload: reviewer sentences keep the release result for re
     ['आदेश दे दिया गया परन्तु कारण नहीं बताए गए', ['order']],
     ['विद्वान न्यायालय ने आदेश दे दिया है जिसके विरुद्ध यह अपील प्रस्तुत है।', ['order']],
     ['न्यायालय आदेश पारित करे', ['order']],
-    ['बिना निर्णय लेना अनुचित है', ['judgment']],
-    ['निर्णय की प्रति प्राप्त करने हेतु', ['judgment']],
+    // gf40: a bare निर्णय is an ordinary word; only a pointing word ("उक्त निर्णय", "उपर्युक्त निर्णय") makes it a reference.
+    ['बिना निर्णय लेना अनुचित है', []],
+    ['निर्णय की प्रति प्राप्त करने हेतु', []],
   ])('Hindi sentence %s', (text, expected) => {
     const m = paper('petition', { facts: sec('facts', text) }, { draftLanguage: 'hi' })
     expect(refs(m)).toEqual(expected)

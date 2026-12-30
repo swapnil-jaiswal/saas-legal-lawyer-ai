@@ -6,6 +6,7 @@ import type { MaskMap } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { MAX_POSSIBLE_NAME_MARKS } from '@arzi/core/possibleNames';
 import { previewMask } from '@arzi/core/masking';
+import type { PrintedLabelSource } from '@arzi/core/contextRefs';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { HiddenWordsNotice, VisibleNameNotice, problemKeys, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
 import { textOfBody } from '../../drafting/bodyText';
@@ -60,6 +61,18 @@ const showsKanoonPassage = (json: string): boolean => {
   }
 };
 
+/** The day in India the body carries in its own field, read from the body itself; null when it carries none. */
+const todayInBody = (json: string): string | null => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const today = (parsed as Record<string, unknown>).today;
+    return typeof today === 'string' && today.trim() !== '' ? today.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
 /** True when the body being previewed asks for its text in Hindi, read from the body itself. */
 const asksForHindi = (json: string): boolean => {
   try {
@@ -91,6 +104,8 @@ export interface SendPreviewProps extends HideNamePartProps {
   json: string;
   /** The workspace's document type, shown in the body's summary as a label only; never sent. */
   docType?: string;
+  /** The stored paper's printed paragraph labels, so a context mark reads as the label the paper prints. */
+  contextLabels?: PrintedLabelSource;
   /** The register's map, hidden words included, for the number warnings; absent reads as an empty map. */
   maskMap?: MaskMap;
   /** The matter changed after the body was built: it must be made again. */
@@ -117,13 +132,14 @@ export interface SendPreviewProps extends HideNamePartProps {
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
-  onCancel, onRefresh, visibleParts, parties, docType, onHidePart, suggestedNotInRegister = [], onAddName,
+  onCancel, onRefresh, visibleParts, parties, docType, contextLabels, onHidePart, suggestedNotInRegister = [], onAddName,
   possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const t = useT();
   const hindi = useMemo(() => asksForHindi(json), [json]);
+  const sentToday = useMemo(() => todayInBody(json), [json]);
   const kanoonPassage = useMemo(() => showsKanoonPassage(json), [json]);
   const possibleId = useId();
   const [possibleProblem, setPossibleProblem] = useState<HideProblem | null>(null);
@@ -185,6 +201,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       </p>
       {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
       {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.language_hi')}</p> : null}
+      {sentToday === null ? null : <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.today', { date: sentToday })}</p>}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {shownPossible.length > 0 ? (
@@ -260,7 +277,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {kanoonPassage ? <IkCreditMark /> : null}
       {/* Decision 6.10: the same masked body in readable form; the exact text stays behind its own fold. */}
       <div style={{ marginBottom: 16, minWidth: 0, maxWidth: '100%' }}>
-        <SentContent json={json} parties={parties} docType={docType} />
+        <SentContent json={json} parties={parties} docType={docType} contextLabels={contextLabels} />
       </div>
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>

@@ -55,6 +55,9 @@ const injSections = (over: Record<string, SectionDraft> = {}): Record<string, Se
 }
 const injectMatter = (over: Partial<MatterBodyV1> = {}, sections: Record<string, SectionDraft> = injSections()): MatterBodyV1 => ({
   ...filled(def(ID)), sections,
+  // A new draft (paperLayout 2): the brief facts block for empty text came with this release (ff109d0a); an old
+  // draft only warns there (exportGate.ts OLD_BLOCKING_SECTION_KEYS, b75b730d).
+  paperLayout: 2,
   docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2 of the Invented Code, 1908',
     court: 'In the Court of the Civil Judge, Lucknow', suit_number: 'Invented Suit No. 17 of 2031' },
   ...over,
@@ -186,12 +189,13 @@ describe('filedUnder, the gate and the built document agree on empty text', () =
     const doc = build(m, ID)
     expect(headings(doc)).not.toContain('Urgency and ex parte relief')
     expect(texts(doc)).not.toContain(blank)
-    // Brief facts: the gate warns and still allows the file; the builder prints no heading and no paragraph.
+    // Brief facts is required too: the gate blocks with its heading named; the builder prints no heading or paragraph.
     const brief = injSections({ brief_facts: sec('brief_facts', [para('b1', blank)]) })
     const mb = injectMatter({}, brief)
     const gb = gateOf(mb, ID)
-    expect(gateItem(gb, 'sections_missing')?.status).toBe('warn')
-    expect(gb.canExport).toBe(true)
+    expect(gateItem(gb, 'sections_missing')?.status).toBe('block')
+    expect(gateItem(gb, 'sections_missing')?.detail).toContain('Brief facts')
+    expect(gb.canExport).toBe(false)
     const docb = build(mb, ID)
     expect(headings(docb)).not.toContain('Brief facts')
     expect(texts(docb)).not.toContain(blank)

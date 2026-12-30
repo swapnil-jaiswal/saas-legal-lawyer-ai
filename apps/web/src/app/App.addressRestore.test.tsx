@@ -81,15 +81,15 @@ describe('a view chosen while the first-load address restore is still pending', 
     await waitFor(() => expect(release).not.toBeNull());
 
     // The advocate picks Due while the list is still loading.
-    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Due' }));
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Due' })).toBeVisible());
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Dates due' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Dates due' })).toBeVisible());
 
     // The list arrives: the late restore must not open the draft or switch the view.
     await act(async () => {
       release?.();
       await settle(60);
     });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Due' })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Dates due' })).toBeVisible());
     expect(screen.queryByRole('heading', { level: 1, name: TITLE })).toBeNull();
     expect(document.getElementById('workspace-heading')).toBeNull();
     await waitFor(() => expect(window.location.hash).toBe('#/due'));

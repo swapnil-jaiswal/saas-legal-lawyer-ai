@@ -210,6 +210,31 @@ describe('the finished PDF', () => {
 });
 
 describe('closing', () => {
+  it('honours a leave asked while the tool was still loading', () => {
+    const all = show({ leaveAsked: 1 });
+    expect(all.onClose).toHaveBeenCalled();
+  });
+  it('asks before leaving when the workspace asks while pages are held, and honours either answer', async () => {
+    const onClose = vi.fn();
+    const onStay = vi.fn();
+    const open: OpenScanFile = async (f) => ({ ok: true, pages: pagesOf(f.name, 1), close: () => undefined });
+    const base = { t: en, title: 'Invented writ', save: vi.fn(), onClose, open, build: good, picture, safeTotalMb: 30, onStay };
+    const view = render(<ScansPanel {...base} leaveAsked={0} />);
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(names()).toHaveLength(1); });
+    // The leave asked from the menu: the pages that would be lost are asked about first.
+    view.rerender(<ScansPanel {...base} leaveAsked={1} />);
+    expect(screen.getByText(en('scans.close_ask'))).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    press(en('scans.close_no'));
+    expect(onStay).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(en('scans.close_ask'))).toBeNull();
+    // Asked again, the other answer closes the panel.
+    view.rerender(<ScansPanel {...base} leaveAsked={2} />);
+    expect(screen.getByText(en('scans.close_ask'))).toBeInTheDocument();
+    press(en('scans.close_yes'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
   it('closes at once when there is nothing to lose', () => {
     const all = show();
     press(en('scans.close'));

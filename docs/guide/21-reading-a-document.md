@@ -1,6 +1,6 @@
 # Reading a document
 
-The reading panel reads one document and gives you a working note on it. Open a draft, then press "Read a document".
+The reading panel reads one document and gives you a working note on it. Open a draft, open the step "The order and the facts" under "Steps of the brief", then press "Summarise a document".
 
 The file is opened in your browser. You choose a PDF, a Word file or a text file. A document may have up to 150 pages and 25 MB. A longer or larger file is refused with a plain line and nothing is sent.
 

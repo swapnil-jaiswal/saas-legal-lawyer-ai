@@ -7,9 +7,13 @@
 // by its stored hash of that text. Nothing here touches those records: they compare a hash of the text as it stands,
 // so replacing the words is enough, exactly as a model revision is enough today.
 //
-// The paragraph keeps what belongs to it: its fact links, its basis, and every marker still written in the new text.
-// The stored text is what the draft keeps, so real names stay real names and are never masked here. Nothing in this
-// module prints, sends or numbers anything, and nothing is invented: the words are the advocate's own.
+// The paragraph keeps what belongs to it: its fact links, its basis while its words stay the same, and every marker
+// still written in the new text. An edit that changes the words clears the basis, so the check 'Basis of sworn
+// paragraphs' is never passed on words nobody swore to on that basis; a change of spacing, of a listed mark
+// outside a number, or of invisible signs alone keeps it. The stored text is
+// what the draft keeps, so real names stay real names and are never masked here. Nothing in this module prints,
+// sends or numbers anything, and nothing is
+// invented: the words are the advocate's own.
 //
 // Pure: no I/O, no clock, no id. The time of an edit arrives from the caller.
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
@@ -20,11 +24,88 @@ import { namesParty, PARTY_NAME_REASON } from './staleReasons';
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
   text: string;
+  basis: Paragraph['basis'];
   editedBy: Paragraph['editedBy'];
   editedAt: Paragraph['editedAt'];
   /** The new parts a split made, in order. Undo removes them so the one paragraph comes back. */
   added?: { id: string; text: string }[];
+  /** The section's state before the change, so Undo brings back the whole earlier state, its stale reason included. */
+  section?: { status: SectionDraft['status']; staleBecause: string | null };
+  /** The state the change left: Undo restores `section` only while nothing else has changed since. */
+  after?: { status: SectionDraft['status']; staleBecause: string | null; fingerprint: string };
 }
+
+// The words are compared character by character after one clean-up, the same on both texts:
+// 1. NFC, then every invisible sign (\p{Cf}, such as a soft hyphen, ZWNJ, ZWJ or zero-width space) is dropped.
+// 2. Every space that stands beside a character that is neither a letter, a digit nor a combining mark is taken
+//    out. Brackets, quotes, signs and currency signs stay as characters, so a space between two letters or digits
+//    always counts, while "dated (2026)" and "dated(2026)", "Section 5 (1)" and "Section 5(1)", "₹ 500" and
+//    "₹500" read alike.
+// 3. The marks . , ; : ? ! । ॥ become a space unless they stand between two digits ("2:1", "1.5" keep the
+//    mark, so a sign between digits still tells the numbers apart); spaces around the mark do not matter.
+//    Spaces that step 2 does not take beside a bracket or quote after a mark became a space go the same way.
+// 4. Runs of whitespace become one space; a space before a combining mark is joined to it and NFC runs again.
+// 5. Trim. If what is left differs by any character (a digit, a letter, a sign between digits, a minus sign, a
+//    bracket, a quote, an added or removed word), the words have changed.
+const PUNCTUATION_TO_SPACE = new Set(['.', ',', ';', ':', '?', '!', '।', '॥']);
+const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+const DIGIT = /\p{Nd}/u;
+const isWordChar = (ch: string | undefined): boolean => ch !== undefined && WORD_CHAR.test(ch);
+const isDigit = (ch: string | undefined): boolean => ch !== undefined && DIGIT.test(ch);
+
+// Step 2: a run of spaces goes unless both its neighbours are a letter, a digit or a combining mark.
+const dropSpacesBesideOther = (text: string): string => {
+  const chars = Array.from(text);
+  const out: string[] = [];
+  let index = 0;
+  while (index < chars.length) {
+    const ch = chars[index]!;
+    if (/\s/u.test(ch)) {
+      let end = index;
+      while (end < chars.length && /\s/u.test(chars[end]!)) end += 1;
+      if (isWordChar(chars[index - 1]) && isWordChar(chars[end])) out.push(ch);
+      index = end;
+      continue;
+    }
+    out.push(ch);
+    index += 1;
+  }
+  return out.join('');
+};
+
+// Step 3: a listed mark between two digits keeps the mark; in every other place it becomes a space. Spaces
+// around the mark do not matter ("2 : 1" keeps it). The decision reads the text before step 2.
+const marksToSpaces = (text: string): string => {
+  const chars = Array.from(text);
+  return chars.map((ch, index) => {
+    if (!PUNCTUATION_TO_SPACE.has(ch)) return ch;
+    let left = index - 1;
+    while (left >= 0 && /\s/u.test(chars[left]!)) left -= 1;
+    let right = index + 1;
+    while (right < chars.length && /\s/u.test(chars[right]!)) right += 1;
+    return isDigit(chars[left]) && isDigit(chars[right]) ? ch : ' ';
+  }).join('');
+};
+
+// What is left of the words for a comparison: NFC, invisibles dropped, spaces beside any character that is not
+// a letter, digit or combining mark gone, listed marks not between digits turned to space, runs of whitespace
+// one space, trimmed. Compared character by character.
+const normalisedForBasis = (text: string): string => {
+  const visible = text.normalize('NFC').replace(/\p{Cf}/gu, '');
+  const spaced = dropSpacesBesideOther(marksToSpaces(visible)).replace(/\s+/gu, ' ');
+  // A space that only stood between a letter and its combining mark is not a word break.
+  return spaced.replace(/ (?=\p{M})/gu, '').normalize('NFC').trim();
+};
+
+/**
+ * True when an edit changes the words of a paragraph: what is left of the two texts after the clean-up above
+ * (NFC; invisibles dropped; spaces beside any character that is not a letter, digit or combining mark ignored;
+ * a listed mark not between digits a space; brackets, quotes, signs and currency
+ * signs kept as characters) differs by any character. A change of spacing or of a listed mark alone is false; a
+ * changed digit, letter, sign between digits, minus sign, bracket, quote, or an added or removed word is true.
+ */
+export const wordsChanged = (before: string, after: string): boolean =>
+  normalisedForBasis(before) !== normalisedForBasis(after);
 
 /** One part of an edited paragraph: the first keeps the paragraph's id, a later part gets a new one. */
 export interface ParagraphEditPart {
@@ -119,12 +200,31 @@ export type ParagraphEditOutcome =
   | { ok: true; matter: MatterBodyV1; before: ParagraphSnapshot }
   | { ok: false; refused: ParagraphEditRefusal };
 
-/** What undo needs to put back. */
-export const snapshotOf = (paragraph: Paragraph): ParagraphSnapshot =>
-  ({ text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt });
+/** What undo needs to put back: the paragraph, its basis, and when given the section's own state before the change. */
+export const snapshotOf = (paragraph: Paragraph, draft?: SectionDraft): ParagraphSnapshot =>
+  ({ text: paragraph.text, basis: paragraph.basis, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt,
+    ...(draft === undefined ? {} : { section: { status: draft.status, staleBecause: draft.staleBecause } }) });
 
 /** The revision a section is working from; also the only revision an edit may reach. */
 const revisionOf = (draft: SectionDraft | undefined): SectionDraft['revisions'][number] | null => revisionInForce(draft);
+
+// What the section's words and marks are now: a change since is a different fingerprint, so Undo then keeps the
+// section unapproved instead of bringing an old status back.
+const sectionFingerprint = (m: MatterBodyV1, sectionId: SectionId): string => {
+  const revision = revisionOf(m.sections[sectionId]);
+  return JSON.stringify({
+    rev: revision?.rev ?? null,
+    paragraphs: (revision?.paragraphs ?? []).map((paragraph) => [paragraph.id, paragraph.text,
+      paragraph.editedBy ?? null, paragraph.editedAt ?? null, paragraph.factIds ?? [], paragraph.basis ?? null]),
+  });
+};
+
+/** The state a change leaves behind, for an Undo that restores the section only while nothing else changed since. */
+export const afterSnapshotOf = (m: MatterBodyV1, sectionId: SectionId): NonNullable<ParagraphSnapshot['after']> => {
+  const draft = m.sections[sectionId];
+  return { status: draft?.status ?? 'drafted', staleBecause: draft?.staleBecause ?? null,
+    fingerprint: sectionFingerprint(m, sectionId) };
+};
 
 /**
  * Sets the basis of one paragraph, or of every paragraph with no basis yet when `paragraphId` is null, in the
@@ -155,9 +255,12 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
 };
 
 /**
- * Replaces the words of one paragraph in the revision in force. A blank line in the typed text makes a new paragraph
- * for each part: the first part keeps the paragraph's id, its fact links and its basis; each later part is a new
- * paragraph, with a new id and no basis until the advocate states one. A single line break stays a line break.
+ * Replaces the words of one paragraph in the revision in force. An edit that changes the words (any character left
+ * after the comparison clean-up differs) clears the paragraph's basis; a change of spacing, of a listed mark
+ * outside a number, or of invisible signs alone keeps it. A blank line in the
+ * typed text makes a new paragraph for each part: the first part keeps the paragraph's id, its fact links and its basis only when all the parts together
+ * hold the old words; each later part is a new paragraph, with a new id and no basis until the advocate states one.
+ * A single line break stays a line break.
  *
  * Refused: a section with no draft, a paragraph that is not in that revision (an older text is never edited in
  * place: the advocate chooses it first, as before), blank words, and words that are already stored. A refusal
@@ -178,33 +281,43 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   const first = parts[0];
   if (first === undefined) return { ok: false, refused: 'empty_text' };
   if (parts.length === 1) {
-    const edited: Paragraph = { ...paragraph, text, editedBy: 'advocate', editedAt: input.at };
+    const edited: Paragraph = {
+      ...paragraph, text,
+      basis: wordsChanged(paragraph.text, text) ? null : paragraph.basis,
+      editedBy: 'advocate', editedAt: input.at,
+    };
+    const next = withParagraphs(m, draft, revision,
+      (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate));
     return {
       ok: true,
-      matter: withParagraphs(m, draft, revision,
-        (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate)),
-      before: snapshotOf(paragraph),
+      matter: next,
+      before: { ...snapshotOf(paragraph, draft), after: afterSnapshotOf(next, input.sectionId) },
     };
   }
   const later = parts.slice(1);
   const made = later.map((part): Paragraph => ({
     id: part.id, text: part.text, factIds: [], basis: null, editedBy: 'advocate', editedAt: input.at,
   }));
-  const kept: Paragraph = { ...paragraph, text: first.text, editedBy: 'advocate', editedAt: input.at };
+  // The first part keeps the basis only when all parts together hold the old words; the later parts ask for one.
+  const together = parts.map((part) => part.text).join(' ');
+  const kept: Paragraph = {
+    ...paragraph, text: first.text,
+    basis: normalisedForBasis(paragraph.text) === normalisedForBasis(together) ? paragraph.basis : null,
+    editedBy: 'advocate', editedAt: input.at,
+  };
+  const next = withParagraphs(m, draft, revision,
+    (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate]));
   const before: ParagraphSnapshot = {
-    ...snapshotOf(paragraph),
+    ...snapshotOf(paragraph, draft),
     added: later.map((part) => ({ id: part.id, text: part.text })),
+    after: afterSnapshotOf(next, input.sectionId),
   };
-  return {
-    ok: true,
-    matter: withParagraphs(m, draft, revision,
-      (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate])),
-    before,
-  };
+  return { ok: true, matter: next, before };
 };
 
 /**
- * Puts the words of one paragraph back as a snapshot holds them: one step of undo. The section stays unapproved,
+ * Puts the words of one paragraph back as a snapshot holds them: one step of undo. The words and the basis come
+ * back together, since the snapshot holds both. The section stays unapproved,
  * because the approval lapsed when the words changed and the advocate approves the text again if they want it back.
  * A paragraph that has gone since is left alone: there is nothing to put the words into.
  */
@@ -216,7 +329,8 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   if (revision === null) return m;
   const paragraph = revision.paragraphs.find((candidate) => candidate.id === paragraphId);
   if (paragraph === undefined) return m;
-  const restored: Paragraph = { ...paragraph, text: before.text };
+  // The basis comes back with the words unless the advocate set a new basis after the edit; that one is kept.
+  const restored: Paragraph = { ...paragraph, text: before.text, basis: paragraph.basis ?? before.basis };
   if (before.editedBy === undefined) {
     delete restored.editedBy;
     delete restored.editedAt;
@@ -228,9 +342,22 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
   // A split made new parts after this one. Undo removes them (while they still hold the words the split gave them)
   // and puts the one paragraph back as it was.
   const addedText = new Map((before.added ?? []).map((part) => [part.id, part.text]));
+  // The section's earlier status comes back only while nothing else has changed since the change being undone.
+  // Otherwise the section stays unapproved, and a stale reason it now carries is kept.
+  let kept = before.section;
+  if (kept !== undefined) {
+    const after = before.after;
+    const unchanged = after !== undefined && draft.status === after.status
+      && draft.staleBecause === after.staleBecause && sectionFingerprint(m, sectionId) === after.fingerprint;
+    if (!unchanged) {
+      kept = draft.status === 'stale'
+        ? { status: 'stale', staleBecause: draft.staleBecause }
+        : { status: 'drafted', staleBecause: null };
+    }
+  }
   return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
-    .map((candidate) => candidate.id === paragraphId ? restored : candidate));
+    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept);
 };
 
 /**
@@ -248,7 +375,8 @@ export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): bo
 
 /** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
 const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDraft['revisions'][number],
-  edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => ({
+  edit: (paragraphs: Paragraph[]) => Paragraph[],
+  kept?: { status: SectionDraft['status']; staleBecause: string | null }): MatterBodyV1 => ({
   ...m,
   sections: {
     ...m.sections,
@@ -256,9 +384,12 @@ const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDra
       ...draft,
       // A text that changed has not been reviewed: the approval lapses exactly as it does on a model revision.
       // Except a party name mark: the old name may stand in another paragraph. The app ends it when it knows none does.
-      ...(draft.status === 'stale' && namesParty(draft.staleBecause)
-        ? { status: 'stale' as const, staleBecause: PARTY_NAME_REASON }
-        : { status: 'drafted' as const, staleBecause: null }),
+      // An Undo puts the section back to the very state it held before the change, stale reason and all.
+      ...(kept !== undefined
+        ? { status: kept.status, staleBecause: kept.staleBecause }
+        : draft.status === 'stale' && namesParty(draft.staleBecause)
+          ? { status: 'stale' as const, staleBecause: PARTY_NAME_REASON }
+          : { status: 'drafted' as const, staleBecause: null }),
       // Only the revision in force is changed. An older record may hold two revisions with the same number;
       // the later one is the one in force, so the earlier one stays as it was instead of being edited with it.
       revisions: draft.revisions.map((revision) => revision !== target ? revision : {

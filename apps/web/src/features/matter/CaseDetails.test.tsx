@@ -170,6 +170,18 @@ describe('CaseDetails stage 6: read-only lines, Change and the two headings', ()
     expect(boxes('Needed for the file')).toEqual(['Advocate name']);
   });
 
+  it.each(['notice_tpa_106', 'notice_ni_138'] as const)('does not ask for the signature date on a new notice (%s)', (docType) => {
+    render(<CaseDetails details={{ date: '2026-11-10' }} onChange={vi.fn()} docType={docType} paperLayout={2} />);
+    expect(screen.queryByRole('textbox', { name: 'Date' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Date: 2026-11-10')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+  });
+
+  it.each(['notice_tpa_106', 'notice_ni_138'] as const)('shows the Date box on an old notice (%s)', (docType) => {
+    render(<CaseDetails details={{}} onChange={vi.fn()} docType={docType} paperLayout={1} />);
+    expect(screen.getByRole('textbox', { name: 'Date' })).toBeInTheDocument();
+  });
+
   it('keeps an empty field under its heading while it is typed into and shows a filled one as a line after it', async () => {
     const Harness = () => {
       const [details, setDetails] = useState<CaseDetailsValue>({});
@@ -296,14 +308,28 @@ describe('CaseDetails: case details by document type', () => {
     expect(screen.queryByRole('textbox', { name: 'Case number' })).not.toBeInTheDocument();
   });
 
-  it('keeps every field for a petition in the same draft as a stay, and for other types', () => {
-    for (const docType of ['petition', 'stay', 'replication', 'evidence_affidavit']) {
+  it('keeps every field for a petition in the same draft as a stay, and drops the bench of a district court paper', () => {
+    for (const docType of ['petition', 'stay']) {
       const view = render(<CaseDetails docType={docType} details={{}} onChange={vi.fn()} />);
       for (const label of ['Court', 'Bench', 'Case number']) {
         expect(screen.getByRole('textbox', { name: label }), `${docType} ${label}`).toBeInTheDocument();
       }
       view.unmount();
     }
+    // gf40: a district court has no bench, so its paper asks no bench; the evidence affidavit asks its own court
+    // and suit number as the injunction application does, so none of the three case details is asked for it.
+    const replication = render(<CaseDetails docType="replication" details={{}} onChange={vi.fn()} />);
+    expect(screen.getByRole('textbox', { name: 'Court' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Case number' })).toBeInTheDocument();
+    // The bench of a district court paper is not needed and kept apart under the words that say it does not print.
+    expect(within(screen.getByRole('group', { name: 'Needed for the file' }))
+      .queryByRole('textbox', { name: 'Bench' })).not.toBeInTheDocument();
+    replication.unmount();
+    const evidence = render(<CaseDetails docType="evidence_affidavit" details={{}} onChange={vi.fn()} />);
+    for (const label of ['Court', 'Bench', 'Case number']) {
+      expect(screen.queryByRole('textbox', { name: label }), label).not.toBeInTheDocument();
+    }
+    evidence.unmount();
   });
 });
 

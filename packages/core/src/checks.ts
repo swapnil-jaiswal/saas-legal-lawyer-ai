@@ -124,9 +124,10 @@ export const differingDetailsOf = (check: unknown): readonly DifferingDetail[] =
   return out;
 };
 
-// lookup_failed (identity, passage or support) > not_checked > not_found > unsupported > differing details > found.
+// lookup_failed (identity, passage or support) > not_checked > not_found > unsupported > unclear > differing details > found.
 // A passage that could not be read this session is lookup_failed, never found. A passage whose digest no longer
 // matches the confirmed one is a difference, so it is never found either, and the confirmation it belongs to lapses.
+// A support answer of 'unclear' only partly supports, so it is never the pass word 'found' that a 'supports' answer gets.
 // Later treatment is never checked, so it never decides the status and is never written here.
 export const overallStatus: OverallStatusFn = (check) => {
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed'
@@ -138,6 +139,9 @@ export const overallStatus: OverallStatusFn = (check) => {
   if (check.passageStatus === 'changed') return 'found_details_differ';
   if (check.identity === 'not_checked' && check.quotation !== 'differs') return 'not_checked';
   if (check.support === 'unsupported') return 'found_passage_unsupported';
+  // A row whose verdict is unclear but whose support was left not_checked (the shape before 'unclear' was a value)
+  // still reads partial, never found.
+  if (check.support === 'unclear' || check.supportOutcome === 'unclear') return 'found_passage_unclear';
   if (check.identity === 'details_differ' || check.quotation === 'differs') {
     return 'found_details_differ';
   }

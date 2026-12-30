@@ -114,7 +114,7 @@ const readOrder = async (page: Page): Promise<void> => {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   pdf.addPage([595, 842]).drawText('The plaintiff filed the suit for recovery of rent.', { x: 50, y: 780, size: 11, font });
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read')
     .setInputFiles({ name: 'order.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
   await page.getByRole('button', { name: 'Summary' }).click();

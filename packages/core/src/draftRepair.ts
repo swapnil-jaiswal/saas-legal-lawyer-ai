@@ -35,12 +35,15 @@ const isExactCount = (count: unknown): count is number => Number.isSafeInteger(c
 
 const isDamagedMargins = (value: unknown): boolean => validateMarginOverride(value).length > 0
 
-// Fields the app fills in by itself, and the grounds choice beside them: a string under one of these is not the
-// advocate's typed words. Used only to tell whether a body holds real words beside its grounds flag.
+// Fields the app fills in by itself, and the choices set beside them (the grounds numbering, the general
+// application's sides): a string under one of these is not the advocate's typed words. The one list sync reads too,
+// so a new app-set field is named here once and never counts as the lawyer's words anywhere.
 const APP_FIELD = /^(kind|version|entryMode|status|source|role|docType|language|draftLanguage|draftNumerals|id|ids|groundsNumbering|applicationSides)$|(Id|Ids|At)$/
-const APP_TREE = /^(caseLink|caseRegister|links|link|pageSettings)$/
+// Whole containers the app fills in itself: a paper's link back to its case and its register state, the settings a
+// draft carries (page values, paper order and date style) and the "Before filing" ticks. Choices, never words.
+const APP_TREE = /^(caseLink|caseRegister|links|link|pageSettings|paperChoices|filingChecks|stayFilingChecks)$/
 
-/** True when the body holds any typed words apart from the app's own fields, the grounds flag included. */
+/** True when the value holds any typed words apart from the app's own fields, the app-set choices included. */
 export const bodyHasTypedWords = (value: unknown, field = ''): boolean => {
   if (APP_TREE.test(field)) return false
   if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== ''

@@ -87,7 +87,7 @@ describe('useDrafts and the page settings of a new draft', () => {
 
     await act(() => hook.result.current.createDraft({ title: 'Invented petition', paperSize: 'A4' }));
 
-    expect(written(store).body).toEqual({});
+    expect(written(store).body).toEqual({ paperLayout: 2 });
     expect(written(store).meta.paperSize).toBe('A4');
   });
 });

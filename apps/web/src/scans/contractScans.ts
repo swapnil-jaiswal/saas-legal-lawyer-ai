@@ -50,4 +50,6 @@ export interface ScansPanelProps {
   picture?: PagePicture
   /** The most the chosen files may weigh together, in decimal MB. By default from the width of the window. */
   safeTotalMb?: number
+  /** Counts the times the workspace asked to close this tool for another one; pages that would be lost are asked about. */
+  leaveAsked?: number
 }

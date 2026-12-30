@@ -13,8 +13,10 @@ import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from 
 import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
-import { ALL_DEFINITIONS } from './doctypes';
+import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
+import { isIsoDate } from './drafts';
 import { appealParticularsView } from './doctypes/appeals';
+import { sectionPrintsOnlyWithText } from './doctypes/pleadings';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
@@ -24,10 +26,12 @@ import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
+import { applyNoticeOpening } from './noticeParties';
+import { isNewPaperLayout } from './paperLayout';
 import { paragraphPrints } from './paragraphPrints';
 import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
-import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
+import { documentTitleFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -192,6 +196,25 @@ export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinitio
   return closingVerificationClause(m, definition, key, labelOf) !== null;
 };
 
+// The unnumbered paragraphs of the verification this document's layout prints. Empty when this document prints no
+// verification clause (an appeal, a notice, a miscellaneous application).
+export const verificationRefIdsFor = (m: MatterBodyV1, document: DocumentId,
+  labels: ReadonlyMap<string, string>): Set<string> => {
+  const ids = new Set<string>();
+  const definition = definitionFor(document);
+  if (definition === null) return ids;
+  const labelOf = (paragraph: Paragraph): string | null => labels.get(paragraph.id) ?? null;
+  const prints = resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'verification_block'
+    && verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf));
+  if (!prints) return ids;
+  const revision = revisionInForce(m.sections.verification);
+  if (revision === null) return ids;
+  for (const paragraph of revision.paragraphs) {
+    if (paragraphPrints(paragraph) && !labels.has(paragraph.id)) ids.add(paragraph.id);
+  }
+  return ids;
+};
+
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
@@ -305,6 +328,12 @@ export const printsCauseTitle = (definition: DocTypeDefinition): boolean => reso
   (slot) => slot.kind === 'part'
     && (slot.part === 'cause_title' || slot.part === 'stay_title' || slot.part === 'memo_of_parties'));
 
+// Decided: a bench line prints in every paper only when the bench is filled in and the court is a High Court or a
+// tribunal with benches. This reader says which types may print a bench line at all; the bench's own value is read
+// where the template line is printed (parts.ts).
+export const printsBenchLine = (definition: DocTypeDefinition | null): boolean =>
+  definition?.forum === 'high_court' || definition?.forum === 'tribunal';
+
 // The last drafted paragraph and every template line that follows it up to the signature stand on one page: each
 // carries keepWithNext except the final line, the deponent's own. Word takes no property for a table or a break.
 function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | undefined): void {
@@ -358,7 +387,7 @@ function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pa
 export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: MatterBodyV1): string => {
   const titleVariant = matchingTitleVariant(definition, m.docAnswers);
   return titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
-    : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id) ?? definition.title) : definition.title;
+    : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id, isNewPaperLayout(m)) ?? definition.title) : definition.title;
 };
 
 // The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title
@@ -391,9 +420,55 @@ export const noticeSubjectLabelFor = (m: MatterBodyV1): string =>
   // translator: check
   printLanguageOf(m) === 'hi' ? 'विषय:' : 'Subject:';
 
+// A filed-under answer that already says under, in either language: "under Section 5", "U/s 5", "Under the
+// provisions of ...", "अनुसूची II", "... के अंतर्गत", "... के अधीन", "... के अन्तर्गत". Such an answer prints as the
+// advocate wrote it; every other answer prints after one UNDER. "Under Trial Prisoners Act" is the name of an Act,
+// not a word saying under, so it still takes the UNDER line.
+const UNDER_WORDS = String.raw`(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))`
+const ALREADY_UNDER = new RegExp(String.raw`^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))` + `(?![\\p{L}\\p{M}])`
+  + String.raw`|\bunder(?:\s*:\s*|\s{1,5})(?=` + UNDER_WORDS + `(?![\\p{L}\\p{M}]))`
+  + String.raw`|के\s{1,5}(?:अंतर्गत|अन्तर्गत|अधीन)` + `(?![\\p{L}\\p{M}])`, 'iu')
+export const alreadyUnder = (text: string): boolean => ALREADY_UNDER.test(text);
+
+// The 50aecd18 filed-under rule for an old draft: only U/s or a leading "under" before the listed words stayed as
+// typed, and a leading "under ..." elsewhere was dropped before the line was put under one UNDER.
+const OLD_ALREADY_UNDER = /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu;
+const OLD_LEADING_UNDER = /^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu;
+
 /** The subject words with a typed leading Subject: or विषय: dropped, so the printed label is the only one. */
 const TYPED_NOTICE_SUBJECT_LABEL = /^\s*(?:subject\s*:|विषय\s*:)\s*/iu;
-export const noticeSubjectTextFor = (text: string): string => text.replace(TYPED_NOTICE_SUBJECT_LABEL, '');
+// A new notice also reads the Hindi visarga form विषयः as the same typed label.
+const TYPED_NOTICE_SUBJECT_LABEL_NEW = /^\s*(?:subject\s*:|विषय\s*(?::|\u0903))\s*/iu;
+// Only a dash that stands after a typed Subject: / विषय: label and is followed by a space is dropped: "-₹5,000" and
+// every other line stay as typed. A dash before an amount or a number is a minus sign and is kept.
+const LEADING_SUBJECT_DASH = /^[-–—]\s+/u;
+const LEADING_SUBJECT_AMOUNT = /^(?:[₹$]|[\p{N}]|(?:rs|inr|rupees?)\.?(?![\p{L}\p{M}])|रु\.?|रुपये?)/iu;
+export const noticeSubjectTextFor = (text: string, newLayout = false): string => {
+  const labelPattern = newLayout ? TYPED_NOTICE_SUBJECT_LABEL_NEW : TYPED_NOTICE_SUBJECT_LABEL;
+  const labelled = labelPattern.test(text);
+  const stripped = text.replace(labelPattern, '');
+  if (!newLayout || !labelled || !hasVisibleText(stripped)) return stripped;
+  if (!LEADING_SUBJECT_DASH.test(stripped)) return stripped;
+  const withoutDash = stripped.replace(LEADING_SUBJECT_DASH, '');
+  if (LEADING_SUBJECT_AMOUNT.test(withoutDash)) return stripped;
+  return hasVisibleText(withoutDash) ? withoutDash : stripped;
+};
+
+/**
+ * The required date a paper is made on, with the text its date line prints when the advocate typed a real date.
+ * A paper with no such date field returns null; a field left empty or holding no date has text null.
+ */
+export const requiredPaperDate = (m: MatterBodyV1, definition: DocTypeDefinition):
+  { key: string; text: string | null } | null => {
+  const field = definition.dateFields.find((one) => one.required && requiredDateKind(definition.id, one.key) === 'paper');
+  if (field === undefined) return null;
+  const value = (m.dateValues?.[field.key] ?? '').trim();
+  if (value === '' || !isIsoDate(value)) return { key: field.key, text: null };
+  return {
+    key: field.key,
+    text: formatPaperDate(value, paperChoicesOf(m).dateStyle ?? 'dmy_words', m.draftLanguage ?? 'en', draftNumerals(m)),
+  };
+};
 
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
@@ -427,9 +502,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     warnings.push({ code: 'placeholder_missing', detail: 'filed_under' });
   }
   const underLine = filedUnderAsked && (filedUnder !== '' || filedUnderMust || filedUnderBlank)
-    // An answer typed as the whole line ("Under Section 5 ...") already holds the word the line begins with.
-    // "U/s 5 ..." says it too, so it stands as the advocate wrote it.
-    ? /^u\s*\/\s*(?:s|ss|sec|sections?|o|orders?|r|rr|rules?|a|arts?|articles?|schedules?|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}])/iu.test(filedUnder) ? filedUnder : `UNDER ${filedUnder === '' ? BLANK_DETAIL : filedUnder.replace(/^under(?:\s*:\s*|\s+)(?=(?:the|provisions?|sub[-‑\s]?(?:sections?|rules?|clauses?|paras?|paragraphs?)|proviso|schedules?|sections?|sec|ss?|articles?|arts?|orders?|o|rules?|rr?|clauses?|regulations?|chapter|धारा|अनुच्छेद|आदेश|नियम|अनुसूच(?:ी|ियाँ|ियों))(?![\p{L}\p{M}]))/iu, '')}` : undefined;
+    // An answer that already says under — "Under Section 5 ...", "U/s 5 ..." — is printed as the advocate wrote it.
+    // An old draft keeps the 50aecd18 rule: only U/s and a leading "under" before the listed words were left as typed.
+    ? (isNewPaperLayout(m) ? alreadyUnder(filedUnder) : OLD_ALREADY_UNDER.test(filedUnder)) ? filedUnder
+      : `UNDER ${filedUnder === '' ? BLANK_DETAIL : (isNewPaperLayout(m) ? filedUnder : filedUnder.replace(OLD_LEADING_UNDER, ''))}` : undefined;
 
   const hindiDraft = printLanguageOf(m) === 'hi';
   const causeTitleContext = causeTitleContextFor(definition, m);
@@ -441,7 +517,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const labels: ReadonlyMap<string, string> = numerals === 'latin'
     ? i.labels
     : new Map([...i.labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
-
   if (i.usedFallback) warnings.push({ code: 'template_fallback', detail: null });
   if (i.unconfirmed.length > 0) warnings.push({ code: 'template_unconfirmed', detail: null });
 
@@ -615,7 +690,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // A title variant prints as the title heading in the place of the first section's own heading: the generic
     // section heading is left out so the paper does not name the application twice (a type with an answers table
     // between the title and the section keeps its section heading).
-    if (definition.titleHeading === true && definition.answersTable === undefined
+    if (titleHeadingPrintsFor(definition, m) && definition.answersTable === undefined
       && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
       return null;
     }
@@ -640,14 +715,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // An optional section, and one marked to print only with text, stays out of the file (heading included) while
     // empty. The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
-    if ((!required || sectionDefs.get(sectionId)?.printOnlyWithText === true)
+    if ((!required || (sectionDefs.get(sectionId) !== undefined
+      && sectionPrintsOnlyWithText(definition, sectionDefs.get(sectionId)!, m)))
       && !revision.paragraphs.some(paragraphPrints)) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
     // The subject of a notice is one line, unnumbered and without a heading: "Subject: <the advocate's words>".
     if (definition.family === 'notice' && sectionId === 'notice_subject') {
-      const texts = revision.paragraphs.map((p) => noticeSubjectTextFor(referenced(p.text, p.id))).filter(hasVisibleText);
+      const texts = revision.paragraphs.map((p) => noticeSubjectTextFor(referenced(p.text, p.id), isNewPaperLayout(m))).filter(hasVisibleText);
       if (texts.length > 0) {
         blocks.push({
           kind: 'paragraph', id: i.newId(), label: null,
@@ -1017,11 +1093,59 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
   // An answer that renames the paper renames this heading too, so it never disagrees with the rest of the file.
   const printedTitle = documentTitleHeadingFor(definition, m);
-  if (definition.titleHeading === true && printedTitle.trim() !== '') {
+  if (titleHeadingPrintsFor(definition, m) && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
     const causeAt = body.findIndex((section) => section.part === 'cause_title');
     body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
+  }
+
+  // A new draft's notice prints its fixed opening block outside the model-written sections; an old draft prints no
+  // opening, as it was built before (noticeParties.ts). The fixed Dated line of the notice prints its notice date
+  // (or a fill-in line), so no paper-date line is added for a notice.
+  if (definition.family === 'notice' && isNewPaperLayout(m)) {
+    applyNoticeOpening(body, { matter: m, definition, hindi: hindiDraft, align: t.body.alignment,
+      newId: i.newId, warnings });
+  } else if (isNewPaperLayout(m)) {
+    // An old draft prints as on 50aecd18: no paper-date line is added for it.
+    // A date the paper itself is made on prints one date line at the foot of the advocate's block: the typed date when
+    // there is one, in the draft's language and date style, else a hand-fill blank in the draft's language. It takes
+    // the place of a blank signature date line, so a notice never carries two blank date lines.
+    const paperDate = requiredPaperDate(m, definition)
+    if (paperDate !== null) {
+      const lineText = `${hindiDraft ? 'दिनांक' : 'Dated'}: ${paperDate.text ?? '________'}`
+      const line: DocParagraph = {
+        kind: 'paragraph', id: i.newId(), label: null,
+        runs: [runFor(lineText, null, null)],
+        align: t.body.alignment, keepWithNext: false, bookmark: null,
+      }
+      const textOf = (paragraph: DocParagraph): string => paragraph.runs.map((run) => run.text).join('').trim()
+      const blankDate = /^(?:Date|दिनांक)\s*:\s*_{2,}$/
+      const anyDate = /^(?:Date|दिनांक)\s*:/
+      const canReplace = (paragraph: DocParagraph): boolean => paperDate.text !== null
+        ? anyDate.test(textOf(paragraph)) : blankDate.test(textOf(paragraph))
+      let replaced = false
+      for (let at = body.length - 1; at >= 0 && !replaced; at -= 1) {
+        const section = body[at]
+        if (section === undefined || (section.part !== 'advocate_block' && section.part !== 'verification_block')) continue
+        const found = section.blocks.findIndex((block) => block.kind === 'paragraph' && canReplace(block))
+        if (found < 0) continue
+        const target = section.blocks[found] as DocParagraph
+        const blocks = section.blocks.map((block, index) => index === found
+          ? { ...target, runs: [runFor(lineText, null, null)], align: target.align, keepWithNext: target.keepWithNext }
+          : block)
+        body[at] = { ...section, blocks }
+        replaced = true
+      }
+      if (!replaced) {
+        const last = body[body.length - 1]
+        if (last === undefined) {
+          body.push({ id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: [line] })
+        } else {
+          body[body.length - 1] = { ...last, blocks: [...last.blocks, line] }
+        }
+      }
+    }
   }
 
   // A cause-title type prints its UNDER line inside the cause title (parts.ts, after the built court and case-number
@@ -1045,11 +1169,22 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
 
   const placedBody = filedUnderSection(body).map(withStartBookmark);
-  const index = indexSection(placedBody);
-  const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
   // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places
-  // they hold in the file and only trade places among themselves, so no pleading text moves.
-  const ordered = applyPaperOrder(inFile, choices);
+  // they hold in the file and only trade places among themselves, so no pleading text moves. The index rows read
+  // the paper in that same final order, so the list the reader turns to names the parts as they are printed.
+  let ordered: readonly DocSection[];
+  if (!isNewPaperLayout(m) || !printsIndex(definition, t)) {
+    const index = indexSection(placedBody);
+    ordered = applyPaperOrder(index === null ? placedBody : [index, ...placedBody], choices);
+  } else {
+    const marker: DocSection = { id: '', sectionId: null, part: 'index', startOnNewPage: false, blocks: [] };
+    const orderedWithMarker = applyPaperOrder([marker, ...placedBody], choices);
+    const orderedBody = orderedWithMarker.filter((section) => section !== marker);
+    const index = indexSection(orderedBody);
+    ordered = index === null
+      ? orderedBody
+      : orderedWithMarker.map((section) => (section === marker ? index : section));
+  }
   const placed = placePageStarts(ordered, t);
   const sections = wantsBreakBeforeFacts(choices) ? breakBefore(placed, 'facts') : placed;
 

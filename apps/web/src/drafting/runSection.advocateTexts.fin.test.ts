@@ -169,8 +169,10 @@ describe('runSection: the request bytes do not change', () => {
     if (!built.ok) throw new Error(built.code);
     // Byte for byte: the runner names its own request id, so the two strings differ in that one value and nowhere else.
     expect(body.replace(/"requestId":"[^"]*"/, '"requestId":"req-1"')).toBe(built.body.json);
+    // The one field added since the recorded bytes is today's date in India (`today`, 1109c87c): the app's own
+    // day, no private words in it. Every other key is the builder's own, and the body is its output byte for byte.
     expect(Object.keys(JSON.parse(body) as Record<string, unknown>).sort())
-      .toEqual(['authorities', 'context', 'matter', 'matterId', 'requestId', 'sectionId', 'task']);
+      .toEqual(['authorities', 'context', 'matter', 'matterId', 'requestId', 'sectionId', 'task', 'today']);
     expect(Object.keys((JSON.parse(body) as DraftSectionRequest).matter).sort())
       .toEqual(['annexures', 'answers', 'chronology', 'facts', 'impugnedOrder', 'interview', 'parties', 'reliefSought', 'stay']);
   });

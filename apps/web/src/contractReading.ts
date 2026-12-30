@@ -42,7 +42,7 @@ export type RunReading = (args: RunReadingArgs, deps: { transport: ReadingTransp
 export type BuildReadingDocx = (name: string, result: ReadingResult) => Promise<Blob>
 
 // ---- S1-9 PANEL (apps/web/src/features/reading/ReadingPanel.tsx) ----
-// Closed by default: a button "Read a document" (reading.open) opens it. File picker (PDF, Word, text), the plain error
+// Closed by default: a button "Summarise a document" (reading.open) opens it. File picker (PDF, Word, text), the plain error
 // sentence on failure, the list of pages not read, a box to hide words for this document, a choice Summary or Review,
 // then the masked pages exactly as they will be sent with "Confirm and send" and "Cancel". onRun is called only after
 // confirm. Keyboard and phone width; every word through t.

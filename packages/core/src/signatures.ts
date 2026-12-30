@@ -76,7 +76,7 @@ export type FindContradictionsFn = (m: M.MatterBodyV1, template: CourtTemplate, 
 // sections.ts (P2-CORE-SECTIONS); also exports SECTION_CATALOGUE: readonly M.SectionSpec[]
 export type ToPromptMatterFn = (m: M.MatterBodyV1) => M.PromptMatter;
 export type BuildSectionRequestFn = (i: { m: M.MatterBodyV1; matterId: string; sectionId: M.ModelSectionId; instruction: string | null;
-  requestId: string; passageText(authorityId: string, passageId: string): string | null }) => A.DraftSectionRequest | A.ReviseSectionRequest; // unmasked
+  requestId: string; passageText(authorityId: string, passageId: string): string | null; today?: string }) => A.DraftSectionRequest | A.ReviseSectionRequest; // unmasked
 export type AppendRevisionFn = (m: M.MatterBodyV1, sectionId: M.SectionId, paragraphs: M.Paragraph[],
   meta: { instruction: string | null; model: string | null; promptVersion: string | null; at: T.IsoDateTime }) => M.MatterBodyV1;
 export type NumberingInputFn = (m: M.MatterBodyV1, doc: M.DocumentId, template: CourtTemplate) => N.NumberingGroup[];
@@ -108,7 +108,7 @@ export type IkCostFn = (op: A.IkOperation, p: T.IkPrices) => number; // upper bo
 export type IdentityFromMetaFn = (claimed: Pick<C.Authority, 'title' | 'citation' | 'court' | 'date'>,
   r: { kind: 'found'; meta: A.IkDocMeta } | { kind: 'not_found' } | { kind: 'failed' }, now: T.IsoDateTime) => Pick<C.CitationCheck, 'identity' | 'differingFields'>;
 export type OverallStatusFn = (c: C.CitationCheck) => C.CitationStatus;
-  // lookup_failed (identity, passage or support) > not_checked > not_found > found_passage_unsupported (support unsupported) > found_details_differ (identity differs or quotation differs) > found
+  // lookup_failed (identity, passage or support) > not_checked > not_found > found_passage_unsupported (support unsupported) > found_passage_unclear (support unclear) > found_details_differ (identity differs or quotation differs) > found
 export type CiteOccurrencesFn = (paragraphs: M.Paragraph[]) => C.CiteOccurrence[];
 export type PropositionForFn = (paragraphText: string, markerStart: number) => string;   // the sentence holding the marker, markers removed
 export type Sha256HexFn = (text: string) => Promise<string>;                            // WebCrypto

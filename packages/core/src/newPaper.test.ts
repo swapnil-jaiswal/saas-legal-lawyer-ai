@@ -19,7 +19,7 @@ const CARRIED = {
       age: '41', parentage: 'Son of Orlin', address: 'Lane 4, Zentapur' },
     { id: 'b', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '', roleChosen: false },
     { id: 'h', role: 'other_person', order: 3, name: 'Zentapur School', aliases: [], description: 'A hidden word.', hidden: true }],
-  facts: [{ id: 'f1', text: 'Mirel Tandakar sealed the shop.', source: 'advocate', status: 'proposed',
+  facts: [{ id: 'f1', text: 'Mirel Tandakar sealed the shop.', source: 'advocate', status: 'confirmed',
     quote: null, createdAt: AT, carriedFrom: 'earlier_paper' }],
   impugnedOrder: { text: 'Zorvan Bhai shall leave.', date: '2031-01-05', authority: 'Tehsildar', reference: 'R-1' },
   bareFacts: 'The shop of ZORVAN QUILLFEATHER stands beside Zentapur School.',
@@ -30,9 +30,8 @@ const DETAILS = { court: 'Invented High Court', bench: 'Bench Two', caseNumber: 
   advocateName: 'Advocate Example', advocateEnrolment: 'E/17/2031' }
 const ROW = { id: 'c1', date: '2031-01-09', dateText: '9 January 2031', event: 'mirel tandakar came.', factIds: ['f1'],
   annexureId: 'x1', quote: null, status: 'confirmed' } as const
-// Decision (owner's coordinator, safer default): a carried fact and row arrive unconfirmed, marked from the earlier
-// paper, and the advocate confirms them again in the new paper.
-const CARRIED_ROW = { ...ROW, status: 'proposed', proposedBy: 'model', carriedFrom: 'earlier_paper', annexureId: null } as const
+// A carried fact and row were confirmed in the earlier paper and arrive confirmed, marked from the earlier paper.
+const CARRIED_ROW = { ...ROW, status: 'confirmed', carriedFrom: 'earlier_paper', annexureId: null } as const
 
 /** One entry for every key of the NEVER list. Each holds the word NEVER, so a copy of any part shows. */
 const NEVER: Record<string, unknown> = {
@@ -73,10 +72,10 @@ const build = (source: MatterBodyV1, some: CarryPicks): MatterBodyV1 =>
   buildPaperFromCase({ source, sourceId: SOURCE_ID, picks: some, roles: {} })
 
 describe('carryOffers', () => {
-  it('lists every row in order: the CARRY rows ticked, the OFFER rows not, the hidden words locked', () => {
+  it('lists every row in order: the CARRY rows and facts and dates ticked, the other OFFER rows not, the hidden words locked', () => {
     expect(carryOffers(SOURCE)).toEqual([
       ...CARRY_KEYS.map((key) => ({ key, available: true, ticked: true, locked: false, count: key === 'parties' ? 2 : 1 })),
-      ...OFFER_KEYS.map((key) => ({ key, available: true, ticked: false, locked: false, count: 1 })),
+      ...OFFER_KEYS.map((key) => ({ key, available: true, ticked: key === 'facts' || key === 'chronology', locked: false, count: 1 })),
       { key: 'hidden_words', available: true, ticked: true, locked: true, count: 1 }])
   })
 

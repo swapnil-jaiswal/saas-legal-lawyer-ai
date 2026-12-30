@@ -20,6 +20,8 @@ const dayFromNow = (days: number): string => new Intl.DateTimeFormat('en-CA', { 
 const HEARING = dayFromNow(7);
 const DAY_AFTER_HEARING = dayFromNow(8);
 const NEXT = dayFromNow(34);
+// The panel names each date in words, as the screens do.
+const inWords = (iso: string): string => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${iso}T00:00:00Z`));
 
 /** The logical lines of a calendar file, its folded continuations joined back, so a rule can be read whole. */
 const lines = (text: string): string[] => {
@@ -68,8 +70,8 @@ test('a diary entry saves as a calendar file, without the party names until they
   // The panel offers both dates; a date from today on is ticked already.
   const panel = page.getByRole('region', { name: 'Calendar file' });
   await expect(panel).toBeVisible();
-  await expect(panel.getByLabel(`${HEARING} (hearing)`)).toBeChecked();
-  await expect(panel.getByLabel(`${NEXT} (next date)`)).toBeChecked();
+  await expect(panel.getByLabel(`${inWords(HEARING)} (hearing)`)).toBeChecked();
+  await expect(panel.getByLabel(`${inWords(NEXT)} (next date)`)).toBeChecked();
 
   // The first file: the case number alone, both dates, and the names nowhere in it.
   const [first] = await Promise.all([
@@ -110,7 +112,7 @@ test('a diary entry saves as a calendar file, without the party names until they
   for (const line of named.split('\r\n')) expect(octets(line)).toBeLessThanOrEqual(75);
 
   // One date alone is enough: unticking the next date leaves a file of the hearing.
-  await panel.getByLabel(`${NEXT} (next date)`).uncheck();
+  await panel.getByLabel(`${inWords(NEXT)} (next date)`).uncheck();
   const [third] = await Promise.all([
     page.waitForEvent('download'),
     panel.getByRole('button', { name: 'Save as a calendar file' }).click(),
@@ -126,7 +128,7 @@ test('a diary entry saves as a calendar file, without the party names until they
   await page.getByRole('button', { name: 'Back to drafts' }).click();
   const list = page.getByRole('region', { name: 'Calendar file' });
   await expect(list).toBeVisible();
-  await expect(list.getByLabel(`${NEXT} (next date)`)).toBeChecked();
+  await expect(list.getByLabel(`${inWords(NEXT)} (next date)`)).toBeChecked();
 
   // The file, the app and the relay: no name sent, no calendar service called, no request off the app's origin.
   expectNoNameSent(world);

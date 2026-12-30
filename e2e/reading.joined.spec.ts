@@ -128,7 +128,7 @@ test('a surname with an honorific joined to it leaves as the party token and the
   await addParty(page, NAME);
 
   await openStep(page, 'The order and the facts');
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf',
     buffer: await makePdf() });
   await page.getByRole('button', { name: 'Summary' }).click();

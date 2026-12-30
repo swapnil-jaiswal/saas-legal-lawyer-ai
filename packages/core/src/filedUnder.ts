@@ -5,6 +5,7 @@ import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1 } from './matter'
 import { docAnswerOf, provisionWithoutBlank } from './docAnswers'
 import { hasVisibleText } from './visibleText'
+import { isNewPaperLayout } from './paperLayout'
 
 export const FILED_UNDER_KEY = 'filed_under'
 // The short plain label the gate names in its detail. Never matter text and never the answer itself.
@@ -29,18 +30,22 @@ const trimmedText = (value: unknown): string => (hasVisibleText(value) ? (value 
 // the interview answer, the case-details extension, or an answered question carrying the key or label.
 export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition): string => {
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
-  const defaultAnswer = trimmedText(question?.defaultAnswer)
+  // The section 138 notice's prefilled provision came with the new paper; an old draft keeps its empty UNDER line.
+  const defaultAnswer = definition.id === 'notice_ni_138' && !isNewPaperLayout(m) ? '' : trimmedText(question?.defaultAnswer)
+  const newLayout = isNewPaperLayout(m)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
-  if (typeof saved === 'string' && hasVisibleText(saved)) return provisionWithoutBlank(saved.trim())
-  // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing.
-  if (typeof saved === 'string' && defaultAnswer !== '') return ''
+  if (typeof saved === 'string' && hasVisibleText(saved)) return provisionWithoutBlank(saved.trim(), newLayout)
+  // A cleared pre-filled answer is no answer: the default is never put back over the advocate's clearing. In a new
+  // draft an empty box is the advocate's latest answer and wins over an older interview entry; an old draft keeps
+  // the 50aecd18 reading, where an empty saved answer beside an interview answer was the interview answer.
+  if (typeof saved === 'string' && (defaultAnswer !== '' || (saved === '' && newLayout))) return ''
   // A blank entry is no answer at all: keep looking, so an earlier empty answer never hides a later filled one.
   let sawBlank = false
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
     const said = trimmedText(answer.answer)
     if (said === '') continue
-    if (provisionWithoutBlank(said) === '') { sawBlank = true; continue }
+    if (provisionWithoutBlank(said, newLayout) === '') { sawBlank = true; continue }
     return said
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
@@ -49,7 +54,7 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
       if (!Object.prototype.hasOwnProperty.call(details, key)) continue
       const value = trimmedText(details[key])
       if (value === '') continue
-      if (provisionWithoutBlank(value) === '') { sawBlank = true; continue }
+      if (provisionWithoutBlank(value, newLayout) === '') { sawBlank = true; continue }
       return value
     }
   }
@@ -61,28 +66,29 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
     if (!byKey && !byLabel) continue
     const answered = trimmedText(question.answer)
     if (answered === '') continue
-    if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
+    if (provisionWithoutBlank(answered, newLayout) === '') { sawBlank = true; continue }
     return answered
   }
-  return sawBlank ? '' : provisionWithoutBlank(defaultAnswer)
+  return sawBlank ? '' : provisionWithoutBlank(defaultAnswer, newLayout)
 }
 
 // True when a source holds a provision that still carries a blank to fill in by hand (an underscore run, dotted
 // blank or bracketed blank): the line must be called out and block the download, never vanish from the paper.
 export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinition): boolean => {
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
-  const defaultAnswer = trimmedText(question?.defaultAnswer)
+  const defaultAnswer = definition.id === 'notice_ni_138' && !isNewPaperLayout(m) ? '' : trimmedText(question?.defaultAnswer)
+  const newLayout = isNewPaperLayout(m)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
   if (typeof saved === 'string' && hasVisibleText(saved)) {
-    return provisionWithoutBlank(saved.trim()) === ''
+    return provisionWithoutBlank(saved.trim(), newLayout) === ''
   }
-  if (typeof saved === 'string' && defaultAnswer !== '') return false
+  if (typeof saved === 'string' && (defaultAnswer !== '' || (saved === '' && newLayout))) return false
   let sawBlank = false
   for (const answer of m.interview) {
     if (answer.key !== FILED_UNDER_KEY || answer.notApplicable) continue
     const said = trimmedText(answer.answer)
     if (said === '') continue
-    if (provisionWithoutBlank(said) === '') { sawBlank = true; continue }
+    if (provisionWithoutBlank(said, newLayout) === '') { sawBlank = true; continue }
     return false
   }
   const details = m.caseDetails as Record<string, unknown> | undefined
@@ -91,7 +97,7 @@ export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinitio
       if (!Object.prototype.hasOwnProperty.call(details, key)) continue
       const value = trimmedText(details[key])
       if (value === '') continue
-      if (provisionWithoutBlank(value) === '') { sawBlank = true; continue }
+      if (provisionWithoutBlank(value, newLayout) === '') { sawBlank = true; continue }
       return false
     }
   }
@@ -103,8 +109,8 @@ export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinitio
     if (!byKey && !byLabel) continue
     const answered = trimmedText(answer.answer)
     if (answered === '') continue
-    if (provisionWithoutBlank(answered) === '') { sawBlank = true; continue }
+    if (provisionWithoutBlank(answered, newLayout) === '') { sawBlank = true; continue }
     return false
   }
-  return sawBlank || (defaultAnswer !== '' && provisionWithoutBlank(defaultAnswer) === '')
+  return sawBlank || (defaultAnswer !== '' && provisionWithoutBlank(defaultAnswer, newLayout) === '')
 }

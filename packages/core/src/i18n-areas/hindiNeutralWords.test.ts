@@ -13,7 +13,7 @@ describe('Hindi words that keep the English meaning and do not assume a man', ()
 
   it('says annexure rows have no page number here, as the English does', () => {
     expect(hindiMessageFor('index_pages_by_field')).toBe(
-      'फ़ाइल खुलने पर अनुक्रमणिका का पेज कॉलम खाली रहता है। आख़िरी बदलाव के बाद Word में Ctrl+A और फिर F9 दबाकर उसे भरें। अनुलग्नक की पंक्तियों में यहाँ पेज नंबर नहीं होता, इसलिए उनके पेज नंबर हाथ से लिखें।',
+      'फ़ाइल खुलने पर अनुक्रमणिका का पेज कॉलम खाली रहता है। आख़िरी बदलाव के बाद Word में Ctrl+A और फिर F9 दबाकर उसे भरें। संलग्नक की पंक्तियों में यहाँ पेज नंबर नहीं होता, इसलिए उनके पेज नंबर हाथ से लिखें।',
     )
   })
 

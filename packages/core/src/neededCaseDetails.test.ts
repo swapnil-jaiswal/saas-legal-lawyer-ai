@@ -15,11 +15,16 @@ describe('neededCaseDetailsFor', () => {
   // Notices carry no cause title and no oath; appeals and the replication print no typed name of a deponent.
   const NOTICES = ['notice_tpa_106', 'notice_ni_138']
   const NO_DEPONENT = [...NOTICES, 'replication', 'first_appeal', 'second_appeal', 'fafo', 'special_appeal']
+  // gf40: a bench is a High Court seat; no district or appellate court paper prints one, and the papers that ask
+  // their own cause-title questions (court and suit number) ask no bench either.
+  const NO_BENCH = ['replication', 'first_appeal', 'fafo']
 
   it('names the details a file has no place for', () => {
     for (const { id } of ALL_DEFINITIONS) {
       expect([...unprintedCaseDetailsFor(id)], id).toEqual([
-        ...(NOTICES.includes(id) ? CAUSE_TITLE_DETAIL_FIELDS : []), ...(NO_DEPONENT.includes(id) ? ['deponent'] : [])])
+        ...(NOTICES.includes(id) ? CAUSE_TITLE_DETAIL_FIELDS : []),
+        ...(NO_BENCH.includes(id) ? ['bench'] : []),
+        ...(NO_DEPONENT.includes(id) ? ['deponent'] : [])])
     }
     expect(unprintedCaseDetailsFor('not_a_shipped_type').size).toBe(0)
   })
@@ -28,6 +33,7 @@ describe('neededCaseDetailsFor', () => {
     for (const definition of ALL_DEFINITIONS) {
       const replaced = definition.causeTitleQuestions !== undefined
       const expected = ALL_FIELDS.filter((field) => !(replaced && CAUSE_TITLE_DETAIL_FIELDS.includes(field))
+        && !(NOTICES.includes(definition.id) && field === 'date')
         && !unprintedCaseDetailsFor(definition.id).has(field))
       expect(neededCaseDetailsFor(definition.id).map(({ field }) => field), definition.id).toEqual(expected)
       // Labels travel with their fields, in the order the Entry form asks them.
@@ -37,17 +43,21 @@ describe('neededCaseDetailsFor', () => {
     }
   })
 
-  it('drops the three fields only for the temporary injunction application', () => {
+  it('drops the three fields for the papers that ask the court and suit number themselves (gf40 adds evidence)', () => {
     const replaced = ALL_DEFINITIONS.filter((d) => d.causeTitleQuestions !== undefined).map((d) => d.id)
-    expect(replaced).toEqual(['injunction_application'])
+    expect(replaced).toEqual(['injunction_application', 'evidence_affidavit'])
     expect(neededCaseDetailsFor('injunction_application').map(({ field }) => field))
+      .toEqual(['advocateName', 'advocateEnrolment', 'counselFor', 'deponent', 'place', 'date'])
+    expect(neededCaseDetailsFor('evidence_affidavit').map(({ field }) => field))
       .toEqual(['advocateName', 'advocateEnrolment', 'counselFor', 'deponent', 'place', 'date'])
   })
 
-  it('keeps every field for the evidence affidavit', () => {
-    for (const id of ['evidence_affidavit', 'petition', 'stay']) {
+  it('keeps every field for a High Court paper and no bench for a district court paper', () => {
+    for (const id of ['petition', 'stay']) {
       expect(neededCaseDetailsFor(id).map(({ field }) => field), id).toEqual(ALL_FIELDS)
     }
+    expect(neededCaseDetailsFor('replication').map(({ field }) => field))
+      .toEqual(ALL_FIELDS.filter((field) => field !== 'bench' && field !== 'deponent'))
   })
 
   it('keeps every field for an unknown or absent type', () => {

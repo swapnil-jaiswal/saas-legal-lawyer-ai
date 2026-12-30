@@ -97,6 +97,12 @@ describe('overallStatus', () => {
   it('puts unsupported above differing details', () => {
     expect(overallStatus(check({ identity: 'details_differ', support: 'unsupported' }))).toBe('found_passage_unsupported')
   })
+  it('never reads a partly supporting passage as plain found, and puts it above differing details', () => {
+    expect(overallStatus(check({ support: 'unclear', supportOutcome: 'unclear' }))).toBe('found_passage_unclear')
+    expect(overallStatus(check({ support: 'not_checked', supportOutcome: 'unclear' }))).toBe('found_passage_unclear')
+    expect(overallStatus(check({ identity: 'details_differ', support: 'unclear', supportOutcome: 'unclear' })))
+      .toBe('found_passage_unclear')
+  })
   it('reports differing identity or a differing quotation as found_details_differ', () => {
     expect(overallStatus(check({ identity: 'details_differ', differingFields: ['date'] }))).toBe('found_details_differ')
     expect(overallStatus(check({ quotation: 'differs', firstDifferenceAt: 4 }))).toBe('found_details_differ')

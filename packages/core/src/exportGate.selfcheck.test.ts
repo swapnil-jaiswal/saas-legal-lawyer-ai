@@ -75,6 +75,13 @@ describe('exportGate with self-checked citations', () => {
     expect(g.canExport).toBe(false)
   })
 
+  it('warns in the citations row when a confirmed citation has a support check that did not pass', () => {
+    const g = exportGate(input(matter([p('g-1', 'Zq ground.')]),
+      { citationGate: { allowed: true, blocking: [], unlisted: 0,
+        supportGaps: [{ kind: 'does_not_support', count: 1, keys: ['g-1:a1#s1:0'] }] } }))
+    expect(citations(g)?.status).toBe('warn')
+  })
+
   it('the citation gate of the hook still decides: a closed gate blocks whatever the list says', () => {
     const g = exportGate(input(matter(grounds), { selfCheckedCitations: [PLACE('g-2')],
       citationGate: { allowed: false, blocking: [{ key: 'g-2:a1#s1:0', reason: 'not_found' }], unlisted: 0 } }))

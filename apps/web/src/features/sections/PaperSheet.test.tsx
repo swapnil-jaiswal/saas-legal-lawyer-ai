@@ -87,14 +87,18 @@ describe('PaperSheet', () => {
     expect(props.onOpenParagraph).toHaveBeenCalledWith('grounds', 'p2');
   });
 
-  it('shows no draft action on an empty code-built section and says the app fills it in', async () => {
-    const { props } = setup();
+  it('shows no draft action on an empty code-built section, says it is filled from the Brief and links to its place', async () => {
+    const onOpenBriefStep = vi.fn();
+    const { props } = setup({ onOpenBriefStep });
     const section = screen.getByRole('region', { name: 'Cause title' });
-    expect(within(section).getByText('The app fills this in when the file is made.')).toBeInTheDocument();
+    expect(within(section).getByText('Filled from the Brief')).toBeInTheDocument();
+    expect(within(section).queryByText('Not drafted')).not.toBeInTheDocument();
     // Final polish: no short rule under a heading.
     expect(section.querySelector('.paper-sheet__blank')).toBeNull();
     expect(within(section).queryByRole('button', { name: /^Draft this section / })).not.toBeInTheDocument();
-    expect(within(section).queryByRole('button')).not.toBeInTheDocument();
+    // The link goes to the Brief step the cause title is filled from.
+    await userEvent.click(within(section).getByRole('button', { name: 'Parties' }));
+    expect(onOpenBriefStep).toHaveBeenCalledWith('parties');
     expect(props.onOpenSection).not.toHaveBeenCalled();
   });
 
@@ -226,11 +230,19 @@ describe('PaperSheet', () => {
     const outline = screen.getByRole('navigation', { name: 'Outline' });
     const items = within(outline).getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toEqual([
-      'Cause titleNot drafted',
+      'Cause titleFilled from the Brief',
       'SynopsisApproved',
       'GroundsDrafted',
     ]);
     expect(screen.queryByRole('button', { name: 'Outline' })).not.toBeInTheDocument();
+  });
+
+  it('marks the list of dates Filled from the Brief in the outline, never Not drafted', () => {
+    const withDates = [spec('list_of_dates', 'petition', 'List of dates', 'code'), ...catalogue.slice(1)];
+    setup({ catalogue: withDates, chronology: [], onAddDates: vi.fn() });
+    const outline = screen.getByRole('navigation', { name: 'Outline' });
+    expect(within(outline).getAllByRole('listitem').map((li) => li.textContent)).toContain(
+      'List of datesFilled from the Brief');
   });
 
   it('puts the outline in a sheet opened from the Outline button when not wide, with View citations and the note at its foot', async () => {
@@ -245,12 +257,17 @@ describe('PaperSheet', () => {
     const barButtons = within(bar as HTMLElement).getAllByRole('button');
     expect(barButtons.map((b) => b.textContent)).toEqual(['Reading', 'Edit', 'Outline']);
     expect(barButtons[2]).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(barButtons[2]).toHaveAttribute('aria-expanded', 'false');
+    const outlineSheetId = barButtons[2]!.getAttribute('aria-controls');
+    expect(outlineSheetId).toBeTruthy();
     expect(barButtons[2]).toHaveStyle({ minHeight: '48px' });
     expect(document.querySelector('.paper-sheet-layout')?.getAttribute('data-wide')).toBe('false');
     // The note is no longer above the words: it waits at the foot of the outline sheet.
     expect(screen.queryByText('Reading view, not the final Word layout')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await userEvent.click(barButtons[2] as HTMLElement);
+    expect(barButtons[2]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('dialog', { name: 'Outline' })).toHaveAttribute('id', outlineSheetId!);
     const dialog = within(screen.getByRole('dialog', { name: 'Outline' }));
     const outline = dialog.getByRole('navigation', { name: 'Outline' });
     const rows = within(outline).getAllByRole('button');

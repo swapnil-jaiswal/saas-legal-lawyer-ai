@@ -122,7 +122,8 @@ test('item 13: the touch and type floor on the sign-in screen, the settings radi
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Arzi' })).toBeVisible();
 
   // "this device" in place of "this computer".
-  await expect(page.getByText('Party names you enter are masked before your text is sent to the AI model.')).toBeVisible();
+  await expect(page.getByText('The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.')).toBeVisible();
+  await expect(page.getByText('Arzi drafts court papers from your order and facts. You check every line, then download the Word file.')).toBeVisible();
 
   // About and Privacy are 48 px targets and stand 12 px under the sign-in button.
   const about = page.getByRole('link', { name: 'About Arzi' });
@@ -362,8 +363,8 @@ test('item 13 (review 17): no text under 14 px in the open paragraph editor, the
   // Due: the first view, with the draft's row and the continue card.
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Due', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dates due', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due' })).toBeVisible();
   expect(await smallestText(page, 'section[aria-labelledby="due-heading"]'),
     'no text under 14 px on Due').toEqual([]);
 });

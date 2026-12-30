@@ -1,7 +1,8 @@
-// The civil courts a suit is filed in, and the heading a suit's first page prints: BEFORE THE COURT OF, the court,
-// its place or district and the court number when there is one. A chosen court is stored as a marked answer
-// (`suit-court:<id>|<number>|<place>`), so every plain stored string is a court line typed before the choice and is
-// printed exactly as typed.
+// The civil courts a suit is filed in, and the heading a suit's first page prints: BEFORE THE COURT OF in English,
+// the court, its place or district and court number between the Hindi court heading words, and the court number when
+// there is one. A chosen court is stored as a marked answer (`suit-court:<id>|<number>|<place>`), so every plain
+// stored string is an older typed court line, read for a known court name and otherwise printed under the same
+// heading words, never as the bare line alone.
 export const SUIT_COURT_MARKER = 'suit-court:'
 
 export interface CivilCourt {
@@ -39,6 +40,14 @@ export const parseSuitCourtAnswer = (answer: string): { court: CivilCourt; numbe
   return { court: found, number, place }
 }
 
+/** A plain stored court name that is exactly one of the four civil courts, matched to that court and no number;
+ * null for any other plain line, so an older typed line that names no listed court stays as typed. */
+export const plainSuitCourtName = (answer: string): { court: CivilCourt; number: string; place: string } | null => {
+  const text = answer.trim()
+  const found = CIVIL_COURTS.find((court) => text === court.en || text === court.hi)
+  return found === undefined ? null : { court: found, number: '', place: '' }
+}
+
 /** The stored answer for a chosen civil court, its court number and its place or district when there is one. The
  * number and place are stored exactly as typed; they are trimmed only when printed. */
 export const formatSuitCourtAnswer = (courtId: string, number: string, place = ''): string => {
@@ -59,23 +68,68 @@ export const suitCourtAnswerText = (answer: string): string => {
   return number === '' ? withPlace : `${withPlace}, Court No. ${number}`
 }
 
-/**
- * The heading a suit's first page prints for a court answer, or null when the answer is not one of the listed
- * courts (a typed court line from an older draft stays as typed).
- */
-export const suitCourtHeading = (answer: string, language: 'en' | 'hi'): string | null => {
-  const parsed = parseSuitCourtAnswer(answer)
-  if (parsed === null) return null
-  const court = language === 'hi' ? parsed.court.hi : parsed.court.en
-  const place = parsed.place.trim()
-  const number = parsed.number.trim()
-  const placed = place === '' ? court : `${court}, ${place}`
+const headingOf = (court: CivilCourt, rest: string, number: string, language: 'en' | 'hi'): string => {
+  const name = language === 'hi' ? court.hi : court.en
+  const tail = rest === '' ? '' : `, ${rest}`
   if (number === '') {
     return language === 'hi'
-      ? `${placed} के न्यायालय के समक्ष` // translator: check
-      : `BEFORE THE COURT OF ${placed}`
+      ? `${name}${tail} के न्यायालय के समक्ष` // translator: check
+      : `BEFORE THE COURT OF ${name}${tail}`
   }
   return language === 'hi'
-    ? `${placed}, कोर्ट नंबर ${number} के न्यायालय के समक्ष` // translator: check
-    : `BEFORE THE COURT OF ${placed}, Court No. ${number}`
+    ? `${name}${tail}, कोर्ट नंबर ${number} के न्यायालय के समक्ष` // translator: check
+    : `BEFORE THE COURT OF ${name}${tail}, Court No. ${number}`
+}
+
+// A typed line that starts with one of the four civil courts, with an optional court number or further words (a
+// district or place) after it. Only the heading reads this; parseSuitCourtAnswer still reads marked choices alone.
+const legacyCourt = (text: string): { court: CivilCourt; rest: string; number: string } | null => {
+  for (const court of CIVIL_COURTS) {
+    for (const name of [court.en, court.hi]) {
+      if (text !== name && !text.startsWith(`${name},`)) continue
+      const rest = text.slice(name.length).replace(/^,\s*/, '').trim()
+      const numbered = /^(?:court\s+no\.?\s*|कोर्ट\s+नंबर\s*)(.+)$/iu.exec(rest)
+      return numbered === null
+        ? { court, rest, number: '' }
+        : { court, rest: '', number: (numbered[1] ?? '').trim() }
+    }
+  }
+  return null
+}
+
+// A typed line that already begins with a heading word, or holds the word court (in any case) or न्यायालय anywhere,
+// is printed as typed: the
+// heading words are never put before a line that names a court already.
+const HEADING_START = /^(?:in\s+the\b|before\b|court\b|न्यायालय)/iu
+const COURT_WORD = /(?:^|[^A-Za-z])court(?![A-Za-z])|न्यायालय/iu
+
+/**
+ * The heading a suit's first page prints for a court answer. A chosen court prints its own heading in the draft's
+ * language, with its place or district beside it; a typed line that names one of the four courts gets the same
+ * heading, and any other line is printed under the heading words rather than as the bare line alone. An empty answer
+ * returns null.
+ */
+export const suitCourtHeading = (answer: string, language: 'en' | 'hi', newLayout = false): string | null => {
+  const parsed = parseSuitCourtAnswer(answer)
+  if (parsed !== null) return headingOf(parsed.court, parsed.place.trim(), parsed.number.trim(), language)
+  const text = answer.trim()
+  if (text === '') return null
+  // An old draft prints a typed line exactly as typed, as on 50aecd18; heading words are put before a typed court only
+  // in a new draft, and only when the line carries no heading word or COURT / न्यायालय of its own.
+  if (!newLayout) return text
+  // A leftover placeholder token ({{ court }}) is not a typed line naming a court: the heading words still go
+  // before it, so the check reads the placeholder in the heading the builder prints.
+  const typed = text.replace(/\{\{[^{}]*\}\}/g, ' ')
+  if (HEADING_START.test(typed)) return text
+  const legacy = legacyCourt(text)
+  // A listed court name typed with a court number ("District Judge, Court No. 3") holds the word COURT in its
+  // number label, not in a court name of its own: it still takes the heading words and the cleaned number.
+  if (legacy !== null && (legacy.number !== '' || !COURT_WORD.test(typed))) {
+    return headingOf(legacy.court, legacy.rest, legacy.number, language)
+  }
+  if (COURT_WORD.test(typed)) return text
+  if (legacy !== null) return headingOf(legacy.court, legacy.rest, legacy.number, language)
+  return language === 'hi'
+    ? `${text} के न्यायालय के समक्ष` // translator: check
+    : `BEFORE THE COURT OF ${text}`
 }

@@ -156,7 +156,7 @@ const isKnownDocRequest = (request: AnyModelRequest): boolean => {
  * request, so nothing downstream has to trust the body. The task picks the fields that must be there, and a draft or
  * revision of a document type after version 1 picks the section key rule: DOC_KEY_PATTERN instead of a version 1 id.
  */
-function parseRequest(value: unknown): AnyModelRequest | null {
+export function parseRequest(value: unknown): AnyModelRequest | null {
   if (!isObject(value)) return null
   const { requestId, task } = value
   if (typeof value.matterId !== 'string' || !UUID.test(value.matterId)) return null
@@ -167,22 +167,27 @@ function parseRequest(value: unknown): AnyModelRequest | null {
   // beside any other task, is a bad request here, so no prompt is read and nothing is claimed for it.
   if (value.language !== undefined && !asksForHindi(value.language, task)) return null
   const language = value.language === 'hi' ? { language: 'hi' as const } : {}
+  // Today's date in India belongs to a draft, a revision and an extraction; an older client sends none. Anything else
+  // beside those tasks, and a value that is not a real day, is a bad request.
+  if (value.today !== undefined && !isIsoDay(value.today)) return null
+  if (value.today !== undefined && task !== 'extract' && task !== 'draft_section' && task !== 'revise_section') return null
+  const today = value.today === undefined ? {} : { today: value.today }
   switch (task) {
     case 'extract':
-      return isText(value.maskedText) ? { task, matterId, requestId, maskedText: value.maskedText } : null
+      return isText(value.maskedText) ? { task, matterId, requestId, maskedText: value.maskedText, ...today } : null
     case 'draft_section': {
       if (!isPromptMatter(value.matter)) return null
       if (!Array.isArray(value.context) || !isAuthorityList(value.authorities)) return null
       if (isVersionOneDoc(value.docType)) {
         if (!isSectionId(value.sectionId)) return null
         return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
-          context: value.context as PromptSection[], authorities: value.authorities, ...language }
+          context: value.context as PromptSection[], authorities: value.authorities, ...language, ...today }
       }
       // After version 1 the section is the document type's own: the type, the section and every context key are
       // section keys, and a key of the wrong shape makes the whole request bad.
       if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSectionList(value.context)) return null
       return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
-        context: value.context, authorities: value.authorities, ...language }
+        context: value.context, authorities: value.authorities, ...language, ...today }
     }
     case 'revise_section': {
       if (!isPromptMatter(value.matter)) return null
@@ -192,13 +197,13 @@ function parseRequest(value: unknown): AnyModelRequest | null {
         if (!isSectionId(value.sectionId) || !isPromptSection(value.current)) return null
         return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
           context: value.context as PromptSection[], authorities: value.authorities, current: value.current,
-          instruction: value.instruction, ...language }
+          instruction: value.instruction, ...language, ...today }
       }
       if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSection(value.current)) return null
       if (!isDocSectionList(value.context)) return null
       return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
         context: value.context, authorities: value.authorities, current: value.current,
-        instruction: value.instruction, ...language }
+        instruction: value.instruction, ...language, ...today }
     }
     case 'support_check':
       return isText(value.proposition) && isText(value.passage)
@@ -214,17 +219,28 @@ function parseRequest(value: unknown): AnyModelRequest | null {
  * It carries the already masked text exactly as the browser sent it, with no field dropped and no field added.
  */
 function userText(request: AnyModelRequest): string {
+  // Today's date in India goes as its own field whenever the client sent it; an older client's body is unchanged.
+  const date = (request as { today?: string }).today
   switch (request.task) {
     case 'extract':
-      return request.maskedText
+      return date === undefined ? request.maskedText : JSON.stringify({ today: date, maskedText: request.maskedText })
     case 'draft_section':
-      return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities })
+      return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities,
+        ...(date === undefined ? {} : { today: date }) })
     case 'revise_section':
       return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities,
-        current: request.current, instruction: request.instruction })
+        current: request.current, instruction: request.instruction, ...(date === undefined ? {} : { today: date }) })
     case 'support_check':
       return JSON.stringify({ proposition: request.proposition, passage: request.passage })
   }
+}
+
+/** Today's calendar day in India (YYYY-MM-DD), the one field a drafting, revising or extracting request may carry. */
+const isIsoDay = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const utc = new Date(Date.UTC(year!, month! - 1, day!))
+  return utc.getUTCFullYear() === year && utc.getUTCMonth() === month! - 1 && utc.getUTCDate() === day
 }
 
 /** One fixed reply for one failure code: never the input, never the upstream text. */

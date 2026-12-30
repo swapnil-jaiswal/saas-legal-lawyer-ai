@@ -82,13 +82,13 @@ describe('CitationCheckPanel in Hindi', () => {
       expect(englishLeft(document.body, DATA), quotation).toEqual([]);
       view.unmount();
     }
-    const supports = ['supported', 'unsupported', 'not_checked'] as const;
+    const supports = ['supported', 'unsupported', 'unclear', 'not_checked'] as const;
     for (const support of supports) {
       const view = renderHindi(<CitationCheckPanel {...props({ checks: [check({ support })] })} />);
       expect(englishLeft(document.body, DATA), support).toEqual([]);
       view.unmount();
     }
-    const statuses = ['found', 'found_details_differ', 'found_passage_unsupported', 'not_found', 'lookup_failed', 'not_checked'] as const;
+    const statuses = ['found', 'found_details_differ', 'found_passage_unsupported', 'found_passage_unclear', 'not_found', 'lookup_failed', 'not_checked'] as const;
     for (const status of statuses) {
       const view = renderHindi(<CitationCheckPanel {...props({ status: () => status })} />);
       expect(englishLeft(document.body, DATA), status).toEqual([]);
@@ -105,6 +105,14 @@ describe('CitationCheckPanel in Hindi', () => {
     expect(row('प्रतिपाद्य का समर्थन')).toHaveTextContent('समर्थन नहीं देता');
     expect(row('बाद के निर्णयों का रुख')).toHaveTextContent('ऐप ने जाँचा नहीं');
     expect(item().getByText('कुल मिलाकर: मिला पर ब्यौरा अलग है')).toBeInTheDocument();
+  });
+
+  it('names a partly supporting passage as partial in Hindi, in the row and overall', () => {
+    const partly = check({ support: 'unclear', supportOutcome: 'unclear' });
+    inHindi(props({ checks: [partly], status: () => 'found_passage_unclear' }, [[key, 'current']]));
+    expect(row('प्रतिपाद्य का समर्थन')).toHaveTextContent('आंशिक समर्थन देता है');
+    expect(item().getByText('कुल मिलाकर: मिला, पर अंश केवल आंशिक समर्थन देता है')).toBeInTheDocument();
+    expect(item().queryByText('कुल मिलाकर: मिला')).not.toBeInTheDocument();
   });
 
   it('offers every button and every read-aloud name in Hindi', () => {
@@ -165,7 +173,7 @@ describe('CitationCheckPanel in Hindi', () => {
     expect(gate().getByRole('heading', { name: 'हवालों की जाँचें' })).toBeInTheDocument();
     expect(gate().getByText('हवालों की जाँचें पूरी हुईं')).toBeInTheDocument();
     expect(gate().queryByText('डाउनलोड की अनुमति है')).not.toBeInTheDocument();
-    expect(gate().getByText(/हर हवाला प्राधिकार सूची में है और पुष्ट है/)).toBeInTheDocument();
+    expect(gate().getByText(/हर हवाला नज़ीरों की सूची में है और पुष्ट है/)).toBeInTheDocument();
   });
 
   it('calls back with exactly the values English sends', async () => {
@@ -221,5 +229,34 @@ describe('CitationCheckPanel in Hindi', () => {
     expect(item().getByText(proposition)).toBeInTheDocument();
     await userEvent.click(item().getByRole('button', { name: 'पुष्टि करें' }));
     expect(p.onConfirm).toHaveBeenCalledWith(key);
+  });
+
+  // ---- One list of gap kinds: every mix of two kinds, each named with its own count, in Hindi ----
+  const HINDI_OUTCOME = {
+    does_not_support: { support: 'unsupported', supportOutcome: 'does_not_support' },
+    unclear: { support: 'not_checked', supportOutcome: 'unclear' },
+    not_checked: { support: 'not_checked', supportOutcome: 'not_run' },
+  } as const;
+  type HindiGapKind = keyof typeof HINDI_OUTCOME;
+  const HINDI_GAP_WORDS: Record<HindiGapKind, string> = {
+    does_not_support: '1 हवाले की पुष्टि आपने की है; ऐप की जाँच कहती है कि अंश इसका समर्थन नहीं करता',
+    unclear: '1 हवाले की पुष्टि आपने की है; ऐप की जाँच कहती है कि अंश इसका केवल आंशिक समर्थन करता है',
+    not_checked: '1 हवाले की पुष्टि आपने की है; ऐप यह जाँच नहीं सका कि अंश उसका समर्थन करता है या नहीं',
+  };
+  const HINDI_PAIRS: [HindiGapKind, HindiGapKind][] = [
+    ['does_not_support', 'unclear'], ['does_not_support', 'not_checked'], ['unclear', 'not_checked'],
+  ];
+  it.each(HINDI_PAIRS)('names %s and %s each with its count in Hindi, with no clearance sentence', (first, second) => {
+    const secondKey = 'p2:au1#ps1:0';
+    const secondCheck = check({ ...HINDI_OUTCOME[second], proposition: 'Second point.',
+      occurrence: { key: secondKey, paragraphId: 'p2', authorityId: 'au1', passageId: 'ps1', start: 0, end: 10 } });
+    const p = props({ checks: [check(HINDI_OUTCOME[first]), secondCheck], gate: { allowed: true, blocking: [], unlisted: 0 } },
+      [[key, 'current'], [secondKey, 'current']]);
+    inHindi(p, [...DATA, 'Second point.']);
+    expect(gate().getByText(HINDI_GAP_WORDS[first])).toBeInTheDocument();
+    expect(gate().getByText(HINDI_GAP_WORDS[second])).toBeInTheDocument();
+    expect(gate().queryByText('हवालों की जाँचें पूरी हुईं')).not.toBeInTheDocument();
+    expect(gate().queryByText('किसी हवाले पर ध्यान देने की ज़रूरत नहीं')).not.toBeInTheDocument();
+    expect(gate().queryByText(/पाठ में हर हवाला प्राधिकार सूची में है और पुष्ट है/)).not.toBeInTheDocument();
   });
 });

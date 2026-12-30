@@ -53,9 +53,13 @@ export const labelKeyOf = (id: EntryStep): string =>
   id === 'facts' ? 'polish_entry.step.facts' : ENTRY_STEPS.find((entry) => entry.id === id)?.labelKey ?? id;
 
 /** Steps a draft cannot be written without; until done the rail says "Needed for drafting" with a brass dot. */
-const NEEDED: readonly EntryStep[] = ['order', 'parties', 'facts'];
-/** Steps a draft does without; until done the rail says "Optional". */
-export const OPTIONAL: readonly EntryStep[] = ['annexures', 'diary'];
+const NEEDED: readonly EntryStep[] = ['parties', 'order', 'facts'];
+/** Steps a draft does without; until done the rail says "Optional". Questions carries its own word below. */
+export const OPTIONAL: readonly EntryStep[] = ['questions', 'annexures', 'diary'];
+/** Steps not needed to draft but to check before filing: delay or another remedy can defeat a writ. */
+const CHECK_BEFORE_FILING: readonly EntryStep[] = ['questions'];
+/** Steps the Word file needs; until done the rail says "Needed for the Word file". */
+const WORD_FILE: readonly EntryStep[] = ['court'];
 
 /**
  * The first step a phone opens beside Overview: the first of the steps a draft cannot be written without whose
@@ -82,13 +86,16 @@ export const lastStepNeedingDraft = (steps: readonly EntryStepPane[]): EntryStep
 
 /**
  * What the rail says of a step (final polish): Done with a tick, a word that asks for attention, "Needed for
- * drafting" or "Optional". Nothing at all for a step merely started or not started, and nothing for Overview.
+ * drafting", "Optional" or "Needed for the Word file". Nothing at all for a step merely started or not started that
+ * is in none of the lists, and nothing for Overview.
  */
 export const railStatusOf = (id: EntryStep, status: StepStatus): StepStatus | null => {
   if (id === 'overview') return null;
   if (status.kind === 'done' || status.kind === 'attention') return status;
   if (NEEDED.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.needed' };
+  if (CHECK_BEFORE_FILING.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.check_before_filing' };
   if (OPTIONAL.includes(id)) return { kind: 'started', messageKey: 'polish_entry.status.optional' };
+  if (WORD_FILE.includes(id)) return { kind: 'not_started', messageKey: 'polish_entry.status.word_file' };
   return null;
 };
 
@@ -106,8 +113,9 @@ function StatusMark({ id, status }: { id: EntryStep; status: StepStatus }) {
   const word = shown.messageKey === undefined ? t(`stagesix_brief.status.${shown.kind}`) : t(shown.messageKey);
   const needed = shown.messageKey === 'polish_entry.status.needed';
   const optional = shown.messageKey === 'polish_entry.status.optional';
-  const icon = needed || optional ? null : iconOf(shown.kind);
-  const modifier = needed ? 'needed' : optional ? 'optional' : shown.kind;
+  const wordFile = shown.messageKey === 'polish_entry.status.word_file';
+  const icon = needed || optional || wordFile ? null : iconOf(shown.kind);
+  const modifier = needed ? 'needed' : optional ? 'optional' : wordFile ? 'word-file' : shown.kind;
   return (
     <span className={`entry-steps__status entry-steps__status--${modifier}`}>
       {needed ? <span className="entry-steps__dot" aria-hidden="true" /> : null}
@@ -194,6 +202,16 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
     // Only the turn itself asks this; a later step is the advocate's own choice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
+  // A tablet or a laptop turned (or narrowed) to phone width: the step in use stays open, so what is being typed or
+  // read never closes. A step the advocate closed by hand stays closed.
+  const wasPhone = useRef(phone);
+  useLayoutEffect(() => {
+    const turned = phone && !wasPhone.current;
+    wasPhone.current = phone;
+    if (!turned) return;
+    const id = used.current ?? step;
+    setOpen((current) => (current[id] === undefined ? { ...current, [id]: true } : current));
+  }, [phone, step]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number; press: number } | null>(null);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
@@ -224,6 +242,10 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
   }, [step, revealNonce, nextPress, wide, revealFocus, revealField]);
   useEffect(() => {
     if (reveal === null || focused.current === reveal.key) return;
+    // An open sheet keeps the focus its opening gave it (the Name box of a party being added, or its heading):
+    // a reveal asked for by the same press leaves the keyboard in the sheet.
+    const active = document.activeElement;
+    if (active !== null && active.closest('[role="dialog"]') !== null) return;
     if (wide) {
       // An explicit field target wins over the heading: a repair to an empty answer lands in that box.
       const named = reveal.field === null ? null : document.getElementById(reveal.field);
@@ -295,6 +317,9 @@ export function EntrySteps({ steps, step, onStep, wide, onFinish, finishLabel, r
                 <h2 id={`step-${pane.id}-heading`} tabIndex={-1}
                   className={pane.id === 'overview' ? 'entry-steps__heading visually-hidden' : 'entry-steps__heading'}>
                   {title}
+                  {/* The heading carries the same status word the rail row shows, so the eye and the reader meet it here. */}
+                  {' '}
+                  <StatusMark id={pane.id} status={pane.status} />
                 </h2>
                 <div className="entry-steps__body">
                   {pane.content}

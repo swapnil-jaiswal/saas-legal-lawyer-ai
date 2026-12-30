@@ -351,7 +351,11 @@ export const counterAffidavitVerificationWarnings = (
   }
   // Every other type: a range written from the first paragraph that stops before the last names a list now short.
   if (!stale) {
-    for (const [, found] of scopes) {
+    for (const [scope, found] of scopes) {
+      const last = found.allowed[found.allowed.length - 1];
+      const namedMax = Math.max(-1, ...found.allowed.filter((value) => found.named.has(value)));
+      if (checked !== undefined && scope.startsWith('|') && found.ranged
+        && found.named.has(found.allowed[0] ?? -1) && namedMax < (last ?? -1)) { stale = true; break; }
       if (checked === undefined && found.ranged
         && found.allowed.some((value) => !found.named.has(value) && !found.owned.has(value))) { stale = true; break; }
     }

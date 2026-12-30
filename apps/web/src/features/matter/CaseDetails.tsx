@@ -17,8 +17,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { noSuchDate } from '@arzi/core/noSuchDate';
+import { draftCourtOf } from '@arzi/core/draftCourt';
 import { useT } from '../../i18n/language';
+import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
 import { Icon } from '../../ui/Icon';
 
 export interface CaseDetailsProps {
@@ -26,7 +30,21 @@ export interface CaseDetailsProps {
   onChange(details: CaseDetailsValue): void;
   /** The document type this draft is for; absent means the version 1 petition. */
   docType?: DocumentId;
+  /** The signed-in account "My details" belong to; absent offers nothing to keep and keeps nothing. */
+  accountKey?: string | null;
+  /** The fields of this draft that came from My details when it was made; each says so once. */
+  fromMyDetails?: readonly string[];
+  /** The draft's court template; its own court and bench decide when a changed court empties the bench. */
+  templateId?: string;
+  /** The draft's paper layout mark: an old notice (not paperLayout 2) still shows its Date box. */
+  paperLayout?: unknown;
 }
+
+// The fields of Case details that My details can supply. Typing any of them once in a draft quietly offers to keep
+// them for the next draft.
+const MY_DETAILS_FIELDS: ReadonlySet<keyof CaseDetailsValue> = new Set([
+  'advocateName', 'advocateEnrolment', 'place',
+]);
 
 /** One row of the form: which field, the key of its label, and the key of the one line that explains it. */
 const FIELDS: readonly { field: keyof CaseDetailsValue; labelKey: string; hintKey: string }[] = [
@@ -102,6 +120,16 @@ const radioStyle: CSSProperties = { minWidth: 20, minHeight: 20, margin: 0 };
 
 const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
+const tagStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
+
+const offerStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 12, minWidth: 0 };
+
+const offerTextStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
+
+const offerButtonStyle: CSSProperties = {
+  boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, fontWeight: 600, whiteSpace: 'normal',
+};
+
 const hintStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
@@ -118,7 +146,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -126,8 +154,16 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   const laterHeadingId = `${id}-later`;
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
+  const offerTextId = `${id}-my-details-offer`;
   const chosen = chosenEarlierPetition(details);
   const [editing, setEditing] = useState<Editing | null>(null);
+  // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
+  // kept unless Keep is pressed. Not now dismisses the line for this draft only.
+  const [typedHere, setTypedHere] = useState(false);
+  // The My details fields the advocate themself changed in this draft: only these are ever saved on Keep.
+  const [typedFields, setTypedFields] = useState<ReadonlySet<keyof CaseDetailsValue>>(() => new Set());
+  const [offerClosed, setOfferClosed] = useState(false);
+  const fromSet = new Set(fromMyDetails ?? []);
   // A press on another control blurs the opened field while the pointer is still down. Closing the field then would
   // take its height out of the page before the release, so the pressed control would slide away and lose its click.
   // The field stays open until the press that moved the focus has finished. `closing` holds the field waiting to close.
@@ -157,10 +193,35 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   const rawOf = (field: keyof CaseDetailsValue): string => details[field] ?? '';
   const isBlank = (field: keyof CaseDetailsValue): boolean => rawOf(field).trim() === '';
 
+  // The offer: only after a detail was typed here, only while something typed differs from what is already kept for
+  // this account, and only until Keep or Not now. Loaded fresh so it never stands on another account's details.
+  const saved = accountKey === null || accountKey === '' ? null : loadMyDetails(accountKey);
+  const typedDiffers = saved !== null && (
+    ['advocateName', 'advocateEnrolment', 'place'] as const).some((field) => {
+    if (!typedFields.has(field)) return false;
+    const typed = rawOf(field).trim();
+    const held = saved[field === 'advocateName' ? 'name' : field === 'advocateEnrolment' ? 'enrolment' : field];
+    return typed !== '' && typed !== held;
+  });
+  const offer = typedHere && !offerClosed && typedDiffers;
+  const keepForNext = (): void => {
+    if (accountKey === null || accountKey === '') return;
+    const held = loadMyDetails(accountKey);
+    const typed = (field: keyof CaseDetailsValue): string => (typedFields.has(field) ? rawOf(field).trim() : '');
+    // The saved court and bench are never written here: they come from the chosen template only.
+    saveMyDetails(accountKey, {
+      ...held,
+      name: typed('advocateName') || held.name,
+      enrolment: typed('advocateEnrolment') || held.enrolment,
+      place: typed('place') || held.place,
+    });
+    setOfferClosed(true);
+  };
+
   // The details this document type needs in its file. A type whose cause-title questions ask the court, the bench
   // and the case number does not ask them here: a blank one of the three is hidden, and one that already holds
   // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
-  const needed = new Set(neededCaseDetailsFor(docType).map(({ field }) => field));
+  const needed = new Set(neededCaseDetailsFor(docType, { paperLayout }).map(({ field }) => field));
   const unprinted = unprintedCaseDetailsFor(docType);
   // The stay application's number and the earlier-petition declaration print only in a writ petition and its stay
   // application. Another paper is not asked for them, but shows one it already holds, and keeps showing it while the
@@ -169,7 +230,10 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   const held = useRef({ number: false, earlier: false });
   if (!isBlank('applicationNumber')) held.current.number = true;
   if (chosen !== '') held.current.earlier = true;
-  const fields = FIELDS.filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
+  const notice = definitionFor(docType)?.family === 'notice';
+  // A new notice prints its own date and shows no Date box; an old notice keeps the box, as on 50aecd18.
+  const noticeHidesDate = notice && isNewPaperLayout({ paperLayout });
+  const fields = FIELDS.filter(({ field }) => !(noticeHidesDate && field === 'date')).filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
     !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || unprinted.has(field) || !isBlank(field)
     // Finding 4 (review 2): the field open for change stays while it is cleared, so the box under the keyboard
     // is never unmounted as its text goes blank.
@@ -218,6 +282,15 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
             if (editing?.field !== field) setEditing({ field, inGroup: isBlank(field) });
           }}
           onBlur={() => {
+            if (field === 'court') {
+              // Leaving the Court box for a court other than the template's empties the bench only while it still
+              // holds the template's own bench; a typed bench is never touched.
+              const picked = draftCourtOf(templateId);
+              if (picked !== null && picked.bench !== '' && rawOf('court').trim() !== picked.court
+                && rawOf('bench').trim() === picked.bench) {
+                onChange({ ...details, bench: '' });
+              }
+            }
             if (editing?.field !== field) return;
             if (pressed.current) closing.current = field;
             else setEditing(null);
@@ -228,6 +301,10 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
           onChange={(event) => {
             const value = event.target.value;
             if (editing?.field !== field) setEditing({ field, inGroup: isBlank(field) });
+            if (MY_DETAILS_FIELDS.has(field)) {
+              setTypedHere(true);
+              setTypedFields((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
+            }
             onChange({ ...details, [field]: value });
           }}
         />
@@ -274,6 +351,9 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
             >
               {t('stagesix_entry.change')}
             </button>
+            {fromSet.has(field) ? (
+              <span className="muted" style={tagStyle}>{t('my_details.from')}</span>
+            ) : null}
             {dateNote(field)}
           </div>
         );
@@ -303,6 +383,14 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
           <div className="form-grid" style={{ alignItems: 'end' }}>
             {unprintedFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
           </div>
+        </div>
+      ) : null}
+
+      {offer ? (
+        <div style={offerStyle} role="group" aria-labelledby={offerTextId}>
+          <p id={offerTextId} className="muted" style={offerTextStyle}>{t('my_details.offer')}</p>
+          <button type="button" style={offerButtonStyle} onClick={keepForNext}>{t('my_details.keep')}</button>
+          <button type="button" style={offerButtonStyle} onClick={() => { setOfferClosed(true); }}>{t('my_details.not_now')}</button>
         </div>
       ) : null}
 

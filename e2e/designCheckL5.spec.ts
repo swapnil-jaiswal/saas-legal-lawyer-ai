@@ -1,10 +1,11 @@
 // Final design check, piece L5 — items 6, 8 and 12 checked in the real screen at a phone (390 x 844) and a laptop
 // (1280 x 860). Only the world outside the browser is faked (fixtures/flow.ts); every name and title is invented.
 //
-// Item 6: every fold body starts 12 px under its header; in Brief the Hindi typing switch sits under the order box as
-// one line, "Type Hindi with English letters · Off", its hint and example behind "How it works"; on a phone the step
-// status sits under the step name and the name stays on one line.
-// Item 8: "Check what will be sent" and "Read a document" stand in one column 8 px apart; in Settings 16 px stand
+// Item 6: every fold body starts 12 px under its header; in Brief the Hindi typing switch sits under the order box in
+// the quiet "Typing in Hindi" fold, closed at first for an English draft, and inside it one line, "Type Hindi with
+// English letters · Off", its hint and example behind "How it works"; on a phone the step status sits under the step
+// name and the name stays on one line.
+// Item 8: "Check what will be sent" and "Summarise a document" stand in one column 8 px apart; in Settings 16 px stand
 // between the account, the usage meter and the Google Drive card; the sign-in note keeps 12 px of margin.
 // Item 12: the sign-in card shows the "Arzi" word with its brass rule above the heading, the main sentence, then the
 // button, then the masking note under the button, with equal top and foot padding.
@@ -38,8 +39,8 @@ const measureSignIn = (page: Page): Promise<SignInMeasure> => page.evaluate<Sign
   const brand = card.querySelector('.sign-in__brand');
   const heading = card.querySelector('h1');
   const paragraphs = Array.from(card.querySelectorAll('p'));
-  const sentence = paragraphs.find((p) => p.textContent === 'Use the Google account the office has approved for you.');
-  const note = paragraphs.find((p) => p.textContent === 'Party names you enter are masked before your text is sent to the AI model.');
+  const sentence = paragraphs.find((p) => p.textContent === 'Arzi drafts court papers from your order and facts. You check every line, then download the Word file.');
+  const note = paragraphs.find((p) => p.textContent === 'The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.');
   const pages = card.querySelector('.sign-in__pages');
   const button = card.querySelector('button');
   const style = getComputedStyle(card);
@@ -119,13 +120,20 @@ interface OrderHeadMeasure {
 
 /** The order step: the two buttons' gap, the toggle line, its help and the fold padding. */
 const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
+  // The quiet "Typing in Hindi" line stands under the order box, closed at first for an English draft; open it to
+  // reach the switch inside.
+  const typing = page.locator('#step-order').getByRole('button', { name: 'Typing in Hindi' });
+  await expect(typing, 'the Typing in Hindi line is closed at first').toHaveAttribute('aria-expanded', 'false');
+  await typing.click();
+  await expect(typing).toHaveAttribute('aria-expanded', 'true');
   const m = await page.evaluate<OrderMeasure>(`(() => {
     const buttons = Array.from(document.querySelectorAll('#step-order button'));
     const check = buttons.find((b) => b.textContent.trim() === 'Check what will be sent');
-    const read = buttons.find((b) => b.textContent.trim() === 'Read a document');
+    const read = buttons.find((b) => b.textContent.trim() === 'Summarise a document');
     const column = check.parentElement;
     const card = document.querySelector('#step-order .entry-flush-phone');
-    const toggleSection = document.querySelector('#step-order section[aria-label]');
+    const typingButton = buttons.find((b) => b.textContent.trim() === 'Typing in Hindi');
+    const toggleSection = typingButton.closest('section');
     const box = document.querySelector('#step-order input[type="checkbox"]');
     const line = box.parentElement;
     const state = document.getElementById(box.getAttribute('aria-describedby'));
@@ -167,7 +175,7 @@ const orderChecks = async (page: Page, phone: boolean): Promise<void> => {
   expect(m.sameColumn, 'the two Brief buttons stand in one column').toBe(true)
   expect(m.columnDirection).toBe('column')
   expect(m.columnGap).toBe('8px')
-  expect(m.buttonGap, '8 px between "Check what will be sent" and "Read a document"').toBe(8)
+  expect(m.buttonGap, '8 px between "Check what will be sent" and "Summarise a document"').toBe(8)
   expect(m.toggleInOrderStep).toBe(true)
   expect(m.toggleInOrderCard, 'the switch sits inside the order card').toBe(true)
   expect(m.toggleUnderOrderBox, 'the switch sits under the order box').toBe(true)

@@ -363,7 +363,7 @@ export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; docume
   // False when the matter holds no confirmed fact, so a section that needs one cannot be generated yet.
   hasConfirmedFact?: boolean; onOpenEntry?(): void }
 export interface QuestionsPanelProps { questions: M.Question[]; contradictions: M.Contradiction[]; limit: { total: number; warnRemaining: number } | null;
-  onAnswer(id: string, answer: string): void; onDismiss(id: string): void }
+  onAnswer(id: string, answer: string): void; onDismiss(id: string): void; onRestore?(id: string): void }
 export type ManualConfirmResult = { ok: true } | { ok: false; code: 'ik_listed' | 'failed' }
 export interface AuthoritiesPanelProps { entries: C.AuthorityEntry[]; attribution: IkAttribution | null;
   // The rule the body builder refuses a search with, so the screen can say it instead: false means the register holds
@@ -379,4 +379,6 @@ export interface JudgmentViewerProps { authority: C.Authority; text: string | nu
   onRemovePassage(id: string): void; onRetry(): void }
 export interface CitationCheckPanelProps { checks: C.CitationCheck[]; status(c: C.CitationCheck): C.CitationStatus;
   states: ReadonlyMap<string, C.ConfirmationState>; passageText(key: string): string | null; gate: C.DownloadGate;
-  hasLocatableText(key: string): boolean; onConfirm(key: string): void; onRecheck(key: string): void; busy: boolean }
+  hasLocatableText(key: string): boolean; onConfirm(key: string): void; onRecheck(key: string): void; busy: boolean;
+  /** The keys of citations that pass only because the advocate confirmed the judgment by hand. */
+  manualCoveredKeys?: readonly string[] }

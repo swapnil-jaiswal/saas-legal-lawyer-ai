@@ -39,10 +39,11 @@ describe('PaperSheet in Hindi', () => {
     expect(headings).toEqual(['पक्षों का शीर्ष', 'संक्षेप', 'आधार']);
     const outline = screen.getByRole('navigation', { name: 'रूपरेखा' });
     expect(within(outline).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['पक्षों का शीर्षतैयार नहीं', 'संक्षेपस्वीकृत', 'आधारतैयार']);
+      // A part the app builds itself is filled from the Brief, never Not drafted (5cbe5344, as in the English test).
+      .toEqual(['पक्षों का शीर्षसार से भरा जाता है', 'संक्षेपस्वीकृत', 'आधारतैयार']);
     const empty = screen.getByRole('region', { name: 'पक्षों का शीर्ष' });
-    // Cause title is built by code: it says the app fills it in, in Hindi, with no draft action.
-    expect(within(empty).getByText('ऐप इसे फ़ाइल बनाते समय भर देता है।')).toBeInTheDocument();
+    // Cause title is built by code: it says it is filled from the Brief, in Hindi, with no draft action (5cbe5344).
+    expect(within(empty).getByText('सार से भरा जाता है')).toBeInTheDocument();
     expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
     const grounds = screen.getByRole('region', { name: 'आधार' });
     expect(within(grounds).getByRole('button', { name: 'अनुच्छेद 1 संपादित करें' })).toBeInTheDocument();

@@ -225,7 +225,7 @@ export const suggestedAnnexuresFor = (definitionId: string): readonly { descript
 // then ends or breaks (a space, a comma, a full stop) is an affirmative: "Yes, 40 days late" is a late appeal.
 const YES_ANSWERS: readonly string[] = ['yes', 'true', 'haan', 'हाँ', 'हां', '1', 'y', 'ha']
 const saysYes = (answer: string): boolean => {
-  const text = answer.trim().toLowerCase().replace(/^[\s"'([-]+/, '')
+  const text = answer.trim().toLowerCase().replace(/^[\s"'([-]+/, '').replace(/^जी(?:\s*[,.;:]\s*|\s+)/u, '')
   for (const word of YES_ANSWERS) {
     if (!text.startsWith(word)) continue
     const rest = text.slice(word.length)

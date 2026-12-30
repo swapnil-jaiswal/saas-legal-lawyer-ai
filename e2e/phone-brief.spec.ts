@@ -30,11 +30,12 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   test.setTimeout(120_000);
   await openPhone(page, 'Invented phone brief writ');
 
-  // Overview and the order step (the first step still to be done) are open; every other step starts closed.
+  // Overview and the parties step (the first step still to be done, as the step order now puts parties first) are
+  // open; every other step starts closed.
   const expected: readonly (readonly [string, boolean])[] = [
     ['Overview', true],
-    ['The order and the facts', true],
-    ['Parties', false],
+    ['Parties', true],
+    ['The order and the facts', false],
     ['Questions about the case', false],
     ['Court and counsel', false],
     ['Annexures', false],
@@ -44,10 +45,10 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   for (const [name, open] of expected) {
     await expect(foldOf(page, name), name).toHaveAttribute('aria-expanded', open ? 'true' : 'false');
   }
-  // The open order step shows its two boxes; the closed folds are mounted with their content hidden.
-  await expect(page.getByRole('textbox', { name: 'Impugned order' })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Bare facts' })).toBeVisible();
-  await expect(page.locator('#step-parties')).toBeHidden();
+  // The open parties step shows its register; the closed folds are mounted with their content hidden.
+  await expect(page.locator('#step-parties')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Impugned order' })).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Bare facts' })).toBeHidden();
   await expect(page.locator('#step-diary')).toBeHidden();
 
   // Every step's foot: "Next: <step>" for the step after it, "Next: Draft" once at Check facts and dates, and
@@ -61,8 +62,8 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
     return out;
   })()`);
   expect(feet).toEqual({
-    'step-order': 'Next: Parties',
-    'step-parties': 'Next: Questions about the case',
+    'step-parties': 'Next: The order and the facts',
+    'step-order': 'Next: Questions about the case',
     'step-questions': 'Next: Court and counsel',
     'step-court': 'Next: Annexures',
     'step-annexures': 'Next: Check facts and dates',
@@ -70,25 +71,29 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   });
   expect(Object.keys(feet).filter((id) => feet[id] === 'Next: Draft')).toEqual(['step-facts']);
   expect(feet['step-diary']).toBeUndefined();
-  // On the order step the filled button is Check what will be sent; Next: Parties is the outlined way on.
-  await expect(page.locator('#step-order .entry-steps__foot button', { hasText: 'Next: Parties' })).not.toHaveClass(/btn-primary/);
+  // On the order step the filled button is Check what will be sent; Next: Questions about the case is outlined.
+  await expect(page.locator('#step-order .entry-steps__foot button', { hasText: 'Next: Questions about the case' }))
+    .not.toHaveClass(/btn-primary/);
 
-  // Pressing Next: Parties opens the Parties fold and puts the focus on its fold head, not in a field (the
-  // keyboard stays down).
-  await page.locator('#step-order').getByRole('button', { name: 'Next: Parties' }).click();
-  await expect(foldOf(page, 'Parties')).toHaveAttribute('aria-expanded', 'true');
-  await expect(foldOf(page, 'Parties')).toBeFocused();
+  // Pressing Next: The order and the facts opens the order fold and puts the focus on its fold head, not in a field
+  // (the keyboard stays down). The opened order step shows its two boxes.
+  await page.locator('#step-parties').getByRole('button', { name: 'Next: The order and the facts' }).click();
+  await expect(foldOf(page, 'The order and the facts')).toHaveAttribute('aria-expanded', 'true');
+  await expect(foldOf(page, 'The order and the facts')).toBeFocused();
   expect(await page.evaluate<string>('document.activeElement ? document.activeElement.tagName : ""')).toBe('BUTTON');
+  await expect(page.getByRole('textbox', { name: 'Impugned order' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Bare facts' })).toBeVisible();
 
-  // Close and repeat: Parties closed by its own head while it stays the selected step, then Next: Parties again
-  // opens it and puts the focus back on its head, every time it is pressed.
+  // Close and repeat: the order fold closed by its own head, then Next: The order and the facts again opens it and
+  // puts the focus back on its head, every time it is pressed.
   for (let round = 0; round < 2; round += 1) {
-    await foldOf(page, 'Parties').click();
-    await expect(foldOf(page, 'Parties')).toHaveAttribute('aria-expanded', 'false');
-    const nextParties = page.locator('#step-order').getByRole('button', { name: 'Next: Parties' });
-    await nextParties.click();
-    await expect(foldOf(page, 'Parties'), `round ${round + 1}: Parties opens again`).toHaveAttribute('aria-expanded', 'true');
-    await expect(foldOf(page, 'Parties'), `round ${round + 1}: its head takes the focus`).toBeFocused();
+    await foldOf(page, 'The order and the facts').click();
+    await expect(foldOf(page, 'The order and the facts')).toHaveAttribute('aria-expanded', 'false');
+    const nextOrder = page.locator('#step-parties').getByRole('button', { name: 'Next: The order and the facts' });
+    await nextOrder.click();
+    await expect(foldOf(page, 'The order and the facts'), `round ${round + 1}: order opens again`)
+      .toHaveAttribute('aria-expanded', 'true');
+    await expect(foldOf(page, 'The order and the facts'), `round ${round + 1}: its head takes the focus`).toBeFocused();
   }
 
   // A closed fold keeps its text: add a fact, close the facts fold, open it again and the words are still there.
@@ -124,6 +129,12 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   expect(await page.evaluate<string>(
     'document.activeElement !== null && document.activeElement.closest("#step-parties") !== null ? "inside" : "outside"',
   )).toBe('inside');
+  // A party role repair now opens that party's sheet at the role choice inside the opened step.
+  const sheet = page.getByRole('dialog', { name: NAME_A });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByLabel('Choose the role')).toBeFocused();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toBeHidden();
 
   // Next: Draft at Check facts and dates takes the advocate to the Draft stage.
   await page.locator('#step-facts').getByRole('button', { name: 'Next: Draft' }).click();
@@ -133,6 +144,8 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
 test('phone order and facts: no inner card, the order box is three lines and grows, Upload opens the file chooser, the sound key opens in a sheet (item 11)', async ({ page }) => {
   test.setTimeout(120_000);
   await openPhone(page, 'Invented phone order writ');
+  // Parties is now the first step still needed, so the order fold starts closed at phone width; open it.
+  await openStep(page, 'The order and the facts');
 
   // The order and facts steps drop the inner card so the boxes gain its 34 px (16 padding + 1 border a side).
   const orderCard = await page.evaluate<{ padding: string; border: string; shadow: string; width: number; x: number }>(`(() => {
@@ -167,21 +180,23 @@ test('phone order and facts: no inner card, the order box is three lines and gro
     { message: 'the order box grows with its text' }).toBeGreaterThan(emptyHeight + 60);
 
   // Review 24, Sol 3 and DeepSeek m1: the one-line Hindi switch is the next block under the order field, before the
-  // bare facts and both buttons, and "Check what will be sent" and "Read a document" stand together in one column.
+  // bare facts and both buttons, and "Check what will be sent" and "Summarise a document" stand together in one column.
   const placed = await page.evaluate<Record<string, boolean>>(`(() => {
     const order = document.querySelector('#step-order .paste-entry__order-box');
-    const toggle = document.querySelector('#step-order section[aria-label]');
+    const toggle = Array.from(document.querySelectorAll('#step-order button'))
+      .find((b) => b.textContent.trim() === 'Typing in Hindi');
+    const group = toggle.closest('section');
     const factsLabel = Array.from(document.querySelectorAll('#step-order label'))
       .find((label) => label.textContent.trim() === 'Bare facts');
     const facts = factsLabel ? document.getElementById(factsLabel.htmlFor) : null;
     const buttons = Array.from(document.querySelectorAll('#step-order button'));
     const check = buttons.find((b) => b.textContent.trim() === 'Check what will be sent');
-    const read = buttons.find((b) => b.textContent.trim() === 'Read a document');
+    const read = buttons.find((b) => b.textContent.trim() === 'Summarise a document');
     const rect = (el) => el.getBoundingClientRect();
     return {
       afterOrder: rect(toggle).top >= rect(order).bottom - 1,
-      directUnderOrder: toggle.parentElement.previousElementSibling.contains(order),
-      factsUnderToggle: toggle.parentElement.nextElementSibling.contains(facts),
+      directUnderOrder: group.parentElement.previousElementSibling.contains(order),
+      factsUnderToggle: group.parentElement.nextElementSibling.contains(facts),
       beforeFacts: rect(toggle).bottom <= rect(facts).top + 1,
       beforeCheck: rect(toggle).bottom <= rect(check).top + 1,
       beforeRead: rect(toggle).bottom <= rect(read).top + 1,
@@ -209,6 +224,9 @@ test('phone order and facts: no inner card, the order box is three lines and gro
 
   // The Hindi sound key opens in a sheet (a dialog) on a phone, the table inside it rather than in the step.
   // Final design check, item 6: in the Brief the help folds behind "How it works".
+  // The Hindi switches sit behind "Typing in Hindi", closed at first for an English draft.
+  await page.getByRole('button', { name: 'Typing in Hindi' }).click();
+  await expect(page.getByRole('button', { name: 'Typing in Hindi' })).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('button', { name: 'How it works' }).click();
   await page.getByRole('button', { name: 'Sound key' }).click();
   const sheet = page.getByRole('dialog', { name: 'Sound key' });
@@ -387,6 +405,10 @@ test('at 200% text on a 360px phone the sound key sheet keeps its title readable
   test.setTimeout(90_000);
   await openPhone(page, 'Invented large text sound key writ');
   await page.setViewportSize({ width: 360, height: 740 });
+  // The order fold starts closed at phone width (parties is the first needed step); the Hindi switch sits in it.
+  await openStep(page, 'The order and the facts');
+  // The Hindi switches sit behind "Typing in Hindi", closed at first for an English draft.
+  await page.getByRole('button', { name: 'Typing in Hindi' }).click();
   await page.getByRole('button', { name: 'How it works' }).click();
   await page.getByRole('button', { name: 'Sound key' }).click();
   await expect(page.getByRole('dialog', { name: 'Sound key' })).toBeVisible();

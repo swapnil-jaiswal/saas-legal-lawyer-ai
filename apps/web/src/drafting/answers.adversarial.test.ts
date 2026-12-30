@@ -678,7 +678,7 @@ describe('an ordinary answer, in the other direction', () => {
       'Zorvan Quillfeather was told to vacate the shop.',
     ])
     expect(r.matter.chronology.map((c) => c.event)).toEqual(['Mirel Tandakar sealed the shop'])
-    expect(r.matter.chronology[0]).toMatchObject({ date: null, dateText: '9 January 2026', status: 'proposed' })
+    expect(r.matter.chronology[0]).toMatchObject({ date: '2026-01-09', dateText: '9 January 2026', status: 'proposed' })
     expect(r.matter.questions.map((q) => q.text)).toEqual(['Was the shop ever reopened?'])
     expect(JSON.stringify(r.matter)).not.toContain('[[PARTY_')
     expect(sent).toHaveLength(1)

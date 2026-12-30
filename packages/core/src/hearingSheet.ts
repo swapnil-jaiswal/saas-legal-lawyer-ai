@@ -11,6 +11,7 @@ import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
 import { readWrittenDate } from './notesBeforeDownload'
 import { HINDI_ERA } from './hindiEra'
+import { shortYearOf } from './shortYear'
 import type { CaseDetails, Annexure, ChronologyEntry, DocumentId, MatterBodyV1, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import { asciiDigits, printedChronology, sectionsOf } from './printedTexts'
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
@@ -52,6 +53,16 @@ const RESPONDENT_ROLES: PartyRole[] = ['respondent', 'proforma_respondent']
 // The prayer sections a paper may print: the petition's prayer first, then the interim and the other applications' prayers.
 const PRAYER_SECTIONS: SectionId[] = ['prayer', 'application_prayer', 'injunction_prayer', 'interim_prayer']
 const INTERIM_PRAYER: SectionId = 'interim_prayer'
+// The application papers whose own prayer is an application section rather than a prayer section: a petition's stay
+// application and the applications filed in a pending case. Their relief is never the petition's prayer.
+const APPLICATION_PRAYER_SECTION: Readonly<Record<string, SectionId>> = {
+  stay: 'stay_application',
+  misc_application: 'application',
+  condonation_application: 'application',
+  early_hearing_application: 'application',
+  amendment_application: 'application',
+  substitution_application: 'application',
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : [])
@@ -103,6 +114,17 @@ const restoreNamesIn = (text: string, partiesInput: unknown): string => putBack(
 /** The same rule the sheet follows on every line, for a caller that shows a draft's words beside it. */
 export { restoreNamesIn as restoreNames }
 
+// The export gate's own answer for a manual confirmation: a paragraph number stands in the sheet only when the gate's
+// rule accepts the confirmation (one shared function, never a second check that could drift from it).
+const acceptedConfirmation = (entry: AuthorityEntry) => {
+  try {
+    return acceptedManualConfirmation(entry)
+  } catch {
+    // A damaged record counts as no confirmation, never a throw.
+    return null
+  }
+}
+
 // The order the paper prints the register in: by order, then by id (the rule parts.ts follows).
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
@@ -123,15 +145,21 @@ const datesInWords = (text: string): IsoDate[] => {
     const [, day, month, year] = match
     add(isoDate(`${year}-${pad2(Number(month))}-${pad2(Number(day))}`) ?? isoDate(`${year}-${pad2(Number(day))}-${pad2(Number(month))}`))
   }
+  // A two-digit year is read as consistency.ts reads one: 50 to 99 is the last century, 00 to 49 this one.
+  for (const match of source.matchAll(/(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{2})(?!\d)/g)) {
+    const [, day, month, year] = match
+    const full = shortYearOf(Number(year))
+    add(isoDate(`${full}-${pad2(Number(month))}-${pad2(Number(day))}`) ?? isoDate(`${full}-${pad2(Number(day))}-${pad2(Number(month))}`))
+  }
   for (const match of source.matchAll(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g)) {
     add(isoDate(`${match[1]}-${pad2(Number(match[2]))}-${pad2(Number(match[3]))}`))
   }
-  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  const dayMonth = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+|-\\s*)(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS_IN_TEXT})\\.?(?![\\p{L}\\p{N}])(?:(?:[\\s,]+|-)\\s*${HINDI_ERA})?(?:[\\s,]+|-)(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(dayMonth)) {
     const month = MONTH_NUMBER[(match[2] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[1]))}`))
   }
-  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,]+${HINDI_ERA})?[\\s,]+(\\d{4})(?!\\d)`, 'giu')
+  const monthDay = new RegExp(`(?<![\\p{L}\\p{N}])(${MONTH_WORDS_IN_TEXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:(?:[\\s,]+|-)\\s*${HINDI_ERA})?(?:[\\s,]+|-)(\\d{4})(?!\\d)`, 'giu')
   for (const match of source.matchAll(monthDay)) {
     const month = MONTH_NUMBER[(match[1] ?? '').toLowerCase()]
     if (month !== undefined) add(isoDate(`${match[3]}-${pad2(month)}-${pad2(Number(match[2]))}`))
@@ -287,7 +315,11 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const openDocument = (textOf(input.document) || docType) as DocumentId
   const openSections = sectionsOf(openDocument)
   const openPrayers = PRAYER_SECTIONS.filter((id) => openSections.includes(id))
-  const prayerHeld = openPrayers.length > 0 ? openPrayers : PRAYER_SECTIONS
+  // An application paper's relief is its own application section, never a petition prayer held in the same draft.
+  const ownApplicationPrayer = APPLICATION_PRAYER_SECTION[openDocument]
+  const prayerHeld = ownApplicationPrayer !== undefined
+    ? [ownApplicationPrayer]
+    : openPrayers.length > 0 ? openPrayers : PRAYER_SECTIONS
   const prayerRead = prayerHeld.map(sectionRead).find((read) => read.text !== '')
   const interimRead = sectionRead(INTERIM_PRAYER)
   // A paragraph number and a citation stand in the prayer as the paper prints them, never as their raw marks.
@@ -331,11 +363,7 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   // Each authority once, by its id. The paragraph is the one the advocate confirmed by hand for that authority.
   const seen = new Set<string>()
   const noteOf = (entry: AuthorityEntry): HearingSheetCitationNote => {
-    try {
-      if (acceptedManualConfirmation(entry) !== null) return ''
-    } catch {
-      // A damaged record counts as no confirmation, never a throw.
-    }
+    if (acceptedConfirmation(entry) !== null) return ''
     const identity = typeof entry.identity === 'string' ? entry.identity : ''
     if (identity === 'found') return ''
     if (identity === 'details_differ') return 'details_differ'
@@ -350,9 +378,8 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
         if (seen.has(id)) return []
         seen.add(id)
       }
-      const record = entry.manualConfirmation
-      const confirmed = isRecord(record) && record.affirmed === true && record.authorityId === id
-      const paragraph = confirmed ? restoreNames(textOf(record.paragraphNumber)) : ''
+      const record = acceptedConfirmation(entry)
+      const paragraph = record !== null ? restoreNames(textOf(record.paragraphNumber)) : ''
       return [{ title: restoreNames(textOf(entry.authority.title)), citation: restoreNames(textOf(entry.authority.citation)), paragraph, citationNote: noteOf(entry) }]
     })
     .filter((one) => one.title !== '' || one.citation !== '')

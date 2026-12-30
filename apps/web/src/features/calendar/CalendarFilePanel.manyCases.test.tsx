@@ -19,7 +19,7 @@ const panel = (drafts: DraftMeta[], save = vi.fn()) => {
 describe('two hearings on one day in the list of dates', () => {
   it('names the draft beside each date, and the file still holds no title', () => {
     const save = panel([meta('a', 'Invented writ of Zorvan'), meta('b', 'आविष्कृत याचिका')]);
-    fireEvent.click(screen.getByLabelText('2026-12-31 (next date) — आविष्कृत याचिका'));
+    fireEvent.click(screen.getByLabelText('31 Dec 2026 (next date) — आविष्कृत याचिका'));
     fireEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }));
     const text = save.mock.calls[0]![1] as string;
     expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(1);
@@ -28,6 +28,6 @@ describe('two hearings on one day in the list of dates', () => {
 
   it('keeps the short words when there is one draft', () => {
     panel([meta('a', 'Invented writ of Zorvan')]);
-    expect(screen.getByLabelText('2026-12-31 (next date)')).toBeChecked();
+    expect(screen.getByLabelText('31 Dec 2026 (next date)')).toBeChecked();
   });
 });

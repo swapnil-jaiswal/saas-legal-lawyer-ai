@@ -29,12 +29,21 @@ import type { ScansPanelProps } from '../scans/contractScans';
 
 // The scans tool is large and seldom used, so it is fetched when it is opened. A failed fetch says so in its place and
 // never takes the draft down with it.
-const ScansNotLoaded: FC<ScansPanelProps> = ({ t, onClose }) => (
-  <section>
-    <p role="alert">{t('scans.not_loaded')}</p>
-    <button type="button" className="btn-quiet" onClick={onClose}>{t('scans.close')}</button>
-  </section>
-);
+const ScansNotLoaded: FC<ScansPanelProps> = ({ t, onClose, leaveAsked }) => {
+  // A tool chosen while the failed chunk was still loading is honoured too: the close is asked for on mount.
+  const left = useRef(false);
+  useEffect(() => {
+    if (left.current || (leaveAsked ?? 0) <= 0) return;
+    left.current = true;
+    onClose();
+  }, [leaveAsked, onClose]);
+  return (
+    <section>
+      <p role="alert">{t('scans.not_loaded')}</p>
+      <button type="button" className="btn-quiet" onClick={onClose}>{t('scans.close')}</button>
+    </section>
+  );
+};
 const ScansPanel = lazy(() => import('../features/scans/ScansPanel').then((m) => ({ default: m.ScansPanel }), () => ({ default: ScansNotLoaded })));
 
 export type DraftTool = 'hearing_sheet' | 'final_word' | 'client_questions' | 'scans' | 'vakalatnama';
@@ -136,6 +145,10 @@ export interface DraftToolPanelProps {
   documentLabel?: string;
   /** Counts the times the tool was asked for: asked for again while it is open, the reader is taken back to it. */
   asked?: number;
+  /** Counts the times another tool was chosen while the scans are open: the scans ask before losing unsaved pages. */
+  leaveScansAsked?: number;
+  /** The answer "Stay here" to that ask: the tool that was chosen is not opened. */
+  onScansStay?: () => void;
   /** Save one made PDF: the same browser download the Word file uses. */
   savePdf(fileName: string, bytes: Uint8Array): void;
   /** Keep the vakalatnama's typed particulars in the draft: the whole of its new fieldValues. */
@@ -163,10 +176,13 @@ const objectKey = (value: object | null | undefined): string => {
 
 export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
   const place = useRef<HTMLDivElement | null>(null);
-  // The panel stands under the header, away from the menu that opened it, so the reader is taken to it.
+  // The panel stands under the header, away from the menu that opened it, so the reader is taken to it and its heading
+  // takes the focus. Until the scans tool has loaded there is no heading yet: it takes the focus on its own mount.
   useEffect(() => {
-    place.current?.focus();
     place.current?.scrollIntoView?.({ block: 'start' });
+    const heading = place.current?.querySelector<HTMLElement>('h2');
+    if (heading !== null && heading !== undefined) heading.focus();
+    else place.current?.focus();
   }, [p.asked]);
   const panel = () => {
     switch (p.tool) {
@@ -199,7 +215,14 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
           {...(p.onClientQuestionsMemo === undefined ? {} : { onSaved: p.onClientQuestionsMemo })}
           onClose={p.onClose} />;
       case 'scans':
-        return <Suspense fallback={null}><ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose} /></Suspense>;
+        return (
+          <Suspense fallback={null}>
+            <ScansPanel t={p.t} title={p.title} save={p.savePdf} onClose={p.onClose}
+              {...(p.asked === undefined ? {} : { focusAsked: p.asked })}
+              {...(p.leaveScansAsked === undefined ? {} : { leaveAsked: p.leaveScansAsked })}
+              {...(p.onScansStay === undefined ? {} : { onStay: p.onScansStay })} />
+          </Suspense>
+        );
       case 'vakalatnama':
         return <VakalatnamaTool t={p.t} matter={p.matter} draftInput={p.draftInput} steps={p.steps}
           onFieldValues={p.onFieldValues} onClose={p.onClose} />;

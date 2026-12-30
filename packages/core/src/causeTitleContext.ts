@@ -7,16 +7,17 @@ import { BLANK_DETAIL } from './parts';
 import { causeSideLabelsFor } from './causeLabels';
 import { printLanguageOf } from './hindiPrint';
 import { hasVisibleText } from './visibleText';
-import { docAnswerOf } from './docAnswers';
+import { causeTitleQuestionsFor, docAnswerOf } from './docAnswers';
 import { SENDER_LABEL_KEY, noticeSenderLabel } from './doctypes/notices';
 import { suitCourtHeading } from './civilCourts';
+import { isNewPaperLayout } from './paperLayout';
 
 export type CauseTitleContext = Pick<PartContext, 'causeTitleLines' | 'partyLabels'>;
 
 export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBodyV1): CauseTitleContext => {
   // A document type whose answers print as a district or civil court line and suit number: the template's court
   // heading and case-number line are not printed for it. Every other type leaves these absent and prints as before.
-  const causeTitleQuestions = definition.causeTitleQuestions;
+  const causeTitleQuestions = causeTitleQuestionsFor(definition, m, definition.causeTitleQuestions);
   const typedAnswer = (key: string): string => {
     const value = docAnswerOf(m.docAnswers, key);
     return hasVisibleText(value) ? (value as string).trim() : BLANK_DETAIL;
@@ -29,7 +30,8 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
       ? noticeSenderLabel(m.docAnswers) : undefined);
   const labelForRole = (role: 'petitioner' | 'respondent' | 'proforma_respondent'): string | undefined =>
     answeredSenderLabel(role) ?? definition.parties.find((side) => side.role === role)?.label;
-  const hindiDraft = printLanguageOf(m) === 'hi';
+  const language = printLanguageOf(m);
+  const hindiDraft = language === 'hi';
   const definitionPartyLabels = {
     petitioner: labelForRole('petitioner') ?? '',
     respondent: labelForRole('respondent') ?? '',
@@ -54,9 +56,11 @@ export const causeTitleContextFor = (definition: DocTypeDefinition, m: MatterBod
   const causeTitleContext = causeTitleQuestions === undefined && partyLabels === undefined ? {} : {
     ...(causeTitleQuestions === undefined ? {} : {
       causeTitleLines: {
-        // A chosen civil court prints the suit heading in the language of the draft; a typed court line stays as typed.
-        court: suitCourtHeading(typedAnswer(causeTitleQuestions.court), printLanguageOf(m))
-          ?? typedAnswer(causeTitleQuestions.court),
+        // The court answer prints as a court heading built for the draft's language; an empty answer keeps its blank.
+        court: hasVisibleText(docAnswerOf(m.docAnswers, causeTitleQuestions.court))
+          ? (suitCourtHeading(typedAnswer(causeTitleQuestions.court), language, isNewPaperLayout(m))
+            ?? typedAnswer(causeTitleQuestions.court))
+          : typedAnswer(causeTitleQuestions.court),
         suitNumber: typedAnswer(causeTitleQuestions.suitNumber),
       },
     }),

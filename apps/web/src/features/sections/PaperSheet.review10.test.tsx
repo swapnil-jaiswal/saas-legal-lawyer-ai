@@ -97,7 +97,7 @@ function Workspace({ texts = { facts: ['Facts first.'], grounds: ['Grounds first
   const onEdit = (sectionId: string, paragraphId: string, text: string): ParagraphSnapshot => {
     saved.push({ sectionId, paragraphId, text });
     const paragraph = sections[sectionId]!.revisions[0]!.paragraphs.find((p) => p.id === paragraphId)!;
-    const before: ParagraphSnapshot = { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt };
+    const before: ParagraphSnapshot = { text: paragraph.text, basis: paragraph.basis, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt };
     setSections((current) => ({ ...current, [sectionId]: setText(current[sectionId]!, paragraphId, text.trim()) }));
     setUndos((map) => new Map(map).set(`${sectionId}:${paragraphId}`, before));
     return before;
@@ -235,7 +235,7 @@ describe('Review 10, item 5: Undo after a save on the paper', () => {
     await userEvent.click(screen.getByRole('button', { name: 'To the paper' }));
     await userEvent.click(region('Grounds').getByRole('button', { name: 'Undo paragraph 2' }));
     expect(undone).toEqual([{ sectionId: 'grounds', paragraphId: 'p2',
-      before: { text: 'Grounds second.', editedBy: undefined, editedAt: undefined } }]);
+      before: { text: 'Grounds second.', basis: null, editedBy: undefined, editedAt: undefined } }]);
     expect(sheet().getByText('Grounds second.')).toBeInTheDocument();
     // Used once; the focus goes to the paragraph's Edit button rather than to the page.
     expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();

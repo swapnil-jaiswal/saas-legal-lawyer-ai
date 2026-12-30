@@ -13,8 +13,8 @@ const OMITTED = '1 marked passage is not included because its text changed after
 // The masked body, the reason and the omitted note are made elsewhere and are data. The notice about a visible part
 // of a name belongs to the masking area's own screen and is not this screen's words.
 // The masked text of each body is data: the readable view now shows it under "Also sent", as the body holds it.
-const DATA = [JSON_BODY, NAMED_BODY, '[[PARTY_1]] was dismissed.', '[[PARTY_1]] replied; Tandakar signed.', REASON, OMITTED,
-  /\[\[PARTY_\d+\]\]/,
+const DATA = [JSON_BODY, NAMED_BODY, '[[PARTY_1]] was dismissed.', '[[PARTY_1]] replied; Tandakar signed.',
+  ' was dismissed.', ' replied; Tandakar signed.', REASON, OMITTED,
   /Part of a party's name is still visible:[\s\S]*/, 'Hide', 'Tandakar'];
 
 function setup(over: Partial<Parameters<typeof SendPreview>[0]> = {}, hindi = true) {

@@ -51,6 +51,16 @@ describe('the particular hint on the party sheet', () => {
     expect(text).toContain("deponent's affidavit line");
   });
 
+  it('names the vakalatnama when the paper list switches it on alone', async () => {
+    vi.stubEnv('VITE_NEW_PAPERS', '');
+    vi.stubEnv('VITE_READY_PAPERS', 'vakalatnama');
+    render(<PartySheet open party={zorvan} onPatch={() => {}} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: translate('en', 'stagesix_parties.address_details') }));
+    const age = screen.getByRole('textbox', { name: translate('en', 'parties.register.age') });
+    const id = age.getAttribute('aria-describedby');
+    expect(document.getElementById(id!)!.textContent!.trim()).toMatch(/vakalatnama/i);
+  });
+
   it('on in Hindi: names वकालतनामा and says माता-पिता, never पिता या पति', async () => {
     const text = await hint('hi', 'on');
     expect(text).toContain('वकालतनामे');

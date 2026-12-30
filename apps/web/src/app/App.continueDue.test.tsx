@@ -90,7 +90,7 @@ describe('Due: the Continue card says no date; the draft\'s row says it once', (
     expect(row?.querySelector('.due-row__date')?.textContent)
       .toBe(`Work due ${dateInWords('2026-12-26', 'en') ?? ''} · in 14 days`);
     // The date is said once on the whole Due page.
-    const due = sectionOf('Due');
+    const due = sectionOf('Dates due');
     expect(due.textContent?.split(dateInWords('2026-12-26', 'en') ?? '').length).toBe(2);
   });
 

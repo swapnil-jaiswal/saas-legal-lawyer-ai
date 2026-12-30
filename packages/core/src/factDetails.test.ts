@@ -169,11 +169,22 @@ describe('detailGaps: a detail the facts hold and the draft does not', () => {
     expect(gaps[0]?.factId).toBeNull();
   });
 
-  it('ignores a fact the advocate has not confirmed, because it is never sent', () => {
-    expect(detailGaps({
+  it('reports a detail held by a fact the advocate has not confirmed, so the panel offers the way to confirm it', () => {
+    const gaps = detailGaps({
       facts: [fact('f1', 'The land is in village Exampur.', 'proposed')],
       draft: 'The land was sold.',
-    })).toEqual([]);
+    });
+    expect(gaps.map((gap) => [gap.kind, gap.detail, gap.factId])).toEqual([['place', 'Exampur', 'f1']]);
+  });
+
+  it('quotes a confirmed fact before an unconfirmed one when both hold the same detail', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'The land is in village Exampur.', 'proposed'),
+        fact('f2', 'The land in village Exampur was sold.', 'confirmed')],
+      draft: 'The land was sold.',
+    });
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]?.factId).toBe('f2');
   });
 
   it('says nothing at all before there is a draft', () => {

@@ -18,6 +18,10 @@ describe('a date row held by a range, a list or a shared year in its quote', () 
     ['hearings were held on 3, 5 and 7 March 2031', '7 March 2031'],
     ['hearings were held from 3 March to 7 April 2031', '3 March 2031'],
     ['hearings were held from 3 March to 7 April 2031', '7 April 2031'],
+    ['hearings were held on March 3 and 5, 2031', '3 March 2031'],
+    ['hearings were held on March 3 and 5, 2031', '5 March 2031'],
+    ['hearings were held from March 3 to 7, 2031', '3 March 2031'],
+    ['hearings were held from March 3 to 7, 2031', '7 March 2031'],
     ['the order was filed on 5 March and allowed on 7 April 2031', '5 March'],
   ]
   it.each(kept)('keeps %s with "%s"', (quote, dateText) => {
@@ -30,6 +34,8 @@ describe('a date row held by a range, a list or a shared year in its quote', () 
     for (const [quote, dateText] of [
       ['hearings were held from 3rd to 7th March 2031', '5 March 2031'],
       ['hearings were held on 3, 5 and 7 March 2031', '4 March 2031'],
+      ['hearings were held on March 3 and 5, 2031', '4 March 2031'],
+      ['hearings were held from March 3 to 7, 2031', '5 March 2031'],
       ['the order was filed on 5 March and allowed on 7 April 2031', '6 March'],
       ['the order was filed on 5 March and allowed on 7 April 2031', '5 March 2030'],
     ] as [string, string][]) {

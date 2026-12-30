@@ -9,7 +9,7 @@ import { QuestionsPanel } from './QuestionsPanel';
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, sectionId: Question['sectionId'] = 'facts'): Question =>
-  ({ id, origin: 'model', sectionId, text, factKey: null, status: 'open', answer: null, createdAt: at,
+  ({ id, origin: 'grounding', sectionId, text, factKey: null, status: 'open', answer: null, createdAt: at,
     answeredAt: null });
 
 const setup = (questions: Question[]) => {

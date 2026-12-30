@@ -55,7 +55,7 @@ describe('MatterWorkspace: the stored register changed before a reading was conf
     );
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Brief' })).toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Read a document' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Summarise a document' }));
     const file = new File([PAGE_TEXT], 'notice.txt', { type: 'text/plain' });
     await userEvent.upload(screen.getByLabelText('Document to read'), file);
     await userEvent.click(await screen.findByRole('button', { name: 'See what will be sent' }));

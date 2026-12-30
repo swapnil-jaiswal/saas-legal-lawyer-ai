@@ -5,8 +5,8 @@ import { DOCUMENT_USED_UP_WORDS } from '../reading/docUsedUp'
 
 export const readingWords: UiCatalogue = {
   // The panel, closed behind one button.
-  'reading.open': { en: 'Read a document', hi: 'दस्तावेज़ पढ़ें' },
-  'reading.heading': { en: 'Read a document', hi: 'दस्तावेज़ पढ़ें' },
+  'reading.open': { en: 'Summarise a document', hi: 'दस्तावेज़ का सारांश बनाएँ' }, // translator: check
+  'reading.heading': { en: 'Summarise a document', hi: 'दस्तावेज़ का सारांश बनाएँ' }, // translator: check
   'reading.close': { en: 'Close this panel', hi: 'यह पैनल बंद करें' },
   'reading.intro': {
     en: 'The file is read in this browser. Only the masked pages you approve are sent for reading.',

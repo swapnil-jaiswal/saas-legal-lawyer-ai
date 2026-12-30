@@ -37,6 +37,7 @@ describe('SectionsScreen stay title editor', () => {
   it('reports the edited lines through onStayTitleOverride', () => {
     const onStayTitleOverride = vi.fn()
     setup({ onStayTitleOverride })
+    fireEvent.click(screen.getByRole('button', { name: 'Change title' }))
     fireEvent.change(screen.getByLabelText('Line 1'), { target: { value: 'Invented Court' } })
     expect(onStayTitleOverride).toHaveBeenCalledWith(['Invented Court',
       'Civil Misc. Stay Application No. {{application_number}}'])

@@ -97,7 +97,7 @@ describe('the drafts view', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Week' }));
     expect(screen.getByRole('heading', { name: 'This week' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Thu 2026-12-10' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Thu 10 Dec 2026' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
@@ -184,6 +184,16 @@ describe('the new-draft form and the document type', () => {
     await userEvent.selectOptions(picker, 'misc_application');
     expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
   });
+  it('shows the calendar card only when a draft has a date', async () => {
+    renderApp({ store: fakeStore([record({ id: 'd1', title: 'Invented bail plea', dueDate: null, nextDate: null }, {})]) });
+    await goTo('Drafts');
+    await screen.findByRole('button', { name: 'Invented bail plea' });
+    expect(screen.queryByRole('region', { name: 'Calendar file' })).toBeNull();
+    cleanup();
+    renderApp({ store: fakeStore([record({ id: 'd1', title: 'Invented dated plea', dueDate: '2026-12-20' }, {})]) });
+    await goTo('Drafts');
+    expect(await screen.findByRole('region', { name: 'Calendar file' })).toBeInTheDocument();
+  });
 });
 
 describe('the settings screen', () => {
@@ -200,6 +210,21 @@ describe('the settings screen', () => {
     // A version 1 session reads in English and a draft is written in English until the advocate says otherwise.
     expect(within(screen.getByRole('radiogroup', { name: 'Interface language' })).getByRole('radio', { name: 'English' })).toBeChecked();
     expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('keeps the court format settings in one closed fold below Interface language', async () => {
+    renderApp();
+    await goTo('Settings');
+    const ui = screen.getByRole('radiogroup', { name: 'Interface language' });
+    const toggle = screen.getByText('Court formats (advanced)');
+    const fold = toggle.closest('details');
+    expect(fold).not.toBeNull();
+    expect(fold?.open).toBe(false);
+    expect(ui.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fold?.contains(screen.getByRole('heading', { name: 'Page settings for courts and forums' }))).toBe(true);
+    expect(fold?.contains(screen.getByRole('heading', { name: 'Registry defect checks' }))).toBe(true);
+    await userEvent.click(toggle);
+    expect(fold?.open).toBe(true);
   });
 
   it('keeps the interface language in the browser and sets the page language', async () => {
@@ -266,7 +291,7 @@ describe('the settings screen', () => {
       expect(found).not.toBeNull();
       return found as HTMLElement;
     });
-    const dueHeading = screen.getByRole('heading', { level: 1, name: 'Due' });
+    const dueHeading = screen.getByRole('heading', { level: 1, name: 'Dates due' });
     expect(dueHeading.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(row).getByRole('link', { name: 'Back up' })).toBeInTheDocument();
     expect(within(row).queryByRole('link', { name: 'Settings' })).toBeNull();
@@ -324,8 +349,8 @@ describe('the settings screen', () => {
     expect(document.title).toBe('Drafts');
     await goTo('Settings');
     expect(document.title).toBe('Settings');
-    await goTo('Due');
-    expect(document.title).toBe('Due');
+    await goTo('Dates due');
+    expect(document.title).toBe('Dates due');
   });
 
   it('keeps the draft language and the Devanagari numerals as the default for new drafts', async () => {

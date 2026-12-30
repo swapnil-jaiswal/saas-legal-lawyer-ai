@@ -50,9 +50,11 @@ describe('the cause title of the vakalatnama is the draft\'s own', () => {
     expect(sentence).not.toContain('\u2026')
   })
   it('prints the court and suit number typed for an injunction application and names the same side in the sentence', () => {
-    const m = matter({ docTypeId: 'injunction_application', docAnswers: { court: 'Invented District Court',
+    const m = matter({ docTypeId: 'injunction_application', paperLayout: 2, docAnswers: { court: 'Invented District Court',
       suit_number: 'Invented Suit 7 of 2026' } })
     const doc = build(m, { clients: ['p1', 'p2'] }, 'injunction_application')
+    // A typed court line that already names a court (holds the word COURT) is printed as typed in a new draft
+    // (suitCourtHeading, 21916c72).
     expect(titleOf(doc)).toContain('Invented District Court')
     expect(titleOf(doc)).toContain('Invented Suit 7 of 2026')
     expect(titleOf(doc).join('\n')).toContain('Plaintiff')

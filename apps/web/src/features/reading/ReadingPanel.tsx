@@ -219,7 +219,7 @@ interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: st
 const surnamesIn = (shown: Shown | null): string[] =>
   shown === null || !Array.isArray(shown.surnameWords) ? [] : shown.surnameWords.filter((one) => typeof one === 'string' && one !== '')
 
-// Final design check, item 8: in the Brief the "Read a document" button sits in one column with "Check what will be
+// Final design check, item 8: in the Brief the "Summarise a document" button sits in one column with "Check what will be
 // sent", 8 px under it, so the caller may draw the button and let the panel draw only its open card.
 export const ReadingToggleButton: FC<{ t: T; onToggle(): void }> = ({ t, onToggle }) => {
   const ref = useRef<HTMLButtonElement>(null)

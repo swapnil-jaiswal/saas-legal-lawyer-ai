@@ -2,6 +2,7 @@
 // its tab (DDEC 2).
 import type { RefObject } from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
@@ -39,9 +40,9 @@ beforeEach(() => {
 
 const noop = vi.fn();
 const QUESTIONS: Question[] = [
-  { id: 'q1', origin: 'model', sectionId: 'facts', text: 'When was it passed?', factKey: null, status: 'open',
+  { id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When was it passed?', factKey: null, status: 'open',
     answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null },
-  { id: 'q2', origin: 'model', sectionId: 'grounds', text: 'Where was it filed?', factKey: null, status: 'open',
+  { id: 'q2', origin: 'grounding', sectionId: 'grounds', text: 'Where was it filed?', factKey: null, status: 'open',
     answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null },
 ];
 const props: QuestionsPanelProps = {
@@ -81,5 +82,21 @@ describe('QuestionsPanel Dictate targets', () => {
     withLang('hi');
     expect(boxList().map((box) => box.label)).toEqual(['उत्तर 1', 'उत्तर 2']);
     expect(new Set(boxList().map((box) => box.boxKey)).size).toBe(boxList().length);
+  });
+
+  it('numbers the folded questions of a section apart from one another', async () => {
+    const folded: Question[] = ['When did notice come?', 'Who signed it?', 'Where was it sent?'].map((text, index) => ({
+      id: `f${index + 1}`, origin: 'model', sectionId: 'facts', text, factKey: null, status: 'open',
+      answer: null, createdAt: '2026-03-01T08:00:00.000Z', answeredAt: null,
+    }));
+    render(
+      <UiLangProvider value="en">
+        <QuestionsPanel {...props} questions={folded} />
+      </UiLangProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Facts (3)' }));
+    const labels = boxList().map((box) => box.label);
+    expect(labels).toEqual(['Answer 1', 'Answer 2', 'Answer 3']);
+    expect(new Set(labels).size).toBe(labels.length);
   });
 });

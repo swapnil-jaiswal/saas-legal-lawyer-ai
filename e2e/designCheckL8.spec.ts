@@ -107,8 +107,8 @@ test('item 9 on a phone (390x844): one Sign out, Account and the meters in one c
   await expectNoHorizontalScroll(page, 390, 'settings')
 
   // Leaving Settings brings the bar's Sign out back and clears the mark.
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Due', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Due', exact: true, level: 1 })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Dates due', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible()
   await expect.poll(() => page.evaluate('document.body.getAttribute("data-screen")')).toBeNull()
   await expect(page.locator('.app-layout__signout')).toBeVisible()
 })

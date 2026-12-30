@@ -48,12 +48,12 @@ const added = <T extends { id: string }>(before: readonly T[], after: readonly T
 };
 
 /**
- * The key of a question: the section it stands in and the key questionGroups.ts gives its words (case, white space
- * and a final question mark, full stop or danda are of no account). A question the matter already holds is the same
- * question, whether it is open, answered or dismissed.
+ * The key of a question: the section it stands in and the key questionGroups.ts gives its text and factKey (case,
+ * white space, end punctuation and the kind of quotes or dashes are of no account). A question the matter already
+ * holds is the same question, whether it is open, answered or dismissed.
  */
 const questionKeyOf = (question: Question): string =>
-  `${question.sectionId ?? ''}\u0000${questionKey(question.text)}`;
+  `${question.sectionId ?? ''}\u0000${questionKey(question.text, question.factKey)}`;
 
 /** Words as a reader compares them: white space and capitals are of no account. Every other difference counts. */
 const sameWords = (text: string | null | undefined): string => (text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -164,7 +164,8 @@ const changedFactIds = (sent: MatterBodyV1, current: MatterBodyV1): string[] => 
 };
 
 const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
-  JSON.stringify(sent.parties) !== JSON.stringify(current.parties);
+  JSON.stringify(sent.parties.filter((party) => party.hidden !== true))
+  !== JSON.stringify(current.parties.filter((party) => party.hidden !== true));
 
 /**
  * True when anything else the section request carries moved: the confirmed chronology, the annexures, the interview
@@ -217,8 +218,11 @@ const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined, sectionId: 
     return passages.length === 0 ? []
       : [{ id: entry.authority.id, title: entry.authority.title, citation: entry.authority.citation, passages }];
   });
+  // A word hidden while the call ran is no party (hidden: true): the guard may add one at Confirm, and it changes
+  // nothing the draft rested on, so it is left out of the comparison on both sides.
+  const named = { ...m, parties: m.parties.filter((party) => party.hidden !== true) };
   return JSON.stringify({
-    matter: toPromptMatter(withDateFacts(m, definitionFor(docType ?? m.docTypeId ?? ''))),
+    matter: toPromptMatter(withDateFacts(named, definitionFor(docType ?? m.docTypeId ?? ''))),
     language: m.draftLanguage === 'hi' ? 'hi' : null,
     context,
     authorities,

@@ -47,10 +47,13 @@ interface ModelReqBase { matterId: string; requestId: string }                  
 // The language the text is asked for in. Only 'hi' exists after version 1: an English draft sends no field at all, so
 // its request bytes stay exactly as they were.
 interface LanguageChoice { language?: 'hi' }
-export interface ExtractRequest extends ModelReqBase { task: 'extract'; maskedText: string }
-export interface DraftSectionRequest extends ModelReqBase, LanguageChoice { task: 'draft_section'; sectionId: ModelSectionId; matter: PromptMatter;
+// India's calendar day (YYYY-MM-DD), the day the advocate is writing on. Sent in its own field with every draft,
+// revision and extraction so the model knows which dates are in the future. Optional: an older client sends none.
+interface TodayChoice { today?: IsoDate }
+export interface ExtractRequest extends ModelReqBase, TodayChoice { task: 'extract'; maskedText: string }
+export interface DraftSectionRequest extends ModelReqBase, LanguageChoice, TodayChoice { task: 'draft_section'; sectionId: ModelSectionId; matter: PromptMatter;
   context: PromptSection[]; authorities: PromptAuthority[] }
-export interface ReviseSectionRequest extends ModelReqBase, LanguageChoice { task: 'revise_section'; sectionId: ModelSectionId; matter: PromptMatter;
+export interface ReviseSectionRequest extends ModelReqBase, LanguageChoice, TodayChoice { task: 'revise_section'; sectionId: ModelSectionId; matter: PromptMatter;
   context: PromptSection[]; authorities: PromptAuthority[]; current: PromptSection; instruction: string }
 export interface SupportCheckRequest extends ModelReqBase { task: 'support_check'; proposition: string; passage: string }
 export type ModelRequest = ExtractRequest | DraftSectionRequest | ReviseSectionRequest | SupportCheckRequest;

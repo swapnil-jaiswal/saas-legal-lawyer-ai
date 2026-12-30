@@ -151,6 +151,24 @@ describe('Back across drafts goes through the same path as a press in the list',
     await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
     await historyGo('back');
     await waitFor(() => expect(window.location.hash).toBe(''));
-    expect(await screen.findByRole('heading', { name: 'Due' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Dates due' })).toBeVisible();
   });
+
+  it('hides the Still open bar on Drafts once the open draft was deleted in another tab', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    renderApp(fake);
+    await goTo('Drafts');
+    await userEvent.click(await screen.findByRole('button', { name: TITLE }));
+    await screen.findByLabelText('Bare facts');
+    await goTo('Settings');
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+
+    // The draft is deleted in another tab; the Drafts view reads the list again.
+    fake.rows.set('d1', record({ id: 'd1', title: TITLE, deleted: true, versions: { [DEVICE]: 2 }, revision: 2 }, {}));
+    await goTo('Drafts');
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
+    expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
+    expect(screen.queryByText(`Still open: ${TITLE}`)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to the draft' })).toBeNull();
+  }, 20_000);
 });

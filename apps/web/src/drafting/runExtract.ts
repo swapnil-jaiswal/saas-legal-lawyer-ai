@@ -10,6 +10,7 @@ import { answersThis, hasStrangeToken } from './answerChecks';
 import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 import { translate } from '@arzi/core/i18n';
+import { indiaDay } from '@arzi/core/indiaTime';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
@@ -196,7 +197,7 @@ export const runExtract: RunExtract = async (input, deps) => {
   const requestId = deps.newId();
   const firstMap = extractMaskMap(givenMatter, registerMap, core.maskDeep);
   const firstRequest: ExtractRequest = { task: 'extract', matterId, requestId,
-    maskedText: core.maskDeep(pastedBefore, firstMap) };
+    maskedText: core.maskDeep(pastedBefore, firstMap), today: indiaDay(Date.now()) };
   // The guard reads the paste as the advocate typed it: words the party map already covers must not hide a longer name.
   const guarded = guardLinkedRequest({ matter: givenMatter, people: people ?? null,
     build: () => ({ ...firstRequest, maskedText: pastedBefore }),
@@ -213,7 +214,7 @@ export const runExtract: RunExtract = async (input, deps) => {
   const pasted = extractText(matter);
   const maskedText = core.maskDeep(pasted, map);
 
-  const request: ExtractRequest = { task: 'extract', matterId, requestId, maskedText };
+  const request: ExtractRequest = { task: 'extract', matterId, requestId, maskedText, today: indiaDay(Date.now()) };
   const body = build('model', request, map);
   if (!body.ok) return failed(body.code, body.message, false);
 

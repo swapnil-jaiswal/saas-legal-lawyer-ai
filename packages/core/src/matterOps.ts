@@ -2,6 +2,7 @@
 // dates, the cause title, annexure labels and staleness. Pure: no I/O, no clock, no crypto. Ids and times arrive
 // as parameters. Text is masked or unmasked as the caller holds it; nothing here assumes names are absent.
 import { takesReason, withReason } from './staleReasons'
+import { isOnlyPaperLayoutMark } from './paperLayout'
 import type {
   Annexure, CaseDetails, CauseTitle, ChronologyEntry, Fact, FactSource, InterviewAnswer, InterviewKey, MatterBodyV1, Party,
   PartyRole, Question, SectionDraft, SectionId,
@@ -21,6 +22,7 @@ import { realParties } from './hiddenWords'
 import { standsInCase } from './caseMembership'
 import { readDiary } from './caseDiary'
 import { sanitizeSelfChecks } from './selfCheck'
+import { isSampleMatter } from './sampleCase'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -58,7 +60,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
-  'groundsNumbering', 'applicationSides',
+  'groundsNumbering', 'applicationSides', 'sample',
   'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
@@ -68,7 +70,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isOneOf = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value)
 
-const byOrder = (a: Party, b: Party): number => a.order - b.order
+const byOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 export const emptyMatter: EmptyMatterFn = () => ({
   kind: 'matter',
@@ -537,6 +539,13 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (!isRecord(body)) return { ok: false, errors: ['body is not an object'] }
   // {} is a valid empty matter: a draft is stored with an empty body before entry starts.
   if (Object.keys(body).length === 0) return { ok: true, matter: emptyMatter() }
+  // A new draft saved before any entry holds only the paper-layout mark: an empty matter, the same as {}, with the
+  // mark kept so the draft stays a new one when it is saved back.
+  if (isOnlyPaperLayoutMark(body)) {
+    const matter = emptyMatter()
+    if (typeof body.paperLayout === 'number' && Number.isFinite(body.paperLayout)) matter.paperLayout = body.paperLayout
+    return { ok: true, matter }
+  }
 
   const errors: string[] = []
   if (body.kind !== 'matter') errors.push('kind is not a matter')
@@ -614,6 +623,7 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (isOneOf(body.groundsNumbering, ['letters', 'roman'] as const)) matter.groundsNumbering = body.groundsNumbering
   // Absent on an older draft, whose side words stay Petitioner and Respondent; a damaged value is dropped.
   if (isOneOf(body.applicationSides, ['applicant'] as const)) matter.applicationSides = body.applicationSides
+  if (isSampleMatter(body)) matter.sample = true
   // The ticks are read by the ids every shipped checklist names, whatever paper type they belong to: a tick either
   // paper type does not show stays in the matter, never shown or counted. The stay application of a petition draft
   // keeps its own ticks in its own field, so a tick of one file never shows on the other.

@@ -3,7 +3,7 @@
 // 1280 px and once in Hindi. Only new spec: no existing file is changed.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, openStep, openTab, signIn, showDrafts, type World,
+  BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, openStep, openTab, setCaseDetail, signIn, showDrafts, type World,
 } from './fixtures/flow';
 
 const FILED_UNDER = 'Section 9 of the Invented Relief Act, 2031';
@@ -79,8 +79,8 @@ const openDraftOfType = async (page: Page, title: string, docType: string): Prom
 
 const fillCaseDetails = async (page: Page): Promise<void> => {
   await openStep(page, 'Court and counsel');
-  await page.getByLabel('Court', { exact: true }).fill('Invented High Court of Qorvath');
-  await page.getByLabel('Bench', { exact: true }).fill('Invented Bench at Qorvath');
+  await setCaseDetail(page, 'Court', 'Invented High Court of Qorvath');
+  await setCaseDetail(page, 'Bench', 'Invented Bench at Qorvath');
   await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 11 of 2031');
   await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
   await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);

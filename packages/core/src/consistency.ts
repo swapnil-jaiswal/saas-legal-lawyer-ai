@@ -67,7 +67,7 @@ const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length 
 // A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
 // classes instead.
 const HINDI_DAY_MONTH_YEAR = new RegExp(
-  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*${HINDI_ERA}(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})(?:\\s*-\\s*|\\s+)(${HINDI_MONTH_PATTERN})(?:\\s*,)?\\s*(?:-\\s*)?${HINDI_ERA}(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
 
 // A case number is not a month-first date: 'letter no. 12/25/2021' and 'file 12/25/2021/3' read no date at all.
 // 'ref', 'memo' and 'crime' name a number only with 'no.' or 'number' after them: bare, they lead a real date.
@@ -150,20 +150,94 @@ const shortYearDate = (dateText: string): string | null => {
   return normaliseDate(shortYearOf(year), numberAt(match, 3), numberAt(match, 1))
 }
 
-// A section date is supported when the chronology the list prints holds it, in either its machine date or its written
-// form. A row that never reaches the page is no date of the list.
-const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
-  const known = new Set<string>()
-  for (const entry of printedChronology(m)) {
-    const written = datesIn(entry.dateText)
-    for (const date of written) known.add(date.iso)
-    const short = entry.date === null ? shortYearDate(entry.dateText) : null
-    if (short !== null) known.add(short)
-    if (entry.date !== null) {
-      for (const date of datesIn(entry.date)) known.add(date.iso)
+// A row that names only days and a month, with no year anywhere in its words, matches those days in any year.
+// The key is MM-DD. A list or range beside one month ("3 and 5 June", "June 3 and 5", "3 to 5 June") is every day
+// it names. A two-digit year beside the month is a year, never a row without one.
+const YEAR_WORD = '(?:st|nd|rd|th)?'
+const DAY_ITEM = `\\d{1,2}${YEAR_WORD}`
+const DAY_LIST = `(?:${DAY_ITEM}(?:\\s*(?:,|and|&|to|और|से|तक|-)\\s*${DAY_ITEM})*)`
+const MONTH_AFTER_DAYS = new RegExp(`\\b(${DAY_LIST})\\s+(?:day\\s+of\\s+|of\\s+)?([A-Za-z]+)\\.?\\b`, 'gi')
+const DAYS_AFTER_MONTH = new RegExp(`\\b([A-Za-z]+)\\.?\\s+(${DAY_LIST})\\b`, 'gi')
+const TWO_DIGIT_YEAR = new RegExp(`(?:\\b${DAY_LIST}\\s+(?:day\\s+of\\s+|of\\s+)?[A-Za-z]+\\.?,?|\\b[A-Za-z]+\\.?\\s+${DAY_LIST},?)\\s+\\d{2}\\b`, 'i')
+// The days a day list names: "5 and 6", "5 to 7", "June 5, 6" (a range names every day in it).
+const dayNumbersIn = (daysText: string): number[] => {
+  const out: number[] = []
+  for (const part of daysText.split(/\s*(?:,|&|\band\b|और)\s*/iu)) {
+    const range = /^\s*(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|-|से|तक)\s*(\d{1,2})(?:st|nd|rd|th)?\s*$/iu.exec(part)
+    if (range !== null) {
+      const from = Number(range[1])
+      const to = Number(range[2])
+      for (let day = Math.min(from, to); day <= Math.max(from, to); day += 1) if (!out.includes(day)) out.push(day)
+      continue
+    }
+    for (const found of part.matchAll(/\d{1,2}/g)) {
+      const day = Number(found[0])
+      if (!out.includes(day)) out.push(day)
     }
   }
-  return known
+  return out
+}
+const yearlessMonthDays = (source: string): string[] => {
+  const text = plain(source)
+  if (/\d{4}/.test(text) || TWO_DIGIT_YEAR.test(text)) return []
+  const out: string[] = []
+  const add = (daysText: string | undefined, month: number | null | undefined): void => {
+    if (daysText === undefined || month === undefined || month === null) return
+    for (const day of dayNumbersIn(daysText)) {
+      const iso = normaliseDate(2000, month, day)
+      if (iso !== null && !out.includes(iso.slice(5))) out.push(iso.slice(5))
+    }
+  }
+  for (const match of text.matchAll(MONTH_AFTER_DAYS)) add(match[1], monthNumber(match[2] ?? ''))
+  for (const match of text.matchAll(DAYS_AFTER_MONTH)) add(match[2], monthNumber(match[1] ?? ''))
+  for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(${DAY_LIST})\\s+(${HINDI_MONTH_PATTERN})(?![\\p{L}\\p{N}])`, 'gu'))) {
+    add(match[1], HINDI_MONTH_OF[match[2] ?? ''])
+  }
+  return out
+}
+
+// A row that names a day, a month and a two-digit year beside the month ("5 June 26"): the year it names. Read from
+// the list alone, like a numeric short year, so it can only take a warning away.
+const shortYearWordDates = (source: string): string[] => {
+  const text = plain(source)
+  const out: string[] = []
+  const add = (daysText: string | undefined, monthWord: string | undefined, yearText: string | undefined): void => {
+    if (daysText === undefined || monthWord === undefined || yearText === undefined) return
+    const month = monthNumber(monthWord)
+    if (month === null) return
+    for (const day of dayNumbersIn(daysText)) {
+      const iso = normaliseDate(shortYearOf(Number(yearText)), month, day)
+      if (iso !== null && !out.includes(iso)) out.push(iso)
+    }
+  }
+  for (const match of text.matchAll(new RegExp(`\\b(${DAY_LIST})\\s+(?:day\\s+of\\s+|of\\s+)?([A-Za-z]+)\\.?,?\\s+(\\d{2})\\b`, 'gi'))) {
+    add(match[1], match[2], match[3])
+  }
+  for (const match of text.matchAll(new RegExp(`\\b([A-Za-z]+)\\.?\\s+(${DAY_LIST}),?\\s+(\\d{2})\\b`, 'gi'))) {
+    add(match[2], match[1], match[3])
+  }
+  return out;
+}
+
+// A section date is supported when the chronology the list prints holds it, in either its machine date or its written
+// form. A row that never reaches the page is no date of the list. A row that names a day and month without a year
+// holds that day in any year.
+interface ChronologyDates { full: ReadonlySet<string>; monthDay: ReadonlySet<string> }
+const chronologyDates = (m: MatterBodyV1): ChronologyDates => {
+  const full = new Set<string>()
+  const monthDay = new Set<string>()
+  for (const entry of printedChronology(m)) {
+    const written = datesIn(entry.dateText)
+    for (const date of written) full.add(date.iso)
+    const short = entry.date === null ? shortYearDate(entry.dateText) : null
+    if (short !== null) full.add(short)
+    for (const day of yearlessMonthDays(entry.dateText)) monthDay.add(day)
+    for (const date of shortYearWordDates(entry.dateText)) full.add(date)
+    if (entry.date !== null) {
+      for (const date of datesIn(entry.date)) full.add(date.iso)
+    }
+  }
+  return { full, monthDay }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -546,7 +620,8 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
         })
       }
 
-      const unsupported = datesIn(paragraph.text).find((date) => !knownDates.has(date.iso))
+      const unsupported = datesIn(paragraph.text).find((date) =>
+        !knownDates.full.has(date.iso) && !knownDates.monthDay.has(date.iso.slice(5)))
       if (unsupported !== undefined) {
         add('date_not_in_chronology', `This paragraph uses the date ${unsupported.text}, which the chronology does not list.`)
       }

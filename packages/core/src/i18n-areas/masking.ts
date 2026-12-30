@@ -84,6 +84,14 @@ export const maskingWords: UiCatalogue = {
     hi: 'ये शब्द नाम हो सकते हैं। इस अनुरोध में हर जगह शब्द छिपाने के लिए छिपाएँ दबाएँ। इस सूची में कोई नाम छूट सकता है, इसलिए भेजने से पहले अपना पाठ पढ़ें।',
   },
   'masking.possible_name': { en: 'Possible name', hi: 'संभावित नाम' },
+  // A party mark in the readable view that has no role word of its own: what the app knows, without the name. A number
+  // no party holds says so; a party whose role is not chosen yet is named by that role.
+  // translator: check
+  'masking.hidden_not_in_parties': {
+    en: 'Hidden name {n} (not in Parties)', hi: 'छिपा नाम {n} (पक्षकारों में नहीं)',
+  },
+  // translator: check
+  'masking.hidden_party_role': { en: 'Hidden name {n} ({role})', hi: 'छिपा नाम {n} ({role})' },
   'masking.possible_names_more': { en: 'and {count} more', hi: 'और {count} अन्य' },
 
   // A word or short phrase the advocate hides that is not a party: a school, an office, a village. It is masked like a

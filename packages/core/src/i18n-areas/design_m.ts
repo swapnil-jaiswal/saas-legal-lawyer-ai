@@ -53,11 +53,11 @@ export const designMWords: UiCatalogue = {
   },
   'design_m.cite_problem_unknown_passage': {
     en: '{name}: “{code}” is not a passage on the Authorities list.',
-    hi: '{name}: “{code}” प्राधिकार सूची का कोई अंश नहीं है।',
+    hi: '{name}: “{code}” नज़ीरों की सूची का कोई अंश नहीं है।',
   },
   'design_m.cite_problem_unknown_authority': {
     en: '“{code}” names no authority on the Authorities list.',
-    hi: '“{code}” प्राधिकार सूची के किसी प्राधिकार का नाम नहीं है।',
+    hi: '“{code}” नज़ीरों की सूची की किसी नज़ीर का नाम नहीं है।',
   },
   'design_m.cite_keep_editing': { en: 'Keep editing', hi: 'बदलाव जारी रखें' },
   'design_m.cite_undo_changes': { en: 'Undo my changes to this paragraph', hi: 'इस अनुच्छेद में मेरे बदलाव पलटें' },
@@ -81,9 +81,9 @@ export const designMWords: UiCatalogue = {
     en: 'Hide this word or clear the box before sending.',
     hi: 'भेजने से पहले यह शब्द छिपाएँ या बॉक्स खाली करें।',
   },
-  // Phone round, piece E: the case header's way back to Due, and one date line a row on Due.
-  'design_m.back_due': { en: 'Due', hi: 'देय' },
-  'design_m.back_due_label': { en: 'Back to Due', hi: 'देय सूची पर वापस' },
+  // Phone round, piece E: the case header's way back to Dates due, and one date line a row on Due.
+  'design_m.back_due': { en: 'Dates due', hi: 'देय तिथियाँ' },
+  'design_m.back_due_label': { en: 'Back to Dates due', hi: 'देय तिथियों पर वापस' },
   'design_m.due_work': { en: 'Work due {date}', hi: 'काम की अंतिम तारीख {date}' },
   'design_m.due_in_days': { en: 'in {days} days', hi: '{days} दिन में' },
   'design_m.due_today': { en: 'today', hi: 'आज' },

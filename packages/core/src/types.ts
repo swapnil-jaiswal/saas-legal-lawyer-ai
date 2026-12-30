@@ -36,6 +36,10 @@ export interface DraftMeta {
   // sets it, and adding, editing or removing a party never does. Kept beside the body while the body is empty, like
   // the grounds rule.
   applicationSides?: 'applicant';
+  // Set only on the sample case kept in this browser, and on a paper made from it. Absent on every other draft.
+  sample?: true;
+  // Set on a paper made from the sample (it is a sample, but not the one "Open a sample case" opens).
+  sampleCopy?: true;
   nextDateFrom?: NextDateFrom;  // who set nextDate: 'diary' (the case diary fills it and keeps it current) or 'advocate'
   // (the advocate typed it). A draft stored by another build may hold another word, or none: both are read as the
   // advocate's own and are never an error, so a hand-edited backup opens and saves as before (caseDiaryTracker

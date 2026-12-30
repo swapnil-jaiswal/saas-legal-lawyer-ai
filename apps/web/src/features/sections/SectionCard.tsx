@@ -100,9 +100,17 @@ const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 
 
 const emptyStyle: CSSProperties = { margin: 0, fontSize: 14 };
 
+/**
+ * One line the card shows above its draft: words the checks left out (with a way to draft again), a counter
+ * paragraph no paragraph answers, or a section with nothing to answer. Whole sentences, already in the reader's
+ * language.
+ */
+export interface SectionNotice { text: string; draftAgain?: boolean }
+
 export interface SectionCardProps {
   spec: SectionSpec;
   draft: SectionDraft | undefined;
+  notices?: readonly SectionNotice[];
   // Paragraph id to the label the advocate reads (A, 1, 2 ...), never a number from the model.
   labels: ReadonlyMap<string, string>;
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
@@ -150,6 +158,7 @@ export interface SectionCardProps {
 export const SectionCard = ({
   spec,
   draft,
+  notices,
   labels,
   render,
   busy,
@@ -327,6 +336,25 @@ export const SectionCard = ({
           ) : null}
         </div>
 
+        {notices !== undefined && notices.length > 0 ? (
+          <div style={{ ...fieldStyle, marginBottom: 8 }}>
+            {notices.map((notice, index) => (
+              <p key={index} role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: 14 }}>
+                {notice.text}
+                {notice.draftAgain === true ? (
+                  <>
+                    {' '}
+                    <button type="button" disabled={busy || needsFact}
+                      onClick={() => (mine ? setAskReplace('generate') : onGenerate())}>
+                      {t('sections.draft_again')}
+                    </button>
+                  </>
+                ) : null}
+              </p>
+            ))}
+          </div>
+        ) : null}
+
         {draft === undefined ? (
           // A section the model never writes (the cause title, the list of dates) says where it does come from instead.
           canGenerate
@@ -470,6 +498,7 @@ export const SectionCard = ({
             <textarea
               id={`${fieldId}-instruction`}
               ref={instructionRef}
+              data-instruction-box={spec.id}
               style={controlStyle}
               rows={2}
               value={instruction}

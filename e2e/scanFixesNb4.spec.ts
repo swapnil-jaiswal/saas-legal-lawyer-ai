@@ -100,7 +100,20 @@ test('a list-of-dates row with only a calendar date is printed, and a row whose 
   await page.getByLabel('Bare facts').blur();
   await openStep(page, 'Court and counsel');
   const form = page.getByRole('region', { name: 'Case details' });
-  for (const { label, value } of CASE_DETAILS) await form.getByLabel(label, { exact: true }).fill(value);
+  // The Court and the Bench start filled from the profile: each shows a line "Court: ..." with a Change button
+  // that opens its box again, one box open at a time.
+  const changeAndFill = async (label: string, value: string): Promise<void> => {
+    const line = form.locator('p', { hasText: `${label}:` });
+    if (await line.count() > 0) await line.first().locator('xpath=following-sibling::button').first().click();
+    await form.getByLabel(label, { exact: true }).fill(value);
+  };
+  // The Bench is typed before the Court: leaving a changed Court box empties a Bench still holding the template's.
+  await changeAndFill('Bench', 'Invented Bench Line');
+  for (const { label, value } of CASE_DETAILS) {
+    if (label === 'Bench') continue;
+    if (label === 'Court') await changeAndFill('Court', value);
+    else await form.getByLabel(label, { exact: true }).fill(value);
+  }
 
   // Row one: a calendar date and an event, no words written for the date.
   await openTab(page, 'Entry');

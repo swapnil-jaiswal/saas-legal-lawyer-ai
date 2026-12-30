@@ -10,19 +10,23 @@ export interface QuestionsInDraftProps {
   count: number;
   /** Questions already answered: they are read in this panel, so it still opens when none is left open. */
   answered?: number;
+  /** Folded questions under "More questions": the tab's number does not count them, but it still opens. */
+  folded?: number;
+  /** Dismissed questions: they stay reachable under "Dismissed", so the panel still opens for them. */
+  dismissed?: number;
   open: boolean;
   onToggle(open: boolean): void;
   children: ReactNode;
 }
 
-export function QuestionsInDraft({ count, answered = 0, open, onToggle, children }: QuestionsInDraftProps) {
+export function QuestionsInDraft({ count, answered = 0, folded = 0, dismissed = 0, open, onToggle, children }: QuestionsInDraftProps) {
   const t = useT();
   const empty = count === 0;
-  const nothing = empty && answered === 0;
+  const nothing = empty && answered === 0 && folded === 0 && dismissed === 0;
   const shown = !nothing && open;
-  const label = empty
-    ? t('interview.no_open_questions')
-    : t('stagesix_questions.questions_head', { count });
+  const label = !empty
+    ? t('stagesix_questions.questions_head', { count })
+    : folded > 0 ? t('interview.more_questions', { count: folded }) : t('interview.no_open_questions');
   return (
     <section id="questions-in-draft" className="questions-in-draft" data-empty={empty ? 'true' : 'false'}>
       <button

@@ -382,7 +382,7 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(doc.warnings.some((warning) => warning.code === 'verification_empty')).toBe(false);
   });
 
-  it('notice: same text, plus the empty UNDER line the Filed under question added in 3d89076b', () => {
+  it('notice: same text, plus the empty UNDER line and the printed notice date line', () => {
     const doc = buildOld(byId('old-notice'), 'notice_tpa_106');
     const lines = printedLines(doc);
     const under = lines.filter((line) => line.endsWith('|UNDER __________'));
@@ -431,6 +431,28 @@ describe('the document built from an old draft prints what origin/main printed, 
     expect(texts).toContain('Place: Invented Town');
     expect(texts).toContain('Date: 5 January 2099');
     expect(texts).toContain('DEPONENT');
+  });
+});
+
+// Pins for the new printing, kept beside the old ones: the same fixtures marked paperLayout 2 print the new paper.
+describe('the same fixtures marked with paperLayout 2 print the new paper', () => {
+  const marked = (id: string): DraftRecord => {
+    const record = byId(id);
+    (record.body as Record<string, unknown>).paperLayout = 2;
+    return record;
+  };
+  it('notice: prints the fixed opening block, one date line and the sender-side counsel label', () => {
+    const lines = printedLines(buildOld(marked('old-notice'), 'notice_tpa_106'));
+    expect(lines).toContain('|paragraph|Dated: 1 March 2099');
+    expect(lines).toContain('|paragraph|To,');
+    expect(lines).toContain('|paragraph|Sir/Madam,');
+    expect(lines.filter((line) => /(?:^|\|)(?:Dated|Date|दिनांक)\s*:/.test(line))).toEqual(['|paragraph|Dated: 1 March 2099']);
+  });
+  it('evidence affidavit: prints the heading and the suit side names Plaintiff and Defendant', () => {
+    const lines = printedLines(buildOld(marked('old-evidence'), 'evidence_affidavit'));
+    expect(lines).toContain('|heading|EVIDENCE AFFIDAVIT');
+    expect(lines).toContain('cause_title|paragraph|Plaintiff');
+    expect(lines).toContain('cause_title|paragraph|Defendant');
   });
 });
 

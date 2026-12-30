@@ -57,7 +57,14 @@ const renderApp = () => {
 const settingsBox = async (): Promise<HTMLElement> => {
   const nav = await screen.findByRole('navigation', { name: 'Main' });
   await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
+  await openHindiTyping();
   return screen.getByRole('checkbox', { name: 'Type Hindi with English letters' });
+};
+
+/** Opens the quiet "Typing in Hindi" line when it is still closed for this account. */
+const openHindiTyping = async (): Promise<void> => {
+  const button = screen.getByRole('button', { name: 'Typing in Hindi' });
+  if (button.getAttribute('aria-expanded') === 'false') await userEvent.click(button);
 };
 
 const openDraft = async (): Promise<void> => {
@@ -161,6 +168,7 @@ describe('the Hindi by sound switch on the screens of the app', () => {
     fireEvent.input(facts, { inputType: 'insertFromPaste' });
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] aadesh ');
     // The convert button folds behind the Brief's "How it works" disclosure (final design check, item 6).
+    await openHindiTyping();
     fireEvent.click(screen.getByRole('button', { name: 'How it works' }));
     fireEvent.click(screen.getByRole('button', { name: 'Convert the pasted text' }));
     expect(facts.value).toBe('न्यायालय कल [[PARTY_1]] आदेश ');
@@ -168,6 +176,7 @@ describe('the Hindi by sound switch on the screens of the app', () => {
     // The settings screen reads the same switch, not a copy of it.
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     fireEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
+    await openHindiTyping();
     expect(screen.getByRole('checkbox', { name: 'Type Hindi with English letters' })).toBeChecked();
   });
 

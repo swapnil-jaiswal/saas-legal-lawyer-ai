@@ -97,7 +97,8 @@ const matterFor = (id: string, lang: 'en' | 'hi'): MatterBodyV1 => {
       advocateName: 'काल्पनिक अधिवक्ता', advocateEnrolment: 'नामांकन-१', counselFor: 'काल्पनिक',
       deponent: 'ज़ोरवन क्विलफ़ेदर', applicationNumber: 'काल्पनिक 1', place: 'काल्पनिक नगर', date: '2030-01-10',
       earlierPetition: 'none_filed' },
-    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', applicationSides: 'applicant', fieldValues, docAnswers,
+    docTypeId: id as MatterBodyV1['docTypeId'], draftLanguage: lang, draftNumerals: 'latin', applicationSides: 'applicant', paperLayout: 2, fieldValues, docAnswers,
+    dateValues: Object.fromEntries(def.dateFields.map((field) => [field.key, '2026-02-02'])),
   } as unknown as MatterBodyV1
 }
 const buildMatter = (id: string, m: MatterBodyV1): CaseDocument => {
@@ -134,8 +135,11 @@ describe('Hindi print words', () => {
     expect(hindiPartyLabel('…Respondent(s)')).toBe(`…${respondent}(गण)`)
     expect(hindiPartyLabel('Proforma respondent')).toBe(proforma)
     expect(hindiPartyLabel('…Proforma Respondent(s)')).toBe(`…${proforma}(गण)`)
+    // The suit papers' side words have exact Hindi words of their own.
+    expect(hindiPartyLabel('Plaintiff')).toBe(translate('hi', 'parties.side.plaintiff'))
+    expect(hindiPartyLabel('Defendant')).toBe(translate('hi', 'parties.side.defendant'))
     // Words with no exact catalogue key stay English.
-    for (const word of ['Plaintiff', 'Defendant', 'Sender', 'Addressee', 'Witness']) {
+    for (const word of ['Sender', 'Addressee', 'Witness']) {
       expect(hindiPartyLabel(word), word).toBeNull()
     }
     // The bail side words come from the existing vakalatnama pair.
@@ -165,7 +169,7 @@ describe('Hindi print words', () => {
 
   it('refuses a catalogue word that carries its English in brackets for a court paper', () => {
     expect(catalogueHindi('doctype.title.injunction_application')).toBeNull()
-    expect(hindiDocumentTitle('injunction_application')).toBeNull()
+    expect(hindiDocumentTitle('injunction_application')).toBe('अस्थायी निषेधाज्ञा आवेदन')
     expect(hindiDocumentTitle('counter_affidavit')).toBeNull()
     expect(catalogueHindi('doctype.title_variant.substitution_application.setting_aside_abatement.yes')).toBeNull()
     // A plain court word without brackets still prints.
@@ -202,15 +206,15 @@ describe('Hindi parts', () => {
     const t = tpl()
     t.causeTitle.partyLayout = {
       ...(t.causeTitle.partyLayout as NonNullable<CourtTemplateV1['causeTitle']['partyLayout']>),
-      respondentSide: '…Defendant(s)',
+      respondentSide: '…Witness',
     }
     const m = matter({ draftLanguage: 'hi' })
     let n = 0
     const ctx: PartContext = { matter: m, template: t, labels: new Map(), values: VALUES }
     const cause = texts(buildPart('cause_title', ctx, () => `id-${++n}`).blocks)
     expect(cause).toContain('…Petitioner(s)')
-    expect(cause).toContain('…Defendant(s)')
-    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी/)
+    expect(cause).toContain('…Witness')
+    expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
   })
 
   it('keeps the English draft exactly as before', () => {
@@ -257,7 +261,8 @@ describe('Hindi buildDocument', () => {
     expect(headingsOf(stay)).toContain('APPLICATION FOR INTERIM RELIEF')
     expect(headingsOf(stay)).not.toContain(translate('hi', 'sections.title.application_for_stay'))
     const injunction = buildType('injunction_application', 'hi')
-    expect(headingsOf(injunction)).toContain('Application for temporary injunction')
+    expect(headingsOf(injunction)).toContain('अस्थायी निषेधाज्ञा आवेदन')
+    expect(headingsOf(injunction)).not.toContain('Application for temporary injunction')
     expect(headingsOf(injunction)).not.toContain(translate('hi', 'doctype.title.injunction_application'))
     expect(allTextsOf(injunction).join('\n')).not.toContain('(Application for temporary injunction)')
   })
@@ -274,13 +279,14 @@ describe('Hindi buildDocument', () => {
     other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     criminal_application: ['Bail application', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    injunction_application: ['Application for temporary injunction', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
+    injunction_application: ['अस्थायी निषेधाज्ञा आवेदन', 'संक्षिप्त तथ्य', 'प्रथम दृष्टया मामला',
       'सुविधा का संतुलन', 'अपूरणीय क्षति', 'तात्कालिकता और एकपक्षीय राहत', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     notice_tpa_106: ['विधिक नोटिस'],
     notice_ni_138: ['विधिक नोटिस'],
     replication: ['लिखित कथन का उत्तर', 'सत्यापन'],
     rejoinder: ['प्रत्युत्तर का उत्तर', 'पुनः उत्तर के समर्थन में शपथपत्र', 'सत्यापन'],
-    evidence_affidavit: ['शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
+    // gf40: the evidence affidavit prints its title heading (English until a translator confirms a Hindi one).
+    evidence_affidavit: ['EVIDENCE AFFIDAVIT', 'शपथकर्ता और उसका विवरण', 'शपथकर्ता का कथन', 'जिन दस्तावेज़ों पर भरोसा है',
       'शपथपत्र का समापन', 'सत्यापन'],
     first_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'अपील के आधार', 'प्रार्थना'],
     second_appeal: ['INDEX', 'MEMO OF PARTIES', 'अपील का ज्ञापन', 'तथ्य', 'विधि के प्रश्न', 'अपील के आधार', 'प्रार्थना'],
@@ -305,12 +311,12 @@ describe('Hindi buildDocument', () => {
     other_party_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     interim_order_application: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     criminal_application: ['…आवेदक(गण)', '…प्रत्यर्थी'],
-    injunction_application: ['Plaintiff', 'Defendant'],
+    injunction_application: ['वादी', 'प्रतिवादी'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['Plaintiff', 'Defendant'],
+    replication: ['वादी', 'प्रतिवादी'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
-    evidence_affidavit: ['Plaintiff', 'Defendant'],
+    evidence_affidavit: ['वादी', 'प्रतिवादी'],
     first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     second_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
     fafo: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
@@ -351,7 +357,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|वादी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -389,22 +395,28 @@ describe('Hindi buildDocument', () => {
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
+      // Retaken after the bench-line rule for a new draft (5cbcefb0, aad33e01): a district-court paper prints no
+      // bench line, as the English draft of the injunction application.
       injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
-      // Same words as before; its UNDER line now keeps with the subject line below it.
-      notice_tpa_106: '27499f49ab1d8cbc57857e12a27487e18147697d8a4ba447d7db9ec053844fdd',
-      notice_ni_138: '4c9548bc47ce177d5a2efad7eda5ab0f07e485523289266f1d29a454dff3d97a',
-      replication: 'd26b050c8afcb95846685563a93190fba5484c91b3cefc7ebd8fe5db2605f462',
+      // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
+      // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
+      // Retaken for a new draft (paperLayout 2): the notice prints its opening blocks and one date line (bf67d9c5).
+      notice_tpa_106: '227a8f3edc0345108dc86b5047cf36dca50f38575097459e449e93e7c97194a5',
+      notice_ni_138: 'abcbb2efde31b9e9d3bb18c36a944af5bf5aa9892f82685f369fbf914e4507eb',
+      // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
+      // verification paragraph prints the blank and blocks the download (verification references).
+      replication: 'b9859bd907dfdbf336ebe8966be00b420b16510aafb515fc4f882263a7764dc1',
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
-      evidence_affidavit: '0aac17312ea9cefccc2c2d32f141a816d26ee5ddd74f5795f1e54be5fe54c01d',
-      first_appeal: '31d524de43b0acade1a00e9a633bacc3c609f449198b1d406c74380082daa081',
-      second_appeal: '348541e0edb1ca2d0251b56dd6413ee5e9c734a783150fd0a62bb6d3f99fe218',
-      fafo: '98406d2b4bc2069f1926365ae9e3a57a3a7a6cbae1eff377dd309a93b1462a5d',
-      special_appeal: 'ce92eb9299464e0e7ef97d06e7c273efe60911e1005373e4d73fd8797ee9fb0c',
+      evidence_affidavit: 'c51e2662ff064c8a5c6f539b866b9487adae645e1be84f2611dcb14661b88963',
+      first_appeal: 'b4de3489984d33c3dde79eb8d04b88d251c7abf1786a523dd96ee88e489c9c2f',
+      second_appeal: '718d24132127c0a27aa1f7ee6aeb9dd98fd1040d26a3f27ba1508d683fa79f3d',
+      fafo: 'dd7ec6242c1651274e4deaae8ce6e88951f8454a1ec82cb5338bc9b41fb9937c',
+      special_appeal: 'd70d7942ab16aa85dff6fb112b6954152a238661c55a8edc7e0e367fa872d2ef',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
-      counter_affidavit: 'f99fc9a1bf347e27cd6fa65ab3d16d43efa0294ba2199fbd5be22c93dcda03d3',
+      counter_affidavit: 'a383bccb1b2e17b3b3ddf1e38650bd50af2a864ad8634b0cb41bba422207674d',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
-      writ_rejoinder_affidavit: '4605e80ff8f65df31c1ce3ac23d3e14f2d9986a7b0e80b347583db560ffb5286',
+      writ_rejoinder_affidavit: '5c53d8c4757997d44d5d33462bc6e5ae223d0aac916d529faea39315d7a46168',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

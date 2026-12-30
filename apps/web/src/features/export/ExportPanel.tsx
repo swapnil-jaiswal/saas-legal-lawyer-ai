@@ -8,6 +8,7 @@ import type { CSSProperties, FC, ReactNode } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { MarginOverride } from '@arzi/core/margins';
 import type { DocumentId } from '@arzi/core/matter';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { exportTimeText } from './exportTimeText';
 import { useT, useUiLang } from '../../i18n/language';
 import { DownloadAction, ExportChecks, ExportLayoutNote, ExportVerdict, MarginFields, PaperField } from './ExportChecks';
@@ -100,6 +101,13 @@ export const ExportPanel: FC<ExportPanelProps & {
   checklist?: ReactNode
   /** A repair link on a blocked check calls back with the workspace tab that fixes it. */
   onRepair?(target: string): void
+  /** The section 138 notice has no demand paragraph: the workspace adds it to the body. */
+  onAddDemand?(): void
+  /** The unclear wording: the workspace opens the paragraph that names the 15 days. */
+  onOpenDemandParagraph?(): void
+  /** The open question a citation taken out left behind, and the link that opens it in the Questions panel. */
+  openQuestionId?: string
+  onOpenQuestion?(questionId: string): void
   /** The notes open before the download, counted in the verdict line. */
   notesCount?: number
   /** The notes panel, drawn directly under the verdict line. */
@@ -116,6 +124,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   /** Stored sides outside 0.25 to 3 inches for this document: named beside the margin fields, as DocTypeExport does. */
   marginNotes?: readonly number[]
   severalPapers?: boolean
+  /** True when the screen keeps the notes in sight on a phone even while something blocks the download. */
+  notesStayOpen?: boolean
 }> = ({
   documentId,
   onDocument,
@@ -139,6 +149,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   selfChecked,
   checklist,
   onRepair,
+  onAddDemand,
+  onOpenDemandParagraph,
+  openQuestionId,
+  onOpenQuestion,
   notesCount,
   notes,
   fileTools,
@@ -148,13 +162,22 @@ export const ExportPanel: FC<ExportPanelProps & {
   onMargins,
   marginError,
   marginNotes,
+  sample,
+  onStartOwnDraft,
   severalPapers,
+  notesStayOpen,
 }: ExportPanelProps & {
   /** True when the draft holds more than one paper: the line above the button then names the one it writes. */
   severalPapers?: boolean
   selfChecked?: boolean
   checklist?: ReactNode
   onRepair?(target: string): void
+  /** The section 138 notice has no demand paragraph: the workspace adds it to the body. */
+  onAddDemand?(): void
+  /** The unclear wording: the workspace opens the paragraph that names the 15 days. */
+  onOpenDemandParagraph?(): void
+  openQuestionId?: string
+  onOpenQuestion?(questionId: string): void
   /** The notes open before the download, counted in the verdict line. */
   notesCount?: number
   /** The notes panel, drawn directly under the verdict line. */
@@ -168,6 +191,10 @@ export const ExportPanel: FC<ExportPanelProps & {
   onMargins?(next: MarginOverride | null): void
   marginError?: boolean
   marginNotes?: readonly number[]
+  /** True for the sample case: after a download the screen offers "Start my own draft". */
+  sample?: boolean
+  onStartOwnDraft?: () => void
+  notesStayOpen?: boolean
 }) => {
   const ids = {
     document: useId(),
@@ -196,7 +223,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   }, [error]);
   // The notes fold on a phone only while anything blocks and there is a count and a panel to fold; the heading is
   // handed to the fold only when the fold is really drawn (review 24, Sol 2 and DeepSeek m2).
-  const foldNotes = phone && !gate.canExport && (notesCount ?? 0) > 0 && notes !== undefined && notes !== null;
+  const foldNotes = phone && !gate.canExport && notesStayOpen !== true && (notesCount ?? 0) > 0
+    && notes !== undefined && notes !== null;
   const framing = !gate.canExport ? (foldNotes ? NOTES_BLOCKED_FOLD : NOTES_BLOCKED) : NOTES_OPEN;
 
   return (
@@ -205,7 +233,7 @@ export const ExportPanel: FC<ExportPanelProps & {
       {/* Fable 2 = Astra 6: the screen opens with the verdict, then the notes, the document picker, then the one
           filled Download with its file name, the PDF and page settings links, and one quiet backup line after the
           download. The verdict names the checks card it links to when a check blocks the file. */}
-      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} />
+      <ExportVerdict gate={gate} notesCount={notesCount ?? 0} checksId={ids.checks} onRepair={onRepair} onAddDemand={onAddDemand} />
       {/* On a phone, while anything blocks the file, the notes card folds behind its count: the red panel and the way
           to fix it stand first, and the optional notes stay one tap away. On a laptop the notes stay in sight, headed
           with the same count of optional items as the phone's fold (final design check, item 3). */}
@@ -264,6 +292,13 @@ export const ExportPanel: FC<ExportPanelProps & {
           </button>
         </p>
         {receipt === null ? null : <DownloadReceipt fileName={receipt.fileName} at={receipt.at} />}
+        {sample === true && receipt !== null && onStartOwnDraft !== undefined ? (
+          <p style={{ ...lineStyle, marginTop: 8 }}>
+            <button type="button" className="btn-primary" onClick={onStartOwnDraft}>
+              {t('sample_case.start_own')}
+            </button>
+          </p>
+        ) : null}
         {lastExportAt !== null ? (
           <p style={{ ...lineStyle, marginTop: 8 }}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
         ) : null}
@@ -319,8 +354,10 @@ export const ExportPanel: FC<ExportPanelProps & {
           <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
             {t('export_panel.checks_heading')}
           </h2>
-          <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} onRepair={onRepair}
-            hideVerdict notesCount={notesCount} />
+          <ExportChecks gate={gate} gateText={gateText} definition={definitionFor(documentId)}
+            selfChecked={selfChecked} onRepair={onRepair} onAddDemand={onAddDemand}
+            onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId}
+            onOpenQuestion={onOpenQuestion} hideVerdict notesCount={notesCount} />
           {!gate.canExport ? (
             <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
           ) : null}

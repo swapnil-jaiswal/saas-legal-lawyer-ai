@@ -56,6 +56,7 @@ Where an example fills a name or a count into a message the app builds, the page
 34. [The case register](34-case-register.md): one list of the facts, dates and orders of a case, the papers that join it, the changes that come later and the switch that is off until the office turns it on.
 35. [The new papers](35-new-papers.md): the vakalatnama, impleadment, vacating an interim order, the rejoinder affidavit and the bail application. Coming soon, switched off for now.
 36. [The cheque dates](36-cheque-dates.md): the days a notice under section 138 counts, what "Do not rely on this day" means, the calendar file and what it never does. Coming soon, switched off for now.
+37. [The sample case](37-sample-case.md): the made-up writ petition kept in this browser, its sample mark, the header on every page and the one step it leaves for you.
 
 ## The open points
 

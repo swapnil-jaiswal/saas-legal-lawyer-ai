@@ -40,19 +40,19 @@ describe('AnnexureCheckPanel in Hindi', () => {
   it('heads the table, its columns and its button in Hindi, with only the report data in English', () => {
     const { element } = panel();
     renderHindi(element);
-    const table = screen.getByRole('table', { name: 'अनुलग्नक की जाँच' });
-    for (const h of ['अनुलग्नक', 'स्थिति', 'प्रश्न']) expect(within(table).getByRole('columnheader', { name: h })).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'संलग्नक की जाँच' });
+    for (const h of ['संलग्नक', 'स्थिति', 'प्रश्न']) expect(within(table).getByRole('columnheader', { name: h })).toBeInTheDocument();
     const row = within(table).getByText('Made-up A-2').closest('tr') as HTMLElement;
     expect(row).toHaveTextContent(statusText('not_attached'));
     expect(row).toHaveTextContent(QUERY);
-    expect(screen.getByRole('button', { name: 'अनुलग्नक खोलें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'संलग्नक खोलें' })).toBeInTheDocument();
     expect(allowed()).toEqual([]);
   });
 
   it('says in Hindi that there is nothing to check, and shows no table', () => {
     const { element } = panel({ report: { items: [], complete: true } });
     renderHindi(element);
-    expect(screen.getByText('जाँचने के लिए कोई अनुलग्नक नहीं है।')).toBeInTheDocument();
+    expect(screen.getByText('जाँचने के लिए कोई संलग्नक नहीं है।')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(allowed()).toEqual([]);
   });
@@ -82,7 +82,7 @@ describe('AnnexureCheckPanel in Hindi', () => {
   it('opens the annexures with exactly the call the English screen makes', async () => {
     const hindi = panel();
     renderHindi(hindi.element);
-    await userEvent.click(screen.getByRole('button', { name: 'अनुलग्नक खोलें' }));
+    await userEvent.click(screen.getByRole('button', { name: 'संलग्नक खोलें' }));
     const inHindi = vi.mocked(hindi.props.onOpenAnnexures).mock.calls.length;
     cleanup();
 
@@ -104,7 +104,7 @@ describe('AnnexureCheckPanel in Hindi', () => {
     };
     const { element } = panel();
     render(<Wrapper>{element}</Wrapper>);
-    expect(screen.getByRole('table', { name: 'अनुलग्नक की जाँच' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'संलग्नक की जाँच' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'toggle-language' }));
     const table = screen.getByRole('table', { name: 'Annexure check' });
     expect(within(table).getByRole('columnheader', { name: 'Query' })).toBeInTheDocument();

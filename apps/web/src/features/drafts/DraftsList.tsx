@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
 import { isIsoDate } from '@arzi/core/drafts';
+import { isSampleMatter } from '@arzi/core/sampleCase';
 import { indiaDayOf } from '@arzi/core/indiaTime';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
@@ -168,6 +169,9 @@ const DraftRow = ({
       <div style={readStyle}>
         <div style={titleRowStyle}>
           <span id={titleId} style={titleTextStyle}>{draft.title}</span>
+          {isSampleMatter(draft) ? (
+            <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}>{t('sample_case.badge')}</span>
+          ) : null}
           {draft.status === 'archived' ? (
             <span className="badge" style={{ fontSize: 'var(--small-text, 13px)' }}> {t('status.archived')}</span>
           ) : null}
@@ -244,8 +248,8 @@ const DraftRow = ({
 
       <div id={datesBodyId} role="region" aria-labelledby={datesButtonId} className="span-all" style={datesBodyStyle} hidden={!datesOpen}>
         <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 14 }}>
-          {/* The Dates form; Due opens the same one in a sheet from "Add date". */}
-          <DraftDatesFields fieldId={fieldId} values={draft} statuses={statuses}
+          {/* The Dates form; Due opens the same one in a sheet from "Add date". The sample case cannot be marked Filed. */}
+          <DraftDatesFields fieldId={fieldId} values={draft} statuses={isSampleMatter(draft) ? statuses.filter((status) => status !== 'filed') : statuses}
             onChange={(patch) => onUpdateMeta(draft.id, patch)} t={t} />
         </div>
       </div>

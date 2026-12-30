@@ -53,6 +53,13 @@ describe('possible names in the advocate text', () => {
     expect(names('Sections 65, 66, 67, 72 and 79 of the Act apply in WP 1234/2024 and CPC Order 7.')).toEqual([]);
   });
 
+  it.each([
+    'The cheque was for Rs. 1,50,000 and was returned unpaid.',
+    'चेक Rs. 1,50,000 का था और वापस लौटा दिया गया।',
+  ])('leaves the currency abbreviation Rs in clear in English and Hindi: %s', (text) => {
+    expect(names(text)).toEqual([])
+  })
+
   it('leaves courts, Acts, months and known places in clear', () => {
     expect(names('The Allahabad High Court heard the Hindu Succession Act matter in January in Lucknow.')).toEqual([]);
   });

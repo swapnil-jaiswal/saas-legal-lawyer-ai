@@ -55,6 +55,10 @@ test('one Ctrl+Z takes a conversion back after the workspace saved it, and a sec
 
   // The switch beside the fields of the draft (in the "The order and the facts" step), turned on.
   await openStep(page, 'The order and the facts')
+  // The switches sit behind the "Typing in Hindi" line, closed at first for an English draft.
+  const typingInBriefUndo = page.getByRole('button', { name: 'Typing in Hindi', exact: true })
+  if ((await typingInBriefUndo.getAttribute('aria-expanded')) !== 'true') await typingInBriefUndo.click()
+  await expect(typingInBriefUndo).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('checkbox', { name: 'Type Hindi with English letters' }).check()
   const facts = page.getByLabel('Bare facts')
   await facts.click()

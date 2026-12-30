@@ -22,7 +22,7 @@ beforeEach(() => {
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, status: Question['status'] = 'open', answer: string | null = null): Question =>
-  ({ id, origin: 'model', sectionId: 'facts', text, factKey: null, status, answer, createdAt: at, answeredAt: answer ? at : null });
+  ({ id, origin: 'grounding', sectionId: 'facts', text, factKey: null, status, answer, createdAt: at, answeredAt: answer ? at : null });
 const open1 = q('q1', 'When did Zorvan Quillfeather receive the order?');
 const answered = q('q2', 'Who signed for Mirel Tandakar?', 'answered', 'The clerk');
 const dismissed = q('q3', 'Was there an appeal?', 'dismissed');
@@ -96,7 +96,7 @@ describe('QuestionsPanel', () => {
 
   it('gives the Questions and Contradictions headings one class, size and icon style', () => {
     setup({ contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: 'Annexure not in the list' }] });
-    const questions = screen.getByRole('heading', { name: 'Questions' });
+    const questions = screen.getByRole('heading', { name: /^Questions/ });
     const contradictions = screen.getByRole('heading', { name: 'Contradictions' });
     expect(questions.className).toBe(contradictions.className);
     expect(questions.className).toContain('section-title');
@@ -154,7 +154,7 @@ describe('QuestionsPanel: the keyboard after a question leaves the list', () => 
       await userEvent.type(item.getByRole('textbox', { name: 'Answer' }), 'Yes');
       await userEvent.click(item.getByRole('button', { name: press }));
       if (next !== null) expect(openList().getByRole('listitem')).toHaveFocus();
-      else expect(screen.getByRole('heading', { level: 3, name: 'Questions' })).toHaveFocus();
+      else expect(screen.getByRole('heading', { level: 3, name: /^Questions/ })).toHaveFocus();
     }
   });
 

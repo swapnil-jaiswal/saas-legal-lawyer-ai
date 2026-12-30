@@ -81,10 +81,9 @@ describe('counter affidavit definition', () => {
     expect(d.numbering).toEqual({
       // Decision (counter-numbering): one continuous run through the two narrative sections, as the evidence
       // affidavit numbers its sworn sections, so "paragraph 1" in the verification names one paragraph. The
-      // verification is a separate sworn model section and keeps its own run.
+      // verification is a clause, not a numbered paragraph, so it has no numbering rule and prints no number.
       preliminary_submissions: { group: 'counter_affidavit', style: 'arabic' },
       para_wise_reply: { group: 'counter_affidavit', style: 'arabic' },
-      verification: { group: 'verification', style: 'arabic' },
     })
   })
 

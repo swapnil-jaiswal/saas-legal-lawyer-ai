@@ -138,7 +138,7 @@ test('a long reading asks first, stops at a limit, keeps its parts and goes on a
   await addParty(page, NAME);
   await openStep(page, 'The order and the facts');
 
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({
     name: 'long-record.pdf', mimeType: 'application/pdf', buffer: await makeLongPdf(),
   });

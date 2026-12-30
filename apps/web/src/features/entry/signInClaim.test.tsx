@@ -12,7 +12,8 @@ describe('what the first page promises about names', () => {
   it('does not promise that names are masked before anything leaves the device', () => {
     const text = first();
     expect(text).not.toContain('before anything leaves');
-    expect(text).toContain('Party names you enter are masked before your text is sent to the AI model.');
+    expect(text).toContain('The party names you enter are hidden before anything goes to the AI. Arzi asks about other names it notices.');
+    expect(text).toContain('Arzi drafts court papers from your order and facts. You check every line, then download the Word file.');
   });
 });
 

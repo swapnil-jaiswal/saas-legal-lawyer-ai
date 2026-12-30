@@ -32,7 +32,12 @@ const ONLY_TEXT = row('c1', { dateText: '1 March 2024', event: 'The order was pa
 const BOTH = row('c3', { date: '2024-05-09', dateText: '9 May 2024', event: 'The stay was refused.' });
 const DATE_ONLY = row('c2', { date: '2024-04-05', dateText: '', event: 'The appeal was filed.' });
 const UNCONFIRMED = row('c4', { dateText: '2 June 2024', event: 'Not yet confirmed.', status: 'proposed', quote: 'two june' });
-const matterWith = (chronology: ChronologyEntry[]): MatterBodyV1 => ({ ...emptyMatter(), chronology });
+// A petition prints a cause title and is held back before download while either side has no named party.
+const parties: MatterBodyV1['parties'] = [
+  { id: 'p1', role: 'petitioner', order: 1, name: 'Invented Petitioner', aliases: [], description: '' },
+  { id: 'r1', role: 'respondent', order: 2, name: 'Invented Respondent', aliases: [], description: '' },
+];
+const matterWith = (chronology: ChronologyEntry[]): MatterBodyV1 => ({ ...emptyMatter(), parties, chronology });
 
 const paragraphTexts = (xml: string): string[] =>
   [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => [...m[0].matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((t) => t[1]).join(''));

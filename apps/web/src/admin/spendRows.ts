@@ -4,6 +4,7 @@
 import type { AdminSpendResponse, AdvocatePeriod, PaperKey, PeriodView } from '@arzi/core/period';
 import { DOC_PAPER_KEYS } from '@arzi/core/period';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { translate } from '@arzi/core/i18n';
 import type { CapsKey, CapsValues } from './CapsForm';
 import type { SpendChartProps } from './SpendChart';
 import type { PaperSpend, SpendRow, SpendTableProps } from './SpendTable';
@@ -48,9 +49,14 @@ export const capsOwnPlanOf = (entry: AdvocatePeriod | null): Partial<CapsValues>
   return out;
 };
 
-/** The names of the registry's document types, as the app's own list gives them (definition.title). */
+/** The names of the registry's document types, as the app's menu gives them (doctype.title.<id>), else the
+ *  definition's own printed title. */
 const REGISTRY_NAMES: ReadonlyMap<string, string> = new Map(
-  ALL_DEFINITIONS.map((definition) => [definition.id, definition.title]),
+  ALL_DEFINITIONS.map((definition) => {
+    const key = `doctype.title.${definition.id}`;
+    const menu = translate('en', key);
+    return [definition.id, menu !== key && menu.trim() !== '' ? menu : definition.title] as const;
+  }),
 );
 
 /** Paper keys that are not document types: the document tasks and the overflow key. */

@@ -51,7 +51,7 @@ export const ClientQuestionsPanel: FC<ClientQuestionsPanelProps> = ({ questions,
 
   return (
     <section className="card client-questions" aria-labelledby={`${baseId}-heading`}>
-      <h2 id={`${baseId}-heading`} className="section-title">{t('client_questions.open')}</h2>
+      <h2 id={`${baseId}-heading`} tabIndex={-1} className="section-title">{t('client_questions.open')}</h2>
       <p className="muted">{t('client_questions.intro')}</p>
 
       {list.length === 0 ? (

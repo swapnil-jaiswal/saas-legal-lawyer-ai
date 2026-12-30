@@ -81,7 +81,7 @@ const formWord = (t: T, form: string): string => {
 }
 
 const whatWord = (t: T, what: string): string => {
-  const known = ['order', 'notice', 'judgment', 'application', 'report', 'letter']
+  const known = ['order', 'notice', 'judgment', 'application', 'report', 'letter', 'agreement']
   return known.includes(what) ? t(`notes_before_download.what.${what}`) : what
 }
 
@@ -124,12 +124,18 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     }
     case 'blank_left':
       return t('notes_before_download.kind.blank_left')
+    case 'verification_reference':
+      return t('notes_before_download.kind.verification_reference')
     case 'deponent_particulars':
       return t(note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
         : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'
           : 'notes_before_download.kind.deponent_particulars.age')
     case 'capacity_unplaced':
       return t('notes_before_download.kind.capacity_unplaced')
+    case 'notice_opening_printed': {
+      const key = `notes_before_download.kind.notice_opening_printed.${note.detail}`
+      return t(note.detail !== '' && Object.hasOwn(UI_CATALOGUE, key) ? key : 'notes_before_download.kind.notice_opening_printed')
+    }
     default:
       return ''
   }

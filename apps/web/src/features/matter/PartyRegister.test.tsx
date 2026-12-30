@@ -477,3 +477,16 @@ describe('PartyRegister Edit buttons', () => {
     });
   });
 });
+
+describe('PartyRegister rows with the same order', () => {
+  it('reads them in the register order the paper uses: by order, then by id', () => {
+    const second: Party = { id: 'p2', role: 'respondent', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' };
+    const first: Party = { id: 'p1', role: 'petitioner', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' };
+    render(<PartyRegister parties={[second, first]} onChange={vi.fn()} />);
+    expect(items().map((item) => item.querySelector('.party-row__name')?.textContent))
+      .toEqual(['Mirel Tandakar', 'Zorvan Quillfeather']);
+    return openEdit(items()[0]!).then((box) => {
+      expect(within(box).getByText('Sent as [[PARTY_1]]')).toBeInTheDocument();
+    });
+  });
+});

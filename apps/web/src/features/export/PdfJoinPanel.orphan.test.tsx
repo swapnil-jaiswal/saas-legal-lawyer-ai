@@ -88,7 +88,7 @@ describe('PdfJoinPanel, annexures with no principal paper in one PDF per applica
     await waitFor(() => expect(screen.getByRole('button', { name: pdfJoinWords['pdf_join.download']!.hi })).toBeDisabled())
     const text = expected('hi', 'Annexure A-1 Notice')
     expect(screen.getByText(text)).toBeTruthy()
-    expect(text).toMatch(/अनुलग्नक/)
+    expect(text).toMatch(/संलग्नक/)
     expect(screen.queryByText(expected('en', 'Annexure A-1 Notice'))).toBeNull()
     cleanup()
   })

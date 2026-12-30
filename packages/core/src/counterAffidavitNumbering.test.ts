@@ -1,7 +1,7 @@
 // Piece counter-numbering: the two narrative sections of a counter affidavit run in one continuous paragraph
 // sequence (preliminary submissions 1 to N, para-wise reply N+1 onwards), as the evidence affidavit does for its
-// sworn sections. The verification keeps its own run, and a verification the advocate already typed is never
-// rewritten.
+// sworn sections. The verification is a clause and prints without a number, and a verification the advocate already
+// typed is never rewritten.
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
 import { paragraphLabels } from './paragraphLabels'
@@ -63,6 +63,13 @@ const paragraphTextsIn = (doc: CaseDocument, sectionId: SectionId): string[] =>
   sectionBlocks(doc, sectionId).filter((b) => b.kind === 'paragraph' && b.label !== null)
     .map((b) => b.runs.map((r) => r.text).join(''))
 
+// The paragraph texts of a section as printed, whether numbered or not (the verification prints unnumbered).
+// Only the drafted paragraphs: the template lines (Place, Date, DEPONENT) carry no bookmark of their own.
+const allParagraphTextsIn = (doc: CaseDocument, sectionId: SectionId): string[] =>
+  sectionBlocks(doc, sectionId).filter((b) => b.kind === 'paragraph'
+    && (b.bookmark ?? '').startsWith(`${sectionId}_`) && b.bookmark !== `${sectionId}_heading`)
+    .map((b) => b.runs.map((r) => r.text).join(''))
+
 describe('counter affidavit numbering: one continuous run through both narrative sections', () => {
   it('numbers preliminary submissions 1 to N and the para-wise reply N+1 onwards in English', () => {
     const m = matter({
@@ -73,15 +80,16 @@ describe('counter affidavit numbering: one continuous run through both narrative
         ['pr1', 'Invented reply one.'], ['pr2', 'Invented reply two.'], ['pr3', 'Invented reply three.'],
       ]),
       verification: sec('verification', [['v1', 'Invented verification one.'], ['v2', 'Invented verification two.']]),
-    })
+    }, { paperLayout: 2 })
     const labels = paragraphLabels(m, 'counter_affidavit', tpl().numbering)
     expect(['ps1', 'ps2', 'pr1', 'pr2', 'pr3', 'v1', 'v2'].map((id) => labels.get(id)))
-      .toEqual(['1', '2', '3', '4', '5', '1', '2'])
+      .toEqual(['1', '2', '3', '4', '5', undefined, undefined])
     const doc = build('counter_affidavit', m)
     expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1', '2'])
     expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3', '4', '5'])
-    // The verification section keeps its own run of arabic numbers, 1.. on its own.
-    expect(paragraphLabelsIn(doc, 'verification')).toEqual(['1', '2'])
+    // The verification is a clause, not a numbered paragraph: it prints without a number.
+    expect(paragraphLabelsIn(doc, 'verification')).toEqual([])
+    expect(allParagraphTextsIn(doc, 'verification')).toEqual(['Invented verification one.', 'Invented verification two.'])
   })
 
   it('carries the same continuous run in a Hindi draft', () => {
@@ -93,10 +101,10 @@ describe('counter affidavit numbering: one continuous run through both narrative
         ['pr1', 'काल्पनिक उत्तर एक।'], ['pr2', 'काल्पनिक उत्तर दो।'],
       ]),
       verification: sec('verification', [['v1', 'काल्पनिक सत्यापन।']]),
-    }, { draftLanguage: 'hi', draftNumerals: 'latin' })
+    }, { draftLanguage: 'hi', draftNumerals: 'latin', paperLayout: 2 })
     const labels = paragraphLabels(m, 'counter_affidavit', tpl().numbering)
     expect(['ps1', 'ps2', 'pr1', 'pr2', 'v1'].map((id) => labels.get(id)))
-      .toEqual(['1', '2', '3', '4', '1'])
+      .toEqual(['1', '2', '3', '4', undefined])
     const doc = build('counter_affidavit', m)
     expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1', '2'])
     expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3', '4'])
@@ -112,13 +120,13 @@ describe('counter affidavit numbering: one continuous run through both narrative
         ['pr1', 'काल्पनिक उत्तर एक, जैसा {{para:ps2}} में कहा गया।'],
       ]),
       verification: sec('verification', [['v1', 'काल्पनिक सत्यापन, पैरा {{para:pr1}} देखें।']]),
-    }, { draftLanguage: 'hi', draftNumerals: 'devanagari' })
+    }, { draftLanguage: 'hi', draftNumerals: 'devanagari', paperLayout: 2 })
     const doc = build('counter_affidavit', m)
     expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['१', '२'])
     expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['३'])
-    expect(paragraphLabelsIn(doc, 'verification')).toEqual(['१'])
+    expect(paragraphLabelsIn(doc, 'verification')).toEqual([])
     expect(paragraphTextsIn(doc, 'para_wise_reply')).toEqual(['काल्पनिक उत्तर एक, जैसा २ में कहा गया।'])
-    expect(paragraphTextsIn(doc, 'verification')).toEqual(['काल्पनिक सत्यापन, पैरा ३ देखें।'])
+    expect(allParagraphTextsIn(doc, 'verification')).toEqual(['काल्पनिक सत्यापन, पैरा ३ देखें।'])
   })
 
   it('starts at 1 when the first section is empty and keeps the run when the second is empty', () => {
@@ -151,7 +159,7 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(paragraphTextsIn(doc, 'para_wise_reply')).toEqual([
       'As stated in paragraph 2.', 'Further to paragraph 3.',
     ])
-    expect(paragraphTextsIn(doc, 'verification')).toEqual(['I verify paragraph 3 of the reply.'])
+    expect(allParagraphTextsIn(doc, 'verification')).toEqual(['I verify paragraph 3 of the reply.'])
   })
 
   it('opens an old saved draft and never rewrites a verification the advocate already typed', () => {
@@ -168,7 +176,7 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1'])
     expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['2'])
     // The typed words stay exactly as saved; the app does not rewrite an old range.
-    expect(paragraphTextsIn(doc, 'verification')).toEqual([typed])
+    expect(allParagraphTextsIn(doc, 'verification')).toEqual([typed])
   })
 })
 
@@ -204,7 +212,7 @@ describe('counter affidavit numbering does not change any other document type', 
         notice_body: { group: 'notice_body', style: 'arabic' } }],
       ['notice_ni_138', { notice_subject: { group: 'notice_subject', style: 'arabic' },
         notice_body: { group: 'notice_body', style: 'arabic' } }],
-      ['replication', { reply: { group: 'reply', style: 'arabic' }, verification: { group: 'verification', style: 'arabic' } }],
+      ['replication', { reply: { group: 'reply', style: 'arabic' } }],
       ['rejoinder', { reply: { group: 'reply', style: 'arabic' },
         rejoinder_affidavit: { group: 'rejoinder_affidavit', style: 'arabic' } }],
       ['evidence_affidavit', { deponent_particulars: { group: 'affidavit', style: 'arabic' },
@@ -234,8 +242,7 @@ describe('counter affidavit numbering does not change any other document type', 
         application_prayer: { group: 'application_prayer', style: 'arabic' },
         application_affidavit: { group: 'application_affidavit', style: 'arabic' } }],
       ['writ_rejoinder_affidavit', { rejoinder_preliminary: { group: 'writ_rejoinder', style: 'arabic' },
-        rejoinder_para_wise: { group: 'writ_rejoinder', style: 'arabic' },
-        verification: { group: 'verification', style: 'arabic' } }],
+        rejoinder_para_wise: { group: 'writ_rejoinder', style: 'arabic' } }],
     ])
   })
 })

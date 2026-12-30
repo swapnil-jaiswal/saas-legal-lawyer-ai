@@ -21,7 +21,7 @@ export const filingWords: UiCatalogue = {
   'filing.item.signed_by_advocate': { en: 'Signed by the advocate', hi: 'अधिवक्ता के हस्ताक्षर लगे' },
   'filing.item.affidavit_sworn': { en: 'Affidavit sworn', hi: 'शपथपत्र शपथ के साथ बना' },
   'filing.item.copies_for_other_side': { en: 'Copies for the other side', hi: 'दूसरे पक्ष के लिए प्रतियाँ' },
-  'filing.item.annexures_paginated': { en: 'Annexures paginated', hi: 'अनुलग्नकों पर पृष्ठ संख्या लगी' },
+  'filing.item.annexures_paginated': { en: 'Annexures paginated', hi: 'संलग्नकों पर पृष्ठ संख्या लगी' },
   'filing.item.court_fee_checked': { en: 'Court fee checked', hi: 'न्यायालय शुल्क जाँचा गया' },
   'filing.item.limitation_checked_by_advocate': {
     en: 'Limitation checked by the advocate',

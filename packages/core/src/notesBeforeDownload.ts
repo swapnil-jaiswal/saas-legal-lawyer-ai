@@ -21,6 +21,7 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
+import { resolveSlots } from './doctypeRegistry'
 import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDateText,
   chronologyPrints, printedChronology, printedRolesFor, printedTexts, sectionsOf } from './printedTexts'
 import type { PrintedText } from './printedTexts'
@@ -28,6 +29,7 @@ import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { unplacedSigningCapacities } from './parts'
 import { hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
+import { PLACE_NAMES } from './placeNames'
 import { MONTH_NAMES_HI } from './monthNames'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
@@ -38,6 +40,11 @@ import { splitSentences } from './sentences'
 import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
+
+import { verificationRefIdsFor } from './buildDocument'
+import { paragraphLabels } from './paragraphLabels'
+import { isNewPaperLayout } from './paperLayout'
+import { noticeBodyTypedOpening } from './noticeParties'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -54,6 +61,9 @@ export type NoteKind =
   | 'blank_left'            // "[date]", "______": a place left to fill in a drafted paragraph
   | 'section_stale'         // a drafted section marked out of date, which the download gate lets through
   | 'section_party'         // a drafted section that still names a party as the register no longer does
+
+  | 'verification_reference' // a link to a verification paragraph, which now prints as one unnumbered clause
+  | 'notice_opening_printed' // a new-draft notice body holds an opening line the app prints itself at the head
 
 /** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
 export const PARTY_REGISTER_PLACE = 'party_register'
@@ -216,27 +226,43 @@ const datesOf = (text: string): string[] => {
 // ---- words this file reads -----------------------------------------------------------------------------------------
 // Families of reference: the words a paper uses for a thing it should be able to point to. The family of a phrase and
 // the family of an identifying sentence are the same table, so a reference and its identification can never disagree.
-type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter'
+type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter' | 'agreement'
 
 // "कोई आदेश", "अथवा अन्य निर्देश या आदेश", "उचित आदेश": no one order or notice is meant, so there is none to date. "ऐसा आदेश"
 // and "उक्त अन्य आदेश" point at one. Hindi has no "the", so the bare word is a reference everywhere else.
 const NOT_ONE_MEANT = String.raw`(?:(?:कोई(?:\s{1,5}भी)?|या|अथवा|एवं)\s{1,5}अन्य|कोई(?:\s{1,5}भी)?|(?<!\p{M}|\p{L})(?:उचित|समुचित))(?:\s{1,5}(?:उचित|समुचित|उपयुक्त))?\s{1,5}(?:निर्देश\s{0,5}(?:या|अथवा|एवं|व|\/)\s{0,5})?`
 // "ऐसा आदेश पारित करे", "तथा अन्य आदेश प्रदान किया जाए": the order asked for, in a prayer.
 const ASKED_FOR = String.raw`(?<=(?:ऐसा|ऐसे|अन्य)\s{1,5})(?:आदेश|नोटिस)\s{1,5}(?:पारित|जारी|प्रदान)\s{1,5}(?:करें?|करने\s{1,5}की\s{1,5}कृपा|कि(?:या|ए|ये)\s{1,5}जा(?:एं|एँ|ए|यें|ये|वें|वे))(?!\p{L}|\p{M})`
+// A thing said not to exist needs no date: "without notice", "no notice", "बिना नोटिस", "नोटिस के बिना",
+// "बिना किसी करार / आदेश" name no notice or order to identify.
+const NOT_GIVEN_BEFORE = String.raw`(?:\bno\s{1,5}|\bwithout\s{1,5}(?:any\s{1,5})?|(?:बिना|बगैर)\s{1,5}(?:किसी\s{1,5})?(?:(?:पूर्व|पहले|पिछले|पहला)\s{1,5})?(?:[\p{L}\p{M}]{1,20}\s{0,5}(?:[/,]\s{0,5}|(?:या|अथवा|एवं|और|व)\s{1,5})){0,2})`
+const NOT_GIVEN_AFTER = String.raw`(?:\s{0,5}(?:के\s{1,5})?(?:बिना|बगैर|अभाव)(?![\p{L}\p{M}]))`
+// Hindi has no "the": a bare नोटिस or निर्णय is an ordinary word ("वाद के निर्णय तक", "नोटिस देने का समय नहीं").
+// Only a word that points to a certain one makes it a reference: "उक्त नोटिस", "दिनांकित नोटिस", "उपर्युक्त निर्णय".
+const POINTED_HI = String.raw`(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित|उपर्युक्त|उपरोक्त|दिनांकित|उत्तराधीन|भेजा\s{1,5}गया|भेजे\s{1,5}गए|आपके|आपका|आपकी|पहला|पहले(?:\s{1,5}(?:भी|ही|में))?|पिछले|पूर्व(?:\s{1,5}में)?|इस|यह|प्रस्तुत|ऐसा|ऐसे|ऐसी)`
 const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[] = [
   { what: 'order', word: /\borders?\b|आदेश/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})आदेश`, 'u') },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|(?<!${NOT_GIVEN_BEFORE})(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})आदेश(?!${NOT_GIVEN_AFTER})`, 'iu') },
   { what: 'notice', word: /\bnotices?\b|नोटिस|सूचना/iu,
-    phrase: new RegExp(String.raw`\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})नोटिस`, 'iu') },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?<!${NOT_GIVEN_BEFORE})(?<!${NOT_ONE_MEANT})(?!${ASKED_FOR})(?:${POINTED_HI})\s{1,5}(?:(?:विधिक|कानूनी)\s{1,5})?नोटिस(?!${NOT_GIVEN_AFTER})|(?<!${NOT_GIVEN_BEFORE})(?:प्रश्नगत|उक्त|पूर्वोक्त)\s{1,5}(?:(?:विधिक|कानूनी)\s{1,5})?सूचना(?!${NOT_GIVEN_AFTER})`, 'iu') },
   { what: 'judgment', word: /\bjudg?ments?\b|निर्णय|फैसला/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|निर्णय/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?<!${NOT_GIVEN_BEFORE})(?:${POINTED_HI})\s{1,5}(?:निर्णय|फैसला)(?!${NOT_GIVEN_AFTER})`, 'iu') },
   { what: 'application', word: /\bapplications?\b|आवेदन|प्रार्थनापत्र/iu,
-    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)`, 'iu') },
   { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
-    phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट`, 'iu') },
   { what: 'letter', word: /\bletters?\b|(?<![\p{L}\p{M}])पत्र/iu,
-    phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र`, 'iu') },
+  { what: 'agreement', word: /\bagreements?\b|करार|अनुबंध|समझौता/iu,
+    phrase: new RegExp(String.raw`(?<!${NOT_GIVEN_BEFORE})\b(?:impugned|said|aforesaid|aforementioned|the)\s+agreements?\b|(?:प्रश्नगत|उक्त)\s+(?:करार|अनुबंध|समझौता)`, 'iu') },
 ]
+
+// The words that name a decision in one of its three names, with their Hindi: a date beside any of them dates the
+// decision the paper speaks of. "in order to", "in order that", "in order for", "law and order" and "public order"
+// name no decision.
+const DECISION_WORD = /\borders?\b|\bjudg?ments?\b|\bdecrees?\b|आदेश|निर्णय|फैसला|फ़ैसला|डिक्री|डिग्री/iu
+const NO_DECISION_ORDER = /\bin[-\s]+order[-\s]+(?:to|that|for)\b|\blaw[-\s]*(?:and|&)[-\s]*order\b|\bpublic[-\s]+order\b/giu
+const namesDecision = (sentence: string): boolean => DECISION_WORD.test(sentence.replace(NO_DECISION_ORDER, ' '))
 
 // On a paper that is itself a notice, "the notice" and a bare "नोटिस" ("इस नोटिस", "नोटिस की प्रति") are this paper.
 // Another notice is meant only where a word points away from it, or where the paper answers one.
@@ -468,7 +494,31 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
   const rows = printedChronology(m).map((entry) => `${chronologyDateText(entry, style, m.draftLanguage ?? 'en', draftNumerals(m))} ${entry.event ?? ''}`)
   const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
   const known = new Map<ReferenceWhat, boolean>()
-  const isNotice = definitionFor(document)?.family === 'notice'
+  const familyOf = definitionFor(document)?.family
+  const isNotice = familyOf === 'notice'
+  // A paper that speaks of itself needs no note: an application says "the application" of itself (and an affidavit,
+  // petition, appeal, plaint or reply its own word, which is no reference family in this file). On an application
+  // paper "the said application" is silent only where the sentence does not point to another application: allowed by,
+  // rejected by, dated or filed earlier name a different one.
+  const anotherApplication = new RegExp([
+    String.raw`\b(?:allowed|rejected|dismissed|refused)\s+by\b`,
+    String.raw`\b(?:was|were|is|are|been|got|has\s+been|have\s+been|had\s+been)\s+(?:allowed|rejected|dismissed)\b`,
+    String.raw`\bdated\b`,
+    String.raw`\b(?:filed|moved)\s+earlier\b`,
+    String.raw`\bearlier\s+filed\b`,
+    String.raw`द्वारा\s+(?:अनुमत|अस्वीकृत|खारिज|नामंजूर)`,
+    'दिनांकित',
+    String.raw`(?:पहले|पूर्व\s+में)\s+(?:दाखिल|आवेदित)`,
+  ].join('|'), 'iu')
+  const speaksOfItself = (what: ReferenceWhat, text: string): boolean =>
+    familyOf === 'application' && what === 'application' && !anotherApplication.test(text)
+  // A date standing anywhere in the paper beside the words order, judgment or decree (or their Hindi) dates the
+  // decision: judgment, decree and order of one decision are one thing. So the note about an undated order or
+  // judgment is given only when no such dated sentence stands anywhere in the paper. The date answered for the
+  // impugned order counts as that date too.
+  const impugnedDated = typeof m.impugnedOrder?.date === 'string' && isIsoDate(m.impugnedOrder.date.trim())
+  const decisionDated = impugnedDated || corpus.some((text) => sentencesOf(text).some((sentence) =>
+    namesDecision(sentence) && datesOf(sentence).length > 0))
   const out: Draft[] = []
   for (const place of places) {
     // A section heading is the app's own fixed wording, not a reference the advocate wrote: "Subject of the notice"
@@ -480,10 +530,12 @@ const referenceNotes = (m: MatterBodyV1, document: DocumentId,
       // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
       if (numbered) continue
       for (const family of FAMILIES) {
+        if (speaksOfItself(family.what, plain)) continue
         if (!family.phrase.test(plain) || (isNotice && family.what === 'notice' && !ANOTHER_NOTICE.test(plain))) continue
         let identified = known.get(family.what)
         if (identified === undefined) {
           identified = identifies(corpus, family.what)
+            || (decisionDated && (family.what === 'order' || family.what === 'judgment'))
           known.set(family.what, identified)
         }
         if (identified) continue
@@ -602,7 +654,97 @@ const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTe
   return out
 }
 
-const partyNotes = (m: MatterBodyV1, document: DocumentId,
+// True when this paper prints the memo of parties, the one place a party's address prints (the same condition
+// printedTexts reads: the type's layout holds the part, the template keeps the component and has a party layout, and
+// its memo lines ask for the party list). A paper with no memo of parties prints no address, so no address is missing.
+const printsPartyAddresses = (document: DocumentId, template: CourtTemplateV1 | null): boolean => {
+  const definition = definitionFor(document)
+  if (definition === null || template === null) return false
+  if (!resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'memo_of_parties')) return false
+  if (template.components?.memoOfParties !== true || template.causeTitle?.partyLayout === undefined) return false
+  return (template.parts?.memoOfParties?.lines ?? []).some((raw) =>
+    /^\{\{\s*(?:parties|petitioners|respondents)\s*\}\}$/.test(raw.trim()))
+}
+
+// An office or the State described through its officer ("through ...", "THROUGH ITS ...", Hindi "के माध्यम से",
+// "जरिये", "... द्वारा") needs no separate address: the description already says how it is served and where it is.
+const DESCRIPTION_OFFICE = /\bthrough\b|(?<![\p{L}\p{M}])(?:के\s+माध्यम\s+से|माध्यम\s+से|जरिये|ज़रिये|जरिए|ज़रिए|द्वारा)(?![\p{L}\p{M}])/iu;
+// A place word, in English and in Hindi; Road, Street, Nagar, Colony and Vihar count only as part of a name ("Gandhi
+// Road", "Lajpat Nagar"), never as an occupation ("Road contractor").
+// Any place word in a description, English or Hindi. A bare "district" is not one: only a named district counts.
+const DESCRIPTION_WORD = new RegExp('(?<![\\p{L}\\p{M}])(?:' + [
+  'villages?', 'vill\\.?', 'mohalla', 'galis?', 'gallis?', 'c\\s*/\\s*o\\.?', 'house\\s*(?:no\\.?|number)', 'h\\.?\\s*no\\.?', 'post\\s+office',
+  'r\\s*/\\s*o\\.?', 'resident\\s+of', 'tehsil', 'taluka',
+  'chauraha', 'tiraha', 'purwa', 'kheda', 'kasba', 'qasba', 'katra', 'civil\\s+lines', 'cantt\\.?',
+  'p\\.\\s*o\\.?', 'p\\.\\s*s\\.?', 'निवासी', 'ग्राम', 'गाँव', 'गांव', 'मोहल्ला', 'तहसील', 'थाना',
+  'चौराहा', 'तिराहा', 'पुरवा', 'खेड़ा', 'कस्बा', 'कटरा', 'सिविल\\s+लाइन्स',
+].join('|') + ')(?![\\p{L}\\p{M}])', 'iu');
+// A named place: a place word in any case, English or Hindi, with a word or a number beside it ("12, GANDHI ROAD",
+// "12, Gandhi Marg", "Plot 5, River Enclave", "Ram Chowk", "Near Bus Stand", "गांधी मार्ग"). A bare place word
+// ("Road contractor") or a stop word before it ("the road") is no address.
+const NAMED_PLACE_WORD = /(?<![\p{L}\p{M}])(?:roads?|streets?|lanes?|margs?|paths?|nagars?|colon(?:y|ies)|vihars?|enclaves?|chowks?|baza+r?s?|ganjs?|purams?|stands?|houses?|extensions?|sectors?|blocks?|wards?|phases?|pockets?|plots?|मार्ग|रोड|स्ट्रीट|गली|लेन|पथ|रास्ता|नगर|कॉलोनी|विहार|एन्क्लेव|चौक|बाज़ार|बाजार|गंज|पुरम|स्टैंड)(?![\p{L}\p{M}])/giu;
+const NAMED_PLACE_STOP: ReadonlySet<string> = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those', 'there', 'here', 'near', 'at', 'in', 'on', 'of', 'to', 'from',
+  'by', 'for', 'and', 'or', 'is', 'are', 'was', 'were', 'be', 'his', 'her', 'their', 'our', 'my', 'its', 'said',
+  'aforesaid', 'same', 'which', 'who',
+]);
+const hasNamedPlace = (text: string): boolean => {
+  for (const found of text.matchAll(NAMED_PLACE_WORD)) {
+    const at = found.index ?? 0;
+    const before = text.slice(0, at).replace(/[\s,;:.-]+$/u, '');
+    const last = before.match(/(?:[\p{L}\p{M}][\p{L}\p{M}'.-]*|[\p{N}]+)$/u);
+    if (last !== null && (/\p{N}/u.test(last[0]) || !NAMED_PLACE_STOP.has(last[0].toLowerCase()))) return true;
+    const after = text.slice(at + found[0].length);
+    if (/^[\s,]*(?:no\.?\s*|number\s*|नं(?:बर)?\.?\s*)?[\p{N}]+/iu.test(after)) return true;
+    if (/^[\s,]*(?:[A-Z](?![\p{L}\p{M}])|[\u0900-\u097F](?![\p{L}\p{M}]))[,.\s]/u.test(after)) return true;
+  }
+  return false;
+};
+// The bare place names (UP district towns and the capitals and High Court seats of India, English and Hindi) live
+// in their own data file; longer names are tried first so "New Delhi" wins over "Delhi".
+const KNOWN_PLACES = [...PLACE_NAMES].sort((a, b) => b.length - a.length)
+  .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const DESCRIPTION_KNOWN = new RegExp(`(?<![\\p{L}\\p{M}])(?:${KNOWN_PLACES})(?![\\p{L}\\p{M}])`, 'iu');
+// A six-digit PIN code, but not a six-digit employee, account or phone number.
+const DESCRIPTION_PIN = /(?<![\p{L}\p{M}\p{N}])[1-9]\d{5}(?![\p{L}\p{M}\p{N}])/u;
+const IDENTIFIER_BEFORE = /(?:employee|emp\.?|no\.?|number|phone|mobile|mob\.?|account|a\/c|registration|enrolment|roll)\s*\.?\s*$/iu;
+const hasPin = (text: string): boolean => {
+  const pin = new RegExp(DESCRIPTION_PIN.source, 'gu');
+  for (const found of text.matchAll(pin)) {
+    const at = found.index ?? 0;
+    if (!IDENTIFIER_BEFORE.test(text.slice(Math.max(0, at - 30), at))) return true;
+  }
+  return false;
+};
+// A place named by where it stands: "Near Zorvan Stand", "Opposite Zorvan Temple", "Behind Zorvan Temple". A relation
+// word before a common word ("Near Relative", "near the temple") is no address.
+const PLACE_RELATION = /(?<![\p{L}\p{M}])(?:near|opposite|opp\.?|nr\.?|adj\.?|behind|beside|adjacent(?:\s+to)?|next\s+to|in\s+front\s+of|across\s+from)\s+(?!(?:the|a|an|his|her|its|their|our|my|this|that|these|those|which|who|and|or|of|to|for|from|is|are|was|were|relative|relatives|kin|officers?|ones?|part(y|ies)|side|future|past|term)\b)[\p{L}][\p{L}\p{M}]*/iu;
+// The same in Hindi, where the relation follows the place: "शिव मंदिर के सामने, पनकी", "मंदिर के पीछे".
+const PLACE_RELATION_HI = /(?<![\p{L}\p{M}])[\p{L}\p{M}]{2,}\s+(?:के\s+)?(?:सामने|पास|पीछे|बगल|बग़ल|निकट|आगे|दाएँ|बाएँ|दायें|बायें)(?![\p{L}\p{M}])/u;
+// A named district: "District Sitapur", "जिला सीतापुर" — the word with a name after it, never a body or an office
+// ("District Panchayat", "District Basic Education Officer") and never a post office word before a degree.
+const DISTRICT_NAMED = /(?<![\p{L}\p{M}])(?:district|distt\.?|जिला)\s+(?!(?:panchayat|पंचायत|basic|बेसिक|education|शिक्षा|officer|अधिकारी|magistrate|मजिस्ट्रेट|judge|न्यायाधीश|sessions?|सत्र|collector|कलेक्टर|police|पुलिस|court|न्यायालय|board|बोर्ड|council|परिषद|hospital|अस्पताल|jail|जेल|development|विकास|rural|ग्रामीण|urban|शहरी|bank|banking|cooperative|co-operative|सहकारी|बैंक|सहकारिता|कोऑपरेटिव|the|of|and)(?![\p{L}\p{M}]))[\p{L}][\p{L}\p{M}]*/iu;
+const POST_NAMED = /(?<![\p{L}\p{M}])पोस्ट\s+(?!ग्रेजुएशन|ग्रेजुएट|स्नातक|डॉक्टरेट|डॉक्टोरेट|पीएचडी|पी\.एच\.डी|परास्नातक|स्नातकोत्तर|डिग्री)/u;
+// A number that is a house or plot number, never an age, a year, a pension or an enrolment number.
+const NUMBER_NOT_ADDRESS_BEFORE = /(?:aged?|age|आयु|उम्र|उमर|enrolled|pension|पेंशन|employee|emp\.?|account|phone|mobile|mob\.?|no\.?|number|संख्या|क्रमांक)\s*\.?\s*[^\p{N}]{0,12}$/iu;
+const NUMBER_NOT_ADDRESS_AFTER = /^\s*(?:years?|yrs?\.?|वर्ष|साल|months?|माह|महीने|days?|दिन)(?![\p{L}\p{M}])/iu;
+const hasAddressNumber = (text: string): boolean => {
+  for (const found of text.matchAll(/\p{N}+/gu)) {
+    const at = found.index ?? 0;
+    const before = text.slice(Math.max(0, at - 24), at);
+    const after = text.slice(at + found[0].length);
+    if (NUMBER_NOT_ADDRESS_BEFORE.test(before) || NUMBER_NOT_ADDRESS_AFTER.test(after)) continue;
+    return true;
+  }
+  return false;
+};
+const descriptionNamesPlace = (description: string): boolean => description !== '' && (
+  DESCRIPTION_OFFICE.test(description) || hasNamedPlace(description) || DESCRIPTION_KNOWN.test(description)
+  || DISTRICT_NAMED.test(description) || POST_NAMED.test(description) || PLACE_RELATION.test(description)
+  || PLACE_RELATION_HI.test(description)
+  || hasPin(description) || DESCRIPTION_WORD.test(description) || hasAddressNumber(description));
+
+const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
   printed: readonly PrintedText[]): Draft[] => {
   const out: Draft[] = []
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
@@ -612,8 +754,19 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
   }))
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
-  const printedNames = new Set(printed
-    .map((entry) => entry.itemId).filter((id) => partyIds.has(id)))
+  const printedNames = new Set<string>()
+  for (const entry of printed) {
+    if (partyIds.has(entry.itemId)) printedNames.add(entry.itemId)
+    else if (entry.itemId.endsWith('_name') && partyIds.has(entry.itemId.slice(0, -5))) printedNames.add(entry.itemId.slice(0, -5))
+  }
+  // A notice prints its senders in the opening sentence and its addressees under To, so those two sides are named on
+  // the page; any other role is printed nowhere in it.
+  if (definitionFor(document)?.family === 'notice') {
+    for (const party of register) {
+      if ((party.role === 'petitioner' || party.role === 'respondent') && party.roleChosen !== false
+        && party.name.trim() !== '') printedNames.add(party.id)
+    }
+  }
   const places = placesOf(printed)
   for (const place of places) {
     for (const text of place.texts) {
@@ -631,11 +784,17 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId,
       }
     }
   }
+  // A paper that prints no address leaves no address missing; an office whose description already gives the officer
+  // or the place needs none either.
+  if (!(definitionFor(document)?.family === 'notice' && isNewPaperLayout(m))
+    && !printsPartyAddresses(document, template)) return out
   register.forEach((party, at) => {
     const shown = printedRolesFor(document).includes(party.role) && party.name.trim() !== ''
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return
+    const description = typeof party.description === 'string' ? party.description.trim() : ''
+    if (descriptionNamesPlace(description)) return
     out.push(noteOf(document, 'party_address', `Party register, row ${String(at + 1)}`, PARTY_REGISTER_PLACE, party.id,
       'party_address', `${party.name}\u001f${address}`))
   })
@@ -753,6 +912,39 @@ const staleNotes = (m: MatterBodyV1, document: DocumentId, registerStops: readon
       ...(!party || other !== undefined ? [note('section_stale', other ?? '')] : [])]
   })
 
+// A link to an unnumbered paragraph of the verification, which now prints as one clause without numbers: the note
+// says so and asks the advocate to reword that sentence.
+const VERIFICATION_LINK = /\{\{para:([A-Za-z0-9_-]+)\}\}/g
+const verificationRefNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  printed: readonly PrintedText[]): Draft[] => {
+  if (template === null) return []
+  const labels = paragraphLabels(m, document, template.numbering)
+  const ids = verificationRefIdsFor(m, document, labels)
+  if (ids.size === 0) return []
+  const out: Draft[] = []
+  for (const place of placesOf(printed)) {
+    const text = place.texts.find((one) => [...one.matchAll(VERIFICATION_LINK)].some((match) => ids.has(match[1] ?? '')))
+    if (text === undefined) continue
+    out.push(noteOf(document, 'verification_reference', place.place, place.sectionId, place.itemId, 'read', text))
+  }
+  return out
+}
+
+// A new draft's notice prints its own opening (date line, addressee block, salutation and opening sentence) at the
+// head. A body with its own date line or salutation line near its top is used as it stands and the app leaves its
+// own line out; any other opening line already in the body prints twice. One soft note says which line was used.
+const noticeOpeningNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
+  if (definitionFor(document)?.family !== 'notice' || !isNewPaperLayout(m)) return []
+  const typed = noticeBodyTypedOpening(m)
+  if (!typed.openingLike) return []
+  const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs ?? []
+  const detail = typed.dateLine !== null && typed.salutationLine !== null ? 'date_salutation'
+    : typed.dateLine !== null ? 'date' : typed.salutationLine !== null ? 'salutation' : ''
+  return [noteOf(document, 'notice_opening_printed', 'Body of the notice', 'notice_body', null, detail,
+    paragraphs.map((paragraph) => paragraph.text).join('\n'))]
+}
+
+
 /** Every note this paper gives, before the advocate's own records are taken into account. */
 const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
   const m = input.matter
@@ -768,10 +960,13 @@ const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
     ...referenceNotes(m, input.document, printed),
     ...dateFormNotes(input.document, printed),
     ...dateOrderNotes(m, input.document, input.template, printed),
-    ...partyNotes(m, input.document, printed),
+    ...partyNotes(m, input.document, input.template, printed),
     ...unnamedPartyNotes(m, input.document, printed),
     ...deponentParticularsNotes(m, input.document),
     ...capacityUnplacedNotes(m, input.document),
+
+    ...verificationRefNotes(m, input.document, input.template, printed),
+    ...noticeOpeningNotes(m, input.document),
   ]
 }
 

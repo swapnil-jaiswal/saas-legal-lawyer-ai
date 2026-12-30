@@ -2,6 +2,7 @@
 // Pure: no I/O, no clock, no platform imports. `now` and `newId` always arrive as parameters.
 import { HINDI_ERA, HINDI_ERA_WORD } from './hindiEra'
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
+import { indiaDayOf } from './indiaTime'
 import { shortYearOf } from './shortYear'
 import { splitSentences } from './sentences'
 import type {
@@ -241,6 +242,8 @@ const HINDI_GAP = '(?:\\s*,)?\\s*'
 // there or goes on with को, का or की. Anything else may be an hour, another day or a count ("१३ अक्टूबर १० बजे",
 // "१३ अक्टूबर, १४ अक्टूबर", "१३ अक्टूबर २० में से १५"), and the date is read with no year.
 const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,:](?!\\s*\\d)|(?:को|का|की)(?![\\p{L}\\p{M}\\p{N}]))))`
+const HINDI_DATE_SEP = '(?:\\s*-\\s*|\\s+|-)'
+const HINDI_DATE_GAP = '(?:\\s*,)?\\s*(?:-\\s*)?'
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
@@ -350,10 +353,10 @@ const DATE_SOURCES: readonly DateSource[] = [
     } },
   // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026 / १३ अक्टूबर ३१. Two digits are a
   // year where HINDI_SHORT_YEAR says so, by the same rule as in English (fullYear).
-  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}(?:${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}|${HINDI_GAP}${HINDI_ERA_WORD}(\\d{2})${HINDI_EDGE_AFTER}|${HINDI_SHORT_YEAR})`, 'gu'),
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})${HINDI_DATE_SEP}${HINDI_MONTH}(?:${HINDI_DATE_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}|${HINDI_DATE_GAP}${HINDI_ERA_WORD}(\\d{2})${HINDI_EDGE_AFTER}|${HINDI_SHORT_YEAR})`, 'gu'),
     read: (m) => CALENDAR(Number(m[1]), hindiMonth(m[2]), fullYear(m[3] ?? m[4] ?? m[5] ?? '')) },
   // 13 अक्टूबर / १३ अक्टूबर, with no year.
-  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}${HINDI_EDGE_AFTER}`, 'gu'),
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})${HINDI_DATE_SEP}${HINDI_MONTH}${HINDI_EDGE_AFTER}`, 'gu'),
     read: (m) => CALENDAR(Number(m[1]), hindiMonth(m[2]), null) },
   // अक्टूबर 2026 / अक्टूबर, 2026, with no day.
   { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}${HINDI_GAP}${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
@@ -442,51 +445,71 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
     return true
   })
 
-// The days a quote names with one month, as a range or a list writes them: '3rd to 7th March 2031',
+// Sentences end at . ? ! । ॥ (splitSentences), so a year written with one date is not lent to a date named in
+// another sentence.
+
+// The days a sentence names with one month, as a range or a list writes them: '3rd to 7th March 2031',
 // '3rd and 7th March 2031', '3, 5 and 7 March 2031'. Each named day is held, and no day between them.
 const QUOTED_DAY_LIST = new RegExp(
   `\\b(\\d{1,2})(?:st|nd|rd|th)?((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?)*)`
   + `\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_PATTERN})\\.?(?:\\s*,?\\s*(\\d{4}))?(?![a-z])`, 'gi')
+// The same list or range with the month first: 'March 3 and 5, 2031', 'March 3 to 7, 2031'.
+const QUOTED_MONTH_DAY_LIST = new RegExp(
+  `(?<![\\p{L}\\p{N}])(${MONTH_PATTERN})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)`
+  + `((?:\\s*(?:,|and|to|&|-|\\u2013|\\u2014)\\s*\\d{1,2}(?:st|nd|rd|th)?(?!\\d))*)`
+  + `(?:\\s*,?\\s*(\\d{4})(?!\\d))?(?![\\p{L}\\p{N}])`, 'giu')
 
-// A quote holds every full date it states, every day it names in a range or list, and a day named without its year
-// where the quote gives one year ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031; when the quote
-// states two different years, only the sentence of the day lends its year). Every full date is read from the whole
-// quote first, so a full stop inside a date ('15.03.2031') or after a short form ('dt.', 'Mar.', 'No.') never tears
-// a date away from another; the sentences only lend a year to a day list.
-const datesInQuote = (quote: string): ParsedDate[] => {
+// Every day one sentence names with its month, with the year written at it or, when the sentence gives one year, the
+// year that sentence gives ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031). A year written with a
+// date is never lent to a date in another sentence.
+const quoteDaysIn = (sentence: string): ParsedDate[] => {
   const found: ParsedDate[] = []
   const add = (date: ParsedDate | null): void => { if (date !== null) found.push(date) }
-  const statedWhole = statedDates(quote)
-  const wholeYears = new Set<number>()
-  for (const entry of statedWhole) {
-    if (entry.date !== null && entry.date.day !== null && entry.date.year !== null) {
-      found.push(entry.date)
-      wholeYears.add(entry.date.year)
+  const stated = statedDates(sentence)
+  const years = new Set<number>()
+  for (const entry of stated) {
+    if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
+    if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
+    if (entry.date !== null && entry.date.day !== null && entry.date.month !== null) found.push(entry.date)
+  }
+  for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
+    if (isReferenceNumber(sentence, match.index)) continue
+    const name = match[3] ?? ''
+    const yearText = match[4]
+    if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
+    const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
+    if (month === 0) continue
+    for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
+      if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
+      else for (const year of years) add(CALENDAR(Number(dayText), month, year))
     }
   }
-  const quoteYear = wholeYears.size === 1 ? [...wholeYears][0] : undefined
-  for (const sentence of splitSentences(quote)) {
-    const stated = statedDates(sentence)
-    const years = new Set<number>()
-    for (const entry of stated) {
-      if (entry.date !== null && entry.date.year !== null) years.add(entry.date.year)
-      if (entry.half !== undefined && entry.half.year !== null) years.add(entry.half.year)
-    }
-    if (quoteYear !== undefined) years.add(quoteYear)
-    for (const match of sentence.matchAll(QUOTED_DAY_LIST)) {
-      if (isReferenceNumber(sentence, match.index)) continue
-      const name = match[3] ?? ''
-      const yearText = match[4]
-      if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
-      const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
-      if (month === 0) continue
-      for (const dayText of `${match[1] ?? ''} ${match[2] ?? ''}`.match(/\d{1,2}/g) ?? []) {
-        if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
-        else for (const year of years) add(CALENDAR(Number(dayText), month, year))
-      }
+  for (const match of sentence.matchAll(QUOTED_MONTH_DAY_LIST)) {
+    const name = match[1] ?? ''
+    const yearText = match[4]
+    if (!monthWord(name, yearText !== undefined, /(?:st|nd|rd|th)/i.test(match[0]))) continue
+    const month = MONTH_NUMBER[name.toLowerCase()] ?? 0
+    if (month === 0) continue
+    for (const dayText of `${match[2] ?? ''} ${match[3] ?? ''}`.match(/\d{1,2}/g) ?? []) {
+      if (yearText !== undefined) add(CALENDAR(Number(dayText), month, Number(yearText)))
+      else for (const year of years) add(CALENDAR(Number(dayText), month, year))
     }
   }
   return found
+}
+
+// A quote holds every full date it states (read from the whole quote, so a full stop inside a date never tears it),
+// every day it names in a range or list, and a day named without its year where the same sentence gives a year
+// ('filed on 5 March and allowed on 7 April 2031' holds 5 March 2031).
+const datesInQuote = (quote: string): ParsedDate[] => {
+  const whole: ParsedDate[] = []
+  for (const entry of statedDates(quote)) {
+    if (entry.date !== null && entry.date.day !== null && entry.date.month !== null && entry.date.year !== null) {
+      whole.push(entry.date)
+    }
+  }
+  return [...whole, ...splitSentences(quote).flatMap(quoteDaysIn)]
+    .filter((date) => date.day !== null && date.year !== null)
 }
 
 // An extracted date row whose quote holds a full English date, while its dateText reads as none of those dates.
@@ -500,6 +523,91 @@ const dateOpposesQuote = (dateText: string, quote: string): boolean => {
   const written = statedDates(dateText).flatMap((stated) => (stated.date === null ? [] : [stated.date]))
   if (written.length === 0) return false
   return !written.some((date) => holdsDate(quoted, date))
+}
+
+// ---- the date an extracted row gives in words, with its year from the same quote ---------------------------------
+const fullDateOf = (date: ParsedDate): string | null => {
+  const { day, month, year } = date
+  if (day === null || year === null || month < 1 || month > 12 || day < 1) return null
+  if (day > daysInMonth(month, year)) return null
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+const DEVA_DIGITS = /[\u0966-\u096F]/u
+const toDevaDigits = (text: string): string => text.replace(/[0-9]/g, (digit) => String.fromCharCode(0x0966 + Number(digit)))
+
+// A day, its month's name and its year as a person writes it, in the script the row was written in.
+const writtenFullDate = (day: number, month: number, year: number, like: string): string => {
+  const hindi = /[\u0900-\u097F]/u.test(like)
+  const deva = DEVA_DIGITS.test(like)
+  const word = (hindi ? MONTH_NAMES_HI[month - 1]?.[0] : MONTH_NAMES[month - 1]?.[0]) ?? ''
+  const name = hindi ? word : word.charAt(0).toUpperCase() + word.slice(1)
+  const digits = (value: number): string => (deva ? toDevaDigits(String(value)) : String(value))
+  return `${digits(day)} ${name} ${digits(year)}`
+}
+
+const YEARS_STANDING_ALONE = /(?<![\d./-])(\d{4})(?![\d./-])/gu
+// A year is plausible between these, as cheque/rules.ts holds.
+const FIRST_PLAUSIBLE_YEAR = 1900
+const LAST_PLAUSIBLE_YEAR = 2200
+// A year belongs to a date only as it is written with it: right after the same day and month ('3 March 2031',
+// '3 March, 2031', '3 मार्च 2031'), or right after 'the year', 'वर्ष' or 'सन्'. A number that merely follows an
+// ordinary word ('to 2031 applicants', 'of 2031 rupees', 'by 2031 officers', 'and 2031 posts') is a count, not a
+// year of the date, and is never lent to it.
+const YEAR_MARKER_BEFORE = /(?:^|[^\p{L}\p{M}])(?:the\s+year|वर्ष|सन्)\s*$/iu
+const dayMonthBefore = (before: string, day: number, month: number): boolean => {
+  const names = [
+    ...Object.keys(MONTH_NUMBER).filter((name) => MONTH_NUMBER[name] === month),
+    ...Object.keys(HINDI_MONTH_NUMBER).filter((name) => HINDI_MONTH_NUMBER[name] === month),
+  ].sort((a, b) => b.length - a.length).join('|')
+  if (names === '') return false
+  return new RegExp(`(?<![\\p{L}\\p{N}])${day}(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(?:${names})\\.?\\s*,?\\s*$`, 'iu')
+    .test(before)
+}
+const yearsStatedIn = (text: string, day: number | null = null, month: number | null = null): number[] => {
+  const years = new Set<number>()
+  const plain = plainForReading(text)
+  for (const match of plain.matchAll(YEARS_STANDING_ALONE)) {
+    const year = Number(match[1])
+    if (year < FIRST_PLAUSIBLE_YEAR || year > LAST_PLAUSIBLE_YEAR) continue
+    const before = plain.slice(0, match.index)
+    const afterDayMonth = day !== null && month !== null && dayMonthBefore(before, day, month)
+    if (!afterDayMonth && !YEAR_MARKER_BEFORE.test(before)) continue
+    years.add(year)
+  }
+  return [...years]
+}
+
+// The calendar date and the written date of an extracted row. A day and month written without a year take the one
+// year the quote gives, when it can mean only one; a quote that may mean two years fills nothing, and a row whose
+// date already reads whole keeps its words and only gains the calendar date the Date box needs.
+export const extractedDate = (dateText: string, quote: string): { dateText: string; date: string | null } => {
+  const iso = isoDay(dateText)
+  if (iso !== null) return { dateText, date: iso }
+  const stated = statedDates(dateText)
+  const dated = stated.filter((entry) => entry.date !== null && entry.date.day !== null && entry.date.month !== null)
+  if (dated.length !== 1) return { dateText, date: null }
+  const found = dated[0]?.date
+  if (found === undefined || found === null || found.day === null) return { dateText, date: null }
+  if (found.year !== null) {
+    const full = fullDateOf(found)
+    return full === null ? { dateText, date: null } : { dateText, date: full }
+  }
+  const lent = new Set<number>()
+  for (const sentence of splitSentences(quote)) {
+    const days = quoteDaysIn(sentence)
+    const sameDayMonth = days.filter((date) => date.day === found.day && date.month === found.month)
+    if (sameDayMonth.length === 0) continue
+    for (const date of sameDayMonth) if (date.year !== null) lent.add(date.year)
+    for (const date of days) if (date.year !== null) lent.add(date.year)
+    for (const year of yearsStatedIn(sentence, found.day, found.month)) lent.add(year)
+  }
+  if (lent.size !== 1) return { dateText, date: null }
+  const year = [...lent][0] as number
+  if (yearsStatedIn(dateText, found.day, found.month).some((one) => one !== year)) return { dateText, date: null }
+  const full = fullDateOf({ day: found.day, month: found.month, year })
+  if (full === null) return { dateText, date: null }
+  return { dateText: writtenFullDate(found.day, found.month, year, dateText), date: full }
 }
 
 const factDates = (texts: readonly string[]): ParsedDate[] =>
@@ -1087,9 +1195,84 @@ const DROP_MESSAGES: Record<GroundingResult['dropped'][number]['reason'], string
 const questionText = (paragraphText: string, reason: GroundingResult['dropped'][number]['reason']): string =>
   `A drafted paragraph was left out: "${collapse(paragraphText)}". ${DROP_MESSAGES[reason]} Please amend the facts or write this paragraph yourself.`
 
+const isoOfParsed = (date: { day: number | null; month: number; year: number | null }): string | null =>
+  date.day === null || date.year === null ? null
+    : `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
+
+// Words that, with the rest of a sentence, leave nothing but the question whether one date is still ahead.
+const FUTURE_DATE_FRAME = /^(?:is|was|does|do|whether)?\s*(?:the\s+)?(?:date\s+)?(?:a\s+)?(?:future\s+date|date\s+in\s+the\s+future|in\s+the\s+future|still\s+in\s+the\s+future|in\s+future|future)\s*\?*$/i
+
+// True only when the whole question asks nothing but whether one date before today lies in the future ("Is 1
+// November 2026 a future date?"). Any other doubt the question carries keeps it, and a date that may be ahead keeps it.
+const asksFutureDateOnly = (text: string, today: string | null): boolean => {
+  if (today === null) return false
+  const dates = statedDates(text).filter((stated) => stated.date !== null)
+  if (dates.length !== 1) return false
+  const stated = dates[0]!
+  const iso = stated.date === null ? null : isoOfParsed(stated.date)
+  if (iso === null || iso >= today) return false
+  const residue = text.replace(stated.written, ' ').replace(/\s+/g, ' ').trim()
+  return FUTURE_DATE_FRAME.test(residue)
+}
+
+// The day in India that a check runs on, read from the request's own clock. No real time means no drop.
+const todayOf = (now: string): string | null => indiaDayOf(Date.parse(now))
+
+// A blank after "dated" (or "दिनांक") is never filled: the blank stays, and the advocate is asked about the thing
+// whose name stands directly before "dated" (the cheque for "cheque dated", the return memo for "return memo dated").
+const DATED_BLANK = /(\bdated\s*|दिनांक\s*)(_{2,})/gi
+const THING_BEFORE: readonly { name: RegExp; key: string; said: string; word: string }[] = [
+  { name: /(?:return\s+memo|वापसी\s+मेमो)\s*$/i, key: 'return_memo_date', said: 'return memo', word: 'return\\s+memos?|वापसी\\s+मेमो' },
+  { name: /(?:cheque|चेक)\s*$/i, key: 'cheque_date', said: 'cheque', word: 'cheques?|चेक' },
+]
+const thingBefore = (before: string): { key: string; said: string; word: string } | null =>
+  THING_BEFORE.find((one) => one.name.test(before)) ?? null
+// Words that may stand beside a dated blank because the blank belongs to another cheque or memo than the one typed.
+const AMBIGUOUS_BESIDE = /(?<![\p{L}])(?:earlier|previous|another|other|second|security|post-dated|पूर्व|पहले|अन्य|दूसरा|प्रतिभूति)(?![\p{L}])/iu
+const thingWord = (word: string): RegExp => new RegExp(`(?<![\\p{L}])(?:${word})(?![\\p{L}])`, 'giu')
+/** How many times a text mentions the cheque (or the return memo). */
+export const mentionsOfThing = (text: string, key: string): number => {
+  const thing = THING_BEFORE.find((one) => one.key === key)
+  return thing === undefined ? 0 : [...text.matchAll(thingWord(thing.word))].length
+}
+/** True when a text holds a word that may put a date beside another cheque or memo (earlier, security, other ...). */
+export const hasAmbiguousWord = (text: string): boolean => AMBIGUOUS_BESIDE.test(text)
+// The one full date the app's own fact row for that field carries, with the words it is written in; null when the
+// matter holds no such row (the advocate entered no date for that field) or the row holds two different dates.
+const dateOfFieldFact = (facts: ReadonlyMap<string, string>, key: string): string | null => {
+  const text = facts.get(`date:${key}`)
+  if (text === undefined) return null
+  const found = new Map<string, string>()
+  for (const stated of statedDates(text)) {
+    if (stated.date === null) continue
+    const iso = isoOfParsed(stated.date)
+    if (iso !== null && !found.has(iso)) found.set(iso, stated.written)
+  }
+  return found.size === 1 ? [...found.values()][0]! : null
+}
+// A question for every dated blank whose thing stands directly before "dated": it names the thing, and shows the
+// date the advocate entered for that thing's field when there is one. The blank itself is always left as it is.
+const datedBlankQuestions = (text: string, facts: ReadonlyMap<string, string>): string[] => {
+  const said: string[] = []
+  for (const match of text.matchAll(DATED_BLANK)) {
+    const at = match.index ?? 0
+    const thing = thingBefore(text.slice(0, at))
+    if (thing === null) continue
+    const blank = match[2] ?? '____'
+    const known = dateOfFieldFact(facts, thing.key)
+    said.push(known === null
+      ? `A drafted paragraph said "dated ${blank}" for the ${thing.said}, but no date is entered for it. Please fill it in yourself.`
+      : `You entered ${known} as the date on the ${thing.said}. If this blank means that ${thing.said}, write it in.`)
+  }
+  return said
+}
+
 export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
   const paragraphs: Paragraph[] = []
-  const questions: Question[] = out.questions.map((entry) => ({
+  const today = todayOf(ctx.now)
+  const questions: Question[] = out.questions
+    .filter((entry) => !asksFutureDateOnly(entry.text, today))
+    .map((entry) => ({
     id: ctx.newId(),
     origin: 'model',
     sectionId: ctx.sectionId,
@@ -1210,7 +1393,21 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       })
     }
 
-    // A paragraph keeps its id only when the section already holds it; 'new-*' and unknown ids are replaced.
+    // A blank after "dated" for the return memo or the cheque is never filled: it stays, and the advocate is asked,
+    // with the date entered for that thing's field when there is one.
+    for (const text of datedBlankQuestions(para.text, ctx.facts)) {
+      questions.push({
+        id: ctx.newId(),
+        origin: 'grounding',
+        sectionId: ctx.sectionId,
+        text,
+        factKey: null,
+        status: 'open',
+        answer: null,
+        createdAt: ctx.now,
+        answeredAt: null,
+      })
+    }
     const keepId = !para.id.startsWith('new-') && ctx.existingIds.has(para.id) && !usedIds.has(para.id)
     const id = keepId ? para.id : ctx.newId()
     usedIds.add(id)
@@ -1227,10 +1424,12 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
 export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newId) => {
   const facts: Fact[] = []
   const chronology: ChronologyEntry[] = []
-  const questions: Question[] = out.questions.map((entry) => ({
-    id: newId(),
-    origin: 'extraction',
-    sectionId: null,
+  const questions: Question[] = out.questions
+    .filter((entry) => !asksFutureDateOnly(entry.text, todayOf(now)))
+    .map((entry) => ({
+      id: newId(),
+      origin: 'extraction',
+      sectionId: null,
     text: entry.text,
     factKey: null,
     status: 'open',
@@ -1276,10 +1475,11 @@ export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newI
         })
         continue
       }
+      const resolved = extractedDate(entry.dateText, entry.quote)
       chronology.push({
         id: newId(),
-        date: isoDay(entry.dateText),
-        dateText: entry.dateText,
+        date: resolved.date,
+        dateText: resolved.dateText,
         event: entry.event,
         factIds: [],
         annexureId: null,

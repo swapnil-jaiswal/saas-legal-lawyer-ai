@@ -34,6 +34,11 @@ export const exportFileName: ExportFileNameFn = (title, document, date) => {
   return `${base}${mark}${day ? `-${day}` : ''}${SUFFIX}`;
 };
 
+// The same name for the sample case: the Word file's name starts with SAMPLE, always. The rest follows the ordinary
+// safe naming rule, so the date and the document stay where the advocate expects them.
+export const sampleExportFileName = (title: string, document: Parameters<ExportFileNameFn>[1], date: string): string =>
+  `SAMPLE-${exportFileName(title, document, date)}`;
+
 // A block is built, one click hands the bytes to the browser, and the object URL is revoked whatever the click does,
 // so a refused download cannot leak the URL. The file name rides on the click, never on a log line.
 export const saveFile: SaveFileFn = (i, d) => {

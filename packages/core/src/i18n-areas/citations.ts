@@ -8,7 +8,7 @@ export const citationsWords: UiCatalogue = {
   'citations.check_all': { en: 'Check all', hi: 'सभी जाँचें' },
   'citations.none': {
     en: 'This draft cites no judgment on the authorities list.',
-    hi: 'यह मसौदा प्राधिकार सूची के किसी निर्णय का हवाला नहीं देता।',
+    hi: 'यह मसौदा नज़ीरों की सूची के किसी निर्णय का हवाला नहीं देता।',
   },
   'citations.list_label': { en: 'Citation checks', hi: 'हवालों की जाँचें' },
   // The joining word between two differing field names, with a space on each side. Hindi waits for a native speaker.
@@ -43,11 +43,15 @@ export const citationsWords: UiCatalogue = {
 
   'citations.support.supported': { en: 'Supports', hi: 'समर्थन देता है' },
   'citations.support.unsupported': { en: 'Does not support', hi: 'समर्थन नहीं देता' },
+  // translator: check
+  'citations.support.unclear': { en: 'Partly supports', hi: 'आंशिक समर्थन देता है' },
   'citations.support.not_checked': { en: 'Not checked yet', hi: 'अभी जाँचा नहीं गया' },
 
   'citations.status.found': { en: 'Found', hi: 'मिला' },
   'citations.status.found_details_differ': { en: 'Found but details differ', hi: 'मिला पर ब्यौरा अलग है' },
   'citations.status.found_passage_unsupported': { en: 'Found, passage does not support', hi: 'मिला, पर अंश समर्थन नहीं देता' },
+  // translator: check
+  'citations.status.found_passage_unclear': { en: 'Found, passage only partly supports', hi: 'मिला, पर अंश केवल आंशिक समर्थन देता है' },
   'citations.status.not_found': { en: 'Not found', hi: 'नहीं मिला' },
   'citations.status.lookup_failed': { en: 'Lookup failed', hi: 'खोज विफल रही' },
   'citations.status.not_checked': { en: 'Not checked yet', hi: 'अभी जाँचा नहीं गया' },
@@ -133,11 +137,42 @@ export const citationsWords: UiCatalogue = {
   },
   'citations.gate_allowed_note': {
     en: 'Every citation in the text is on the authorities list and confirmed.',
-    hi: 'पाठ में हर हवाला प्राधिकार सूची में है और पुष्ट है।',
+    hi: 'पाठ में हर हवाला नज़ीरों की सूची में है और पुष्ट है।',
   },
   'citations.gate_allowed_self_note': {
     en: 'Every citation in the text is confirmed or was checked by you. The app did not check the ones you checked yourself.',
     hi: 'पाठ का हर हवाला पुष्ट है या आपने स्वयं जाँचा है। जिन्हें आपने जाँचा, उन्हें ऐप ने नहीं जाँचा।',
+  },
+  // A citation the advocate confirmed while the app's support check did not pass: a warning, never "passed".
+  // translator: check
+  'citations.gate_support_unsupported_one': {
+    en: "1 citation confirmed by you; the app's check says the passage does not support it",
+    hi: '1 हवाले की पुष्टि आपने की है; ऐप की जाँच कहती है कि अंश इसका समर्थन नहीं करता',
+  },
+  // translator: check
+  'citations.gate_support_unsupported_many': {
+    en: "{count} citations confirmed by you; the app's check says the passages do not support them",
+    hi: '{count} हवालों की पुष्टि आपने की है; ऐप की जाँच कहती है कि अंश उनका समर्थन नहीं करते',
+  },
+  // translator: check
+  'citations.gate_support_unclear_one': {
+    en: "1 citation confirmed by you; the app's check says the passage only partly supports it",
+    hi: '1 हवाले की पुष्टि आपने की है; ऐप की जाँच कहती है कि अंश इसका केवल आंशिक समर्थन करता है',
+  },
+  // translator: check
+  'citations.gate_support_unclear_many': {
+    en: "{count} citations confirmed by you; the app's check says the passages only partly support them",
+    hi: '{count} हवालों की पुष्टि आपने की है; ऐप की जाँच कहती है कि अंश उनका केवल आंशिक समर्थन करते हैं',
+  },
+  // translator: check
+  'citations.gate_support_not_checked_one': {
+    en: '1 citation confirmed by you; the app could not check whether the passage supports it',
+    hi: '1 हवाले की पुष्टि आपने की है; ऐप यह जाँच नहीं सका कि अंश उसका समर्थन करता है या नहीं',
+  },
+  // translator: check
+  'citations.gate_support_not_checked_many': {
+    en: '{count} citations confirmed by you; the app could not check whether the passages support them',
+    hi: '{count} हवालों की पुष्टि आपने की है; ऐप यह जाँच नहीं सका कि अंश उनका समर्थन करते हैं या नहीं',
   },
   'citations.gate_blocked_note': {
     en: 'Download stays blocked until each citation is confirmed against a passage from the identified judgment.',

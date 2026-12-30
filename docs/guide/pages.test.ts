@@ -10,13 +10,16 @@
 //      message built from parts (a name, a count) are declared, with the reason,
 //      in the page's `examples` list, and a page may declare only a few.
 //
-// The search reads the source files as text, so a label counts as shown when it
-// appears in a string literal or in the text between two tags. Comments count
-// too: nobody gains by hiding a label there, and this file stays simple.
+// The search reads the labels the app puts on screen: the text of every string
+// literal and every run of text between two JSX tags. A quote is compared with a
+// whole label, or a whole clause of one cut at punctuation or a placeholder. It
+// is never matched as a bit of a longer word or phrase, so "Due" no longer passes
+// because the screen says "Due date". Comments and code are not labels.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import * as ts from 'typescript';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -37,15 +40,6 @@ const walk = (dir: string): string[] => {
   return found;
 };
 
-/** Every source file, read once, with its path so a failure names the file. */
-const SOURCES: readonly { path: string; text: string }[] = SOURCE_TREES.flatMap((tree) =>
-  walk(join(ROOT, tree)).map((path) => ({
-    path: path.slice(ROOT.length + 1),
-    // A string written in single quotes holds an apostrophe as \' in the source; the screen prints the plain mark.
-    text: readFileSync(path, 'utf8').replace(/\\'/g, "'"),
-  })),
-);
-
 /**
  * Text with every run of white space turned into one space.
  *
@@ -54,6 +48,39 @@ const SOURCES: readonly { path: string; text: string }[] = SOURCE_TREES.flatMap(
  * the way the screen would read it, not the way the file folds it.
  */
 const flatten = (text: string): string => text.replace(/\s+/g, ' ');
+
+/** Where a `${...}` inside a template literal stands, so a label with a placeholder stays one piece. */
+const HOLE = '\u0001';
+
+/** The labels one source file puts on screen: every string literal and every run of JSX text. */
+const labelsOf = (path: string, text: string): string[] => {
+  const kind = path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+  const labels: string[] = [];
+  const add = (value: string): void => {
+    const flat = flatten(value).trim();
+    if (flat !== '') labels.push(flat);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) add(node.text);
+    else if (ts.isTemplateExpression(node)) {
+      let value = node.head.text;
+      for (const span of node.templateSpans) value += `${HOLE}${span.literal.text}`;
+      add(value);
+    } else if (ts.isJsxText(node)) add(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return labels;
+};
+
+/** Every source file, read once, with the labels it shows so a failure names the file. */
+const SOURCES: readonly { path: string; labels: readonly string[] }[] = SOURCE_TREES.flatMap((tree) =>
+  walk(join(ROOT, tree)).map((path) => ({
+    path: path.slice(ROOT.length + 1),
+    labels: labelsOf(path, readFileSync(path, 'utf8')),
+  })),
+);
 
 /**
  * A message the app builds from a template: a digit run in the filled example may stand where the source has a
@@ -66,14 +93,48 @@ const filledTemplate = (label: string): RegExp | null => {
   return new RegExp(body);
 };
 
+/** A character that may cut a label: punctuation or a symbol, never a letter, a digit or a space. */
+const CUT = /[^\p{L}\p{N}\s]/u;
+
+/** True when the quoted words begin at the start of the label or just after a cut. */
+const startsAtCut = (label: string, at: number): boolean => {
+  if (at === 0) return true;
+  let i = at - 1;
+  while (i >= 0 && /\s/.test(label[i] ?? '')) i -= 1;
+  if (i < 0) return true;
+  return label[i] === HOLE || CUT.test(label[i] ?? '');
+};
+
+/** True when the quoted words end the label, or end at a cut or a placeholder. */
+const endsAtCut = (label: string, end: number, quoted: string): boolean => {
+  if (end === label.length) return true;
+  if (CUT.test(quoted[quoted.length - 1] ?? '')) return true;
+  let i = end;
+  while (i < label.length && /\s/.test(label[i] ?? '')) i += 1;
+  if (i >= label.length) return true;
+  return label[i] === HOLE || CUT.test(label[i] ?? '');
+};
+
+/** True when the quoted words are a whole label, or a whole clause of one cut at punctuation or a placeholder. */
+const wholePart = (label: string, quoted: string): boolean => {
+  for (let at = label.indexOf(quoted); at !== -1; at = label.indexOf(quoted, at + 1)) {
+    if (startsAtCut(label, at) && endsAtCut(label, at + quoted.length, quoted)) return true;
+  }
+  return false;
+};
+
 /** The first source file that shows this label, or null when the app never shows it. */
 export const shownIn = (label: string): string | null => {
-  const wanted = flatten(label);
-  const direct = SOURCES.find((source) => flatten(source.text).includes(wanted))?.path;
-  if (direct !== undefined) return direct;
+  const wanted = flatten(label).trim();
+  if (wanted === '') return null;
   const pattern = filledTemplate(wanted);
-  if (pattern === null) return null;
-  return SOURCES.find((source) => pattern.test(flatten(source.text)))?.path ?? null;
+  for (const source of SOURCES) {
+    for (const text of source.labels) {
+      if (text === wanted || wholePart(text, wanted)) return source.path;
+      if (pattern !== null && pattern.test(text.replaceAll(HOLE, '{x}'))) return source.path;
+    }
+  }
+  return null;
 };
 
 /** The strings a page puts in double quotes, in the order they appear. */
@@ -195,7 +256,9 @@ export const PAGES: readonly PageSpec[] = [
       'Legal advice',
       'Basis of verification',
       'swear to these paragraphs.',
+      'swears to these paragraphs.',
       'Choose a basis for each before drafting them.',
+      'Choose a basis for each before drafting it.',
       'Check and download',
       'Before the file is written',
       'Basis of sworn paragraphs',
@@ -271,9 +334,9 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '11-drafts-list-and-dates.md',
     subject: 'the drafts list and the dates',
-    mustSay: ['Due', 'Due date', 'Next date', 'Hearing diary', 'damaged'],
+    mustSay: ['Dates due', 'Due date', 'Next date', 'Hearing diary', 'damaged'],
     mustQuote: [
-      'Due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Change dates', 'Overdue', 'Nothing due',
+      'Dates due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Change dates', 'Overdue', 'Nothing due',
       'Create and open draft', 'Draft language', 'Dates', 'Hearing diary', 'Case diary', 'Date of hearing',
       'Order in short', 'Court or judge', 'What is to be done', 'Add an entry', 'Delete', 'Undo delete',
       'No diary entries yet.', 'Next date and note saved with the draft',
@@ -292,7 +355,7 @@ export const PAGES: readonly PageSpec[] = [
     subject: 'the phone and the laptop',
     mustSay: ['Google Drive', 'bar at the foot'],
     mustQuote: [
-      'Due',
+      'Dates due',
       'Settings',
       'Connect Google Drive',
       'Sync now',
@@ -395,7 +458,7 @@ export const PAGES: readonly PageSpec[] = [
       'Notice under section 138 of the Negotiable Instruments Act',
       'Replication to a written statement',
       'Rejoinder to a replication',
-      'Evidence affidavit',
+      'EVIDENCE AFFIDAVIT',
       'First appeal',
       'Second appeal',
       'First appeal from order',
@@ -472,7 +535,8 @@ export const PAGES: readonly PageSpec[] = [
     subject: 'reading a document',
     mustSay: ['150 pages', '15 a month', 'addresses', 'spellings', 'follow-ups', 'judgment', 'over the foot of a PDF page'],
     mustQuote: [
-      'Read a document',
+      'The order and the facts',
+      'Summarise a document',
       'Summary',
       "Review of the other side's draft",
       'Nothing was found under this heading.',
@@ -1047,6 +1111,12 @@ export const PAGES: readonly PageSpec[] = [
     mustSay: ['Coming soon. This is switched off for now.', 'has not yet confirmed', 'Do not rely on this day', 'calendar file'],
     mustQuote: ['Brief', 'Court and counsel', 'Dates this document type asks for', 'Download Word file', 'Check and download'],
   },
+  {
+    file: '37-sample-case.md',
+    subject: 'the sample case',
+    mustSay: ['made up', 'fair price shop licence', 'verification', 'SAMPLE, NOT FOR FILING'],
+    mustQuote: ['Open a sample case', 'Start your first draft', 'Sample', 'Start my own draft', 'SAMPLE, NOT FOR FILING'],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -1056,7 +1126,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(36);
+    expect(PAGES).toHaveLength(37);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -1187,6 +1257,13 @@ describe('the quote check, attacked', () => {
 
   it('refuses a label one word away from the app', () => {
     expect(shownIn('This account is not on the approved list. Ask the office to add it, then sign in later.')).toBeNull();
+  });
+
+  it('refuses a label that is only a part of a longer one', () => {
+    expect(shownIn('Draft this section')).not.toBeNull();
+    expect(shownIn('Draft this sec')).toBeNull();
+    expect(shownIn('Dates due')).not.toBeNull();
+    expect(shownIn('ate')).toBeNull();
   });
 
   it('refuses a label with another apostrophe than the app prints', () => {

@@ -31,6 +31,11 @@ const OLD_PRAYER = [
 const oldInterimBody = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...emptyMatter(),
   docTypeId: 'interim_relief_application',
+  // A paper with a first and a second party blocks while either side has no named party (e7ef79ae): both are named.
+  parties: [
+    { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ],
   interview: [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }],
   sections: {
     application: sec('application', [para('ap1', 'Invented application text.')]),

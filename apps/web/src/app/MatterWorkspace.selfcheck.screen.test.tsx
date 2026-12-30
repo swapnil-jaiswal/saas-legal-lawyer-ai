@@ -200,7 +200,9 @@ describe('point 3: the export screen says who checked a citation', () => {
     await openTab('Check and download');
 
     await until(() => screen.queryByText(LINE) !== null);
-    const row = screen.getByText(/Citations need work/).closest('li');
+    // Decision gs7: a self-checked citation whose support check did not pass is named by its kind, not by the
+    // generic "Citations need work" sentence.
+    const row = screen.getByText(/could not check whether the passage supports it/).closest('li');
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText(LINE)).toBeInTheDocument();
   });

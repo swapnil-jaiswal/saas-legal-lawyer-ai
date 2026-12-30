@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { switchOn } from '../../apps/web/src/app/trySwitch';
+import { readReferencePapersSetting } from '../../apps/web/src/app/referencePapersSetting';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -54,7 +55,7 @@ describe('the tracker due column', () => {
   it('says the Due column shows the draft’s own due date, not the nearer of the two', () => {
     const table = readFileSync(join(ROOT, 'apps/web/src/features/drafts/TrackerTable.tsx'), 'utf8');
     expect(table).toContain("The draft's own due date, never the nearer of the two dates the row is sorted by.");
-    expect(table).toContain("{row.meta.dueDate ?? ''}");
+    expect(table).toContain("{screenDateBy(row.meta.dueDate, t)}");
     const text = flatten(read('19-tracker-and-week.md'));
     expect(text).toContain("The \"Due\" column itself shows the draft's own due date.");
     expect(text).toContain('A "Due date" that is today is picked out in bold.');
@@ -82,6 +83,9 @@ describe('a feature the build switches off', () => {
     // Without a value, or with any value but on or try, the shared reader answers off.
     for (const value of [undefined, '', 'off', 'yes']) expect(switchOn(value)).toBe(false);
     expect(switchOn('on')).toBe(true);
+    expect(readReferencePapersSetting({ VITE_REFERENCE_PAPERS: 'on' }).enabled).toBe(true);
+    expect(readReferencePapersSetting({ VITE_REFERENCE_PAPERS: 'off' }).enabled).toBe(false);
+    expect(readReferencePapersSetting({}).enabled).toBe(false);
     const workspace = readFileSync(join(ROOT, 'apps/web/src/app/MatterWorkspace.tsx'), 'utf8');
     expect(workspace).toContain('readReferencePapersSetting().enabled && p.referencePapers === true');
     const text = flatten(read('31-admin-page.md'));

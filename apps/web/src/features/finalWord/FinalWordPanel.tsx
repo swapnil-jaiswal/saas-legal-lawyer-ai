@@ -244,7 +244,7 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
 
   return (
     <section className="card final-word" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`} className="section-title">{t('final_word.open')}</h2>
+      <h2 id={`${id}-heading`} tabIndex={-1} className="section-title">{t('final_word.open')}</h2>
       <p className="muted">{t('final_word.intro')}</p>
       {comparedWith !== undefined && comparedWith !== '' && (
         <p className="muted" data-testid="final-word-compared-with">{t('final_word.compares_with', { name: comparedWith })}</p>

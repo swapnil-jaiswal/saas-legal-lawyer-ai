@@ -48,7 +48,7 @@ const questionsStatus = (matter: MatterBodyV1, paper: DocumentId): StepStatus =>
 // The same fields the download gate names for this document type: all filled is done, any one filled is started.
 const courtStatus = (matter: MatterBodyV1): StepStatus => {
   const details = matter.caseDetails ?? {};
-  const needed = neededCaseDetailsFor(matter.docTypeId ?? 'petition');
+  const needed = neededCaseDetailsFor(matter.docTypeId ?? 'petition', matter);
   const count = needed.filter(({ field }) => filled(field === 'caseNumber'
     ? caseNumberFor(matter, matter.docTypeId ?? 'petition') : details[field])).length;
   if (count === 0) return NOT_STARTED;

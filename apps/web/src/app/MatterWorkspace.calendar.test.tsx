@@ -86,14 +86,14 @@ describe('MatterWorkspace calendar file', () => {
       nextDate: '2026-12-24', nextDateFrom: 'diary' }, body([entry()]))
     await openCalendar(draft)
 
-    expect(screen.getByLabelText('2026-12-24 (next date)')).toBeTruthy()
-    expect(screen.getByLabelText('2026-12-30 (due date)')).toBeTruthy()
+    expect(screen.getByLabelText('24 Dec 2026 (next date)')).toBeTruthy()
+    expect(screen.getByLabelText('30 Dec 2026 (due date)')).toBeTruthy()
 
     await userEvent.click(screen.getByRole('button', { name: 'Case diary' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
-    await waitFor(() => expect(screen.queryByLabelText('2026-12-24 (next date)')).toBeNull())
-    expect(screen.getByLabelText('2026-12-30 (due date)')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByLabelText('24 Dec 2026 (next date)')).toBeNull())
+    expect(screen.getByLabelText('30 Dec 2026 (due date)')).toBeTruthy()
   })
 
   it('reads the next date and due date another tab saved when the file is made', async () => {
@@ -127,7 +127,7 @@ describe('MatterWorkspace calendar file', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
 
-    const draft = record({ id: 'd1', title: TITLE, docType: 'petition', dueDate: null }, body([]))
+    const draft = record({ id: 'd1', title: TITLE, docType: 'petition', dueDate: '2027-01-03' }, body([]))
     const fake = fakeStore([draft])
     const { rerender } = render(view(fake.store))
     await screen.findByRole('region', { name: 'Calendar file' })
@@ -135,7 +135,7 @@ describe('MatterWorkspace calendar file', () => {
     fake.rows.set('d1', { ...first, meta: { ...first.meta, dueDate: '2027-01-10',
       versions: { ...first.meta.versions, 'device-other': 1 }, revision: first.meta.revision + 1 } })
     rerender(view(fake.store, 'heard-of-2027-01-10'))
-    await waitFor(() => expect(screen.getByLabelText('2027-01-10 (due date)')).toBeTruthy())
+    await waitFor(() => expect(screen.getByLabelText('10 Jan 2027 (due date)')).toBeTruthy())
 
     const second = fake.rows.get('d1')!
     fake.rows.set('d1', { ...second, meta: { ...second.meta, dueDate: '2027-01-17',
@@ -213,14 +213,14 @@ describe('MatterWorkspace calendar file', () => {
       nextDate: '2026-12-25', nextDateFrom: 'advocate' }, body([entry()]))
     await openCalendar(draft)
 
-    expect(screen.getByLabelText('2026-12-24 (next date)')).toBeTruthy()
-    expect(screen.getByLabelText('2026-12-25 (next date)')).toBeTruthy()
+    expect(screen.getByLabelText('24 Dec 2026 (next date)')).toBeTruthy()
+    expect(screen.getByLabelText('25 Dec 2026 (next date)')).toBeTruthy()
 
     await userEvent.click(screen.getByRole('button', { name: 'Case diary' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
-    await waitFor(() => expect(screen.queryByLabelText('2026-12-24 (next date)')).toBeNull())
-    expect(screen.getByLabelText('2026-12-25 (next date)')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByLabelText('24 Dec 2026 (next date)')).toBeNull())
+    expect(screen.getByLabelText('25 Dec 2026 (next date)')).toBeTruthy()
   })
 
   it('shows the next date and note an old draft saved with it, updated from another tab', async () => {
@@ -230,7 +230,7 @@ describe('MatterWorkspace calendar file', () => {
     const { rerender } = render(view(fake.store));
     await screen.findByRole('region', { name: 'Calendar file' });
     await userEvent.click(screen.getByRole('button', { name: 'Case diary' }));
-    expect(screen.getByText('2026-03-01')).toBeTruthy();
+    expect(screen.getByText('1 Mar 2026')).toBeTruthy();
     expect(screen.getByText('Order saved with the draft.')).toBeTruthy();
 
     const row = fake.rows.get('d1')!;
@@ -238,9 +238,9 @@ describe('MatterWorkspace calendar file', () => {
       versions: { ...row.meta.versions, 'device-other': 1 }, revision: row.meta.revision + 1 } });
     rerender(view(fake.store, 'heard-of-old-draft'));
 
-    await waitFor(() => expect(screen.getByText('2026-03-05')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('5 Mar 2026')).toBeTruthy());
     expect(screen.getByText('Order saved elsewhere.')).toBeTruthy();
-    expect(screen.queryByText('2026-03-01')).toBeNull();
+    expect(screen.queryByText('1 Mar 2026')).toBeNull();
     expect(screen.queryByText('Order saved with the draft.')).toBeNull();
   });
 

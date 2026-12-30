@@ -16,6 +16,15 @@ export interface DetailGapsProps {
   leftOutCount: number;
   onLeaveOut(gap: DetailGap): void;
   onBringBack(): void;
+  /**
+   * Writes one sentence naming the detail, as the fact typed it, into the Facts card's "Tell Arzi what to change" box
+   * after what stands there, and focuses the box. Nothing is sent by it.
+   */
+  onKeep?(gap: DetailGap): void;
+  /** The facts as they stand now, so a detail whose fact was never confirmed never offers "Keep it". */
+  facts?: readonly { id: string; status: 'proposed' | 'confirmed' }[];
+  /** Takes the advocate to that fact to confirm it. */
+  onConfirmFact?(factId: string): void;
 }
 
 const panelStyle: CSSProperties = {
@@ -48,10 +57,28 @@ const fromStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text
 
 // A target a thumb can hit on a phone: the brief asks for 44 px, and the panel is read on one.
 const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: 15 };
+// "Confirm this fact first" is the way to the fact, not a change here, so it reads as a link and keeps the 44 px.
+const linkStyle: CSSProperties = {
+  minHeight: 44, minWidth: 44, padding: '8px 6px', fontSize: 15, textDecoration: 'underline', overflowWrap: 'anywhere',
+};
 
 const kindKey = (gap: DetailGap): string => `fact_details.kind.${gap.kind}`;
 
-export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack }: DetailGapsProps) => {
+/** The sentence "Keep it" writes into the Facts card: one sentence, the detail exactly as the fact typed it. */
+export const keepInstruction = (t: (key: string, params?: Readonly<Record<string, string | number>>) => string,
+  gap: DetailGap): string => t('fact_details.keep_instruction', { kind: t(kindKey(gap)), detail: gap.detail });
+
+/**
+ * The sentence added after what stands in the instruction box: the existing words trimmed, then the sentence, and
+ * never the same sentence twice.
+ */
+export const withKeepInstruction = (standing: string, sentence: string): string => {
+  const kept = standing.trim();
+  if (kept.includes(sentence)) return kept;
+  return kept === '' ? sentence : `${kept} ${sentence}`;
+};
+
+export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack, onKeep, facts, onConfirmFact }: DetailGapsProps) => {
   const t = useT();
   if (gaps.length === 0 && leftOutCount === 0) return null;
 
@@ -66,7 +93,10 @@ export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack }: Deta
       {gaps.length === 0 ? null : (
         <>
           <ul style={listStyle}>
-            {gaps.map((gap) => (
+            {gaps.map((gap) => {
+              const unconfirmed = gap.factId !== null
+                && (facts ?? []).some((fact) => fact.id === gap.factId && fact.status !== 'confirmed');
+              return (
               <li key={gap.key} style={itemStyle}>
                 <span style={detailStyle}>
                   {t(kindKey(gap))}: {gap.detail}
@@ -76,11 +106,24 @@ export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack }: Deta
                       : t('fact_details.from_fact', { text: gap.from })}
                   </span>
                 </span>
+                {unconfirmed ? (
+                  onConfirmFact === undefined || gap.factId === null ? null : (
+                    <button type="button" className="link-button" style={linkStyle}
+                      onClick={() => onConfirmFact(gap.factId as string)}>
+                      {t('fact_details.confirm_first')}
+                    </button>
+                  )
+                ) : gap.factId === null ? null : (
+                  <button type="button" style={buttonStyle} onClick={() => onKeep?.(gap)}>
+                    {t('fact_details.keep')}
+                  </button>
+                )}
                 <button type="button" style={buttonStyle} onClick={() => onLeaveOut(gap)}>
                   {t('fact_details.leave_out')}
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
           <p className="muted" style={noteStyle}>{t('fact_details.revise_hint')}</p>
         </>

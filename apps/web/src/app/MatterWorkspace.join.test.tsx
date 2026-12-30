@@ -27,6 +27,11 @@ const section = (sectionId: SectionId, paragraphs: Paragraph[]) => ({
 /** A draft that exports: the two sections the gate asks for, and the annexures of the list. */
 const exportable = (over: Record<string, unknown> = {}): MatterBodyV1 => ({
   ...emptyMatter(),
+  // A paper that prints a cause title is held back before download while either side has no named party.
+  parties: [
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ],
   annexures,
   sections: {
     facts: section('facts', [para('f1', 'An invented fact of this draft.')]),

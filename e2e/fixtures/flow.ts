@@ -268,6 +268,22 @@ export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 
   await expect(dialog).toBeHidden();
 };
 
+/**
+ * Types one case detail on the Court and counsel step. A detail that already holds a value (the template's court and
+ * bench, or a detail kept from My details) shows as a read-only "Label: value" line with a Change button, so the
+ * line's own Change is pressed first to turn it back into its box. `scope` is the Case details region when the page
+ * holds another box with the same label.
+ */
+export const setCaseDetail = async (page: Page, label: string, value: string, scope?: Locator): Promise<void> => {
+  const root = scope ?? page;
+  const box = root.getByLabel(label, { exact: true });
+  if (!(await box.isVisible())) {
+    const line = root.getByText(new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `)).first();
+    await line.locator('..').getByRole('button', { name: 'Change', exact: true }).click();
+  }
+  await box.fill(value);
+};
+
 export const openTab = async (page: Page, name: string): Promise<void> => {
   if (name === 'Entry' || name === 'Brief') {
     await page.getByRole('tab', { name: 'Brief', exact: true }).click({ timeout: 10_000 });

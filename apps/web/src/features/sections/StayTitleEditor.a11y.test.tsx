@@ -1,7 +1,7 @@
 // Accessibility of the stay application title editor: a named region, labelled lines and remove buttons, a keyboard
 // Tab order that follows the screen, and a placeholder warning tied to the line that holds it.
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { StayTitleOverride } from '@arzi/core/stayTitle'
 import { MAX_STAY_TITLE_LINES } from '@arzi/core/stayTitle'
@@ -11,11 +11,18 @@ const DEFAULT_LINES = ['{{court}}', '{{bench}}', 'Civil Misc. Stay Application N
 const overrideOf = (lines: string[]): StayTitleOverride => ({ kind: 'arzi-stay-title', version: 1, lines })
 
 describe('StayTitleEditor accessibility', () => {
-  it('is a named region and Tab walks lines, remove buttons, Add and Reset in reading order', async () => {
+  it('folds the editor behind Change title; once open Tab walks lines, remove buttons, Add and Reset in order', async () => {
     const user = userEvent.setup()
     render(<StayTitleEditor defaultLines={DEFAULT_LINES} override={overrideOf(['First line', 'Second line'])}
       onChange={() => undefined} />)
     expect(screen.getByRole('region', { name: 'Title of the stay application' })).toBeInTheDocument()
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+    const change = screen.getByRole('button', { name: 'Change title' })
+    await user.click(change)
+    expect(change).toHaveAttribute('aria-expanded', 'true')
+    await user.click(change)
+    expect(change).toHaveAttribute('aria-expanded', 'false')
+    await user.click(change)
     const order = [
       screen.getByLabelText('Line 1'),
       screen.getByRole('button', { name: 'Remove line 1' }),
@@ -33,6 +40,7 @@ describe('StayTitleEditor accessibility', () => {
   it('ties an unknown placeholder warning to the line that holds it', () => {
     render(<StayTitleEditor defaultLines={DEFAULT_LINES}
       override={overrideOf(['{{court}}', 'No. {{invented_thing}}'])} onChange={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Change title' }))
     const first = screen.getByLabelText('Line 1')
     const second = screen.getByLabelText('Line 2')
     expect(second).toHaveAttribute('aria-invalid', 'true')
@@ -49,6 +57,7 @@ describe('StayTitleEditor accessibility', () => {
   it('explains the line limit on the disabled Add button through aria-describedby', () => {
     const many = Array.from({ length: MAX_STAY_TITLE_LINES }, (_, i) => `Line ${i + 1}`)
     render(<StayTitleEditor defaultLines={DEFAULT_LINES} override={overrideOf(many)} onChange={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Change title' }))
     const add = screen.getByRole('button', { name: 'Add a line' })
     expect(add).toBeDisabled()
     const describedBy = add.getAttribute('aria-describedby')

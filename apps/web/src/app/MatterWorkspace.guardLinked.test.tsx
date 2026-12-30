@@ -217,8 +217,10 @@ describe('a paper with no case, or with the switch off, sends what 1c58e15f sent
       });
       const sent = calls.filter((call) => call.url.endsWith('/v1/model') && JSON.parse(call.body).task === 'extract');
       expect(sent).toHaveLength(1);
+      // One field added since 1c58e15f: today's date in India (1109c87c), the app's own day and no word of the paper.
       expect(JSON.parse(sent[0]!.body)).toEqual({
         task: 'extract', matterId: 'd1', requestId: 'id-1', maskedText: 'Notice to [[PARTY_1]] was served.',
+        today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as unknown as string,
       });
       expect(sent[0]!.body).not.toContain('Zorvan');
     }, 30000);
@@ -228,7 +230,7 @@ describe('a paper with no case, or with the switch off, sends what 1c58e15f sent
       mount(config, await authMatter(), calls);
       await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Read a document' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Summarise a document' }));
         await new Promise((r) => setTimeout(r, 20));
       });
       const file = new File(['Notice to Zorvan Quillfeather was served.'], 'notice.txt', { type: 'text/plain' });

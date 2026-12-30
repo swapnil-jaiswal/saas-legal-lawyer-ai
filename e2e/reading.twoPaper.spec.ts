@@ -123,7 +123,7 @@ test('Review with a second paper sends it as reference and shows both places and
   await addParty(page, NAME);
   await openStep(page, 'The order and the facts');
 
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'statement.pdf', mimeType: 'application/pdf', buffer: await makePdf(LINE) });
   await page.getByRole('button', { name: REVIEW_BUTTON }).click();
   await page.getByLabel(REF_LABEL).setInputFiles({ name: 'plaint.pdf', mimeType: 'application/pdf', buffer: await makePdf(SECOND_LINE) });
@@ -171,7 +171,7 @@ test('Review without a second paper sends no reference key', async ({ page }) =>
   await addParty(page, NAME);
   await openStep(page, 'The order and the facts');
 
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'statement.pdf', mimeType: 'application/pdf', buffer: await makePdf(LINE) });
   await page.getByRole('button', { name: REVIEW_BUTTON }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();

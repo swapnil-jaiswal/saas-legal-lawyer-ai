@@ -30,8 +30,8 @@ const revision = (rev: number, id: string, text: string) => ({ rev, createdAt: A
 const core = {
   buildMaskMapFromParties: () => ({ entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] }),
   buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
-    instruction: string | null; passageText: (authorityId: string, passageId: string) => string | null }) => ({
-    matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+    instruction: string | null; today?: string; passageText: (authorityId: string, passageId: string) => string | null }) => ({
+    matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction, today: i.today,
     // What the body is built from, so a change of the register or of a passage's permission moves the bytes the way
     // the real builder's body moves.
     parties: i.m.parties.map((party) => party.name),
@@ -1150,5 +1150,48 @@ describe('useDrafting: a second section while the first is being drafted', () =>
     await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
     expect(t.result.current.busyReason).toBeNull();
     expect(t.result.current.error).toBeNull();
+  });
+});
+
+// A preview made on one day in India and confirmed on a later day is out of date: nothing is sent, and a fresh
+// preview is shown for the new day with the usual message. A confirm later the same day sends the fixed day.
+describe('useDrafting: a preview confirmed on a later Indian day', () => {
+  it('sends nothing after midnight in India, shows a fresh preview for the new day and the usual message', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(Date.parse('2026-12-29T18:20:00.000Z')); // 23:50 IST, 29 December
+      const t = setup();
+      act(() => t.result.current.generate('facts'));
+      const first = t.result.current.preview;
+      expect(JSON.parse(first?.json ?? '{}').today).toBe('2026-12-29');
+      clock.mockReturnValue(Date.parse('2026-12-31T06:00:00.000Z')); // 11:30 IST, 31 December
+      await act(async () => { void t.result.current.confirmSend(); });
+      expect(t.runSectionFn).not.toHaveBeenCalled();
+      expect(t.result.current.error).toMatch(/changed after this preview/);
+      const fresh = t.result.current.preview;
+      expect(fresh).not.toBeNull();
+      expect(fresh?.json).not.toBe(first?.json);
+      expect(JSON.parse(fresh?.json ?? '{}').today).toBe('2026-12-31');
+      expect(t.result.current.previewOutOfDate).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('sends the day fixed when the preview was made when Confirm comes later the same Indian day', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(Date.parse('2026-12-29T18:20:00.000Z')); // 23:50 IST, 29 December
+      const t = setup();
+      act(() => t.result.current.generate('facts'));
+      clock.mockReturnValue(Date.parse('2026-12-29T18:25:00.000Z')); // 23:55 IST, same day
+      await act(async () => { void t.result.current.confirmSend(); });
+      expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+      const call = (t.runSectionFn.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0];
+      expect((call?.request as { today?: string }).today).toBe('2026-12-29');
+      await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { buildCaseDocument, definitionFor } from './buildDocument'
 import { interviewAsksTopic } from './interviewTopics'
+import { toPromptMatter } from './sections'
 import { paragraphLabels } from './paragraphLabels'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
@@ -24,7 +25,7 @@ const sec = (sectionId: string, texts: string[]): SectionDraft => ({
     instruction: null, model: null, promptVersion: null }],
 })
 const make = (docTypeId: DocumentId, sections: Record<string, SectionDraft>, over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '', paperLayout: 2,
   stay: { sought: false, interimRelief: '' }, docTypeId,
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
@@ -75,10 +76,18 @@ describe('notice paper', () => {
       .not.toContain('Check which tenancy law applies')
   })
 
-  it.each(['territorial_jurisdiction', 'earlier_proceedings', 'necessary_parties', 'urgency'] as const)('a notice asks no %s', (topic) => {
-    expect(interviewAsksTopic('notice_tpa_106', topic)).toBe(false)
-    expect(interviewAsksTopic('notice_ni_138', topic)).toBe(false)
-  })
+  it.each(['territorial_jurisdiction', 'earlier_proceedings', 'necessary_parties', 'urgency', 'delay'] as const)('a notice asks no %s', (topic) => {
+    expect(interviewAsksTopic('notice_tpa_106', topic)).toBe(false);
+    expect(interviewAsksTopic('notice_ni_138', topic)).toBe(false);
+  });
+
+  it('keeps a stored delay answer in use for a notice though the topic is hidden', () => {
+    const m = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['Invented subject.']),
+      notice_body: sec('notice_body', ['Invented body.']),
+    }, { interview: [{ key: 'delay', answer: 'Stored invented delay answer.', notApplicable: false, answeredAt: AT }] });
+    expect(toPromptMatter(m).interview).toContainEqual({ key: 'delay', answer: 'Stored invented delay answer.' });
+  });
 
   it('prints the Hindi title and subject word on a Hindi notice', () => {
     const m = make('notice_tpa_106', {
@@ -111,6 +120,31 @@ describe('notice paper', () => {
     expect(hindiLines.join('\n')).not.toContain('विषय: विषय:')
     const printed = printedTexts(typed, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
     expect(printed[0]?.text).toBe('Subject: Vacate the made-up shop.')
+  })
+
+  it('drops a typed Subject:- and prints no subject line when only the label is typed', () => {
+    const typed = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['Subject:- Dishonour of the made-up cheque.']),
+      notice_body: sec('notice_body', ['The shop was let on rent.']),
+    }, { docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    const lines = blocks(build(typed, 'notice_tpa_106')).map(text)
+    expect(lines).toContain('Subject: Dishonour of the made-up cheque.')
+    expect(lines.join('\n')).not.toContain('Subject: -')
+    const hindi = make('notice_tpa_106', {
+      notice_subject: sec('notice_subject', ['विषय:- दुकान खाली करें।']),
+      notice_body: sec('notice_body', ['दुकान किराए पर दी गई थी।']),
+    }, { draftLanguage: 'hi', docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+    expect(blocks(build(hindi, 'notice_tpa_106')).map(text)).toContain('विषय: दुकान खाली करें।')
+    for (const [lang, only] of [['en', 'Subject:'], ['hi', 'विषय:']] as const) {
+      const m = make('notice_tpa_106', {
+        notice_subject: sec('notice_subject', [only]),
+        notice_body: sec('notice_body', ['Body one.']),
+      }, { draftLanguage: lang, docAnswers: { filed_under: 'Section 106 of the Invented Act' } })
+      const subjectLines = blocks(build(m, 'notice_tpa_106')).map(text).filter((line) => /^(?:Subject:|विषय:)/.test(line))
+      expect(subjectLines, `${lang} build`).toEqual([])
+      const printed = printedTexts(m, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+      expect(printed, `${lang} printed`).toEqual([])
+    }
   })
 
   it('reads each notice subject paragraph under its own id in printedTexts', () => {
@@ -147,7 +181,9 @@ describe('counter affidavit paper', () => {
     expect(titleAt).toBeLessThan(oathAt)
     const labels = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => b.kind === 'paragraph' && b.label !== null ? [b.label] : [])
-    expect(labels).toEqual(['1', '2', '3', '4', '1'])
+    // A new draft prints the verification as one clause without a paragraph number (d7a129ef); the narrative
+    // sections keep the run 1..4 (paperLayout 2 in make()).
+    expect(labels).toEqual(['1', '2', '3', '4'])
     expect(order).toContain('affidavit_opening')
   })
 
@@ -217,7 +253,7 @@ describe('applications, appeals and writ petitions', () => {
       synopsis: sec('synopsis', ['Invented synopsis.']), facts: sec('facts', ['Invented fact.']),
       grounds: sec('grounds', ['Invented ground.']), prayer: sec('prayer', ['Invented prayer.']),
       affidavit: sec('affidavit', ['Invented affidavit.']), verification: sec('verification', ['Invented verification.']),
-    })
+    }, { paperLayout: undefined })
     const doc = build(m, 'petition')
     expect(headings(doc)).not.toContain('Writ petition')
     expect(createHash('sha256').update(JSON.stringify(doc)).digest('hex'))

@@ -13,27 +13,28 @@ const KEYS: Record<MessageKey, true> = {
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, annexures_not_listed: true, revision_missing: true,
   earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
-  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, party_role_missing: true, format_unconfirmed: true,
-  import_pending: true, cheque_demand_amount: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
+  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, required_date_missing: true, party_role_missing: true, party_side_missing: true, format_unconfirmed: true,
+  import_pending: true, cheque_demand_missing: true, cheque_demand_unclear: true, cheque_demand_amount: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
   register_undecided: true, register_redraft: true, register_unread: true,
+  counter_paragraphs_unanswered: true,
   imported: true, imported_old_font: true, pdf_attached_not_read: true, imported_footnotes_left: true, unreadable: true, unsupported: true, empty: true,
   attached: true, not_attached: true, scanned_not_read: true, referenced_not_listed: true, listed_not_referenced: true,
   gate_blocked: true, write_failed: true, save_failed: true,
 }
 const ALL = Object.keys(KEYS) as MessageKey[]
 const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'party_role_missing',
-  'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_amount',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
+  'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'verification_numbers',
   // C6b: the two case register items, added at the end of the gate list.
-  'register_undecided', 'register_redraft', 'register_unread']
+  'register_undecided', 'register_redraft', 'register_unread', 'counter_paragraphs_unanswered']
 const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', 'upstream_timeout', 'network', 'internal']
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(82) // + imported_footnotes_left; + imported_old_font; + limit_reached (PLAN3 3b, limits.ts); 63 + service_paused, rate_limited, bonus_cap_reached (admin page v1, apiAdmin.ts) + party_role_missing + filed_under_missing + appeal_particulars + impugned_order_missing + verification_missing + required_answer_missing + verification_numbers + dictation_piece_failed + register_undecided and register_redraft (C6b, the two case register gate items) + register_unread
+    expect(ALL.length).toBe(87) // 86 after the notice-demand join + party_side_missing + counter_paragraphs_unanswered (rejoinder)
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

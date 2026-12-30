@@ -130,7 +130,7 @@ describe('leaving while a section is being drafted', () => {
     const { rows } = await startDrafting();
     expect(unloadAsks()).toBe(true);
     await press(screen.getByRole('tab', { name: 'Brief' }));
-    await goTo('Due');
+    await goTo('Dates due');
     expect(screen.queryByRole('group', { name: QUESTION })).toBeNull();
     await answer();
     expect(texts(rows, 'd1')).toContain(ANSWER);
@@ -162,7 +162,7 @@ describe('leaving while a section is being drafted', () => {
     await startDrafting();
     await press(document.querySelector('.draft-header__back')!);
     expect(screen.getByRole('group', { name: QUESTION })).toBeTruthy();
-    await goTo('Due');
+    await goTo('Dates due');
     await press(screen.getAllByRole('button', { name: /^Sign out$/ })[0]!);
     expect(aborted).toBe(true);
   }, 20_000);

@@ -11,6 +11,7 @@ import type {
   WeekViewFn,
 } from './signaturesNext'
 import { isIsoDate } from './drafts'
+import { isSampleMatter } from './sampleCase'
 
 // A draft saved before document types existed is a petition: that is what version 1 could produce.
 const V1_DOC_TYPE: DocTypeId = 'petition'
@@ -72,10 +73,10 @@ const caseKey = (court: string): string => court.trim().toLowerCase()
 
 // Deleted drafts are tombstones, and filed or archived ones are finished business: open means neither.
 const isOpen = (meta: TrackedMeta): boolean =>
-  !meta.deleted && meta.status !== 'filed' && meta.status !== 'archived'
+  !meta.deleted && !isSampleMatter(meta) && meta.status !== 'filed' && meta.status !== 'archived'
 
 const isVisible = (meta: TrackedMeta, filter: TrackerFilter): boolean =>
-  !meta.deleted && (filter.status === undefined ? isOpen(meta) : meta.status === filter.status)
+  !meta.deleted && !isSampleMatter(meta) && (filter.status === undefined ? isOpen(meta) : meta.status === filter.status)
 
 const rowOf = (meta: TrackedMeta, today: IsoDate | null): TrackerRow => {
   const due = dueOf(meta)
@@ -168,7 +169,7 @@ export const trackerOptions: TrackerOptionsFn = (drafts) => {
   // Keyed without case so two spellings of one court are listed once, and the first spelling is the one kept.
   const courts = new Map<string, string>()
   for (const meta of drafts) {
-    if (meta.deleted) continue
+    if (meta.deleted || isSampleMatter(meta)) continue
     // The unknown value is a display fallback, never a choice of the advocate's, so it is not offered.
     const docType = docTypeOf(meta)
     if (docType !== UNKNOWN_DOC_TYPE) docTypes.add(docType)

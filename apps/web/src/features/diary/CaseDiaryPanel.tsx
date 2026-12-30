@@ -15,6 +15,7 @@
 // the service or printed in the Word file, because that is what the stream promises. It names no fee, no limitation
 // date and no rule of law.
 import { useEffect, useId, useRef, useState } from 'react'
+import { screenDate } from '@arzi/core/screenDate';
 import type { CSSProperties } from 'react'
 import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, MAX_DIARY_ENTRIES, diaryRows } from '@arzi/core/caseDiary'
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
@@ -413,7 +414,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
                 return (
                   <li key={key} style={rowStyle}>
                     <p style={legacyWords}>{word('diary.legacy')}</p>
-                    {item.nextDate === null ? null : <p style={legacyLine}>{item.nextDate}</p>}
+                    {item.nextDate === null ? null : <p style={legacyLine}>{screenDate(item.nextDate, lang)}</p>}
                     {item.orderNote.trim() === '' ? null : <p style={legacyLine}>{item.orderNote}</p>}
                   </li>
                 )

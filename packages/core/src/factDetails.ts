@@ -25,6 +25,7 @@ import { figureValues, plainForReading, statedDates, statedSums } from './ground
 import type { ParsedDate } from './grounding';
 import { compareForm, isCommonWord, suggestNames } from './masking';
 import { suggestPlaces } from './hiddenWords';
+import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES } from './publicBodies';
 import { sha256Hex } from './hash';
 import type { Fact } from './matter';
 
@@ -34,7 +35,7 @@ export type DetailKind = 'date' | 'amount' | 'number' | 'place' | 'person';
 /** The order the panel draws the kinds in: the hard facts first, the names after them. */
 export const DETAIL_KIND_ORDER: readonly DetailKind[] = ['date', 'amount', 'number', 'place', 'person'];
 
-/** A fact of the matter, as the check reads it: the approved ones are compared, the proposed ones are never sent. */
+/** A fact of the matter, as the check reads it: a confirmed fact is compared, and a proposed one too so the panel can offer the way to confirm it. */
 export interface DetailFact { id: string; text: string; status: Fact['status'] }
 
 /** One detail the facts hold and the drafted facts do not. */
@@ -56,7 +57,7 @@ export interface DetailGap {
 export interface DetailLeftOut { key: string; fingerprint: string }
 
 export interface DetailCheckInput {
-  /** The facts of the matter. Only a confirmed fact is compared: an unconfirmed one is never sent to a draft. */
+  /** The facts of the matter. A confirmed fact is compared; a proposed one is read too, so its detail offers the way to confirm it. */
   facts: readonly DetailFact[];
   /** The advocate's own notes, the bare facts they pasted. Absent or blank: nothing is read from them. */
   notes?: string | null;
@@ -150,6 +151,11 @@ const writtenInOriginal = (text: string, map: PlainText, written: string): { det
 
 // ---- what a word may be ---------------------------------------------------------------------------------------------
 
+// A place word that is also an ordinary English word: 'Old', 'New', 'Greater'. It names a place only together with
+// the place it belongs to: 'Old' alone is no place, and 'New Delhi' is one place. A one-word city that is also an
+// ordinary word ('Thane', 'Erode') is a place on its own.
+const ORDINARY_PLACE_WORDS: ReadonlySet<string> = new Set(['new', 'old', 'greater']);
+
 // The words that make a phrase a place or an office, in either case: the masker's own list, not a second one that
 // could drift from it.
 const PLACE_WORDS: ReadonlySet<string> = new Set(['school', 'college', 'university', 'hospital', 'bank', 'company',
@@ -174,6 +180,19 @@ const TITLES: ReadonlySet<string> = new Set(['shri', 'sri', 'shree', 'smt', 'shr
 const BEFORE_NAME: ReadonlySet<string> = new Set(['village', 'villages', 'gram', 'tehsil', 'district', 'distt', 'block',
   'police', 'station', 'thana', 'city', 'town', 'mauza', 'mauje', 'pargana', 'sultanpur', 'गाँव', 'गांव', 'ग्राम',
   'तहसील', 'जिला', 'थाना', 'नगर', 'मौजा', 'परगना']);
+
+// An ordinal word in either language is no place on its own: 'Second', 'दूसरा', 'first'.
+const ORDINAL_WORDS: ReadonlySet<string> = new Set(['first', 'second', 'third', 'fourth', 'fifth', 'sixth',
+  'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth',
+  'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth', 'thirtieth', 'fortieth', 'fiftieth',
+  'sixtieth', 'seventieth', 'eightieth', 'ninetieth', 'hundredth', 'thousandth', 'last']);
+const HINDI_ORDINAL: RegExp = /^(?:पहल|दूसर|तीसर|चौथ|पाँचव|पांचव|छठ|सातव|आठव|नौव|दसव|ग्यारहव|बारहव|तेरहव|चौदहव|पंद्रहव|सोलहव|सत्रहव|अठारहव|उन्नीसव|बीसव)(?:ा|ी|े|ीं|ें|ाँ|ां)?$|^(?:प्रथम|द्वितीय|तृतीय|चतुर्थ|पंचम|षष्ठ|सप्तम|अष्टम|नवम|दशम|अंतिम|अन्तिम)$/u;
+const isOrdinalWord = (word: string): boolean => {
+  const plain = plainForReading(word).toLowerCase();
+  return ORDINAL_WORDS.has(plain) || HINDI_ORDINAL.test(plain);
+};
+// The words a place follows: 'in Lucknow', 'at Kanpur', 'of Lucknow'.
+const PLACE_PREPOSITIONS: ReadonlySet<string> = new Set(['in', 'at', 'of']);
 
 // A money mark stands beside a sum, never inside a name: a run holding one is the amount reader's, not a person's.
 const MONEY_WORDS: ReadonlySet<string> = new Set(['rs', 'rupee', 'rupees', 'inr', 'रुपये', 'रुपए', 'रुपया', 'रु']
@@ -240,9 +259,38 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
     if (!/^\p{Lu}/u.test(word)) continue;
     const key = compareForm(word);
     if (key.length < 3) continue;
-    if (isCommonWord(key) || TITLES.has(key) || PLACE_WORDS.has(key) || LABEL_KEYS.has(key)) continue;
+    if (isOrdinalWord(word)) continue;
+    const nextWord = words[index + 1]?.word ?? '';
+    const nextAt = words[index + 1]?.at ?? 0;
+    const nextKey = compareForm(nextWord);
+    // 'Old. Delhi', 'Old, Delhi': a place joined only where nothing but a space stands between the two words.
+    const gap = text.slice(at + word.length, nextAt);
+    // Two words of the list's two-word places ('Uttar Pradesh') are one place, joined only across a space.
+    const phrase = /^\p{Lu}/u.test(nextWord) && /^[ \t]+$/u.test(gap) && KNOWN_PUBLIC_PLACE_PHRASES.has(`${key} ${nextKey}`)
+      ? `${word} ${nextWord}` : null;
+    // A word of the app's own list of places is a real place even where its capital is also a common word's.
+    const knownPlace = PUBLIC_PLACES.has(key) || KNOWN_PUBLIC_PLACE_PHRASES.has(key) || phrase !== null;
+    if (phrase === null && ((isCommonWord(key) && !knownPlace) || TITLES.has(key) || PLACE_WORDS.has(key) || LABEL_KEYS.has(key))) continue;
     // A word of a person's name the masker's reader found above is that person, never a place.
     if (personWords.has(key)) continue;
+    if (phrase !== null) {
+      if (personWords.has(nextKey)) { index += 1; continue; }
+      // 'Uttar Pradesh High Court' is a court, not a place of the matter.
+      if (OFFICIAL_WORDS.has(compareForm(words[index + 2]?.word ?? ''))) { index += 1; continue; }
+      found.push({ name: phrase, at });
+      index += 1;
+      continue;
+    }
+    // A word that is also an ordinary word is a place only together with the place it belongs to ('New Delhi' is
+    // one place); alone ('Old records were produced.') it names none.
+    if (ORDINARY_PLACE_WORDS.has(key)) {
+      if (!/^[ \t]+$/u.test(gap) || !/^\p{Lu}/u.test(nextWord) || !PUBLIC_PLACES.has(nextKey)) continue;
+      // 'New Delhi High Court' is a court, not a place of the matter.
+      if (OFFICIAL_WORDS.has(compareForm(words[index + 2]?.word ?? ''))) continue;
+      found.push({ name: `${word} ${nextWord}`, at });
+      index += 1;
+      continue;
+    }
     // Two capital letters or more with no lower-case letter in them are a code, not a name: 'UP', 'FIR', 'PIL'.
     if (/^\p{Lu}{2,}$/u.test(word)) continue;
     const next = compareForm(words[index + 1]?.word ?? '');
@@ -254,9 +302,10 @@ const barePlaces = (text: string, personWords: ReadonlySet<string>): { name: str
     // 'Shri Vakil' names a person, and a title alone names nobody.
     if (TITLES.has(previous)) continue;
     // 'village Exampur', 'गाँव Exampur': the word after a place word is a place even at the start of a sentence.
-    const leadIn = BEFORE_NAME.has(previous);
-    // Otherwise a word at the start of a sentence is capitalised by grammar, and this reader says nothing about it.
-    if (!leadIn && startsSentence(text, at)) continue;
+    const leadIn = BEFORE_NAME.has(previous) || PLACE_PREPOSITIONS.has(previous);
+    // Otherwise a word at the start of a sentence is capitalised by grammar, unless it is a known place: a known
+    // place that opens any sentence, or comes after leading whitespace ('Lucknow is where the land lies.'), is one.
+    if (!leadIn && startsSentence(text, at) && !knownPlace) continue;
     found.push({ name: word, at });
   }
   return found;
@@ -746,9 +795,12 @@ export const detailGaps = (input: DetailCheckInput): DetailGap[] => {
   }
   const read = drawnFrom(input);
   const sources: Source[] = [];
-  for (const fact of input.facts) {
-    // An unconfirmed fact is never sent to a draft (toPromptMatter), so a detail of it can be no line here.
-    if (fact.status !== 'confirmed' || typeof fact.text !== 'string' || fact.text.trim() === '') continue;
+  // A proposed fact is read after every confirmed one: its detail is shown with the way to the fact to confirm it,
+  // never sent to a draft on its own.
+  const ordered = [...input.facts.filter((fact) => fact.status === 'confirmed'),
+    ...input.facts.filter((fact) => fact.status !== 'confirmed')];
+  for (const fact of ordered) {
+    if (typeof fact.text !== 'string' || fact.text.trim() === '') continue;
     sources.push(sourceOf(fact.id, fact.text));
   }
   const notes = typeof input.notes === 'string' ? input.notes.trim() : '';

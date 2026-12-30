@@ -9,6 +9,7 @@ import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
+import type { SectionNotice } from './SectionCard';
 import { StayTitleEditor } from './StayTitleEditor';
 
 /** How much of a draft the check for contradictions reads. */
@@ -79,6 +80,8 @@ export interface SectionsScreenFactProps {
   /** How much of this document the check reads. */
   contradictionCoverage?: ContradictionCoverage;
   onOpenQuestions?(): void;
+  /** Lines for one section's card: words left out by the checks, a counter paragraph left unanswered, nothing to answer. */
+  sectionNotices?(sectionId: string): readonly SectionNotice[] | undefined;
 }
 
 /**
@@ -86,9 +89,16 @@ export interface SectionsScreenFactProps {
  * asked for twice still moves the focus again. Optional so a screen without it reads exactly as before.
  */
 export interface SectionsScreenFocusProps {
-  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number } | null;
+  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number; basis?: boolean } | null;
   /** Called once the screen has carried out a `focusParagraph` request, so the workspace can clear it. */
   onFocusUsed?(): void;
+  /**
+   * A section's "Tell Arzi what to change" box to focus (the notice above the cards asks for it): the workspace bumps
+   * `nonce` for each request, so the same box asked for twice still moves the focus again.
+   */
+  focusInstruction?: { sectionId: string; nonce: number } | null;
+  /** Called once the screen has carried out a `focusInstruction` request, so the workspace can clear it. */
+  onInstructionFocusUsed?(): void;
 }
 
 /** One paragraph's editor, open on the paper or on the cards (the workspace holds which and where). */
@@ -112,6 +122,8 @@ export interface SectionsScreenStayTitleProps {
   stayTitleDefault?: readonly string[];
   stayTitlePlaceholders?: readonly StayTitlePlaceholder[];
   stayTitleOverride?: StayTitleOverride | null;
+  /** The title as the paper prints it (placeholders filled) and the placeholders that could not be filled. */
+  stayTitlePreview?: { readonly lines: readonly string[]; readonly missing: readonly string[] };
   onStayTitleOverride?(lines: readonly string[] | null): void;
 }
 
@@ -143,17 +155,21 @@ export const SectionsScreen = ({
   authorities,
   hasConfirmedFact,
   onOpenEntry,
+  sectionNotices,
   contradictionsFound = null,
   contradictionCoverage = 'full',
   onOpenQuestions,
   documents = V1_DOCUMENTS,
   focusParagraph = null,
   onFocusUsed,
+  focusInstruction = null,
+  onInstructionFocusUsed,
   openEditors,
   onEditorOpen,
   stayTitleDefault,
   stayTitlePlaceholders,
   stayTitleOverride = null,
+  stayTitlePreview,
   onStayTitleOverride,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
   & SectionsScreenFocusProps & SectionsScreenEditorProps & SectionsScreenStayTitleProps
@@ -237,10 +253,38 @@ export const SectionsScreen = ({
       return;
     }
     focusedNonce.current = focusParagraph.nonce;
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' });
-    target.focus();
+    // A repair to a sworn paragraph without a basis puts the keyboard on that paragraph's basis choice.
+    const basis = focusParagraph.basis === true ? target.querySelector<HTMLElement>('select') : null;
+    const focusTarget = basis ?? target;
+    if (typeof focusTarget.scrollIntoView === 'function') focusTarget.scrollIntoView({ block: 'center' });
+    focusTarget.focus();
     onFocusUsedRef.current?.();
   }, [focusParagraph, document]);
+
+  // The notice above the cards asks for a section's instruction box (its "Keep it"): once its card is on screen it is
+  // scrolled into view and given the focus, the same way a paragraph is, and the workspace is told the request is done.
+  const focusedInstructionNonce = useRef<number | null>(null);
+  const onInstructionFocusUsedRef = useRef(onInstructionFocusUsed);
+  onInstructionFocusUsedRef.current = onInstructionFocusUsed;
+  useEffect(() => {
+    if (focusInstruction === null) {
+      focusedInstructionNonce.current = null;
+      return;
+    }
+    if (focusedInstructionNonce.current === focusInstruction.nonce) return;
+    const sectionEl = globalThis.document.getElementById(`section-${focusInstruction.sectionId}`);
+    if (sectionEl === null) {
+      const spec = catalogueRef.current.find((entry) => entry.id === focusInstruction.sectionId);
+      if (spec !== undefined && spec.document !== document) onDocumentRef.current(spec.document);
+      return;
+    }
+    const box = sectionEl.querySelector<HTMLTextAreaElement>('textarea[data-instruction-box]');
+    if (box === null) return;
+    focusedInstructionNonce.current = focusInstruction.nonce;
+    if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ block: 'center' });
+    box.focus();
+    onInstructionFocusUsedRef.current?.();
+  }, [focusInstruction, document]);
 
   // Arrow keys, Home and End move inside the document list; only the current one is a tab stop.
   const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -319,12 +363,14 @@ export const SectionsScreen = ({
                   defaultLines={stayTitleDefault}
                   placeholders={stayTitlePlaceholders}
                   override={stayTitleOverride}
+                  preview={stayTitlePreview ?? null}
                   onChange={onStayTitleOverride}
                 />
               ) : null}
               <SectionCard
               spec={spec}
               draft={sections[spec.id]}
+              notices={sectionNotices?.(spec.id)}
               labels={labels}
               render={render}
               busy={busy === spec.id}

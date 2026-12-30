@@ -70,7 +70,8 @@ describe('two reasons', () => {
     const to = { ...base, interview: [{ key: 'delay' as const, answer: 'Invented.', notApplicable: false,
       answeredAt: NOW }] };
     const marked = markForAnswers(null, base, to, 'petition');
-    expect(marked.left.sections.facts?.staleBecause).toBe(BOTH);
+    // A changed answer marks the section "an answer changed" since 9c5ced58, beside the party mark.
+    expect(marked.left.sections.facts?.staleBecause).toBe(`an answer changed | ${PARTY_NAME_REASON}`);
     expect(markForAnswers(marked, marked.left, { ...marked.left, interview: [{ ...to.interview[0]!, answer: '' }] }, 'petition')
       .left.sections).toEqual(base.sections);
   });

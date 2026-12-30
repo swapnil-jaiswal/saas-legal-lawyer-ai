@@ -1,7 +1,7 @@
 // The written forms of one date: the reader the export gate uses to say whether the printed text holds a date the
 // advocate entered for this document type. Nothing here computes a period from a date and nothing prints one.
 import { describe, expect, it } from 'vitest'
-import { asciiDigits, holdsWrittenDate } from './printedTexts'
+import { asciiDigits, holdsAnyWrittenDate, holdsWrittenDate } from './printedTexts'
 import { enforceGrounding } from './grounding'
 import type { EnforceGroundingFn } from './signatures'
 import type { IsoDate } from './types'
@@ -120,5 +120,30 @@ describe('the Hindi spellings of a date, read by the gate and by grounding alike
     expect({ right, dropped: dropped(right) }).toEqual({ right, dropped: [] })
     expect({ wrong, read: holdsWrittenDate(wrong, DATE) }).toEqual({ wrong, read: false })
     expect({ wrong, dropped: dropped(wrong) }).toEqual({ wrong, dropped: UNSUPPORTED })
+  })
+})
+
+// ---- the reader with no date to look for -------------------------------------------------------------------------
+// An empty date box asks whether the body states any full date at all, in the forms an advocate writes: figures,
+// English or Hindi month words, Devanagari digits.
+describe('holdsAnyWrittenDate', () => {
+  it.each([
+    'The order is dated 5 January 2030.',
+    'The order is dated 5th of Jan. 2030.',
+    'Dated 5-Jan-2030.',
+    'Dated this the 5th day of January, 2030.',
+    'Dated January 5, 2030.',
+    'Dated 05.01.2030.',
+    'Dated 5/1/2030.',
+    'Dated 2030-01-05.',
+    'आदेश दिनांकित ५ जनवरी २०३० है।',
+    'आदेश दिनांकित ५ जनवरी सन् २०३० है।',
+  ])('finds the date in %s', (text) => {
+    expect(holdsAnyWrittenDate(text)).toBe(true)
+  })
+  it('finds none where the text states no full date', () => {
+    for (const text of ['The order is challenged.', 'Annexure 5 of 2030.', 'The order dated 5 January.', '5 January.']) {
+      expect(holdsAnyWrittenDate(text), text).toBe(false)
+    }
   })
 })

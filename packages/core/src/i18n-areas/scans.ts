@@ -125,11 +125,11 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.close': { en: 'Close', hi: 'बंद करें' },
   // translator: check
-  'scans.close_ask': { en: 'Close this? The pages you prepared will be lost.', hi: 'इसे बंद करें? आपके तैयार किए हुए पृष्ठ चले जाएँगे।' },
+  'scans.close_ask': { en: 'The scans you prepared are not saved yet.', hi: 'आपके तैयार किए हुए स्कैन अभी सहेजे नहीं गए हैं।' },
   // translator: check
-  'scans.close_yes': { en: 'Close and lose the pages', hi: 'बंद करें और पृष्ठ छोड़ दें' },
+  'scans.close_yes': { en: 'Close and lose them', hi: 'बंद करें और इन्हें छोड़ दें' },
   // translator: check
-  'scans.close_no': { en: 'Keep working', hi: 'काम जारी रखें' },
+  'scans.close_no': { en: 'Stay here', hi: 'यहीं रहें' },
   // translator: check
   'scans.report.size_under': { en: '{size} MB, within your {limit} MB limit.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा के भीतर।' },
   // translator: check
