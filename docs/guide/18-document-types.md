@@ -8,7 +8,7 @@ The new-draft form asks for "Case title", then a "Document type" as three radio 
 
 Choosing "Other document types" opens the full list under "Document type", where each choice prints the name of a type and a type nobody has confirmed prints "Not yet confirmed" after the name. The same words show under the list for the type you have chosen.
 
-For a writ petition the form also asks for the "Court". It starts on "Lucknow Bench" and offers "Delhi High Court" as the other choice. Under the choice it says "Court format. The court’s name is typed in Brief. Lucknow Bench is provisional." A stay application and every other type keep no court choice.
+The form also asks for the "Court" on a writ petition, a stay application and the other types whose layout prints a court line. It starts on "Lucknow Bench" and offers "Delhi High Court" as the other choice. Under the choice it says "Court format. The court’s name is typed in Brief. Lucknow Bench is provisional." The court choice is hidden only on "Application for temporary injunction" and the two notices, which print no court line.
 
 The type is fixed for the life of the draft. No screen changes it afterwards, so choose it with care before you press "Create and open draft".
 
