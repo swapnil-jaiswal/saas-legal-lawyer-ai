@@ -104,7 +104,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange }: DocQuestion
   const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
   const questions = definition.questions.filter((question) => question.interviewKey === null
     && (question.hidden !== true
-      || (question.showStored === true && hasStoredAnswerText(question, answers))));
+      || (question.showStored === true && hasStoredAnswerText(question, answers)))
     && (question.showWhen === undefined || answers[question.showWhen.question] === question.showWhen.answer));
   if (questions.length === 0) return null;
 
