@@ -88,14 +88,15 @@ const SALUTATION_TITLED = /^(?:dear|respected|प्रिय|आदरणीय
 // Initials keep their full stops ("A.S.", "I."), so they are never read as one of these words.
 const SENTENCE_WORDS = new Set(['please', 'kindly', 'you', 'your', 'we', 'our', 'i', 'my', 'he', 'she', 'they', 'it', 'this', 'that',
   'is', 'are', 'was', 'were', 'has', 'have', 'had', 'be', 'will', 'shall', 'must', 'should', 'may', 'pay', 'take', 'note', 'notice',
-  'vacate', 'under', 'on', 'from', 'by', 'as', 'कृपया', 'आप', 'आपको', 'आपके', 'आपकी', 'आपका', 'हम', 'मैं', 'मेरे', 'यह', 'है', 'हैं', 'था', 'थी', 'थे',
-  'करें', 'करना', 'भुगतान', 'सूचना', 'नोटिस', 'को', 'से', 'में', 'ने']);
+  'vacate', 'cheque', 'no.', 'ref', 'ref.', 'reference', 'subject', 'sub', 'dated', 'amount', 'rent', 'rs', 'rs.', 'under', 'on', 'from', 'by', 'as', 'कृपया', 'आप', 'आपको', 'आपके', 'आपकी', 'आपका', 'हम', 'मैं', 'मेरे', 'यह', 'है', 'हैं', 'था', 'थी', 'थे',
+  'करें', 'करना', 'भुगतान', 'चेक', 'विषय', 'संदर्भ', 'दिनांक', 'किराया', 'सूचना', 'नोटिस', 'को', 'से', 'में', 'ने']);
 
 /** True when the whole line is a salutation line. */
 export const isNoticeSalutationLine = (line: string): boolean => {
   const trimmed = line.trim();
   if (SALUTATION_EXACT.test(trimmed)) return true;
   // One mark, at the end: "Dear Sir, Amount due:" goes on after its greeting and is body text.
+  if (/[\u2013\u2014]|\s-|-\s/u.test(trimmed)) return false;
   if (!/^[^,:;]+[,:]?$/u.test(trimmed) || !SALUTATION_HEAD.test(trimmed)) return false;
   if (!/[,:]$/u.test(trimmed) && !SALUTATION_TITLED.test(trimmed)) return false;
   const words = trimmed.split(/\s+/u);
