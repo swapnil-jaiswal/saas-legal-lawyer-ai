@@ -73,10 +73,6 @@ export const exportPanelWords: UiCatalogue = {
   // translator: check
   'export_panel.check.cheque_demand_unclear': { en: 'Demand for payment within 15 days (check)', hi: '15 दिन के भीतर भुगतान की माँग (जाँचें)' },
   'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
-  // translator: check
-  'export_panel.check.notice_side_words': { en: 'Words for the two sides of the notice', hi: 'नोटिस के दोनों पक्षों के शब्द' },
-  // translator: check
-  'export_panel.action.replace_notice_sides': { en: 'Replace with my client / you', hi: 'मेरे मुवक्किल / आप से बदलें' },
   'export_panel.message.enter_cheque_amount': { en: 'Enter the cheque amount', hi: 'चेक की राशि भरें' }, // translator: check
   // translator: check
   'export_panel.message.cheque_demand_unclear': { en: 'Check that the notice demands the cheque amount within 15 days of its receipt', hi: 'जाँचें कि नोटिस में चेक की राशि की माँग उसकी प्राप्ति के 15 दिन के भीतर की गई है' }, // translator: check
