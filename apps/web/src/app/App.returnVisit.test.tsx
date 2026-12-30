@@ -108,17 +108,15 @@ describe('coming back the next day', () => {
     renderOn(fake, '2026-12-30T09:00:00.000Z', '2026-12-30');
     await screen.findByRole('heading', { name: 'Dates due' });
     // The start page shows the last draft.
-    expect((await screen.findAllByText(TITLE)).length).toBeGreaterThan(0);
+    const titles = await screen.findAllByText(TITLE);
+    expect(titles.length).toBeGreaterThan(0);
+    for (const title of titles) expect(title).toBeVisible();
     await userEvent.click(await screen.findByRole('button', { name: 'Continue · Brief' }));
     await screen.findByLabelText('Bare facts');
 
-    // Same place: the Brief step it was left on, at the scroll target it was left at.
+    // Same place: the Brief step it was left on, at the scroll offset it was left at.
     await waitFor(() => expect(shownPane()).toBe('step-facts'));
-    await waitFor(() => {
-      const scrolled = scrollTo.mock.calls.some((call: unknown[]) => call[0] === 0 && call[1] === 640)
-        || scrollIntoView.mock.calls.length > 0;
-      expect(scrolled).toBe(true);
-    });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 640));
 
     // Nothing already known is asked again: reopening wrote nothing to the draft.
     expect(fake.rows.get('d1')?.body).toEqual(before);
