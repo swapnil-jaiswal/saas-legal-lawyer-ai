@@ -868,10 +868,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const noticeBody = definition?.family === 'notice'
     ? (revisionInForce(input.matter.sections.notice_body)?.paragraphs ?? []).map((p) => ({ id: p.id, text: p.text }))
     : [];
-  const noticeSidePreview = definition?.family === 'notice'
-    ? previewNoticeSideWords(noticeBody, noticeSideWordsFor(input.matter, document)) : null;
+  const noticeWords = definition?.family === 'notice' ? noticeSideWordsFor(input.matter, document) : null;
+  const noticeSidePreview = noticeWords === null ? null : previewNoticeSideWords(noticeBody, noticeWords);
   const noticeSidesFound = [...new Set(noticeBody.flatMap((p) => findNoticeSideWords(p.text)
-    .map((hit) => (hit.side === 'sender' ? 'the petitioner' : 'the respondent'))))];
+    .map((hit) => (noticeWords?.hindi ? hit.text
+      : (hit.side === 'sender' ? 'the petitioner' : 'the respondent')))))];
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
