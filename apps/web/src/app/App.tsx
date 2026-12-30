@@ -11,7 +11,7 @@ import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup, DAMAGE
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
-import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
+import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import type { CourtTemplateId } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
@@ -78,7 +78,6 @@ import { clearMyDetails, trackMyDetailsAccount } from '../features/settings/myDe
 import { hasMyDetails, loadMyDetails } from '../features/settings/myDetails';
 import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
-import { UnconfirmedLayoutList } from '../features/export/UnconfirmedLayoutList';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
 import { createPageSetStore } from '../lib/pageSetStore';
@@ -2693,10 +2692,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
-  // The layout values the court format came with and nobody has confirmed yet: listed in Settings, where the format
-  // is chosen and changed, never on the Check and download page.
-  const unconfirmedLayout = useMemo(
-    () => (annexureCourt === null ? [] : unconfirmedPaths(annexureCourt)), [annexureCourt]);
 
   // The list and the open draft. They stay above the sign-in returns with the hooks that read them: the place the
   // address keeps, and the page title, are asked every render, signed in or not.
@@ -3763,9 +3758,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             now={now}
           />
         )}
-        {/* The layout the file prints with when nobody has confirmed it: its unconfirmed values stand under the court
-            formats, in Settings alone. */}
-        <UnconfirmedLayoutList paths={unconfirmedLayout} />
         {/* The annexure checks of one court, beside the page sets and kept on this device the same way. The court is
             the open draft's own, else the default one, so the rules that are changed here are the rules that run. */}
         {annexureCourt === null ? null : (

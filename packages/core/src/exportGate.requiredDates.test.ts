@@ -309,7 +309,7 @@ describe('exportGate: required dates', () => {
     const niGate = gateOfMatter(niMatter, 'notice_ni_138')
     const niItem = item(niGate, 'required_date_missing')
     expect(niItem?.status).toBe('warn')
-    expect(niItem?.detail).toEqual(expect.arrayContaining(['Date on the cheque', 'Date of the return memo']))
+    expect(niItem?.detail).toEqual(expect.arrayContaining(['Date on the cheque', "Date of the bank's return memo"]))
     expect(niGate.blockedBy).not.toContain('required_date_missing')
   })
 

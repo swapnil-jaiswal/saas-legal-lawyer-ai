@@ -266,17 +266,19 @@ export const exportPanelWords: UiCatalogue = {
     hi: '{count} पक्षकार जिनकी भूमिका फ़ाइल पर नहीं छपती',
   },
   'export_panel.blocked_note': {
-    en: 'The file cannot be written until the blocked items above are cleared.',
-    hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती।',
+    en: 'The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.',
+    hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती। जब तक कोई जाँच रुकी है, कुछ भी सहेजा नहीं जाता।',
   },
 
-  // The values the format came with and nobody has checked yet: one sentence naming the layout on the check screen,
-  // and the list of them under the court formats in Settings, behind the unconfirmed_label heading.
+  // The values the format came with and nobody has checked yet: one sentence naming the layout, and the settings
+  // behind a quiet button, so no internal setting name is in sight until the advocate asks for it.
   'export_panel.unconfirmed_heading': { en: 'Not confirmed', hi: 'पुष्ट नहीं' },
   'export_panel.unconfirmed_sentence': {
     en: 'The layout "{template_name}" (revision {template_revision}) has not been confirmed by an advocate yet. Check the printed file against your court\'s format.',
     hi: 'लेआउट "{template_name}" (संस्करण {template_revision}) को अभी तक किसी अधिवक्ता ने पुष्ट नहीं किया है। छपी फ़ाइल को अपने न्यायालय के प्रारूप से मिलाकर जाँचें।',
   },
+  'export_panel.show_layout_settings': { en: 'Show the {count} layout settings', hi: '{count} लेआउट सेटिंग दिखाएँ' },
+  'export_panel.hide_layout_settings': { en: 'Hide the layout settings', hi: 'लेआउट सेटिंग छिपाएँ' },
   'export_panel.unconfirmed_label': { en: 'Not confirmed values', hi: 'जो मान पुष्ट नहीं हैं' },
 
   // The index and the download.
@@ -309,112 +311,4 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.warnings_label': { en: 'Export warnings', hi: 'निर्यात की चेतावनियाँ' },
   'export_panel.warning_once': { en: '{text} This came up {count} time.', hi: '{text} यह {count} बार आया।' },
   'export_panel.warning_many': { en: '{text} This came up {count} times.', hi: '{text} यह {count} बार आया।' },
-  // translator: check
-  // The folded headings of the shorter Check and download: each names what is inside and how many, except the page.
-  'export_panel.fold_warnings_one': { en: '1 warning', hi: '1 चेतावनी' },
-  'export_panel.fold_warnings_many': { en: '{count} warnings', hi: '{count} चेतावनियाँ' },
-  'export_panel.fold_notes_one': { en: '1 note', hi: '1 बात' },
-  'export_panel.fold_notes_many': { en: '{count} notes', hi: '{count} बातें' },
-  'export_panel.fold_report_one': { en: '1 check', hi: '1 जाँच' },
-  'export_panel.fold_report_many': { en: '{count} checks', hi: '{count} जाँचें' },
-  // translator: check
-  // What the verdict names in plain words, each a link to its place, and never a stop: a side not yet added, a blank
-  // court or advocate, and the facts and dates not confirmed that the draft leaves out.
-  'export_panel.verdict.no_side': { en: 'No {side} has been added', hi: 'कोई {side} नहीं जोड़ा गया है' },
-  'export_panel.verdict.missing_label': { en: 'What is missing', hi: 'क्या कमी है' },
-  'export_panel.verdict.blank_detail': { en: '{detail} is blank', hi: '{detail} खाली है' },
-  'export_panel.verdict.fact_one': { en: '1 fact', hi: '1 तथ्य' },
-  'export_panel.verdict.fact_many': { en: '{count} facts', hi: '{count} तथ्य' },
-  'export_panel.verdict.date_one': { en: '1 date', hi: '1 तारीख' },
-  'export_panel.verdict.date_many': { en: '{count} dates', hi: '{count} तारीखें' },
-  'export_panel.verdict.and': { en: 'and', hi: 'और' },
-  'export_panel.verdict.left_out_one': {
-    en: '{what} is not confirmed and is left out of the draft',
-    hi: '{what} पुष्ट नहीं है और मसौदे से छोड़ दिया गया है',
-  },
-  'export_panel.verdict.left_out_many': {
-    en: '{what} are not confirmed and are left out of the draft',
-    hi: '{what} पुष्ट नहीं हैं और मसौदे से छोड़ दिए गए हैं',
-  },
-  // translator: check
-  // What stands open on a paper that is otherwise ready: the verdict begins "Not ready" and names each point first, in
-  // plain words with a link, and the button asks once before downloading.
-  'export_panel.verdict.not_ready': { en: 'Not ready. Look at these first:', hi: 'तैयार नहीं। पहले इन्हें देखें:' },
-  'export_panel.verdict.open_label': { en: 'What needs a look first', hi: 'पहले क्या देखना है' },
-  'export_panel.verdict.stale_one': { en: '{sections} is out of date: {why}', hi: '{sections} पुराना है: {why}' },
-  'export_panel.verdict.stale_many': { en: '{sections} are out of date: {why}', hi: '{sections} पुराने हैं: {why}' },
-  'export_panel.verdict.stale_fact': { en: 'a fact they rest on changed', hi: 'जिस तथ्य पर वे टिके हैं वह बदल गया' },
-  'export_panel.verdict.stale_case': { en: 'the case register changed', hi: 'केस रजिस्टर बदल गया' },
-  'export_panel.verdict.renamed_petitioner_one': {
-    en: '{sections} was drafted before the petitioner\'s name changed',
-    hi: '{sections} याचिकाकर्ता का नाम बदलने से पहले बना था',
-  },
-  'export_panel.verdict.renamed_petitioner_many': {
-    en: '{sections} were drafted before the petitioner\'s name changed',
-    hi: '{sections} याचिकाकर्ता का नाम बदलने से पहले बने थे',
-  },
-  'export_panel.verdict.renamed_respondent_one': {
-    en: '{sections} was drafted before the respondent\'s name changed',
-    hi: '{sections} प्रतिवादी का नाम बदलने से पहले बना था',
-  },
-  'export_panel.verdict.renamed_respondent_many': {
-    en: '{sections} were drafted before the respondent\'s name changed',
-    hi: '{sections} प्रतिवादी का नाम बदलने से पहले बने थे',
-  },
-  'export_panel.verdict.renamed_party_one': {
-    en: '{sections} was drafted before a party\'s name changed',
-    hi: '{sections} किसी पक्ष का नाम बदलने से पहले बना था',
-  },
-  'export_panel.verdict.renamed_party_many': {
-    en: '{sections} were drafted before a party\'s name changed',
-    hi: '{sections} किसी पक्ष का नाम बदलने से पहले बने थे',
-  },
-  // translator: check
-  // The section 138 notice: a late notice (the typed notice date and its last day), dates that cannot be used, and
-  // the warning when the dates needed to check the notice time are not there.
-  'export_panel.verdict.cheque_late': {
-    en: 'The notice is out of time: it is dated {date}, after its last day {last_day}',
-    hi: 'माँग नोटिस समय के बाहर है: उसकी तिथि {date} है, जो उसके अंतिम दिन {last_day} के बाद है',
-  },
-  'export_panel.verdict.cheque_dates': {
-    en: 'The dates under section 138 cannot be right. {problem}',
-    hi: 'धारा 138 की तिथियाँ सही नहीं हो सकतीं। {problem}',
-  },
-  'export_panel.verdict.cheque_unchecked': {
-    en: 'The time of the notice could not be checked: the dates under section 138 are not enough.',
-    hi: 'माँग नोटिस का समय जाँचा नहीं जा सका: धारा 138 की तिथियाँ पर्याप्त नहीं हैं।',
-  },
-  // translator: check
-  // Blanks a case detail leaves for hand filling, folded under Ready and never making the paper Not ready.
-  'export_panel.verdict.blanks_one': { en: '1 blank to fill by hand', hi: 'हाथ से भरने के लिए 1 खाली स्थान' },
-  'export_panel.verdict.blanks_many': {
-    en: '{count} blanks to fill by hand',
-    hi: 'हाथ से भरने के लिए {count} खाली स्थान',
-  },
-  // translator: check
-  'export_panel.status.empty': { en: 'Nothing entered', hi: 'कुछ दर्ज नहीं' },
-  // translator: check
-  // What the verdict names when the paper is not ready: no party, empty parts, or both.
-  'export_panel.verdict.no_party': { en: 'No party is entered', hi: 'कोई पक्षकार दर्ज नहीं है' },
-  'export_panel.verdict.empty_parts': { en: 'These parts are empty: {parts}', hi: 'ये भाग खाली हैं: {parts}' },
-  'export_panel.verdict.no_party_empty': {
-    en: 'No party is entered and these parts are empty: {parts}',
-    hi: 'कोई पक्षकार दर्ज नहीं है और ये भाग खाली हैं: {parts}',
-  },
-  // translator: check
-  // The deliberate button beside the open points, and the one question it asks before the file is made.
-  'export_panel.download_anyway': { en: 'Download anyway', hi: 'फिर भी डाउनलोड करें' },
-  'export_panel.download_anyway_ask': { en: 'Download anyway?', hi: 'फिर भी डाउनलोड करें?' },
-  'export_panel.download_anyway_points': { en: 'This paper still stands open:', hi: 'यह कागज़ अभी खुला है:' },
-  'export_panel.download_anyway_yes': { en: 'Yes, download anyway', hi: 'हाँ, फिर भी डाउनलोड करें' },
-  'export_panel.download_anyway_no': { en: 'Cancel', hi: 'रद्द करें' },
-  // The one warning over the drafted sections nobody has approved yet; the section links follow the colon. translator: check
-  'export_panel.unapproved_one': { en: '1 section is not approved yet:', hi: '1 खंड अभी स्वीकृत नहीं है:' },
-  'export_panel.unapproved_many': { en: '{count} sections are not approved yet:', hi: '{count} खंड अभी स्वीकृत नहीं हैं:' },
-  'export_panel.fold_page': { en: 'Page settings', hi: 'पृष्ठ सेटिंग' },
-  'export_panel.fold_file': { en: 'File name and index', hi: 'फ़ाइल का नाम और अनुक्रमणिका' },
-  // translator: check
-  // The one closed fold of the shorter Check and download: everything that is not the next step, under one heading.
-  'export_panel.fold_more': { en: 'More checks and settings', hi: 'और जाँचें और सेटिंग' },
-  'export_panel.more_settings': { en: 'Export settings', hi: 'निर्यात सेटिंग' },
 }

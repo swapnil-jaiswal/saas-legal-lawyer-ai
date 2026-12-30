@@ -37,24 +37,20 @@ const verdict = (): string => document.querySelector('.check-verdict')?.textCont
 describe('the verdict of a paper that may be downloaded', () => {
   const all = requiredSectionsFor('petition')
 
-  it('says Not ready and names no party and the empty parts, with Download anyway', () => {
+  it('names no party and the empty parts instead of saying Ready, and leaves the button on', () => {
     show(unblocked([], false))
-    expect(verdict()).toBe('Not ready. Look at these first:')
-    expect(screen.getByText('No party is entered and these parts are empty: Synopsis, Facts, Grounds, Prayer, Affidavit'))
-      .toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Download anyway' })).toBeEnabled()
+    expect(verdict()).toBe('It can be downloaded, but no party is entered and these parts are empty: Synopsis, Facts, Grounds, Prayer, Affidavit.')
+    expect(screen.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
   })
 
   it('names the one empty part', () => {
     show(unblocked(all.filter((key) => key !== 'facts'), true))
-    expect(verdict()).toBe('Not ready. Look at these first:')
-    expect(screen.getByText('These parts are empty: Facts')).toBeInTheDocument()
+    expect(verdict()).toBe('It can be downloaded, but these parts are empty: Facts.')
   })
 
   it('says no party when every part is written', () => {
     show(unblocked(all, false))
-    expect(verdict()).toBe('Not ready. Look at these first:')
-    expect(screen.getByText('No party is entered')).toBeInTheDocument()
+    expect(verdict()).toBe('It can be downloaded, but no party is entered.')
   })
 
   it('still says Ready for a complete paper', () => {
@@ -63,11 +59,11 @@ describe('the verdict of a paper that may be downloaded', () => {
   })
 })
 
-describe('the verdict beside empty parts', () => {
-  it.each([1, 3])('is Not ready and names the empty parts (%i)', (count) => {
+describe('the notes beside empty parts', () => {
+  it.each([[1, '1 thing to look at first.'], [3, '3 things to look at first.']])('are still counted (%i)', (count, words) => {
     render(<ExportVerdict gate={unblocked([], true)} notesCount={count} />)
-    expect(verdict()).toBe('Not ready. Look at these first:')
-    expect(screen.getByText('These parts are empty: Synopsis, Facts, Grounds, Prayer, Affidavit')).toBeInTheDocument()
+    expect(verdict()).toMatch(/^It can be downloaded, but these parts are empty: /)
+    expect(verdict().endsWith(words)).toBe(true)
   })
 })
 
@@ -90,9 +86,7 @@ describe('in Hindi', () => {
       gate={unblocked([], false)} gateText={() => ''} unconfirmed={[]} templateName="Made-up Format" templateRevision={1}
       indexNote="" fileNamePreview="made-up.docx" busy={false} error={null} lastExportAt={null} exportWarnings={[]}
       onExport={vi.fn()} onBackup={vi.fn()} severalPapers /></UiLangProvider>)
-    expect(verdict()).toBe('तैयार नहीं। पहले इन्हें देखें:')
-    expect(screen.getByText('कोई पक्षकार दर्ज नहीं है और ये भाग खाली हैं: संक्षेप, तथ्य, आधार, प्रार्थना, शपथपत्र'))
-      .toBeInTheDocument()
+    expect(verdict()).toBe('डाउनलोड हो सकता है, पर कोई पक्षकार दर्ज नहीं है और ये भाग खाली हैं: संक्षेप, तथ्य, आधार, प्रार्थना, शपथपत्र।')
     expect(screen.getByText('इस बटन से डाउनलोड होगा: याचिका।')).toBeInTheDocument()
   })
 })

@@ -245,12 +245,6 @@ export const sectionsWords: UiCatalogue = {
 
   // The send preview. The masked body, the reason a send waits and the omitted passages come from elsewhere.
   'sections.preview.heading': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },
-  // translator: check
-  // Facts the advocate has not confirmed are left out of the request, on What will be sent and on the Draft stage.
-  'sections.facts_left_one': { en: '1 fact is not confirmed and is left out', hi: '1 तथ्य पुष्ट नहीं है और छोड़ दिया गया है' },
-  'sections.facts_left_many': { en: '{count} facts are not confirmed and are left out', hi: '{count} तथ्य पुष्ट नहीं हैं और छोड़ दिए गए हैं' },
-  'sections.facts_left_link_one': { en: 'Review the fact', hi: 'वह तथ्य देखें' },
-  'sections.facts_left_link_many': { en: 'Review the {count} facts', hi: 'वे {count} तथ्य देखें' },
   'sections.preview.masked_note': {
     en: 'Party names from the register are masked. Nothing is sent until you press Confirm and send.',
     // translator: check

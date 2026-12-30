@@ -23,9 +23,4 @@ export const design6CWords: UiCatalogue = {
     en: 'This document has not been filed in court.',
     hi: 'यह दस्तावेज़ न्यायालय में दाख़िल नहीं हुआ है।',
   },
-  // translator: check
-  'stagesix_check.receipt.f9': {
-    en: 'In Word, press Ctrl+A, then F9 to update the page numbers.',
-    hi: 'Word में Ctrl+A दबाएँ, फिर पेज नंबर भरने के लिए F9 दबाएँ।',
-  },
 }

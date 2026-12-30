@@ -11,7 +11,7 @@ import type { MatterBodyV1 } from '../matter'
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const notice = (docAnswers: Record<string, string | boolean>,
   bodyText = 'You are hereby called upon to pay the cheque amount to my client within 15 days of the receipt of this notice.'): MatterBodyV1 => ({
-  ...emptyMatter(), paperLayout: 2,
+  ...emptyMatter(),
   docTypeId: 'notice_ni_138',
   docAnswers,
   parties: [
@@ -81,12 +81,6 @@ describe('the section 138 notice amount', () => {
     const bare = gate(notice({ cheque_amount: '1,25,000' }))
     expect(bare.items.find((one) => one.id === 'filed_under_missing')?.status).toBe('pass')
     expect(bare.blockedBy).not.toContain('filed_under_missing')
-  })
-
-  it('says nothing to compare when no amount is entered, rather than passing', () => {
-    const result = gate(notice({}))
-    expect(result.items.find((one) => one.id === 'cheque_demand_amount')?.status).toBe('empty')
-    expect(result.blockedBy).not.toContain('cheque_demand_amount')
   })
 
   it('states the 15-day period in both languages', () => {

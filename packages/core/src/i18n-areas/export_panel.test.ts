@@ -62,7 +62,7 @@ describe('the other words of the export panel', () => {
 
   it('names the folded rows, the layout note, the paper of the draft and the reason under Download in both languages', () => {
     const keys = ['export_panel.check_passed', 'export_panel.checks_passed', 'export_panel.passed_label',
-      'export_panel.unconfirmed_sentence', 'export_panel.unconfirmed_label',
+      'export_panel.unconfirmed_sentence', 'export_panel.show_layout_settings', 'export_panel.hide_layout_settings',
       'export_panel.download_off_blocked', 'export_panel.download_off_busy', 'export_panel.own_paper'];
     for (const key of keys) {
       const entry = UI_CATALOGUE[key];
@@ -80,9 +80,10 @@ describe('the other words of the export panel', () => {
     }
   });
 
-  it('counts the passed checks, one and many', () => {
+  it('counts the passed checks, one and many, and the layout settings it shows', () => {
     expect(UI_CATALOGUE['export_panel.check_passed']?.en).toBe('1 check passed');
     expect(UI_CATALOGUE['export_panel.checks_passed']?.en).toContain('{count}');
+    expect(UI_CATALOGUE['export_panel.show_layout_settings']?.en).toContain('{count}');
   });
 
   it('gives the size of the draft its own paper as width and height in millimetres', () => {

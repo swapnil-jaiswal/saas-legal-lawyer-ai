@@ -100,13 +100,8 @@ const settle = async () => {
 
 const clickDownload = async () => {
   await act(async () => {
-    const button = screen.queryByRole('button', { name: 'Download Word file' })
-      ?? screen.getByRole('button', { name: 'Download anyway' });
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
   });
-  // Open points on the shorter screen ask once: confirm the deliberate download.
-  const yes = screen.queryByRole('button', { name: 'Yes, download anyway' });
-  if (yes !== null) await act(async () => { fireEvent.click(yes); });
   await waitFor(() => expect(saved).toHaveLength(1));
 };
 

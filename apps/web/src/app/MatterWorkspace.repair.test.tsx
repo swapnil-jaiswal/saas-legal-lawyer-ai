@@ -97,14 +97,6 @@ const foldButtonOf = (step: string): HTMLElement => {
   return button;
 };
 
-/** Opens the checks fold of the shorter Check and download screen, which holds the stubbed repair buttons. */
-const openChecks = (): void => {
-  const stub = screen.getByRole('button', { name: 'repair case', hidden: true });
-  const button = stub.closest('section.fold')?.querySelector('button.fold__button');
-  if (!(button instanceof HTMLElement)) throw new Error('no checks fold');
-  if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
-};
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
 });
@@ -133,7 +125,6 @@ describe('MatterWorkspace: an Entry repair opens the right step and focuses it',
         await tick(20);
         fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
         await tick(20);
-        openChecks();
         fireEvent.click(screen.getByRole('button', { name: `repair ${fold}` }));
         await tick(20);
 
@@ -160,7 +151,6 @@ describe('MatterWorkspace: an Entry repair opens the right step and focuses it',
       await tick(20);
       fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
       await tick(20);
-      openChecks();
       fireEvent.click(screen.getByRole('button', { name: 'repair facts' }));
       await tick(20);
       const heading = document.getElementById('step-facts-heading') as HTMLElement;
@@ -170,7 +160,6 @@ describe('MatterWorkspace: an Entry repair opens the right step and focuses it',
       expect(document.activeElement).not.toBe(heading);
       fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
       await tick(20);
-      openChecks();
       fireEvent.click(screen.getByRole('button', { name: 'repair facts' }));
       await tick(20);
       expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
@@ -187,7 +176,6 @@ describe('MatterWorkspace: an Entry repair opens the right step and focuses it',
       await tick(20);
       fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
       await tick(20);
-      openChecks();
       fireEvent.click(screen.getByRole('button', { name: 'repair case' }));
       await tick(20);
       expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
@@ -224,7 +212,6 @@ describe('MatterWorkspace on a phone: an Entry repair opens the fold and focuses
 
         fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
         await tick(20);
-        openChecks();
         fireEvent.click(screen.getByRole('button', { name: `repair ${fold}` }));
         await tick(20);
 

@@ -39,12 +39,12 @@ import { marginsForDocument, marginRangeProblem, mmToInches, overrideToMm, store
 import type { SectionDraft, Basis, Contradiction, DocumentId, MatterBodyV1, ModelSectionId, Paragraph, Party, SectionId, SectionSpec } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
-import { appendRevision, buildSectionRequest, factsLeftOut, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
+import { appendRevision, buildSectionRequest, petitionGroundsRoman, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraphEdit';
 import { demandDayParagraphIndex, insertDemandParagraph, needsAppDemand } from '@arzi/core/noticeDemand';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { byRegisterOrder, printedChronology, printedRolesFor, sectionsOf, unconfirmedChronology } from '@arzi/core/printedTexts';
+import { byRegisterOrder, printedChronology, printedRolesFor, sectionsOf } from '@arzi/core/printedTexts';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { printsDeponentParticulars } from '@arzi/core/deponentParticulars';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
@@ -108,7 +108,6 @@ import { AnnexureList } from '../features/matter/AnnexureList';
 import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
-import { FactsLeftOutNote } from '../features/sections/FactsLeftOutNote';
 import { DetailGaps, keepInstruction, withKeepInstruction } from '../features/sections/DetailGaps';
 import { readClientQuestionsMemo, saveClientQuestionsMemo, type ClientQuestionsMemo } from '../features/clientQuestions/clientQuestionsMemo';
 import { detailGaps, leftOutEntry } from '@arzi/core/factDetails';
@@ -121,7 +120,6 @@ import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { ChequeDatesBox } from '../features/chequeDates/ChequeDatesBox';
 import { readChequeDatesSetting } from '../features/chequeDates/chequeDatesSetting';
 import { chequeDates } from '@arzi/core/cheque/rules';
-import { noticeTimeIssue } from '@arzi/core/cheque/noticeTime';
 import { DocTypeLabels } from '../features/doctype/DocTypeLabels';
 import { partiesLineOf } from '../features/entry/partiesLine';
 import { AppealParticularsPanel } from '../features/doctype/AppealParticularsPanel';
@@ -141,12 +139,9 @@ import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
 import { IkCredit, IkNotConnected } from '../features/authorities/IkNotice';
 import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
-import { draftedNotApproved } from '../features/export/unapprovedSections';
-import { openPoints } from '../features/export/notReady';
-import type { OpenPoint } from '../features/export/notReady';
 import { exportTimeText } from '../features/export/exportTimeText';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
-import { SAID_IN_VERDICT, DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField, lackingSentence, openPointSentences, unapprovedSentence, unconfirmedSentence } from '../features/export/ExportChecks';
+import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
 import type { NotesFraming } from '../features/export/NotesBeforeDownloadPanel';
 import { moveRowToItsPlace, IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
@@ -725,25 +720,13 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand,
-  onOpenDemandParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes, notesCount,
-  unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates, openPoints, noticeTimeWarning }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, onOpenDemandParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes, notesCount }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode; notesCount?: number;
-  onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void;
-  onOpenDemandParagraph?(): void; openQuestionId?: string; onOpenQuestion?(questionId: string): void;
-  marginError?: boolean; marginNotes?: readonly number[];
-  unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void;
-  unconfirmedFacts?: number; unconfirmedDates?: number; openPoints?: readonly OpenPoint[];
-  noticeTimeWarning?: boolean }) {
+  onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void; onOpenDemandParagraph?(): void;
+  openQuestionId?: string; onOpenQuestion?(questionId: string): void;
+  marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
-  const openTexts = [
-    ...openPointSentences(t, openPoints ?? []).map((one) => one.text),
-    ...((unapprovedSections ?? []).length > 0 ? [unapprovedSentence(t, unapprovedSections ?? [])] : []),
-    ...(exporter.gate.canExport && lackingSentence(t, exporter.gate) !== null ? [lackingSentence(t, exporter.gate)!] : []),
-    ...((openPoints ?? []).length === 0
-      ? [unconfirmedSentence(t, unconfirmedFacts ?? 0, unconfirmedDates ?? 0)].filter((one) => one !== '') : []),
-  ];
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
@@ -780,10 +763,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <ExportChecks gate={exporter.gate} gateText={exporter.gateText} definition={definition}
           selfChecked={selfChecked} notesCount={notesCount} onRepair={onRepair} onAddDemand={onAddDemand}
           onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId}
-          onOpenQuestion={onOpenQuestion}
-          unapproved={unapprovedSections} onOpenSection={onOpenSection}
-          unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints}
-          noticeTimeWarning={noticeTimeWarning} alreadySaid={SAID_IN_VERDICT} />
+          onOpenQuestion={onOpenQuestion} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -796,6 +776,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
       {exporter.unconfirmed.length === 0 ? null : (
         <div style={{ marginBottom: 20 }}>
           <ExportLayoutNote
+            unconfirmed={exporter.unconfirmed}
             templateName={exporter.templateName}
             templateRevision={exporter.templateRevision}
           />
@@ -812,8 +793,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         <button type="button" onClick={exporter.onBackup} style={downloadButtonStyle}>
           {t('workspace.export.backup_first')}
         </button>
-        <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport}
-          points={openTexts} />
+        <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport} />
       </div>
       {exporter.lastExportAt === null ? null : (
         <p style={{ margin: '0 0 6px' }}>{t('workspace.export.last_export', { when: exportTimeText(exporter.lastExportAt, lang) })}</p>
@@ -1714,10 +1694,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     returnChecksNonce.current += 1;
     setChecksFocus(returnChecksNonce.current);
   }, [setStage]);
-  // A-33: the way back lands on the checks of Export and puts the keyboard there; the gate is derived from the
-  // matter, so the checks have already run again. The checks of the export panel sit in a fold: a target inside a
-  // closed fold is reached by opening that fold first and putting the keyboard on the fold's own button, which is
-  // the heading the reader hears.
+  // A-33: the way back lands on the checks heading of Export and puts the keyboard there; the gate is derived from
+  // the matter, so the checks have already run again.
   useEffect(() => {
     if (checksFocus === 0 || stage !== 'check') return;
     const panel = globalThis.document.getElementById('panel-check');
@@ -1726,13 +1704,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       ?? [...panel.querySelectorAll('h2')].find((one) => one.textContent?.trim() === t('workspace.export.checks_heading'))
       ?? null;
     if (!(heading instanceof HTMLElement)) return;
-    const closed = heading.closest('[hidden]');
-    const foldButton = closed === null ? null : closed.closest('section.fold')?.querySelector('button.fold__button') ?? null;
-    const target = foldButton instanceof HTMLElement ? foldButton : heading;
-    if (target === foldButton && closed !== null) target.click();
-    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
-    target.focus();
+    heading.tabIndex = -1;
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus();
     setChecksFocus(0);
   }, [checksFocus, stage, t]);
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
@@ -3744,29 +3718,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const factFocus = useMemo(() => focusFactId === null ? null : { factId: focusFactId, nonce: factNonce },
     [focusFactId, factNonce]);
 
-  // The drafted sections nobody has approved yet, for the paper this screen would download: one warning under the
-  // verdict of Check and download, never a stop.
-  const unapprovedSections = draftedNotApproved(definitionFor(document) ?? definition, matter.sections);
-  // What the draft leaves out and the advocate has not confirmed yet: facts by the same selection that builds the
-  // request, dates from the list's own rule. Said on Draft, on What will be sent and under the verdict; never a stop.
-  const unconfirmedFacts = factsLeftOut(matter);
-  const unconfirmedDates = unconfirmedChronology(matter).length;
-  // What still stands open before the download: a section out of date, a party renamed after a section was drafted,
-  // or facts and dates not confirmed. The verdict begins "Not ready" and the button asks once before downloading.
-  const baseOpenPoints: readonly OpenPoint[] = openPoints(matter, definitionFor(document) ?? definition, knownParties);
-  // The notice under section 138, only with the dates switch on: a late notice or dates that cannot be right make it
-  // Not ready; not enough dates only warns that the time could not be checked. The time comes from the rules module.
-  const chequeNotice = chequeBoxOn ? noticeTimeIssue(matter.dateValues ?? {}, liveDay) : null;
-  const chequePoint: OpenPoint | null = chequeNotice?.kind === 'late'
-    ? { key: 'cheque_late', kind: 'cheque', sectionIds: [],
-      cheque: { issue: 'late', noticeDate: chequeNotice.noticeDate, lastDay: chequeNotice.lastDay } }
-    : chequeNotice?.kind === 'date_problem'
-      ? { key: 'cheque_dates', kind: 'cheque', sectionIds: [],
-        cheque: { issue: 'date_problem', problem: chequeNotice.problem } }
-      : null;
-  const openPointsNow: readonly OpenPoint[] = chequePoint === null ? baseOpenPoints : [...baseOpenPoints, chequePoint];
-  const noticeTimeWarning = chequeNotice?.kind === 'unchecked';
-
   // Another paper than the writ petition words some interview topics its own way ("How does the deponent know the
   // facts"), and those questions are asked as the paper needs them. The petition's topics have their own questions.
   const askingPaper = stayDocument ? definitionFor('stay') : definition;
@@ -4177,50 +4128,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
   // The notes before the download and the PDF and page settings links are drawn by the export panel: under the
   // verdict line and under the download button (Fable 2 = Astra 6).
-  // A part whose empty text stops the download is named by the gate; its note no longer offers "Leave blank".
-  const blockedParts = exporter.gate.items
-    .filter((item) => item.status === 'block'
-      && (item.id === 'sections_missing' || item.id === 'verification_missing' || item.id === 'sworn_basis'))
-    .flatMap((item) => item.detail);
-  const afterDownloadTools = (['final_word', 'hearing_sheet', 'client_questions'] as const)
-    .filter((tool) => draftTools.includes(tool));
-  const afterDownload = afterDownloadTools.length === 0 ? undefined : (
-    <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: 0 }}>
-      {afterDownloadTools.map((tool) => (
-        <button key={tool} type="button" className="btn-quiet"
-          style={{ minHeight: 44, fontSize: 15, color: 'var(--accent)', background: 'transparent', border: 0,
-            textDecoration: 'underline', textUnderlineOffset: '0.15em', padding: '8px 0' }}
-          onClick={() => { openDraftTool(tool); }}>{t(`${tool}.open`)}</button>
-      ))}
-    </p>
-  );
-  const annexureBoxes = (
-    <>
-      <AnnexureWarningsPanel
-        annexures={labelledAnnexures.map((annexure) => ({ id: annexure.id, label: annexure.label }))}
-        records={annexureChecks.records}
-        warnings={annexureChecks.warnings}
-        dismissedKeys={annexureChecks.dismissedKeys}
-        settings={annexureChecks.settings}
-        t={t}
-        onDismiss={annexureChecks.dismiss}
-        onRestore={annexureChecks.restore}
-        onRecord={annexureChecks.record}
-        onOpenSettings={() => { p.onOpenSettings?.() }}
-      />
-      <AnnexureCheckPanel
-        report={exporter.report}
-        statusText={message}
-        defects={exporter.defects}
-        onOpenAnnexures={() => { guard(() => { setStage('brief'); setStep('annexures'); requestReveal(); }); }}
-      />
-    </>
-  );
   const notesPanel = (
     <NotesBeforeDownloadPanel
       notes={openNotes}
       left={leftNotesHeld}
-      blockedParts={blockedParts}
       onOpen={openNote}
       onLeave={leaveNote}
       onRestore={restoreNote}
@@ -4493,7 +4404,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <StagePanel id="draft" shown={stage === 'draft'}
         foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
         <div>
-          <FactsLeftOutNote count={unconfirmedFacts} onOpenFacts={openFacts} />
           {/* Final design check, item 4: in the reading view on a phone the paper draws the one 48 px row above
               itself (the "Reading | Edit" switch and the Outline button), and "View citations" lives in the outline
               sheet; a laptop and the cards keep the switch and the link here. */}
@@ -4540,8 +4450,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               onConfirm={onConfirmSend}
               onCancel={onCancelSend}
               onRefresh={drafting.refreshPreview}
-              factsLeftOut={unconfirmedFacts}
-              onOpenFacts={openFacts}
             />
           ) : null}
           <DetailGaps
@@ -4783,12 +4691,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               selfChecked={freedBySelfCheck(exporter.gate)}
               checklist={filingChecklist}
               onRepair={onExportRepair}
-              unapprovedSections={unapprovedSections}
-              onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
-              unconfirmedFacts={unconfirmedFacts}
-              unconfirmedDates={unconfirmedDates}
-              openPoints={openPointsNow}
-              noticeTimeWarning={noticeTimeWarning}
               onOpenDemandParagraph={onOpenDemandParagraph}
               openQuestionId={citationQuestionId}
               onOpenQuestion={openQuestionInDraft}
@@ -4796,8 +4698,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               notes={notesPanel}
               notesStayOpen
               fileTools={exportFileTools}
-              afterDownload={afterDownload}
-              moreChecks={annexureBoxes}
               {...(isSampleMatter(initial.meta) || isSampleMatter(matter) ? { sample: true } : {})}
               {...(p.onStartOwnDraft === undefined ? {} : { onStartOwnDraft: p.onStartOwnDraft })}
             />
@@ -4808,12 +4708,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 marginNotes={marginNotes} notesCount={openNotes.length}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair}
                 onAddDemand={canAddDemand ? onAddDemand : undefined} onOpenDemandParagraph={onOpenDemandParagraph}
-                openQuestionId={citationQuestionId} onOpenQuestion={openQuestionInDraft}
-                unapprovedSections={unapprovedSections}
-                onOpenSection={(sectionId) => { onOpenContradictionParagraph(sectionId, ''); }}
-                unconfirmedFacts={unconfirmedFacts}
-                unconfirmedDates={unconfirmedDates} openPoints={openPointsNow}
-                noticeTimeWarning={noticeTimeWarning} />
+                openQuestionId={citationQuestionId} onOpenQuestion={openQuestionInDraft} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review
                   24, Sol 2). */}
@@ -4828,7 +4723,25 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
 
-          {document === 'petition' || document === 'stay' ? null : annexureBoxes}
+          <AnnexureWarningsPanel
+            annexures={labelledAnnexures.map((annexure) => ({ id: annexure.id, label: annexure.label }))}
+            records={annexureChecks.records}
+            warnings={annexureChecks.warnings}
+            dismissedKeys={annexureChecks.dismissedKeys}
+            settings={annexureChecks.settings}
+            t={t}
+            onDismiss={annexureChecks.dismiss}
+            onRestore={annexureChecks.restore}
+            onRecord={annexureChecks.record}
+            onOpenSettings={() => { p.onOpenSettings?.() }}
+          />
+
+          <AnnexureCheckPanel
+            report={exporter.report}
+            statusText={message}
+            defects={exporter.defects}
+            onOpenAnnexures={() => { guard(() => { setStage('brief'); setStep('annexures'); requestReveal(); }); }}
+          />
 
           {exporter.usedFallback ? <p role="status">{message('template_fallback')}</p> : null}
           {backupNote ? <p role="status">{t('workspace.export.backup_note')}</p> : null}

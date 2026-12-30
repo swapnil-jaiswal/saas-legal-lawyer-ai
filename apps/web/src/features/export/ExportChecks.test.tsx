@@ -459,22 +459,33 @@ describe('the verdict line first (decision 6.9)', () => {
 })
 
 describe('the layout note', () => {
-  it('says in one sentence that the layout is not confirmed, and offers no button for its settings', () => {
-    render(<ExportLayoutNote templateName="Made-up Bench Format" templateRevision={7} />)
+  it('says in one sentence that the layout is not confirmed, and folds its settings', async () => {
+    render(<ExportLayoutNote unconfirmed={['margins.topMm', 'body.fontFamily']} templateName="Made-up Bench Format"
+      templateRevision={7} />)
     expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeInTheDocument()
     expect(screen.getByText(/Made-up Bench Format/)).toBeInTheDocument()
     expect(screen.getByText(/revision 7/)).toBeInTheDocument()
-    // The settings list stays in Settings: no internal setting name on this page, and no button that offers them.
+    // No internal setting name is on the screen before the button is pressed.
     expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
-    expect(screen.queryByText('body.fontFamily')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button')).toBeNull()
-    // The note is a plain warn callout: no negative margins, no flattened stripe.
-    const note = screen.getByText(/has not been confirmed by an advocate yet/).closest('.callout') as HTMLElement
+    const show = screen.getByRole('button', { name: 'Show the 2 layout settings' })
+    expect(show).toHaveClass('btn-quiet')
+    expect(show).toHaveAttribute('aria-expanded', 'false')
+    // The note is a plain warn callout: no negative margins, no flattened stripe, and the link keeps the phone floor.
+    const note = show.closest('.callout') as HTMLElement
     expect(note).toHaveClass('callout', 'callout--warn')
     expect(note.style.margin).toBe('')
     expect(note.style.marginInline).toBe('')
     expect(note.style.borderLeftWidth).toBe('')
     expect(note.style.padding).toBe('')
+    expect(show.style.marginInlineStart).toBe('')
+    expect(show.style.minHeight).toBe('var(--tap-target, 44px)')
+    await userEvent.click(show)
+    expect(screen.getByText('margins.topMm')).toBeInTheDocument()
+    expect(screen.getByText('body.fontFamily')).toBeInTheDocument()
+    const hide = screen.getByRole('button', { name: 'Hide the layout settings' })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(hide)
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
   })
 })
 

@@ -4,7 +4,7 @@
 // text both files share (here the case details) still blocks each file that prints it, and a marker in a printed
 // text the check does not read is never let through. The Authorities tab keeps its view of the whole matter.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Basis, MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -62,10 +62,7 @@ const chooseDocument = async (label: string) => {
   await tick(10);
 };
 
-// The verdict offers "Download Word file" when the paper is ready and "Download anyway" while open points stand;
-// either way it is the one download control and the gate decides whether it is enabled.
-const download = () => (screen.queryByRole('button', { name: 'Download Word file' })
-  ?? screen.getByRole('button', { name: 'Download anyway' })) as HTMLButtonElement;
+const download = () => screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
 const citationsText = () => screen.queryAllByText(/Citations need work/).map((node) => node.textContent ?? '').join(' ');
 
 afterEach(() => {
@@ -148,8 +145,8 @@ describe('the export gate reads the citations of the file it is about', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
-    // The checks sit in their fold of the shorter Check and download screen; the rows are read wherever they stand.
-    const places = () => screen.getAllByText('Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.')
+    const places = () => screen.getAllByRole('region', { name: 'Before the file is written' })
+      .map((region) => within(region).getByText('Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.'))
       .map((node) => node.closest('li')?.textContent ?? '');
     expect(download()).toBeDisabled();
     expect(places().join(' ')).toContain('Case details, counsel for');

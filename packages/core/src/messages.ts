@@ -63,7 +63,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
   impugned_order_missing: 'In the annexure list, tick which annexure is the impugned order or decree and tick Attached for it, then export again.',
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
-  format_unconfirmed: "This court's layout has not been confirmed by its registry. Check the printed file, margins and headings against a filed paper.",
+  format_unconfirmed: 'The format has not been confirmed. Check the printed file against your court\'s format before you export.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   cheque_demand_missing: 'The notice does not ask the drawer to pay within 15 days of receiving it. Without that demand a notice under the Act fails. Add the demand paragraph.',
   cheque_demand_unclear: 'Check that the notice demands the cheque amount within 15 days of its receipt.',

@@ -218,24 +218,21 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
 
+    const documentAndPaper = screen.getByRole('region', { name: 'Export' });
+    const checks = screen.getByRole('region', { name: 'Before the file is written' });
+    const checklist = screen.getByRole('region', { name: 'Before filing' });
     const download = screen.getByRole('button', { name: 'Download Word file' });
-    const picker = screen.getByRole('combobox', { name: 'Document' });
-    const more = foldButton(/^More checks and settings$/);
     const before = (first: HTMLElement, second: HTMLElement): boolean =>
       (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // The shorter screen: Download comes first, then the document picker, then the one fold; the fold, closed at
-    // first, holds the checks, the settings and the Before filing checklist.
-    expect(before(download, picker)).toBe(true);
-    expect(before(picker, more)).toBe(true);
+    // Final polish (Fable 2 = Astra 6): Download comes first, then document and paper, checks and Before filing.
+    expect(before(download, documentAndPaper)).toBe(true);
+    expect(before(documentAndPaper, checks)).toBe(true);
+    expect(before(checks, checklist)).toBe(true);
     expect((download as HTMLButtonElement).disabled).toBe(true);
-    expect(more).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(more);
-    const checklist = screen.getByRole('region', { name: 'Before filing' });
-    expect(before(more, checklist)).toBe(true);
 
     // The unsworn affidavit blocks twice (sworn_basis and verification_missing) and both name the Draft screen as
-    // their repair, so one link stands on each of those two rows in the verdict above.
-    const sectionsRepairs = screen.getAllByRole('button', { name: 'Repair in Draft' });
+    // their repair, so one link stands on each of those two rows.
+    const sectionsRepairs = screen.getAllByRole('button', { name: 'Fix this in Draft' });
     expect(sectionsRepairs.length).toBeGreaterThan(0);
     fireEvent.click(sectionsRepairs[0]!);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
@@ -246,10 +243,7 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     await tick(20);
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
-    // The block is named in the red verdict above; the row link stands in the checks fold.
-    expect(screen.getAllByRole('button', { name: 'Repair in Draft' }).length).toBeGreaterThan(0);
-    fireEvent.click(foldButton(/^More checks and settings$/));
-    expect(screen.getByRole('heading', { name: 'Before the file is written' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Fix this in Draft' }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
     cleanup();
 
@@ -258,10 +252,7 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
-    // The verdict offers "Download anyway" while open points stand, and it is enabled: no hard block holds the paper.
-    const download = (screen.queryByRole('button', { name: 'Download Word file' })
-      ?? screen.getByRole('button', { name: 'Download anyway' })) as HTMLButtonElement;
-    expect(download.disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows a quiet Return to checks at the top of the tab a repair link opened, and brings the advocate back to the checks heading', async () => {
@@ -274,9 +265,7 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
 
-    // The repair button of the red verdict is in sight with the checks fold still closed.
-    expect(foldButton(/^More checks and settings$/)).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Repair in Draft' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fix this in Draft' })[0]!);
     await tick(20);
     expect(screen.getByRole('tab', { name: 'Draft' }).getAttribute('aria-selected')).toBe('true');
     const back = screen.getByRole('button', { name: 'Return to checks' });
@@ -286,14 +275,10 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     expect(back.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(back);
     await tick(20);
-    // Back on Export, the checks fold is opened and the keyboard stands on its button, so the checks are read.
+    // Back on Export, with the keyboard on the checks heading.
     expect(screen.getByRole('tab', { name: 'Check and download' }).getAttribute('aria-selected')).toBe('true');
     const heading = screen.getByRole('heading', { name: 'Before the file is written' });
-    const checks = heading.closest('section.fold')?.querySelector('button.fold__button');
-    expect(checks).toBeInstanceOf(HTMLElement);
-    expect(checks).toHaveAttribute('aria-expanded', 'true');
-    expect(document.activeElement).toBe(checks);
-    expect(heading).toBeVisible();
+    expect(document.activeElement).toBe(heading);
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
     // The way back is spent: another tab shows none until another repair link is followed.
     fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));

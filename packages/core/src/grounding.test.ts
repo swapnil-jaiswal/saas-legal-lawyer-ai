@@ -286,21 +286,6 @@ describe('groundExtraction', () => {
     expect(r.questions.map((q) => q.text)).toContain('Who signed the order?')
     expect(r.facts.every((f) => f.status === 'proposed')).toBe(true)
   })
-
-  it('links an extracted date to the fact quoted from the same sentence only', async () => {
-    const g = await load()
-    const r = g.groundExtraction({
-      facts: [
-        { text: 'Removal from service', quote: 'removed [[PARTY_1]] from service' },
-        { text: 'Appointed', quote: 'was appointed' },
-      ],
-      chronology: [{ dateText: '15.01.2030', event: 'Removal order', quote: 'The order dated 15.01.2030' }],
-      questions: [],
-    }, input, NOW, ids())
-    expect(r.facts).toHaveLength(2)
-    expect(r.chronology).toHaveLength(1)
-    expect(r.chronology[0]!.factIds).toEqual([r.facts[0]!.id])
-  })
 })
 
 describe('enforceGrounding dates the reader did not see', () => {

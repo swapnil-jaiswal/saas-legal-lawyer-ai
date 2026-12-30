@@ -63,12 +63,12 @@ describe('checks added for new drafts block only there', () => {
     expect(statusOf(gateOf(drop(complete('injunction_application', undefined))), 'sections_missing')).toBe('warn')
   })
 
-  it('an old cheque notice does not warn the new demand-missing item, as 50aecd18 did not', () => {
+  it('an old cheque notice keeps the demand-missing warning it shows today', () => {
     const matter = complete('notice_ni_138', undefined)
     ;(matter.docAnswers as Record<string, string | boolean>).cheque_amount = '50,000'
     const gate = gateOf(matter)
-    expect(statusOf(gate, 'cheque_demand_missing')).toBeUndefined()
-    expect(statusOf(gate, 'cheque_demand_unclear')).toBeUndefined()
+    expect(statusOf(gate, 'cheque_demand_missing')).toBe('warn')
+    expect(statusOf(gate, 'cheque_demand_unclear')).toBe('pass')
     expect(statusOf(gate, 'cheque_demand_amount')).toBeDefined()
   })
 

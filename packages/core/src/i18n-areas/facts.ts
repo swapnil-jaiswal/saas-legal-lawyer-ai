@@ -69,29 +69,10 @@ export const factsWords: UiCatalogue = {
   'facts.date_deleted': { en: 'The date was deleted.', hi: 'तिथि हटा दी गई।' },
   'facts.undo_delete': { en: 'Undo delete', hi: 'हटाना वापस लें' },
   // translator: check
-  // One press confirms every open fact and date; a doubtful or marked row is left out and counted.
-  'facts.confirm_all_one': { en: 'Confirm all 1', hi: 'सभी 1 पुष्ट करें' },
-  'facts.confirm_all_many': { en: 'Confirm all {count}', hi: 'सभी {count} पुष्ट करें' },
-  'facts.confirm_all_left_one': { en: '1 left out: doubtful or in conflict', hi: '1 छोड़ा गया: संदिग्ध या टकराव में' },
-  'facts.confirm_all_left_many': { en: '{count} left out: doubtful or in conflict', hi: '{count} छोड़े गए: संदिग्ध या टकराव में' },
-  'facts.confirm_all_done_one': { en: '1 confirmed', hi: '1 पुष्ट हुआ' },
-  // translator: check
-  // The one button that confirms every open fact names how many facts it will use.
-  'facts.use_prefix': { en: 'Use {parts}', hi: 'लें {parts}' },
-  'facts.use_one_fact': { en: 'this fact', hi: 'यह तथ्य' },
-  'facts.use_many_facts': { en: 'these {count} facts', hi: 'ये {count} तथ्य' },
-  'facts.use_rows_label': { en: 'Rows this press covers', hi: 'इस दबाव में शामिल पंक्तियाँ' },
-  'facts.take_out': { en: 'Take out', hi: 'हटाएँ' },
-  'facts.put_back': { en: 'Put back', hi: 'वापस रखें' },
-  'facts.confirm_all_done_many': { en: '{count} confirmed', hi: '{count} पुष्ट हुए' },
-  'facts.undo': { en: 'Undo', hi: 'वापस लें' },
-  // translator: check
   'facts.date_differs': {
     en: 'The date as written and the date chosen are different days.',
     hi: 'जैसी लिखी तिथि और चुनी गई तिथि अलग-अलग दिन हैं।',
   },
   // translator: check
   'facts.date_not_in_calendar': { en: 'This date is not in the calendar.', hi: 'यह तिथि कैलेंडर में नहीं है।' },
-  // translator: check
-  'facts.date_filled': { en: 'Filled from the date as written', hi: 'जैसी लिखी तिथि से भरा गया' },
 }

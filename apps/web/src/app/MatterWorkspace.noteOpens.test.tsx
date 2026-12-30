@@ -62,7 +62,6 @@ const openNote = async (place: RegExp, held: MatterBodyV1 = body()) => {
   mount(store);
   await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull(), { timeout: 10_000 });
   fireEvent.click(await screen.findByRole('tab', { name: 'Check and download' }, { timeout: 10_000 }));
-  // The workspace keeps its notes open (notesStayOpen); no notes fold stands in front of a note's button.
   fireEvent.click((await screen.findAllByRole('button', { name: place }))[0]!);
 };
 

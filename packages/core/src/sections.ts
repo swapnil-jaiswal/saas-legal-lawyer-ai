@@ -16,7 +16,6 @@ import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 import { buildMaskMapFromParties, compareForm } from './masking'
 import { paragraphPrints } from './paragraphPrints'
-import { chronologyHoldsSomething } from './printedTexts'
 import { printedLabelOf } from './paragraphLabels'
 import { indiaDay } from './indiaTime'
 import { contextLang, resolveContextText, type PrintedLabelSource } from './contextRefs'
@@ -59,16 +58,6 @@ const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
 
 const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSection =>
   ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
-
-// The facts a request carries: only those the advocate confirmed. A fact still proposed is left out, and the one
-// count of what a request leaves out is read from this same selection (factsLeftOut), never counted a second way.
-// A row with no visible text holds nothing: it prints nothing, is not sent and is not counted as left out.
-const confirmedFactsOf = (m: MatterBodyV1): MatterBodyV1['facts'] =>
-  m.facts.filter((f) => f.status === 'confirmed' && hasVisibleText(f.text))
-
-/** How many facts in the matter a request leaves out, read from the same selection that builds the request. */
-export const factsLeftOut = (m: MatterBodyV1): number =>
-  m.facts.filter((f) => hasVisibleText(f.text)).length - confirmedFactsOf(m).length
 
 // The label the filed-under question carries in every definition, for an older answer stored by its words.
 const FILED_UNDER_PROMPT_LABEL = 'Filed under (section, order or rule, and the Act)'
@@ -143,10 +132,9 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     : { name: shown, role: party.role, description: party.description }))
   return {
     parties,
-    facts: confirmedFactsOf(m).map((f) => ({ id: f.id, text: f.text })),
+    facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
-    // A row the advocate left blank holds nothing: it prints nothing, is not sent and is not counted.
-    chronology: m.chronology.filter((c) => c.status === 'confirmed' && chronologyHoldsSomething(c))
+    chronology: m.chronology.filter((c) => c.status === 'confirmed')
       // A date chosen only in the calendar travels as it is stored, like the order's date below: the list of dates
       // prints it, so the draft is told it too.
       .map((c) => ({ id: c.id, dateText: hasVisibleText(c.dateText) ? c.dateText : c.date ?? '', event: c.event,

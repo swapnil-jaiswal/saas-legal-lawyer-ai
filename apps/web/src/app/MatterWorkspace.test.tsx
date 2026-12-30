@@ -1070,8 +1070,6 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await settle();
   };
   const openPagePanel = () => {
-    const fold = screen.queryByRole('button', { name: 'More checks and settings', hidden: true });
-    if (fold !== null && fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
     const button = screen.getByRole('button', { name: 'Page settings of this draft' });
     if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
   };
@@ -1342,7 +1340,6 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('the page settings panel opens by default when the draft own margins are in DraftMeta', async () => {
     await open(exportable(), { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
     await goTab('Check and download');
-    fireEvent.click(screen.getByRole('button', { name: 'More checks and settings' }));
     const button = screen.getByRole('button', { name: 'Page settings of this draft' });
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
@@ -1410,7 +1407,6 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.5, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 } } });
     await goTab('Check and download');
-    fireEvent.click(screen.getByRole('button', { name: 'More checks and settings' }));
     const button = screen.getByRole('button', { name: 'Page settings of this draft' });
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });

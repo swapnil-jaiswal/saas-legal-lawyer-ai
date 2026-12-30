@@ -67,8 +67,8 @@ export const workspaceWords: UiCatalogue = {
   'workspace.export.status.warn': { en: 'Warning', hi: 'चेतावनी' },
   'workspace.export.status.block': { en: 'Blocked', hi: 'रुका हुआ' },
   'workspace.export.blocked_note': {
-    en: 'The file cannot be written until the blocked items above are cleared.',
-    hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती।',
+    en: 'The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.',
+    hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती। जब तक कोई जाँच रुकी है, कुछ भी सहेजा नहीं जाता।',
   },
   'workspace.export.file_name': { en: 'File name:', hi: 'फ़ाइल का नाम:' },
   'workspace.export.backup_first': { en: 'Back up first', hi: 'पहले बैकअप लें' },

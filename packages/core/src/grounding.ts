@@ -29,11 +29,6 @@ const holdsQuote = (input: string, quote: string): boolean => {
   return collapse(input).includes(wanted)
 }
 
-// The pasted text split into sentences at a sentence end followed by space, or at a line break. A date and a fact
-// quoted from the same sentence belong together, as the sample case links them by hand.
-const sentencesOf = (input: string): string[] =>
-  input.split(/(?<=[.।!?])[ \t]+|\r?\n+/).map(collapse).filter((sentence) => sentence !== '')
-
 // A raw value may arrive as the model's text or as JSON already read once.
 const asObject = (raw: unknown): Record<string, unknown> | null => {
   if (typeof raw === 'string') {
@@ -1429,11 +1424,6 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
 export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newId) => {
   const facts: Fact[] = []
   const chronology: ChronologyEntry[] = []
-  const sentences = sentencesOf(maskedInput)
-  const sentenceHolding = (quote: string): string | undefined => {
-    const wanted = collapse(quote)
-    return sentences.find((sentence) => sentence.includes(wanted))
-  }
   const questions: Question[] = out.questions
     .filter((entry) => !asksFutureDateOnly(entry.text, todayOf(now)))
     .map((entry) => ({
@@ -1486,15 +1476,12 @@ export const groundExtraction: GroundExtractionFn = (out, maskedInput, now, newI
         continue
       }
       const resolved = extractedDate(entry.dateText, entry.quote)
-      const sentence = sentenceHolding(entry.quote)
-      const factIds = sentence === undefined ? []
-        : facts.filter((fact) => fact.quote !== null && sentence.includes(collapse(fact.quote))).map((fact) => fact.id)
       chronology.push({
         id: newId(),
         date: resolved.date,
         dateText: resolved.dateText,
         event: entry.event,
-        factIds,
+        factIds: [],
         annexureId: null,
         quote: entry.quote,
         status: 'proposed',
