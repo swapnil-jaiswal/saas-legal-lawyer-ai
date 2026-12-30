@@ -937,6 +937,175 @@ const fastPairLines = (draft: ReadLine[], edited: ReadLine[]): Map<number, numbe
   return pairs
 }
 
+// English scale words beside the number words already listed, for a sentence's numbers.
+const EN_SCALE: Readonly<Record<string, number>> = {
+  hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000, lac: 100000, lacs: 100000,
+  crore: 10000000, crores: 10000000, million: 1000000, billion: 1000000000,
+}
+// The sentences of a line, cut at a full stop, danda, question or exclamation mark.
+const sentenceSpans = (text: string): Span[] => {
+  const out: Span[] = []
+  let start = 0
+  for (let at = 0; at < text.length; at += 1) {
+    const ch = text[at] as string
+    if (ch !== '.' && ch !== '।' && ch !== '?' && ch !== '!') continue
+    if (ch === '.') {
+      if (at + 1 < text.length && !/\s/.test(text[at + 1] as string)) continue
+      let next = at + 1
+      while (next < text.length && /\s/.test(text[next] as string)) next += 1
+      // A dot before a figure is a mark or an abbreviation ("Rs. 500", "12. 03. 2030"), not a sentence end.
+      if (next < text.length && /[\d०-९]/.test(text[next] as string)) continue
+    }
+    out.push({ at: start, end: at + 1 })
+    start = at + 1
+  }
+  if (start < text.length) out.push({ at: start, end: text.length })
+  return out.filter((one) => /\S/.test(text.slice(one.at, one.end)))
+}
+const maskForNumbers = (text: string): string => {
+  let masked = text
+  const cites = findCitations(masked)
+  masked = blankSpans(masked, cites.map((one) => ({ at: one.start, end: one.end })))
+  const dateSpans: Span[] = []
+  const cursors = new Map<string, number>()
+  const folded = foldForReading(masked)
+  for (const item of statedDates(masked)) {
+    const span = place(folded.folded, item.written, cursors)
+    const at = folded.map[span.at] ?? masked.length
+    const end = span.end >= folded.folded.length ? masked.length : folded.map[span.end] ?? masked.length
+    if (end > at) dateSpans.push({ at, end })
+  }
+  for (const extra of extraDates(masked, folded)) dateSpans.push({ at: extra.start, end: extra.end })
+  masked = blankSpans(masked, dateSpans)
+  masked = masked.replace(REFERENCE, (match) => ' '.repeat(match.length))
+  masked = masked.replace(TIME, (match) => ' '.repeat(match.length))
+  return masked
+}
+interface SentenceNumber { value: number; written: string }
+const sentenceNumbers = (text: string): SentenceNumber[] => {
+  const masked = maskForNumbers(text)
+  const fold = foldForReading(masked)
+  const tokens: { word: boolean; text: string; start: number; end: number; origStart: number; origEnd: number }[] = []
+  for (const hit of fold.folded.matchAll(/\d+(?:[.,]\d+)*|[\p{L}\p{M}]+/gu)) {
+    const start = hit.index
+    const end = start + hit[0].length
+    tokens.push({ word: !/^\d/.test(hit[0]), text: hit[0],
+      start, end, origStart: fold.map[start] ?? masked.length,
+      origEnd: end >= fold.folded.length ? masked.length : fold.map[end] ?? masked.length })
+  }
+  const out: SentenceNumber[] = []
+  const unitOf = (name: string): number | undefined => PAISE_UNITS[name] ?? HINDI_NUMBER.get(name)
+  const scaleOf = (name: string): number | undefined => HINDI_SCALE.get(name) ?? EN_SCALE[name]
+  for (let at = 0; at < tokens.length;) {
+    const first = tokens[at] as (typeof tokens)[number]
+    const lower = first.word ? first.text.toLowerCase() : ''
+    const starts = !first.word || unitOf(lower) !== undefined || scaleOf(lower) !== undefined
+      || HINDI_FRACTION.get(lower) !== undefined || lower === 'साढे' || lower === 'पौने'
+    if (!starts) { at += 1; continue }
+    let total = 0
+    let current = 0
+    let currentSet = false
+    let any = false
+    let last = at - 1
+    let j = at
+    while (j < tokens.length) {
+      const tok = tokens[j] as (typeof tokens)[number]
+      if (j > at && !/^[\s-]*$/u.test(fold.folded.slice((tokens[j - 1] as (typeof tokens)[number]).end, tok.start))) break
+      if (!tok.word) {
+        if (currentSet || total !== 0) break
+        const value = Number(tok.text.replace(/,/g, ''))
+        if (!Number.isFinite(value)) break
+        current += value
+        currentSet = true
+        any = true
+        last = j
+        j += 1
+        continue
+      }
+      const name = tok.text.toLowerCase()
+      if (name === 'साढे' || name === 'पौने') {
+        const next = tokens[j + 1]
+        const quantity = next !== undefined && next.word ? HINDI_NUMBER.get(next.text.toLowerCase()) : undefined
+        if (next === undefined || quantity === undefined || !/^[\s-]*$/u.test(fold.folded.slice(tok.end, next.start))) break
+        current += name === 'साढे' ? quantity + 0.5 : quantity - 0.25
+        currentSet = true
+        any = true
+        last = j + 1
+        j += 2
+        continue
+      }
+      const fraction = HINDI_FRACTION.get(name)
+      if (fraction !== undefined) { current += fraction; currentSet = true; any = true; last = j; j += 1; continue }
+      const unit = unitOf(name)
+      if (unit !== undefined) { current += unit; currentSet = true; any = true; last = j; j += 1; continue }
+      const scale = scaleOf(name)
+      if (scale !== undefined) {
+        if (scale >= 1000) { total += (currentSet ? current : 1) * scale; current = 0; currentSet = false }
+        else { current = (currentSet ? current : 1) * scale; currentSet = true }
+        any = true
+        last = j
+        j += 1
+        continue
+      }
+      break
+    }
+    if (!any || last < at) { at += 1; continue }
+    const value = total + current
+    const start = (tokens[at] as (typeof tokens)[number]).origStart
+    const endOrig = (tokens[last] as (typeof tokens)[number]).origEnd
+    if (Number.isFinite(value) && value > 0) out.push({ value, written: text.slice(start, endOrig).trim() })
+    at = last + 1
+  }
+  return out
+}
+const hasNumberWord = (text: string): boolean => {
+  for (const hit of text.matchAll(/[A-Za-z]+/gu)) {
+    const word = hit[0].toLowerCase()
+    if (PAISE_UNITS[word] !== undefined || EN_SCALE[word] !== undefined) return true
+  }
+  if (/[\u0900-\u097F]/u.test(text)) {
+    const folded = foldForReading(text).folded
+    for (const hit of folded.matchAll(/[\p{L}\p{M}]+/gu)) {
+      const word = hit[0].toLowerCase()
+      if (HINDI_NUMBER.get(word) !== undefined || HINDI_SCALE.get(word) !== undefined
+        || HINDI_FRACTION.get(word) !== undefined || word === 'साढे' || word === 'पौने') return true
+    }
+  }
+  return false
+}
+interface NumberRelation { same: boolean; bothMoney: boolean; anyMoney: boolean; diffs: { gone: string; added: string }[] }
+const sentenceNumberRelation = (draftText: string, editedText: string): NumberRelation => {
+  const draftMoney = MONEY_MARKED.test(draftText)
+  const editedMoney = MONEY_MARKED.test(editedText)
+  const compare = (left: SentenceNumber[], right: SentenceNumber[]): { gone: string; added: string } | null => {
+    if (left.length === right.length && left.every((one, at) => one.value === (right[at] as SentenceNumber).value)) return null
+    const count = Math.max(left.length, right.length)
+    for (let at = 0; at < count; at += 1) {
+      const a = left[at]
+      const b = right[at]
+      if ((a === undefined) !== (b === undefined) || (a !== undefined && b !== undefined && a.value !== b.value)) {
+        return { gone: a?.written ?? '', added: b?.written ?? '' }
+      }
+    }
+    return null
+  }
+  const leftSpans = sentenceSpans(draftText)
+  const rightSpans = sentenceSpans(editedText)
+  const diffs: { gone: string; added: string }[] = []
+  if (leftSpans.length === rightSpans.length) {
+    for (let at = 0; at < leftSpans.length; at += 1) {
+      const one = leftSpans[at] as Span
+      const two = rightSpans[at] as Span
+      const diff = compare(sentenceNumbers(draftText.slice(one.at, one.end)), sentenceNumbers(editedText.slice(two.at, two.end)))
+      if (diff) diffs.push(diff)
+    }
+  } else {
+    const diff = compare(sentenceNumbers(draftText), sentenceNumbers(editedText))
+    if (diff) diffs.push(diff)
+  }
+  return { same: diffs.length === 0, bothMoney: draftMoney && editedMoney, anyMoney: draftMoney || editedMoney, diffs }
+}
+
 const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Set<string>, editedNorms: Set<string>,
   kinds: readonly FinalWordValueKind[] = KINDS, standing?: StandingLines,
   draftLines: readonly ReadLine[] = [], editedLines: readonly ReadLine[] = []): FinalWordFinding[] => {
@@ -951,6 +1120,33 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   const draftToEdited = new Map<number, number>()
   for (const [editedAt, draftAt] of linePairs) if (!draftToEdited.has(draftAt)) draftToEdited.set(draftAt, editedAt)
   const draftPartnerOf = (editedLine: number): number | undefined => linePairs.get(editedLine)
+  const numberPairs = new Map<number, NumberRelation>()
+  if (draftLines.length > 0 && editedLines.length > 0) {
+    const withoutLabel = (line: ReadLine): string => {
+      const typed = TYPED.exec(line.safe)
+      if (typed) return line.safe.slice(typed[0].length)
+      const bare = /^\s*([0-9\u0966-\u096F]+)[.)]?\s+/u.exec(line.safe)
+      const tail = bare ? line.safe.slice(bare[0].length) : ''
+      if (bare && /^[\p{Lu}\u0900-\u097F]/u.test(tail) && !DAY_MONTH.test(tail) && !beginsWithValue(tail)
+        && !/^(?:rs\.?|rupees?|रुपय|रु)(?![\p{L}])/iu.test(tail)) return tail
+      return line.safe
+    }
+    for (const [e, d] of linePairs) {
+      if (settled.draft.has(d) || settled.edited.has(e)) continue
+      const draftLine = draftLines[d]
+      const editedLine = editedLines[e]
+      if (!draftLine || !editedLine) continue
+      const left = withoutLabel(draftLine)
+      const right = withoutLabel(editedLine)
+      // A sentence is compared by its numbers when it holds a number word, or for the smaller check on a short file,
+      // so a long file without number words keeps its speed.
+      const digitOnlyLite = kinds.includes('amount') && !kinds.includes('number')
+        && draftLines.length + editedLines.length <= 600
+      if (!hasNumberWord(left) && !hasNumberWord(right) && !digitOnlyLite) continue
+      numberPairs.set(e, sentenceNumberRelation(left, right))
+    }
+  }
+  const foundValuePairs = new Set<number>()
   const tagOf = (one: Occurrence): string => `${one.kind}\u0000${one.key}`
   const inDraftKeys = new Set(draft.map(tagOf))
   const inEditedKeys = new Set(edited.map(tagOf))
@@ -1166,12 +1362,23 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   const findings: FinalWordFinding[] = []
   const emit = (one: Occurrence, change: 'gone' | 'added'): void => {
     if (movedInSplitOrJoin(one, change)) return
+    if (one.kind === 'amount' || one.kind === 'number') {
+      const pair = change === 'gone' ? draftToEdited.get(one.line) : one.line
+      const relation = pair === undefined ? undefined : numberPairs.get(pair)
+      // The same numbers in the same order stay silent; the pair is still known for a fallback under the new rule.
+      if (relation !== undefined && relation.same && relation.bothMoney) return
+    }
     if (change === 'gone') {
       if (goneFromFilledBlank(one)) return
+      if (one.kind === 'amount' || one.kind === 'number') {
+        const pair = draftToEdited.get(one.line)
+        if (pair !== undefined) foundValuePairs.add(pair)
+      }
       findings.push({ kind: one.kind, change, words: one.words, line: one.text, elsewhere: inEditedKeys.has(tagOf(one)) })
       return
     }
     if (finishingContext(one) || fillsBlank(one)) return
+    if (one.kind === 'amount' || one.kind === 'number') foundValuePairs.add(one.line)
     findings.push({ kind: one.kind, change, words: one.words, line: one.text, elsewhere: inDraftKeys.has(tagOf(one)) })
   }
   const ofKinds = (list: readonly Occurrence[]): Occurrence[] => list.filter((one) => kindSet.has(one.kind))
@@ -1204,6 +1411,31 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   for (let e = 0; e < editedLines.length; e += 1) {
     if (settled.edited.has(e) || emitted.has(e)) continue
     for (const one of inPosOrder(ofKinds(editedAt.get(e) ?? []))) emit(one, 'added')
+  }
+  // A sentence whose numbers differ in the new rule's plain reading, when no amount or number was listed for it.
+  for (const [e, relation] of numberPairs) {
+    if (relation.diffs.length === 0 || !relation.anyMoney || foundValuePairs.has(e) || !kindSet.has('amount')) continue
+    const d = draftPartnerOf(e)
+    const draftLine = d === undefined ? undefined : draftLines[d]
+    const editedLine = editedLines[e]
+    if (!draftLine || !editedLine) continue
+    const wordsOf = (text: string): Set<string> => new Set((text.match(/[\p{L}\p{M}]+/gu) ?? []).map((word) => word.toLowerCase()))
+    const mineWords = wordsOf(draftLine.display)
+    const theirWords = wordsOf(editedLine.display)
+    let common = 0
+    for (const word of mineWords) if (theirWords.has(word)) common += 1
+    const smaller = Math.min(mineWords.size, theirWords.size)
+    if (smaller === 0 || common * 2 < Math.max(mineWords.size, theirWords.size)) continue
+    const occurrences = (at: Map<number, Occurrence[]>, line: number): Occurrence[] => at.get(line) ?? []
+    for (const diff of relation.diffs) {
+      const matches = (one: Occurrence, text: string): boolean => one.words.includes(text) || text.includes(one.words)
+      if (diff.gone !== '' && !occurrences(draftAt, d as number).some((one) => goneFromFilledBlank(one) && matches(one, diff.gone))) {
+        findings.push({ kind: 'amount', change: 'gone', words: diff.gone, line: draftLine.display, elsewhere: false })
+      }
+      if (diff.added !== '' && !occurrences(editedAt, e).some((one) => fillsBlank(one) && matches(one, diff.added))) {
+        findings.push({ kind: 'amount', change: 'added', words: diff.added, line: editedLine.display, elsewhere: false })
+      }
+    }
   }
   return findings
 }
