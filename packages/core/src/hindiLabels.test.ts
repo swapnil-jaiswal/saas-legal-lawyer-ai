@@ -394,7 +394,7 @@ describe('Hindi buildDocument', () => {
       other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
       interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
       criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
-      injunction_application: 'd8f2175bf1ce8a1a4d7cacd542fb03039866652a27877f90a7a7e1b743e11019',
+      injunction_application: '54f30bee98361bc05ba80cb7304f7243b5415115513a62d65ca061fac47a1587',
       // Same words as before; its UNDER line now keeps with the subject line below it.
       // Re-taken: the notice opening reads "my clients" and "We" when two senders are given, and the notice prints
       // one Dated line at its head with no signature date line at the foot.
