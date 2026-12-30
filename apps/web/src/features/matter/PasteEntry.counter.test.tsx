@@ -29,6 +29,6 @@ describe('the paste screen of a counter affidavit', () => {
   it('asks in Hindi for the petition answered and not an impugned order', () => {
     renderHindi(paste('counter_affidavit'));
     expect(screen.getByLabelText(translate('hi', 'facts.petition_answered'))).toBeTruthy();
-    expect(document.body.textContent).toContain(translate('hi', 'facts.paste_intro_reply'));
+    expect(document.body.textContent).toContain(translate('hi', 'facts.paste_intro_petition'));
   });
 });
