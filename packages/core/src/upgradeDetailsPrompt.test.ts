@@ -57,7 +57,7 @@ describe('a restored counter affidavit with no party age or parentage', () => {
     expect(text).toMatch(/Party register/i)
     expect(text).toMatch(/age, parentage and address/i)
     expect(text).toMatch(/sender and addressee addresses/i)
-    expect(text).toMatch(/or a blank line prints/i)
+    expect(text).toMatch(/stop the download/i)
     expect(text).toMatch(/counter affidavit/i)
     expect(text).toMatch(/notice/i)
   })
