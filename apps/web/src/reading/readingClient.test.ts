@@ -58,6 +58,14 @@ describe('runReading', () => {
     expect(sent[0]?.docId).toBe(base.docId)
     expect(sent[0]?.question).not.toContain('Harbans')
   })
+  it('sends the typed follow-up question with its leading and trailing spaces exactly as typed', async () => {
+    const { t, sent } = transport({ points: [] })
+    const question = '  What was paid?  '
+    const out = await runReading({ ...base, task: 'followup', question }, { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: true })
+    expect(sent[0]?.question).toBe(question)
+  })
+
   it('refuses a question that hiding the names makes longer than the server takes, before anything is sent', async () => {
     const short = 'Bo Li'
     const names = buildMaskMap([short])
