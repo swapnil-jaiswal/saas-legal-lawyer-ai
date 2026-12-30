@@ -23,6 +23,7 @@ import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { applyNoticeOpening } from './noticeParties';
@@ -826,8 +827,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     const headerBold = t.emphasis.bold.includes('heading');
     const rowBold = t.emphasis.bold.includes('index');
+    // A Hindi draft prints the fixed index labels in Hindi: the header row and the table's columns come from here,
+    // not from the part's own shell (whose table the plan's rows replace).
+    const labelOf = (label: string): string => (printLanguageOf(m) === 'hi' ? (hindiFixedLine(label) ?? label) : label);
+    const labelled = columns.map((c) => ({ ...c, label: labelOf(c.label) }));
     const rows = [
-      { header: true, cells: columns.map((c) => textCell(c.label, headerBold)) },
+      { header: true, cells: labelled.map((c) => textCell(c.label, headerBold)) },
       ...plan.rows.map((row) => ({
         header: false,
         // A text cell of the index is printed text like a paragraph: a reference in the advocate's own description
@@ -849,7 +854,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       sectionId: null,
       part: 'index',
       startOnNewPage: false,
-      blocks: [...shell, ...(columns.length === 0 ? [] : [table(columns, rows)])],
+      blocks: [...shell, ...(labelled.length === 0 ? [] : [table(labelled, rows)])],
     };
   };
 
