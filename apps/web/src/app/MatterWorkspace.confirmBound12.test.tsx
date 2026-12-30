@@ -166,6 +166,8 @@ describe('Review 12, 1: an open box of the section is read-only while its reques
     await press(screen.getByRole('button', { name: 'Edit sections' }));
     expect(boxIn('Grounds').value).toBe(GROUNDS_P1);
     await redraft('Grounds', 'Shorter');
+    // Grounds is the second section of the draft (Facts is drafted before it): Confirm and send stands at the top too.
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(2);
     await press((await screen.findAllByRole('button', { name: 'Confirm and send' }))[0]!);
     await waitFor(() => expect(sentBodies).toHaveLength(1));
     expect(release).not.toBeNull();
@@ -258,6 +260,8 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     });
     await wait();
     expect(previewShown()).toBe(true);
+    // Facts is the first section of the draft: Confirm and send stands at the foot alone.
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'What will be sent' }).textContent).not.toBe(before);
     expect(sentBodies).toHaveLength(0);
   };
