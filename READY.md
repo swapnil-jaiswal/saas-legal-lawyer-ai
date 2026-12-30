@@ -1,5 +1,12 @@
 # L2 ready pieces
 
+## 30 Dec 7:45 PM IST: ONE join for 1.57.0, l2/ready-next-1570 edd4041d0
+= l2/ready-all-1 f81d0049 + merge of l2/ready-draft-all 286a7676 (L1's n-next-step, draft-all, one basis, 4 repairs) + merge of l2/ready-hindi-titles a01408d3 (L1's n-hindi-lines-2, Hindi titles) + 1 join repair (edd4041d: Hindi fixed-line tests expect the suit side words without the switch).
+- Conflicts: useDrafting.ts imports (both kept); docs/hindi-translator-questions.md (joined table kept, new rows appended); parts.ts stay title loop (index form kept); sections.ts imports (both kept). No gender() helper exists, so the Hindi titles stay gender-neutral.
+- Gate on f81d0049: typecheck OK; eslint OK; 289 test files: 2762 passed, 1 skipped, 1 failed under load: MatterWorkspace.draftTools.test.tsx "the scans tool ..." passes alone twice here and on f81d0049, and fails alone on l2/ready-draft-all 286a7676 itself, so it is a timing test from that branch, not the join. Privacy 0 findings (69 commits). Wording: 1 hit in L1's own commit c51f62c4 (already on origin/l1/n-hindi-lines-2), none from L2.
+- Still needs l1/n-small-live first for one basis (sync.oneBasis.test.ts stays skipped).
+- Tonight on top of it: upgrade rehearsal, Draft all walk, settled-answers table, guide pages.
+
 ## 30 Dec 6:00 PM IST (corrected 6:45 PM): serious faults LIVE in 1.55.0 (origin/main 50aecd18)
 CORRECTION: the walks used a stand-in AI with fixed text. Typed answers and dates are not meant to print raw; they go to the AI with each section request (docAnswerLines, sections.ts:180; useDrafting.ts:471; dates through withDateFacts), and the AI writes them into sections such as "Questions of law". So the earlier items 1 to 4 (second appeal and special appeal answers, second appeal and replication dates) are NOT live faults and NO paper needs switching off. L2 now proves with tests on the real request builder that each answer and date reaches its section, and adds a soft note (never a stop) on Check and download when a required date or typed answer appears nowhere in the finished paper.
 Live faults that remain, repaired as l2/ready-fix-live on top of 1d3f8b7a (shared causes first, then one commit per paper):
