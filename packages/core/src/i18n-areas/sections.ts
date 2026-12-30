@@ -67,6 +67,19 @@ export const sectionsWords: UiCatalogue = {
     en: 'Para-wise reply to the counter affidavit',
     hi: 'प्रति शपथपत्र का पैरा-वार उत्तर',
   },
+  // The detail labels the check reports for a missing side word, a notice address, the filed-under provision and
+  // the impugned order. The check screen reads a detail it has no key of its own for through the heading table, so
+  // its Hindi screen names these pieces in Hindi too.
+  // translator: check
+  'sections.title.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
+  // translator: check
+  'sections.title.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
+  'sections.title.sender': { en: 'Sender', hi: 'प्रेषक' },
+  'sections.title.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
+  'sections.title.sender_address': { en: 'Sender address', hi: 'प्रेषक का पता' },
+  'sections.title.addressee_address': { en: 'Addressee address', hi: 'प्रेषिती का पता' },
+  'sections.title.filed_under': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
+  'sections.title.impugned_order_or_decree': { en: 'Impugned order or decree', hi: 'आक्षेपित आदेश या डिक्री' },
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
