@@ -1,5 +1,15 @@
 # L2 ready pieces
 
+## 30 Dec 9:30 PM IST: USE l2/ready-next-1570b accc4b9fe for 1.57.0
+Use this instead of: l2/ready-next-1570 edd4041d, l2/ready-dt-timing, and the repair branches l2/ready-rp-fv2-n1570-settled, l2/ready-rp-fv2-n1570-draftall, l2/ready-rp-fv2-writ-all1, l2/ready-rp-fv-misc-application, l2/ready-rp-fv-fafo, l2/ready-rp-fv-condonation-application, l2/ready-rp-fv-vakalatnama, l2/ready-rp-fv-other-party-application (impleadment), l2/ready-rp-fv-interim-order-application (vacate), l2/ready-rp-fv-writ-rejoinder-affidavit. All merged with --no-ff, plus 3 join repairs (Hindi paper tests, basis-missing places on the Draft all error path, paper baselines).
+- Gate on edd4041d: typecheck OK; eslint OK; 218 test files: 2648 passed, 1 failed: basisBeforeExport.check.test.ts "choosing 'not set' again on a Facts paragraph blocks the download" (sworn_basis pass, expected block). It fails the same on edd4041d and on l2/ready-draft-all 286a7676 itself, and passes on ready-all-1: it comes with draft-all / one basis, which still waits for l1/n-small-live. Privacy 0 findings (134 commits). Wording 0.
+- The upgrade rehearsal stopped half-way at its cost limit and made no repair, so it is not in this head.
+- Not in this head: c-first-use (case file, switched off) and the three 1.56.1 pieces below.
+
+## 30 Dec 9:30 PM IST: 1.56.1 pieces (on l2/ready-dates-and-batch 1d3f8b7a)
+- l2/ready-fix-live 7328a12e7: tests that typed answers and dates reach the section requests; a soft note names a typed answer or required date missing from the paper (English and Hindi); a blank in the sworn opening line, or blank deponent particulars after any affidavit opening, stops the download. Gate: typecheck, eslint OK; 43 test files, 705 passed; privacy 0. The court-at-creation part is taken out (after 5 rounds it still printed a bench line on district papers and a High Court template's own court line on a district replication); the blank court, bench and case number in the replication stay open.
+- l2/ready-fix-links: NOT pushed. After 3 rounds the repair removed the rule and its tests instead of opening the Parties fold for an address. Still open for L1: ExportChecks.tsx repairOf should give fold 'parties' for address and party-name details, 'case' for court.
+
 ## 30 Dec 7:45 PM IST: ONE join for 1.57.0, l2/ready-next-1570 edd4041d0
 = l2/ready-all-1 f81d0049 + merge of l2/ready-draft-all 286a7676 (L1's n-next-step, draft-all, one basis, 4 repairs) + merge of l2/ready-hindi-titles a01408d3 (L1's n-hindi-lines-2, Hindi titles) + 1 join repair (edd4041d: Hindi fixed-line tests expect the suit side words without the switch).
 - Conflicts: useDrafting.ts imports (both kept); docs/hindi-translator-questions.md (joined table kept, new rows appended); parts.ts stay title loop (index form kept); sections.ts imports (both kept). No gender() helper exists, so the Hindi titles stay gender-neutral.
