@@ -46,7 +46,11 @@ export const earlierPetitionChoiceFromInterview = (
 export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | null => {
   const stored: CaseDetails['earlierPetition'] = m.caseDetails?.earlierPetition;
   if (stored === 'none_filed' || stored === 'filed') return stored;
-  return earlierPetitionChoiceFromInterview(m.interview);
+  const inferred = earlierPetitionChoiceFromInterview(m.interview);
+  // A draft that recorded an earlier case keeps printing it when no choice was stored: a written no answer
+  // fills the radio but never turns the recorded case into a conflict that hides both lines.
+  if (inferred === 'none_filed' && (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))) return null;
+  return inferred;
 };
 
 // The party the register names as the deponent: the first with that role in register order, whatever order the stored
