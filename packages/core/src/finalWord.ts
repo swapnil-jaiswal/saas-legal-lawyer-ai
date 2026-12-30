@@ -705,18 +705,6 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
   return out
 }
 
-// Words of a small count, not a sum: "Rs. 500 and two books" lists 500 rupees and two books, never 502 rupees.
-const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine'
-// A count word is read as a count only right before a plain plural noun that names what is counted: "Rs. 500 and
-// two books". A two-digit word after the conjunction ("fifty", "sixty") is read as a sum, so a changed sum word
-// before any verb is reported and never dropped: "Rs. 500 and fifty goes towards the rent". A count word of ten
-// or more is likewise read as a sum, so a change is shown and not hidden. Words that end in "s" without being a
-// plural noun ("is", "was", "has", "as", "this") are no count.
-const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or)\\s+)(${BARE_COUNT_WORDS})`
-  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa|is|was|has|as|us|its|his|this|yes|plus|thus|does|says|sees|gets|adds|pays|owes|comes|owns)\\b)[\\p{L}]{2,}s(?![\\p{L}]))', 'giu')
-const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
-  source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
-
 // A sum in paise written in words or figures ("fifty paise", "60 paise"), by its value in paise.
 const PAISE_UNITS: Readonly<Record<string, number>> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -803,7 +791,7 @@ const readValues = (lines: ReadLine[], markedOnly = false): Occurrence[] => {
     const paiseSums = englishPaise(masked, folded)
     const amountCursors = new Map<string, number>()
     const amountPlaced: { span: Span; written: string }[] = []
-    const sumText = blankCountsAfterSum(blankSpans(masked, paiseSums.map((one) => ({ at: one.start, end: one.end }))))
+    const sumText = blankSpans(masked, paiseSums.map((one) => ({ at: one.start, end: one.end })))
     for (const item of statedSums(sumText)) {
       if (markedOnly && !MONEY_MARKED.test(item.written)) continue
       const span = inLine(place(folded.folded, item.written, amountCursors))
