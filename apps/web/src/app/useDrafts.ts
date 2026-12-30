@@ -19,6 +19,8 @@ import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets'
 import { withMyDetails } from '@arzi/core/myDetailsFill';
 import { withNewDraftCourt } from '@arzi/core/draftCourt';
 import type { MyDetailsFill } from '@arzi/core/myDetailsFill';
+import { hasMyDetails, loadMyDetails } from '../features/settings/myDetails';
+import type { MyDetails } from '../features/settings/myDetails';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { CourtTemplateId } from '@arzi/core/templateData';
 import type { DraftStore, UnreadableDraft, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
@@ -498,6 +500,22 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       if (current === null) return null;
 
       const at = now();
+      // The advocate's own details saved for this account this browser, with what the caller passed taking
+      // precedence when it is not blank: the paper address and phone come from the saved details too, so a caller
+      // that passes only some of them never drops the rest.
+      const savedMine: MyDetails = loadMyDetails(accountKey);
+      const passedMine = input.myDetails;
+      const keep = (passed: string | undefined, saved: string): string =>
+        passed !== undefined && passed.trim() !== '' ? passed : saved;
+      const myDetailsFill: MyDetailsFill | undefined = passedMine === undefined && !hasMyDetails(savedMine)
+        ? undefined
+        : {
+          name: keep(passedMine?.name, savedMine.name),
+          enrolment: keep(passedMine?.enrolment, savedMine.enrolment),
+          address: keep(passedMine?.address, savedMine.address),
+          place: keep(passedMine?.place, savedMine.place),
+          phone: keep(passedMine?.phone, savedMine.phone),
+        };
       // A named paper in the page values is the paper the draft is set on as well: decision 8 of pageFormat.ts.
       const pagePaper = input.pageSettings === undefined ? undefined : effectivePageValues(input.pageSettings).paper;
       const paperSize: PaperSize = pagePaper !== undefined && pagePaper.size !== 'custom'
@@ -545,7 +563,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         if (input.startBody === undefined) {
           // Anything beyond the layout mark starts from a complete empty matter, so the saved body always parses.
           const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi'
-            && input.pageSettings === undefined && input.templateId === undefined && input.myDetails === undefined
+            && input.pageSettings === undefined && input.templateId === undefined && myDetailsFill === undefined
             ? null
             : { ...emptyMatter(),
               ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
@@ -578,8 +596,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           body = input.pageSettings === undefined ? copy
             : withDraftPageSettings(copy as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         }
-        if (input.myDetails !== undefined) {
-          body = withMyDetails(body as unknown as MatterBodyV1, input.myDetails) as unknown as Record<string, unknown>;
+        if (myDetailsFill !== undefined) {
+          body = withMyDetails(body as unknown as MatterBodyV1, myDetailsFill) as unknown as Record<string, unknown>;
         }
         // At creation only: the court and bench of the chosen court template are written into Court and counsel as
         // ordinary field values; a district paper gets no bench. An old draft keeps what it already holds.
@@ -598,7 +616,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       await reload();
       return accountRef.current?.generation === current.generation ? meta.id : null;
     },
-    [now, newId, reload],
+    [accountKey, now, newId, reload],
   );
 
   const writeMeta = useCallback(

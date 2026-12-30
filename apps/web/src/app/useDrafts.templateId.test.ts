@@ -82,15 +82,13 @@ describe('useDrafts and the chosen court template', () => {
     expect((written.body as { caseDetails?: Record<string, string> }).caseDetails).not.toHaveProperty('bench');
   });
 
-  it('writes no bench into a new district paper', async () => {
+  it('writes no court or bench into a new district paper, whose own court question asks it', async () => {
     const { hook, store } = openHook();
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
     await act(() => hook.result.current.createDraft({ title: 'Invented injunction', paperSize: 'legal', docType: 'injunction_application' }));
     const written = store.put.mock.calls[0]?.[0];
     if (written === undefined) throw new Error('nothing was stored');
-    const details = (written.body as { caseDetails?: Record<string, string> }).caseDetails;
-    expect(details).toEqual({ court: 'Allahabad High Court' });
-    expect(details).not.toHaveProperty('bench');
+    expect((written.body as { caseDetails?: Record<string, string> }).caseDetails).toBeUndefined();
   });
 
   it('never writes over a court or bench the starting body already holds', async () => {

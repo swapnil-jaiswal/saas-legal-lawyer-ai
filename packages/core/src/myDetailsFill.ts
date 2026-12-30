@@ -5,6 +5,7 @@
 // and bench come from the chosen template only (draftCourt.ts).
 import type { CaseDetails, MatterBodyV1 } from './matter';
 import { FIELD_PREFIX } from './vakalatnama/contract';
+import { definitionFor } from './buildDocument';
 
 export interface MyDetailsFill {
   name?: string;
@@ -39,8 +40,11 @@ export const withMyDetails = (matter: MatterBodyV1, fill: MyDetailsFill): Matter
     if (v === '' || stored[key] !== undefined) return;
     addValues[key] = v;
   };
-  paperField(`${FIELD_PREFIX}address`, fill.address);
-  paperField(`${FIELD_PREFIX}mobile`, fill.phone);
+  // A notice offers no vakalatnama and prints neither field, so its draft takes neither.
+  if (definitionFor(matter.docTypeId ?? 'petition')?.family !== 'notice') {
+    paperField(`${FIELD_PREFIX}address`, fill.address);
+    paperField(`${FIELD_PREFIX}mobile`, fill.phone);
+  }
   if (used.length === 0 && Object.keys(addValues).length === 0) return matter;
   const before = Array.isArray(matter.myDetailsFields) ? matter.myDetailsFields : [];
   const next: MatterBodyV1 = { ...matter };

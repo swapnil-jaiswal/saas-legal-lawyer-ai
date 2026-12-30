@@ -24,6 +24,13 @@ export const draftCourtOf = (templateId: string | undefined): DraftCourt | null 
   return Object.hasOwn(BY_TEMPLATE, key) ? (BY_TEMPLATE[key] ?? null) : null;
 };
 
+/**
+ * True when a Court or Bench value is one the court templates fill in themselves (draftCourtOf): such a value
+ * written beside the other app fields is not the advocate's typed words.
+ */
+export const isTemplateCourtValue = (field: 'court' | 'bench', value: string): boolean =>
+  value !== '' && Object.values(BY_TEMPLATE).some((one) => one[field] === value);
+
 // Only a field that was never written takes the template. A field the advocate cleared is stored as '' and stays
 // empty: filling it again on every draw is what kept a cleared Court or Bench from staying empty.
 const neverWritten = (text: string | undefined): boolean => text === undefined;
@@ -58,10 +65,18 @@ export const withDraftCourt = (matter: MatterBodyV1): MatterBodyV1 => {
 export const withNewDraftCourt = (matter: MatterBodyV1, docType?: string): MatterBodyV1 => {
   const picked = draftCourtOf(matter.templateId);
   if (picked === null) return matter;
+  const document = docType ?? matter.docTypeId ?? 'petition';
+  const definition = definitionFor(document);
+  // A paper with no court (a notice) never gets one, and a paper the new-draft form offered no court choice for
+  // (any document type other than the writ petition, unless a court template was named for it) keeps the court
+  // its form left out: a district paper's own court question asks it.
+  if (definition === null || definition.forum === 'no_forum') return matter;
+  const offered = document === 'petition' || matter.templateId !== undefined;
+  if (!offered) return matter;
   const d = matter.caseDetails ?? {};
   const court = neverWritten(d.court) && picked.court !== '' ? picked.court : undefined;
   const ownCourt = neverWritten(d.court) || d.court === picked.court;
-  const printsBench = printsBenchLine(definitionFor(docType ?? matter.docTypeId ?? 'petition'));
+  const printsBench = printsBenchLine(definition);
   const bench = ownCourt && printsBench && neverWritten(d.bench) && picked.bench !== '' ? picked.bench : undefined;
   if (court === undefined && bench === undefined) return matter;
   return {

@@ -10,6 +10,7 @@
 import type { DraftRecord } from './types'
 import { isIsoDate, isIsoDateTime } from './drafts'
 import { validateMarginOverride } from './margins'
+import { isTemplateCourtValue } from './draftCourt'
 
 /** The title of a draft whose own title was empty or not text. */
 export const REPAIRED_TITLE = 'Untitled draft'
@@ -48,7 +49,12 @@ export const bodyHasTypedWords = (value: unknown, field = ''): boolean => {
   if (APP_TREE.test(field)) return false
   if (typeof value === 'string') return !APP_FIELD.test(field) && value.trim() !== ''
   if (typeof value !== 'object' || value === null) return false
-  return Object.entries(value).some(([key, inner]) => bodyHasTypedWords(inner, Array.isArray(value) ? field : key))
+  return Object.entries(value).some(([key, inner]) =>
+    // A Court or Bench the chosen court template filled in is an app setting, like the other app fields; a
+    // court or bench the advocate typed is words.
+    !(field === 'caseDetails' && (key === 'court' || key === 'bench') && typeof inner === 'string'
+      && isTemplateCourtValue(key, inner))
+    && bodyHasTypedWords(inner, Array.isArray(value) ? field : key))
 }
 
 /** The stamp as this app's own instant text, when it reads as one; else null. */
