@@ -549,15 +549,15 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
   printed: readonly PrintedText[]): string[] {
   const definition = definitionFor(document);
   if (definition === null || template === null || definition.dateFields.length === 0) return [];
-  const entered: { label: string; date: string }[] = [];
+  const text = printed.map((one) => one.text).join('\n');
+  const unprinted: string[] = [];
   for (const field of definition.dateFields) {
     const value = (m.dateValues?.[field.key] ?? '').trim();
-    // A value that is no date is the dates screen's check, not this one's: only a date entered as one is looked for.
-    if (value !== '' && isIsoDate(value)) entered.push({ label: field.label, date: value });
+    if (value === '') continue;
+    // A value that is no ISO date cannot be looked for in the text, so it is reported like an unprinted date.
+    if (!isIsoDate(value) || !holdsWrittenDate(text, value)) unprinted.push(field.label);
   }
-  if (entered.length === 0) return [];
-  const text = printed.map((one) => one.text).join('\n');
-  return entered.filter((field) => !holdsWrittenDate(text, field.date)).map((field) => field.label);
+  return unprinted;
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only. Every
@@ -786,7 +786,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
     // A date the advocate entered for this document kind that the printed text does not hold in any written form: the
     // file would go out without it. Advisories only, and nothing is computed from a date.
-    dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
+    // A condonation application has no printed place for its typed dates, so the file waits until the text holds
+    // them rather than going out behind "Ready to download." Every other type keeps the advisory warning.
+    dates_not_printed: { status: unprintedDates.length > 0
+      ? (document === 'condonation_application' ? 'block' : 'warn') : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice compares the demand with the cheque amount: a different figure warns and names both typed values.

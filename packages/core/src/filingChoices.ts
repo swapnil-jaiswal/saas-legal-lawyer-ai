@@ -42,8 +42,8 @@ export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'>,
   const recorded = deponentOnRegister(m);
   if (recorded !== null || definition === null) return recorded;
   if (definition.id === 'counter_affidavit') return deponentForDocument(m, definition.id);
-  if (definition.causeTitleQuestions === undefined
-    || !definition.sections.some((section) => section.sworn)
+  const soleApplicantPaper = definition.family === 'application' || definition.id === 'writ_rejoinder_affidavit';
+  if (!soleApplicantPaper || !definition.sections.some((section) => section.sworn)
     || definition.parties.some((side) => side.role === 'deponent')) return null;
   const applicants = realParties(m.parties)
     .filter((party) => party.role === 'petitioner' && party.roleChosen !== false && hasVisibleText(party.name))

@@ -4,6 +4,8 @@ import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
 import type { DocTypeId } from '@arzi/core/doctype';
 import { interviewAsksStay, interviewAsksTopic } from '@arzi/core/interviewTopics';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { docQuestionName } from '../doctype/docTypeName';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
@@ -288,7 +290,15 @@ InterviewProps & {
     });
   };
 
-  const questionFor = (topic: Topic): string => asks?.[topic.topic] ?? t(topic.questionKey);
+  // An application asks its own question under a topic where it has one (a condonation application asks what has held
+  // up the filing, not why a petition is filed now); other papers keep the topic's question.
+  const paperDefinition = definitionFor(paper);
+  const paperQuestion = (topic: Topic): string | undefined => {
+    if (paperDefinition === null || paperDefinition.family !== 'application') return undefined;
+    const question = paperDefinition.questions?.find((one) => one.interviewKey === topic.topic);
+    return question === undefined ? undefined : docQuestionName(paperDefinition.id, question, t);
+  };
+  const questionFor = (topic: Topic): string => asks?.[topic.topic] ?? paperQuestion(topic) ?? t(topic.questionKey);
 
   // One topic at a time asks the same real question on the phone as on the wide screen; the full form keeps the
   // topic names it has always shown above each box.

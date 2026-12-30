@@ -150,7 +150,7 @@ describe('application definitions', () => {
     expect(d.dateFields).toEqual([])
     // Decision (p2-filed-under): every application asks the provision it is filed under first.
     expect(d.questions).toEqual([
-      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null },
+      { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, notAName: true },
       { key: 'main_case', label: 'In which pending case is this application filed?', interviewKey: null },
       { key: 'interim_relief', label: 'What interim relief is sought?', interviewKey: null },
       { key: 'urgency', label: 'Why is the interim relief urgent?', interviewKey: 'urgency' },

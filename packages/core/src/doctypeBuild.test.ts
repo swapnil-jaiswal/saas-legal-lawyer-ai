@@ -200,6 +200,13 @@ describe('the export gate of another document type', () => {
           suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
           act_restrained: 'Invented demolition of the boundary wall' } }
     }
+    // A condonation application has no printed place for its typed dates: a clean one states them in its text.
+    if (definition.id === 'condonation_application') {
+      const sections = Object.fromEntries(definition.sections.map((one) => [one.key,
+        sec(one.key, [{ id: `${one.key}-p1`, text: `Invented text dated 2 February 2026.`, factIds: [], basis: 'records' }])]))
+      return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues, ...filedUnder,
+        docAnswers: { filed_under: 'Section 1 of the Made-up Act' } }
+    }
     // A required question must be answered before the download, so a clean matter answers each one it asks.
     const answers = Object.fromEntries(definition.questions.filter((q) => q.required === true)
       .map((q) => [q.key, 'Invented answer.']))
@@ -265,7 +272,8 @@ describe('the export gate of another document type', () => {
       const g = gate({ matter: gateMatter(definition), documentId: definition.id })
       expect(g.canExport, definition.id).toBe(true)
       // A clean matter of a type whose sections must be written has all its sections written, so none is reported missing.
-      const missing = definition.sections.some((one) => one.blocksWhenEmpty === true) ? [] : requiredSectionsOf(definition)
+      const missing = definition.sections.some((one) => one.blocksWhenEmpty === true)
+        || definition.id === 'condonation_application' ? [] : requiredSectionsOf(definition)
       expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id).toEqual(missing)
     }
   })

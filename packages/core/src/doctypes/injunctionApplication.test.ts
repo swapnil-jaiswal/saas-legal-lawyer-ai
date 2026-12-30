@@ -734,12 +734,12 @@ describe('the forum and High Court leftovers', () => {
       stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
       // The six general applications took titleHeading (187a831c "Notice, counter affidavit, application and appeal
       // headings"), so each prints its own title as a heading in the body: the definition now carries titleHeading.
-      misc_application: '7c9943b24c2e4d2e4af27de9f4586b46e2801644816ef7e83e836c20a6c12533',
-      condonation_application: 'ddef5e603bca00264fbe7908363bc685d622e50ccaf366dafb03d3847330dcb5',
-      early_hearing_application: '5753f387c56bb3148b36b63eefa2aac088a1023ddf5320da22344831bf7ef25f',
-      amendment_application: 'af4aef3b8b23f45bca07932829c8da71ccf38cad60038d735ea9ae2aef359848',
-      substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
-      interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
+      misc_application: '597e323ec0efbcab4118f39721897cb40b403f9632b3e0241f3a95960b37a7ed',
+      condonation_application: 'e15706f8b6b5609058f62237099ef0be126778092b7ce85d0e1853c722ad855f',
+      early_hearing_application: '59aa9920c32c866638df2fcd7ec1481100e0583f512fe8bb8640c45aa58bc3c1',
+      amendment_application: '1f019dcce2b2d9ae31d6b91a343edce553bdc3f2793898a72fc757360a208f79',
+      substitution_application: 'c2117a3915d3768e5217f4daad53014e43181f08ad79279ed3650b7be3510547',
+      interim_relief_application: '7cebd24bc8d2b53604cb062090e2998b15d9e37a36af048fce4ccdb967767b85',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
       // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
