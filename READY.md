@@ -2,10 +2,12 @@
 
 **L2 workers running: 5, waiting: 10 (at 30 Dec 11:21 PM IST).** fv3-up1510ena-n1570b, rp-fv3-up1471hia-n1570b, ck-notice-words-r1, rp-fv3-up1471hib-n1570b, rp-fv3-up1550en-n1570b
 
-## 31 Dec 3:50 AM IST: USE l2/ready-next-1570c 293df95a (replaces the next-1570b HOLD)
+## 31 Dec 4:15 AM IST: PLAN CHANGE - 1.57.0 is L1's own join (l1/next-1570). L2's join line is for 1.58.0: l2/ready-next-1570c 293df95a now, then l2/ready-next-1580a (1570c + stages6 + guide quotes + main 1.56.1), pushed tonight. At 3:30 PM IST L2 makes a local trial merge of the then current l1/next-1570 into 1580a; our clean heads go on top after that.
+
+## 31 Dec 3:50 AM IST: FOR 1.58.0 l2/ready-next-1570c 293df95a (replaces the next-1570b HOLD)
 - Join of release-1.56.0 993198b4 + l2/ready-next-1570b accc4b9f + basis-notset, fix-heading, first-appeal, n138, plaint, writ, writ-phone, with join repairs. Loss check: all 2,238 test files present.
 - Tests in batches of 40: core, web and relay pass except stages6.flow 'blank party row' (fails on accc4b9f too; next-1570d repairs or corrects it), main.blockedStorage and App.newDraftRefused (fail only under batch load; pass alone). docs/guide/pages.test.ts: 2 fail (also on accc4b9f). scripts/release-check.test.ts runs out of heap at 1536 MB even alone. Typecheck, eslint, privacy OK.
-- Does NOT contain 1.56.1 (main 910f1787): l2/ready-next-1570d (1.56.1 merged, stages6 settled) follows.
+- Does NOT contain 1.56.1 (main 910f1787): l2/ready-next-1580a (1.56.1 merged, stages6 settled, guide quotes) follows.
 - Hindi line year 1908 (injunction filed-under): repair on local branch a3-1908-on-1570c, for L1 to take with its Hindi lines.
 
 ## 31 Dec 1:50 AM IST: DO NOT USE l2/ready-notice-words eb671802a - WITHDRAWN (2:05 AM IST)
