@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import { switchOn } from '../../apps/web/src/app/trySwitch';
 import { readReferencePapersSetting } from '../../apps/web/src/app/referencePapersSetting';
 
@@ -98,5 +100,57 @@ describe('a feature the build switches off', () => {
     const message = 'Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.';
     expect(words).toContain(message);
     expect(read('13-backup-and-restore.md')).toContain(`"${message}"`);
+  });
+});
+
+describe('the court choice on the new-draft form', () => {
+  // NewDraftForm.tsx: a paper shows the court choice when its layout prints a cause title or a stay title and it
+  // carries no cause-title questions of its own.
+  const showsCourt = (definition: (typeof ALL_DEFINITIONS)[number]): boolean =>
+    definition.causeTitleQuestions === undefined &&
+    definition.layout.some((slot) => slot.kind === 'part' && (slot.part === 'cause_title' || slot.part === 'stay_title'));
+  const hiddenCourt = ALL_DEFINITIONS.filter((definition) => !showsCourt(definition)).map((definition) => definition.id);
+
+  it('hides the court choice on the two suit papers with their own court answers and the two notices', () => {
+    expect([...hiddenCourt].sort()).toEqual(['evidence_affidavit', 'injunction_application', 'notice_ni_138', 'notice_tpa_106']);
+    const form = readFileSync(join(ROOT, 'apps/web/src/features/drafts/NewDraftForm.tsx'), 'utf8');
+    expect(form).toContain('if (definition.causeTitleQuestions !== undefined) return false;');
+  });
+
+  it('says the injunction application and the evidence affidavit hide the choice for their own court answers and the notices for having no court line', () => {
+    for (const id of ['injunction_application', 'evidence_affidavit']) {
+      const suitPaper = ALL_DEFINITIONS.find((definition) => definition.id === id)!;
+      expect(suitPaper.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' });
+    }
+    for (const id of ['notice_ni_138', 'notice_tpa_106']) {
+      const notice = ALL_DEFINITIONS.find((definition) => definition.id === id)!;
+      expect(notice.layout.some((slot) => slot.kind === 'part' && (slot.part === 'cause_title' || slot.part === 'stay_title'))).toBe(false);
+    }
+    const text = flatten(read('18-document-types.md'));
+    expect(text).not.toContain('The court choice is hidden only on "Application for temporary injunction" and the two notices, which print no court line.');
+    expect(text).toContain('The court choice is hidden on "Application for temporary injunction" and "EVIDENCE AFFIDAVIT", which ask for their own court and suit number, and on the two notices, which print no court line.');
+  });
+
+  it('says beside the type picker that a stay application shows the court choice', () => {
+    expect(showsCourt(ALL_DEFINITIONS.find((definition) => definition.id === 'stay')!)).toBe(true);
+    const text = flatten(read('18-document-types.md'));
+    expect(text).not.toContain('A stay application and every other type keep no court choice.');
+    expect(text).toContain('The form also asks for the "Court" on a writ petition, a stay application and the other types whose layout prints a court line.');
+  });
+
+  it('says in the Delhi High Court section that the court choice is not limited to a writ petition', () => {
+    const text = flatten(read('18-document-types.md'));
+    expect(text).not.toContain('The form shows the court choice only for a writ petition.');
+    expect(text).toContain('The form shows the court choice for a writ petition, a stay application and the other types that print a court line.');
+  });
+
+  it('says on page 27 that the paper follows the court chosen and the hidden types start on Legal (F.S.)', () => {
+    const delhi = COURT_TEMPLATES.find((template) => template.id === DELHI_HC_COURT_TEMPLATE_ID);
+    expect(delhi?.defaultPaperSize).toBe('A4');
+    expect(DEFAULT_TEMPLATE.defaultPaperSize).toBe('legal');
+    const text = flatten(read('27-legal-paper.md'));
+    expect(text).not.toContain('A stay application and the other document types keep no court choice and start on "Legal (F.S.)".');
+    expect(text).toContain('The paper follows the court chosen on the form: a paper made for "Delhi High Court" starts on "A4".');
+    expect(text).toContain('The court choice is hidden on "Application for temporary injunction", "EVIDENCE AFFIDAVIT" and the two notices; those types start on "Legal (F.S.)".');
   });
 });
