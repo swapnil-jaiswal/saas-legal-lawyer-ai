@@ -2,6 +2,7 @@
 // paper in the set is the paper the draft's meta holds (decision 8 of pageFormat.ts). A draft made without page
 // settings is stored exactly as before, which the tests beside this one already pin.
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { describe, expect, it } from 'vitest';
 import { draftSettingsFromSet } from '@arzi/core/pageSets';
 import { readMatter } from './matterBody';
@@ -87,7 +88,7 @@ describe('useDrafts and the page settings of a new draft', () => {
 
     await act(() => hook.result.current.createDraft({ title: 'Invented petition', paperSize: 'A4' }));
 
-    expect(written(store).body).toEqual({ paperLayout: 2 });
+    expect(written(store).body).toEqual({ ...emptyMatter(), caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' }, paperLayout: 2 });
     expect(written(store).meta.paperSize).toBe('A4');
   });
 });

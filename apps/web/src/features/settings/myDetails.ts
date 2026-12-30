@@ -126,4 +126,5 @@ export const trackMyDetailsAccount = (accountKey: string | null): void => {
 
 /** True when the details hold something a draft can be filled from. */
 export const hasMyDetails = (details: MyDetails): boolean =>
-  details.name !== '' || details.enrolment !== '' || details.place !== '';
+  details.name !== '' || details.enrolment !== '' || details.address !== '' || details.place !== ''
+  || details.phone !== '';

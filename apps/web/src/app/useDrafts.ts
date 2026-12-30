@@ -17,6 +17,7 @@ import { isGeneralApplicationDocType } from '@arzi/core/causeLabels';
 import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import { withMyDetails } from '@arzi/core/myDetailsFill';
+import { withNewDraftCourt } from '@arzi/core/draftCourt';
 import type { MyDetailsFill } from '@arzi/core/myDetailsFill';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { CourtTemplateId } from '@arzi/core/templateData';
@@ -580,6 +581,10 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         if (input.myDetails !== undefined) {
           body = withMyDetails(body as unknown as MatterBodyV1, input.myDetails) as unknown as Record<string, unknown>;
         }
+        // At creation only: the court and bench of the chosen court template are written into Court and counsel as
+        // ordinary field values; a district paper gets no bench. An old draft keeps what it already holds.
+        const withCourt = withNewDraftCourt(body as unknown as MatterBodyV1, input.docType);
+        if (withCourt !== body) body = withCourt as unknown as Record<string, unknown>;
         // A body that holds anything at all is a complete matter: no field is written into an empty object.
         if (Object.keys(body).length > 0 && body.kind === undefined) body = { ...emptyMatter(), ...body };
         // Every draft created now carries the mark of the new paper layout; an old draft has no mark.

@@ -67,16 +67,18 @@ describe('My details', () => {
     expect(translate('hi', 'settings.my_details.note')).not.toContain('कभी नहीं भेजा');
   });
 
-  it('says address and phone are kept but not yet used in papers', () => {
+  it('says address and phone go into the fields of the paper that prints them', () => {
     render(<MyDetailsSettings t={t} accountKey="sub-a" />);
     const note = screen.getByText(/Kept in this browser/).textContent ?? '';
     expect(note).toMatch(/address/i);
     expect(note).toMatch(/phone/i);
-    expect(note).toMatch(/not yet used in papers/i);
+    expect(note).toMatch(/vakalatnama fields that print them/i);
+    expect(note).not.toMatch(/not yet used/i);
     const hindi = translate('hi', 'settings.my_details.note') as string;
     expect(hindi).toContain('तामील का पता');
     expect(hindi).toContain('फ़ोन');
-    expect(hindi).toContain('मसौदों में उपयोग नहीं');
+    expect(hindi).toContain('वकालतनामे');
+    expect(hindi).not.toContain('उपयोग नहीं');
   });
 
   it('stores nothing when every field is blank, and forgets one account on clear', () => {

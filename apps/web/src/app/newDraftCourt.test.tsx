@@ -1,6 +1,7 @@
 // The court picked in the new-draft form is stored with the draft body, never only on the screen. A Delhi draft holds
 // templateId 'delhi-hc'; a Lucknow draft stores no templateId at all, so its record is the one made before.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DraftStore, GoogleAuth } from '../contract';
@@ -73,6 +74,6 @@ describe('choosing the court when a writ petition is created', () => {
     const stored = vi.mocked(store.put).mock.calls[0]?.[0];
     if (stored === undefined) throw new Error('nothing was stored');
     expect(Object.hasOwn(stored.body, 'templateId')).toBe(false);
-    expect(stored.body).toEqual({ paperLayout: 2 });
+    expect(stored.body).toEqual({ ...emptyMatter(), caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' }, paperLayout: 2 });
   });
 });

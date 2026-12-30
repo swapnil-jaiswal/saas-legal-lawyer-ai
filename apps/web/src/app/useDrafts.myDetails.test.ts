@@ -34,6 +34,7 @@ describe('a new draft and My details', () => {
     expect(id).toBe('new-7');
     const written = store.put.mock.calls.at(-1)?.[0] as { body: { caseDetails?: Record<string, string>; myDetailsFields?: string[] } };
     expect(written.body.caseDetails).toEqual({
+      court: 'Allahabad High Court', bench: 'Lucknow Bench',
       advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0001/2026', place: 'Zentapur',
     });
     expect(written.body.myDetailsFields).toEqual(['advocateName', 'advocateEnrolment', 'place']);
@@ -46,7 +47,7 @@ describe('a new draft and My details', () => {
       await hook.result.current.createDraft({ title: 'Invented writ', paperSize: 'A4' });
     });
     const written = store.put.mock.calls.at(-1)?.[0] as { body: Record<string, unknown> };
-    expect(written.body.caseDetails).toBeUndefined();
+    expect(written.body.caseDetails).toEqual({ court: 'Allahabad High Court', bench: 'Lucknow Bench' });
     expect(written.body.myDetailsFields).toBeUndefined();
   });
 });

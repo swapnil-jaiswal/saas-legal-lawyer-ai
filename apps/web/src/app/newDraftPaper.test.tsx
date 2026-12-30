@@ -3,6 +3,7 @@
 // set, and a paper the advocate picks is the draft's own paper beside the copy of the set: the form, the stored meta
 // and the paper the file prints on are one paper.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MatterBodyV1 } from '@arzi/core/matter';
@@ -227,6 +228,6 @@ describe('the new draft form and the paper of the default set', () => {
 
     const stored = storedRecord(store);
     expect(stored.meta.paperSize).toBe('legal');
-    expect(stored.body).toEqual({ paperLayout: 2 });
+    expect(stored.body).toEqual({ ...emptyMatter(), caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' }, paperLayout: 2 });
   });
 });

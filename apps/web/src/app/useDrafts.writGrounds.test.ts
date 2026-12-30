@@ -25,7 +25,7 @@ describe('a new draft and its grounds numbering', () => {
     await act(() => hook.result.current.createDraft({ title: 'Invented writ', paperSize: 'A4', docType: 'petition' }));
     const written = store.put.mock.calls[0]?.[0];
     if (written === undefined) throw new Error('nothing was stored');
-    expect(written.body).toEqual({ paperLayout: 2 });
+    expect(written.body).toEqual({ ...emptyMatter(), caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' }, paperLayout: 2 });
     expect(written.meta.groundsNumbering).toBe('roman');
   });
 

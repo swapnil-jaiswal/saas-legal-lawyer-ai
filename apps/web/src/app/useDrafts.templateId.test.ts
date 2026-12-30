@@ -48,7 +48,7 @@ describe('useDrafts and the chosen court template', () => {
     const written = store.put.mock.calls[0]?.[0];
     if (written === undefined) throw new Error('nothing was stored');
     expect(Object.hasOwn(written.body, 'templateId')).toBe(false);
-    expect(written.body).toEqual({ paperLayout: 2 });
+    expect(written.body).toEqual({ ...emptyMatter(), caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' }, paperLayout: 2 });
   });
 
   it('types the template id as the known court template ids only', () => {
@@ -67,9 +67,9 @@ describe('useDrafts and the chosen court template', () => {
     const written = store.put.mock.calls[0]?.[0];
     if (written === undefined) throw new Error('nothing was stored');
     expect(written.body).toMatchObject({
-      docTypeId: 'petition', paperLayout: 2,
-      caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' },
+      paperLayout: 2, caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' },
     });
+    expect(readMatter(written.body).ok).toBe(true);
   });
 
   it('writes only the court of the Delhi High Court template, with no bench', async () => {

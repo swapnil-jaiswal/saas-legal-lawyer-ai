@@ -2,6 +2,7 @@
 // made without a choice (the version 1 form) is stored without the field at all, so a stored record written here is
 // exactly what version 1 wrote.
 import { readMatter } from './matterBody';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { useDrafts } from './useDrafts';
@@ -59,6 +60,6 @@ describe('useDrafts and the document type', () => {
     await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
     await act(() => hook.result.current.createDraft({ title: 'Invented petition', paperSize: 'A4', draftLanguage: 'en',
       draftNumerals: 'devanagari' }));
-    expect(store.put.mock.calls[0]?.[0]?.body).toEqual({ paperLayout: 2 });
+    expect(store.put.mock.calls[0]?.[0]?.body).toEqual({ ...emptyMatter(), caseDetails: { court: 'Allahabad High Court', bench: 'Lucknow Bench' }, paperLayout: 2 });
   });
 });

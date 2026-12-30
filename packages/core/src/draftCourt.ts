@@ -3,6 +3,7 @@
 // in its Court and Bench fields from the moment the draft opens, so the step asks nothing the app already knows.
 // A field the advocate typed is never replaced: only a blank field takes the template's own court or bench.
 import type { MatterBodyV1 } from './matter';
+import { definitionFor, printsBenchLine } from './buildDocument';
 
 export interface DraftCourt {
   /** The court the template belongs to, in the words the Court field asks for. */
@@ -41,6 +42,27 @@ export const withDraftCourt = (matter: MatterBodyV1): MatterBodyV1 => {
   // bench as it stands (empty when never written), so opening it never adds a bench of a different court.
   const ownCourt = neverWritten(d.court) || d.court === picked.court;
   const bench = ownCourt && neverWritten(d.bench) && picked.bench !== '' ? picked.bench : undefined;
+  if (court === undefined && bench === undefined) return matter;
+  return {
+    ...matter,
+    caseDetails: { ...d, ...(court === undefined ? {} : { court }), ...(bench === undefined ? {} : { bench }) },
+  };
+};
+
+/**
+ * The court and bench written into a new draft at the moment it is made, as ordinary field values the advocate sees
+ * and edits in Court and counsel. Only the fields the chosen template sets are written (a template with no bench
+ * writes no bench), and only a field that was never written. A paper whose own type prints no bench line gets no
+ * bench: a district paper has no bench.
+ */
+export const withNewDraftCourt = (matter: MatterBodyV1, docType?: string): MatterBodyV1 => {
+  const picked = draftCourtOf(matter.templateId);
+  if (picked === null) return matter;
+  const d = matter.caseDetails ?? {};
+  const court = neverWritten(d.court) && picked.court !== '' ? picked.court : undefined;
+  const ownCourt = neverWritten(d.court) || d.court === picked.court;
+  const printsBench = printsBenchLine(definitionFor(docType ?? matter.docTypeId ?? 'petition'));
+  const bench = ownCourt && printsBench && neverWritten(d.bench) && picked.bench !== '' ? picked.bench : undefined;
   if (court === undefined && bench === undefined) return matter;
   return {
     ...matter,
