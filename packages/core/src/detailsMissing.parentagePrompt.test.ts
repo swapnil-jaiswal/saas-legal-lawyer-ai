@@ -50,7 +50,7 @@ describe('the blocked details message for a counter affidavit with a blank paren
     const text = messageFor('details_missing')
     expect(text).toMatch(/Party register/i)
     expect(text).toMatch(/parentage/i)
-    expect(text).toMatch(/counter affidavit/i)
+    expect(text).not.toMatch(/counter affidavit/i)
     expect(text).toMatch(/under Brief/i)
   })
 
@@ -58,7 +58,7 @@ describe('the blocked details message for a counter affidavit with a blank paren
     const text = messageIn('hi', 'details_missing')
     expect(text).toContain('पक्षकार रजिस्टर')
     expect(text).toContain('माता-पिता का नाम')
-    expect(text).toContain('शपथपत्र')
+    expect(text).not.toContain('शपथपत्र')
     expect(text).toContain('सार')
   })
 })
