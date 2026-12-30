@@ -3,11 +3,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { englishLeft, renderHindi } from '../../i18n/testing'
+import { translate } from '@arzi/core/i18n'
+import { DraftToolButtons } from '../../app/DraftTools'
 import { registerDraftToolShortcut } from '../../app/draftToolShortcut'
 import { DownloadReceipt } from './DownloadReceipt'
 
+const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('en', key, params)
+const receiptPane = () => <DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />
+
 describe('the download receipt', () => {
   afterEach(() => {
+    // A menu that was opened in a test leaves its registration behind; clear it before the next receipt is drawn.
+    registerDraftToolShortcut(vi.fn(), [])()
     vi.unstubAllEnvs()
   })
 
@@ -70,6 +77,35 @@ describe('the download receipt', () => {
     expect(within(receipt()).getByRole('button', { name: 'Check my final Word file' })).toBeInTheDocument()
     act(() => { clear() })
     expect(within(receipt()).queryByRole('button', { name: 'Check my final Word file' })).toBeNull()
+  })
+
+  it('opens a tool from a receipt link after the header menu that registered it has closed', () => {
+    const open = vi.fn()
+    const withMenu = () => (
+      <>
+        <DraftToolButtons t={t} tools={['hearing_sheet', 'final_word', 'client_questions']} onOpen={open} />
+        {receiptPane()}
+      </>
+    )
+    const view = render(withMenu())
+    view.rerender(receiptPane())
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }))
+    expect(open).toHaveBeenCalledWith('hearing_sheet')
+  })
+
+  it('drops the links of a workspace whose header has closed', () => {
+    const open = vi.fn()
+    const view = render(
+      <>
+        <div className="draft-header">
+          <DraftToolButtons t={t} tools={['hearing_sheet']} onOpen={open} />
+        </div>
+        {receiptPane()}
+      </>,
+    )
+    view.rerender(receiptPane())
+    fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }))
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('opens a tool through the links the open workspace registered', () => {
