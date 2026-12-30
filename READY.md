@@ -1,5 +1,12 @@
 # L2 ready pieces
 
+## 30 Dec 5:30 PM IST: l2/ready-all-1 is clean and pushed, f81d0049c
+**l2/ready-all-1 f81d0049c** = l2/wip-all-1 4ce044b4 + 3 repair commits (c58c4be2, 68990292, f81d0049). It is l2/ready-dates-and-batch 1d3f8b7a plus ALL 13 pieces: n-notice-q, amt-tiny, t-form, t-interview, t-reading, t-phone-tabs, rejoinder-questions and the six walk repairs (ws, counter, injunction, n106, writ, plaint), plus join repairs.
+- Repairs: MatterWorkspace.answerStale finds the answer box by its real question (the interview now labels it so, e021486f); MatterWorkspace.overviewNext expects "Add order and facts" while no facts are extracted (6c5f6fa5, as 857c5801 already did for checkProbe); unused bindings dropped in exportGate.ts and vakalatnama.check.test.ts. No app code changed.
+- Gate on base 1f1819a3: typecheck OK; eslint OK; 486 test files, 6040 passed, 2 todo; privacy 0 findings (244 commits); wording 0.
+- Browser walk (writ petition, section 138 notice) runs now. Walk repairs from tonight's first-visit walks go ON TOP of this branch.
+- Use this instead of l2/wip-all-1.
+
 ## 30 Dec 6:10 AM IST: the three joins asked for tonight
 1. l2/ready-all-1 was NOT pushed, because it is not clean. The work is saved as **l2/wip-all-1 4ce044b4**. It is l2/ready-dates-and-batch 1d3f8b7a plus ALL 13 pieces, none left out: n-notice-q, amt-tiny, t-form, t-interview, t-reading, t-phone-tabs, rejoinder-questions and the six walk repairs (ws, counter, injunction, n106, writ, plaint), plus join repairs.
    - Gate: typecheck OK; privacy 0 findings (241 commits); 486 touched test files, 484 pass (6033 tests).
