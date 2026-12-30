@@ -90,33 +90,31 @@ describe('a restored draft with no party age or parentage', () => {
     ])
   })
 
-  it('the blocked message names the mandatory fields and the Party register, in English', () => {
+  it('the blocked message is document-neutral and points to Brief, in English', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/Party register/i)
-    expect(text).toMatch(/age, parentage and address/i)
-    expect(text).toMatch(/sender and addressee addresses/i)
+    expect(text).toMatch(/under Brief/i)
+    expect(text).not.toMatch(/counter affidavit|party register|notice/i)
   })
 
-  it('the English message keeps the blank-line advice and ties the named fields to their own documents', () => {
+  it('the English message keeps the blank-line advice and does not return to the old sentence', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/or a blank line prints/i)
-    expect(text).toMatch(/counter affidavit/i)
-    expect(text).toMatch(/notice/i)
-    expect(text).not.toMatch(/^Some case details are empty\. Fill them in under Brief: deponent/i)
+    expect(text).toMatch(/blank line/i)
+    expect(text).not.toContain('Some case details are empty. Fill them in under Brief, or the file will show a line to write on.')
+    expect(text).not.toMatch(/^Fill case details under Brief, or a blank line prints/i)
   })
 
-  it('the blocked message names the mandatory fields and the Party register, in Hindi', () => {
+  it('the blocked message is document-neutral and points to Brief, in Hindi', () => {
     const text = messageIn('hi', 'details_missing')
-    expect(text).toContain('पक्षकार रजिस्टर')
-    expect(text).toContain('आयु, माता-पिता का नाम और पता')
-    expect(text).toContain('प्रेषक और ग्राही का पता')
+    expect(text).toContain('सार')
+    expect(text).not.toContain('पक्षकार रजिस्टर')
+    expect(text).not.toContain('ग्राही')
+    expect(text).not.toContain('नोटिस')
   })
 
-  it('the Hindi message uses the Parentage label the screens show and keeps the blank-line advice', () => {
+  it('the Hindi message uses no unsupported label and keeps the blank-line advice', () => {
     const text = messageIn('hi', 'details_missing')
     expect(text).not.toContain('वंश')
-    expect(text).toContain('शपथपत्र')
-    expect(text).toContain('नोटिस')
+    expect(text).not.toContain('ग्राही')
     expect(text).toContain('खाली पंक्ति')
   })
 })

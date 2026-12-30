@@ -68,10 +68,9 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   cheque_demand_amount: 'Check that the amount demanded in the notice is the same as the cheque amount, with interest or costs apart, then export again.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
-  // A restored draft from the older build has no party age, parentage or address and no notice addresses: those
-  // fields stop the download on the counter affidavit and on a notice only, so the message keeps the blank-line
-  // advice for every other file and names each field with the document that needs it.
-  details_missing: 'Fill case details under Brief, or a blank line prints. Counter affidavit: Party register age, parentage and address. Notice: sender and addressee addresses.',
+  // The same sentence serves every document type and both statuses: the gate lists the missing fields beside it,
+  // including any party register or notice address label, so the sentence itself names no document and no field.
+  details_missing: 'Some case details are empty. Fill them in under Brief before you export; a detail you leave empty may print as a blank line.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   required_answer_missing: 'A required answer for this document type is empty. Fill in the answers named here, then export again.',
   required_date_missing: 'A required date for this document type is empty. Fill in the dates named here. A date of the paper itself prints as a line to fill in by hand.',
