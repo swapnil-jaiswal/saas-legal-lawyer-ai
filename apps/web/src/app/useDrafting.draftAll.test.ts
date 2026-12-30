@@ -434,6 +434,29 @@ describe('useDrafting: Draft all', () => {
     await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
     expect(t.result.current.instructions.grounds).toBe('typed by the advocate');
   });
+
+  it('Go on after a failed section includes that section in the preview and retries it', async () => {
+    const t = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds stand.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      t.pending[2]!.resolve({ ok: false, code: 'internal', message: 'an invented failure', retryable: true } as never);
+    });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    expect(getDraftAll().canGoOn).toBe(true);
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId))
+      .toEqual(['prayer', 'affidavit', 'verification', 'synopsis']);
+    await act(async () => { confirmDraftAllForTest(t); });
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[3]?.[0].sectionId).toBe('prayer');
+  });
+
 });
 
 // The plan confirm is wired to the store's own control in the screen; for the hook tests the same press goes through

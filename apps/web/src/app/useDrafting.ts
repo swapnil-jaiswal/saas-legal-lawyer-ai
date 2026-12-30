@@ -1235,6 +1235,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       sent.add(sectionId);
       const outcome = await sendPreview(built.preview, true, (next) => { latest.current = next; });
       if (outcome === 'ok') { done += 1; continue; }
+      sent.delete(sectionId);
       if (outcome === 'stopped') stopWith(t('sections.draft_all.stopped'), true, 'stopped');
       else stopWith(t('sections.draft_all.failed'), true, 'stopped');
       return;
