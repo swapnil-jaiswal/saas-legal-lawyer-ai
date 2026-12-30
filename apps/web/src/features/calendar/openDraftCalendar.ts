@@ -9,9 +9,10 @@ import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
 import { safeCourtName } from './caseReference';
 import type { T } from '../../contractNext';
-import { neutralCaseReference } from './draftsCalendar';
-import { calendarCaseNumberOf } from '@arzi/core/caseNumber';
-import { isSampleMatter } from '@arzi/core/sampleCase';
+import { neutralCaseReference } from './draftsCalendar'
+import { NAME_NOT_RESTORED, restoreNames } from '@arzi/core/hearingSheet'
+import { calendarCaseNumberOf } from '@arzi/core/caseNumber'
+import { isSampleMatter } from '@arzi/core/sampleCase'
 
 /**
  * The diary as the calendar reads it when the stored record has moved on: entry by entry and field by field. The base
@@ -111,21 +112,28 @@ export const calendarCasesOfOpenDraft = (meta: DraftMeta, matter: MatterBodyV1, 
   const rawCourt = (matter.caseDetails?.court ?? '').trim() || (meta.court ?? '').trim();
   const court = safeCourtName(rawCourt, { partyNames, title: meta.title });
   const docType = meta.docType || matter.docTypeId || 'petition';
+  // A hidden name standing as a mark is put back from the register, and a name or title that cannot be put back is
+  // left out: the calendar file never carries a mark or token.
+  const restoredName = (text: string): string => {
+    const back = restoreNames(text, matter.parties).trim();
+    return back === NAME_NOT_RESTORED ? '' : back;
+  };
+  const title = restoredName(meta.title.trim());
   const reference = neutralCaseReference(docType, rawCourt, {
-    caseNumber, partyNames, title: meta.title, ...(matter.docAnswers === undefined ? {} : { answers: matter.docAnswers }),
+    caseNumber, partyNames, title, ...(matter.docAnswers === undefined ? {} : { answers: matter.docAnswers }),
     ...(t === undefined ? {} : { t }),
   });
-  const title = meta.title.trim();
   const base: CalendarPanelCase = {
     id: meta.id,
     reference,
     namedReference: caseNumber === '' ? (title === '' ? reference : title) : caseNumber,
     court,
-    parties: matter.parties.filter((party) => party.hidden !== true).map((party) => party.name),
+    parties: matter.parties.filter((party) => party.hidden !== true)
+      .map((party) => restoredName(party.name)).filter((name) => name !== ''),
   };
   if (t === undefined) return [base];
   // The exported file always carries the English reference, whatever the screen shows.
-  const fileReference = neutralCaseReference(docType, rawCourt, { caseNumber, partyNames, title: meta.title,
+  const fileReference = neutralCaseReference(docType, rawCourt, { caseNumber, partyNames, title,
     ...(matter.docAnswers === undefined ? {} : { answers: matter.docAnswers }) });
   return [{ ...base, namedReference: caseNumber === '' ? (title === '' ? fileReference : title) : caseNumber, fileReference }];
 };
