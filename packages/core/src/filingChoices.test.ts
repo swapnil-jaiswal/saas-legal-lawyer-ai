@@ -37,8 +37,18 @@ describe('earlierPetitionStatement', () => {
     expect(earlierPetitionStatement(m)).toBe('conflict')
   })
 
-  it('reads no choice as unset even with a written answer', () => {
-    expect(earlierPetitionStatement(matter({ interview: [answer] }))).toBe('unset')
+  it('reads a written no answer as none_filed when the choice was not made', () => {
+    expect(earlierPetitionStatement(matter({ interview: [answer] }))).toBe('none_filed')
+  })
+
+  it('reads a written Hindi no answer as none_filed when the choice was not made', () => {
+    const hindi = { ...answer, answer: 'इस आदेश को किसी पूर्व कार्यवाही में चुनौती नहीं दी गई है।' }
+    expect(earlierPetitionStatement(matter({ interview: [hindi] }))).toBe('none_filed')
+  })
+
+  it('leaves an affirmative written answer unanswered without a filed choice', () => {
+    const yes = { ...answer, answer: 'Yes, the order was challenged in an earlier proceeding.' }
+    expect(earlierPetitionStatement(matter({ interview: [yes] }))).toBe('unset')
   })
 })
 

@@ -241,6 +241,14 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     expect(Object.keys(last())).not.toContain('earlierPetition');
   });
 
+  it('pre-fills the earlier petition answer from the written interview answer', () => {
+    render(<CaseDetails details={{}} onChange={() => undefined} interview={[{ key: 'earlier_proceedings',
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).not.toBeChecked();
+  });
+
   it('shows no answer for a stored value that is neither of the two answers', () => {
     setup({ earlierPetition: 'Zq Something Else' });
     expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();

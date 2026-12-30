@@ -932,13 +932,16 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
     expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')).toEqual([...REFS, 'Invented written answer.'])
   })
 
-  it('prints the interview answer in the earlier proceedings slot when the choice is unset', () => {
+  it('prints the interview answer with the none_filed statement and no warning when the choice is unset', () => {
     const m = fullMatter({
       interview: [{ key: 'earlier_proceedings',
         answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }],
     })
-    expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings'))
-      .toEqual(['The order has not been challenged in any earlier proceeding.'])
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset')).toEqual([])
+    const texts = partTexts(doc, 'earlier_proceedings')
+    expect(texts).toContain('The order has not been challenged in any earlier proceeding.')
+    expect(texts.join('\n')).toContain('No earlier petition on this cause has been filed')
   })
 
   it('prints the interview answer with the none_filed statement and no conflict', () => {
