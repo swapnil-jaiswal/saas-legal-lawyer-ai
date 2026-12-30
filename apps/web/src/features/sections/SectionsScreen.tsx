@@ -478,7 +478,7 @@ export const SectionsScreen = ({
               <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
             ))}
           </select>
-          {bulkBasis === '' || selected.length === 0 ? null : (
+          {bulkBasis === '' || applies.length === 0 ? null : (
             <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>
               {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${bulkBasis}`) })}
             </p>
