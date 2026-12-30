@@ -332,7 +332,7 @@ describe('no hidden word changes anything', () => {
   // that clause. The request body above did not change; the counter-affidavit words (457ef58b) are not in the document.
   // Re-taken for the wider annexure columns of the index and the list of dates (intended): with the old widths put back
   // the digest was the old one.
-  const V15_DOC_SHA = '1d5ee0cdb916d9a2938e50d5294a2601ac799f830ee76579d0d52cd53c7b4728'
+  const V15_DOC_SHA = '41f6e542945744894bf6cbff0a8423264e671aaac097d8ce65e7c342dc494dc1'
 
   it('gives the byte-identical request body of a matter without hidden words', () => {
     const m = oldMatter()

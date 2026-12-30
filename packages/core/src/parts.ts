@@ -11,7 +11,7 @@ import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext, PartValues } from './export';
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionChoice } from './filingChoices';
-import { formatPaperDate, labelsByCount, paperChoicesOf, paperOrder } from './paperChoices';
+import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
@@ -462,11 +462,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       if (c.partyLayout !== undefined) {
         // A paper that lays the memo of parties before the cause title prints the party block there, with its
         // particulars: the cause title is its own block and does not print the same block a second time.
-        const definition = ALL_DEFINITIONS.find((one) => one.id === (ctx.document ?? ctx.matter.docTypeId ?? 'petition'));
-        const laysMemo = definition?.layout.some((slot) => slot.kind === 'part' && slot.part === 'memo_of_parties') === true;
-        const order = paperOrder(paperChoicesOf(ctx.matter));
-        const memoFirst = order.indexOf('memo_of_parties') < order.indexOf('cause_title');
-        if (!(laysMemo && memoFirst)) blocks.push(...partyBlock('both'));
+        if (ctx.memoOfPartiesFirst !== true) blocks.push(...partyBlock('both'));
         return done(blocks);
       }
       const group = (parties: readonly Party[], role: SideRole): void => {

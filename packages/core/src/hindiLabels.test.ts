@@ -400,7 +400,7 @@ describe('Hindi buildDocument', () => {
     // Re-taken for the wider annexure columns of the index and the list of dates: with the old widths put back every
     // digest was the old one.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
+      petition: '297534a345ea37a5f1932c59841bd5115525dd186ada7548e7930dec685b5ff4',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
       misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their

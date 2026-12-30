@@ -32,7 +32,7 @@ import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
 import { documentTitleFor, docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText } from './civilCourts';
-import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
+import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperOrder, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
 import type { PaperChoices } from './paperChoices';
 
@@ -547,9 +547,18 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // A block a part prints, from whatever it builds out of the template and the matter: resolved like any other printed
   // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
   // cannot be printed by a looser rule than the parts that stand alone.
+  // True when the file lays the memo of parties before the cause title (definition layout and the draft's paper
+  // order agreeing): the memo prints the party block with its particulars, and the cause title omits the repeat.
+  const placeOfPart = (part: string): number =>
+    definition.layout.findIndex((slot) => slot.kind === 'part' && slot.part === part);
+  const paperOrderNow = paperOrder(choices);
+  const memoOfPartiesFirst = placeOfPart('memo_of_parties') >= 0
+    && placeOfPart('memo_of_parties') < placeOfPart('cause_title')
+    && paperOrderNow.indexOf('memo_of_parties') < paperOrderNow.indexOf('cause_title');
+
   const partBlocks = (part: StandardPartId): DocBlock[] => {
     const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values, underLine, document: i.document,
-      ...causeTitleContext }, i.newId);
+      memoOfPartiesFirst, ...causeTitleContext }, i.newId);
     warnings.push(...out.warnings);
     return out.blocks.map(blockReferenced);
   };
