@@ -42,7 +42,7 @@ const baseProps = (over: Partial<ScreenProps> = {}): ScreenProps => ({
 });
 const card = () => within(screen.getByRole('region', { name: 'Grounds' }));
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 120));
 
 describe('the focus after a section is drafted from its card', () => {
   it('goes to Approve when the drafted section arrives, not to the page', async () => {
@@ -183,26 +183,29 @@ describe('the focus after a section draft in Hindi', () => {
     const user = userEvent.setup();
     const props = baseProps();
     const first = renderHindi(<SectionsScreen {...props} />);
-    const ask = card().getByRole('button', { name: /^यह खंड तैयार करें / });
+    const hindiCard = within(screen.getByRole('region', { name: 'आधार' }));
+    const ask = hindiCard.getByRole('button', { name: /^यह खंड तैयार करें / });
     ask.focus();
     await user.click(ask);
 
     first.rerender(<SectionsScreen {...props} busy="grounds" />);
-    expect(card().getByText(/^मसौदा लिखा जा रहा है।/)).toHaveFocus();
+    expect(hindiCard.getByText(/^मसौदा लिखा जा रहा है।/)).toHaveFocus();
     first.rerender(<SectionsScreen {...props} sections={{ grounds: drafted }} />);
-    expect(card().getByRole('button', { name: 'स्वीकृत करें' })).toHaveFocus();
+    expect(hindiCard.getByRole('button', { name: 'स्वीकृत करें' })).toHaveFocus();
 
+    first.unmount();
     const redraftProps = baseProps({
       sections: { grounds: drafted }, instructions: { grounds: 'छोटा करें।' }, onStopWaiting: vi.fn(),
     });
     const second = renderHindi(<SectionsScreen {...redraftProps} />);
-    const redraft = card().getByRole('button', { name: 'फिर से तैयार करें' });
+    const secondCard = within(screen.getByRole('region', { name: 'आधार' }));
+    const redraft = secondCard.getByRole('button', { name: 'फिर से तैयार करें' });
     redraft.focus();
     await user.click(redraft);
     second.rerender(<SectionsScreen {...redraftProps} busy="grounds"
       onStopWaiting={redraftProps.onStopWaiting} />);
-    expect(card().getByRole('button', { name: 'इंतज़ार बंद करें' })).toHaveFocus();
+    expect(secondCard.getByRole('button', { name: 'इंतज़ार बंद करें' })).toHaveFocus();
     second.rerender(<SectionsScreen {...redraftProps} error="सेवा अभी उपलब्ध नहीं है।" />);
-    expect(card().getByRole('button', { name: 'फिर से तैयार करें' })).toHaveFocus();
+    expect(secondCard.getByRole('button', { name: 'फिर से तैयार करें' })).toHaveFocus();
   });
 });

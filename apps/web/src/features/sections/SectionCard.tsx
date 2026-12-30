@@ -187,8 +187,29 @@ export const SectionCard = ({
   // The button that asked for a draft, when the keyboard was on it: when the call ends, the focus goes to the
   // drafted section's Approve (or back to that button after a failed call) instead of falling to the page.
   const pendingFocus = useRef<'generate' | 'revise' | null>(null);
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopRef = useRef<HTMLButtonElement | null>(null);
+  const waitingRef = useRef<HTMLSpanElement | null>(null);
+  const startDraftRef = useRef<SectionDraft | undefined>(draft);
+  const gotDraftRef = useRef(false);
+  const wasBusyRef = useRef(false);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
+  // A press is only pending while the call it made runs: if no wait starts (the press was refused), forget it, so a
+  // later draft from another path never moves the focus by itself.
+  const askForDraft = (who: 'generate' | 'revise'): void => {
+    pendingFocus.current = who;
+    if (pendingTimer.current !== null) clearTimeout(pendingTimer.current);
+    pendingTimer.current = setTimeout(() => {
+      pendingTimer.current = null;
+      if (!busyRef.current && pendingFocus.current === who) pendingFocus.current = null;
+    }, 60);
+  };
+  useEffect(() => () => {
+    if (pendingTimer.current !== null) clearTimeout(pendingTimer.current);
+  }, []);
   const t = useT();
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
@@ -201,16 +222,44 @@ export const SectionCard = ({
     keepWordsRef.current?.focus();
   }, [askReplace]);
   useEffect(() => {
-    if (busy || pendingFocus.current === null) return;
+    if (busy) {
+      // The asking buttons are off while the call runs: keep the focus on a drawn control of this card, the Stop
+      // waiting button when it is offered, and remember whether a draft arrived during the call.
+      if (!wasBusyRef.current) {
+        wasBusyRef.current = true;
+        startDraftRef.current = draft;
+        gotDraftRef.current = false;
+      } else if (draft !== startDraftRef.current) {
+        gotDraftRef.current = true;
+      }
+      if (pendingFocus.current !== null) {
+        const active = document.activeElement;
+        const onOurs = active === generateRef.current || active === reviseRef.current
+          || active === waitingRef.current || active === stopRef.current
+          || active === null || active === document.body;
+        if (onOurs) {
+          if (onStopWaiting !== undefined && stopRef.current !== null) stopRef.current.focus();
+          else waitingRef.current?.focus();
+        }
+      }
+      return;
+    }
+    if (!wasBusyRef.current) return;
+    wasBusyRef.current = false;
+    if (draft !== startDraftRef.current) gotDraftRef.current = true;
+    if (pendingFocus.current === null) return;
+    const gotNew = gotDraftRef.current;
+    gotDraftRef.current = false;
     const asked = pendingFocus.current;
     pendingFocus.current = null;
     const active = document.activeElement;
-    const ours = active === generateRef.current || active === reviseRef.current;
+    const ours = active === generateRef.current || active === reviseRef.current
+      || active === approveRef.current || active === stopRef.current || active === waitingRef.current;
     if (active !== null && active !== document.body && active.isConnected && !ours) return;
-    if (draft !== undefined && draft.status !== 'approved' && approveRef.current !== null) approveRef.current.focus();
+    if (gotNew && draft !== undefined && draft.status !== 'approved' && approveRef.current !== null) approveRef.current.focus();
     else if (asked === 'revise' && reviseRef.current !== null && !reviseRef.current.disabled) reviseRef.current.focus();
     else if (generateRef.current !== null && !generateRef.current.disabled) generateRef.current.focus();
-  }, [busy, draft]);
+  }, [busy, draft, onStopWaiting]);
   const stayInCard = (): void => {
     const asked = askedFrom.current;
     askedFrom.current = null;
@@ -459,15 +508,15 @@ export const SectionCard = ({
           <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
             style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
             onClick={(event) => {
-              if (document.activeElement === event.currentTarget) pendingFocus.current = 'generate';
+              if (document.activeElement === event.currentTarget) askForDraft('generate');
               if (mine) setAskReplace('generate'); else onGenerate();
             }} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
             <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
           </button>
-          {busy ? <span className="muted" style={emptyStyle}>{t('sections.drafting_now')}</span> : null}
+          {busy ? <span ref={waitingRef} tabIndex={-1} className="muted" style={emptyStyle}>{t('sections.drafting_now')}</span> : null}
           {busy && onStopWaiting !== undefined
-            ? <button type="button" style={{ minHeight: 44 }} onClick={onStopWaiting}>{t('sections.stop_waiting')}</button>
+            ? <button type="button" ref={stopRef} style={{ minHeight: 44 }} onClick={onStopWaiting}>{t('sections.stop_waiting')}</button>
             : null}
           {needsFact ? (
             <>
@@ -543,7 +592,7 @@ export const SectionCard = ({
               type="button"
               ref={reviseRef}
               onClick={(event) => {
-                if (document.activeElement === event.currentTarget) pendingFocus.current = 'revise';
+                if (document.activeElement === event.currentTarget) askForDraft('revise');
                 if (mine) setAskReplace('revise'); else onRevise(instruction.trim());
               }}
               disabled={instructionIsBlank || busy || needsFact}
@@ -609,7 +658,7 @@ export const SectionCard = ({
               // This button goes with the question: the one that asked takes the focus first, so the send preview
               // has a place to give it back to.
               (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
-              pendingFocus.current = asked;
+              if (asked !== null) askForDraft(asked);
               if (asked === 'generate') onGenerate();
               else onRevise(instruction.trim());
             }}>
