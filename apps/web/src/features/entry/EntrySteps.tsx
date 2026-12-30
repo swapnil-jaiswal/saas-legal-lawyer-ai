@@ -10,6 +10,7 @@ import { isValidElement, useEffect, useLayoutEffect, useRef, useState } from 're
 import type { ReactElement, ReactNode } from 'react';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
+import { draftIdFromHash, readLastPlace, saveLastPlace, type LastPlace } from '../../storage/lastPlace';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import type { IconName } from '../../ui/icons';
@@ -221,6 +222,96 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   }, [phone, step]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number } | null>(null);
+  // Return visit: the Brief step and the scroll target kept on this device for the draft in the address are taken up
+  // once, when the workspace opens anew (a reload or the next day). A fresh open from a list in the same session
+  // keeps its rule: MatterWorkspace resets the step on every openNonce, and the stored place is not applied there.
+  const placeDone = useRef(false);
+  const placeRef = useRef<LastPlace>({});
+  const draftIdRef = useRef<string | null>(null);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    const timer = setTimeout(() => {
+      if (placeDone.current) return;
+      const id = draftIdFromHash(window.location.hash);
+      if (id === null) return;
+      draftIdRef.current = id;
+      const place = readLastPlace(id);
+      placeRef.current = place;
+      placeDone.current = true;
+      if (place.step !== undefined && place.step !== stepRef.current) onStep(place.step);
+      scrollTimer = setTimeout(() => {
+        const y = place.scrollY ?? 0;
+        if (y > 0) {
+          window.scrollTo(0, y);
+          return;
+        }
+        if (place.scrollTarget === undefined) return;
+        const target = document.getElementById(place.scrollTarget);
+        if (target === null || target.closest('[hidden]') !== null) return;
+        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+      }, 60);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      if (scrollTimer !== null) clearTimeout(scrollTimer);
+    };
+    // Mount only: the place is taken up once for the draft that opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const placeId = (): string | null => {
+    if (draftIdRef.current !== null) return draftIdRef.current;
+    const id = draftIdFromHash(window.location.hash);
+    if (id !== null) draftIdRef.current = id;
+    return id;
+  };
+  useEffect(() => {
+    if (!placeDone.current) return;
+    const id = placeId();
+    if (id === null) return;
+    placeRef.current = { ...placeRef.current, step };
+    saveLastPlace(id, placeRef.current);
+  }, [step]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const topTarget = (): string | undefined => {
+      let best: { id: string; top: number; rank: number } | null = null;
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>('[id^="step-"], [id^="section-"], [id^="panel-"]'))) {
+        if (el.closest('[hidden]') !== null) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        if (rect.top > 160 || rect.bottom <= 160) continue;
+        // The innermost block at the top of the screen is the target the advocate is reading: a step or section over
+        // its enclosing panel, and the lower one over an ancestor that starts at the same line.
+        const rank = el.id.startsWith('panel-') ? 0 : 1;
+        if (best === null || rect.top > best.top || (rect.top === best.top && rank > best.rank)) {
+          best = { id: el.id, top: rect.top, rank };
+        }
+      }
+      return best?.id;
+    };
+    const onScroll = (): void => {
+      if (!placeDone.current) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        const id = placeId();
+        if (id === null) return;
+        const target = topTarget();
+        const y = typeof window.scrollY === 'number' && Number.isFinite(window.scrollY) ? window.scrollY : 0;
+        const next: LastPlace = { ...placeRef.current, scrollY: Math.round(y) };
+        if (target !== undefined) next.scrollTarget = target;
+        placeRef.current = next;
+        saveLastPlace(id, next);
+      }, 100);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, []);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
   const revealKey = useRef(0);
   const focused = useRef<number | null>(null);
