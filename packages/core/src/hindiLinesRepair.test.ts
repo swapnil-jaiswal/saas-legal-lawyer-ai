@@ -54,7 +54,7 @@ describe('point 2: the injunction default provision line in Hindi', () => {
       'injunction_application', hindiLines))
   it('prints अन्तर्गत and the whole provision in Hindi with the switch on', () => {
     const all = injunction(true)
-    expect(all).toContain('अन्तर्गत आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं.')
+    expect(all).toContain('अन्तर्गत आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं. 1908')
     expect(all.some((line) => line.includes('अधीन Order'))).toBe(false)
     expect(all.some((line) => line.includes('Order XXXIX'))).toBe(false)
   })

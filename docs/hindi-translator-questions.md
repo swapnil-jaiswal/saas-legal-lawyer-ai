@@ -30,7 +30,7 @@ left in it. Nothing here changes the stored templates or an English draft.
 | Annexure No. {n} | Generated annexure label in the index and list-of-dates annexure columns | none | | अनुलग्नक संख्या {n} |
 | VERSUS | Cause title and memo of parties, between the two sides | none | | बनाम |
 | UNDER | Provision line in the cause title of applications, appeals and notices | none | | अन्तर्गत (old form: अधीन) |
-| Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908 | Injunction application: the filed-under default line, printed when the advocate has not changed it | none | | आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं. |
+| Order XXXIX Rules 1 and 2 read with Section 151 of the Code of Civil Procedure, 1908 | Injunction application: the filed-under default line, printed when the advocate has not changed it | none | | आदेश 39 नियम 1 व 2 सपठित धारा 151 सि.प्र.सं. 1908 |
 | Place: | Line above a signature and in the verification | स्थान (case-detail label; the printed line is English) | | स्थान: |
 | Date: | Line above a signature and in the verification | दिनांक (case-detail label; the printed line is English) | | दिनांक: |
 | Civil Misc. Stay Application No. | Stay title, first numbered line | none | | सिविल प्रकीर्ण स्थगन प्रार्थना पत्र संख्या (old form: सिविल मिस. स्थगन आवेदन संख्या) |
