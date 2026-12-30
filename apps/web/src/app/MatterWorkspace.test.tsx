@@ -312,7 +312,7 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(screen.getByRole('dialog').querySelector('h2')?.textContent).toBe('This is what will be sent');
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(0);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     });
     const sent = () => f.calls.filter((c) => c.url.includes('/v1/model'));
     await waitFor(() => expect(sent()).toHaveLength(1));
@@ -342,7 +342,7 @@ describe('MatterWorkspace: sending to the model', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     expect(screen.getByRole('dialog')).toBeTruthy();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
@@ -382,7 +382,7 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(screen.queryByRole('button', { name: 'Hide Tandakar' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain('Tandakar');
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 20));
     });
     const sent = f.calls.filter((c) => c.url.endsWith('/v1/model'));
@@ -405,7 +405,8 @@ describe('MatterWorkspace: sending to the model', () => {
       await act(async () => {
         fireEvent.click(send);
       });
-      const confirm = screen.queryByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement | null;
+      const confirm = screen.queryAllByRole('button', { name: 'Confirm and send' })[0] as
+        HTMLButtonElement | undefined;
       if (confirm && !confirm.disabled) {
         await act(async () => {
           fireEvent.click(confirm);
@@ -428,7 +429,7 @@ describe('MatterWorkspace: sending to the model', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/fact was added\. Open Check facts and dates to check it\./)).toBeTruthy();
@@ -698,7 +699,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' })); });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 20));
     });
     await act(async () => {
@@ -708,7 +709,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     const panel = await screen.findByRole('region', { name: 'What will be sent' });
     expect(panel.textContent).toContain('The facts are being read out of the order');
-    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getAllByRole('button', { name: 'Confirm and send' })[0]! as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { release(new Response('{}', { status: 500 })); });
   });
 
@@ -1609,7 +1610,7 @@ describe('MatterWorkspace: the account it was opened with', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 30));
     });
     expect(f.calls.filter((c) => c.url.includes('/v1/'))).toHaveLength(0);
@@ -1631,7 +1632,7 @@ describe('MatterWorkspace: the account it was opened with', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 20));
     });
     view.unmount();
@@ -1711,7 +1712,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
     for (const name of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar']) expect(shown).not.toContain(name);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 30));
     });
     const sent = f.calls.filter((c) => c.url.endsWith('/v1/model'));
@@ -1755,7 +1756,7 @@ describe('MatterWorkspace: a section is previewed before it is sent', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.getByText(/changed after this preview/)).toBeTruthy();
-    const confirm = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
+    const confirm = screen.getAllByRole('button', { name: 'Confirm and send' })[0]! as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Make the preview again' })).toBeTruthy();
     expect(f.calls).toHaveLength(0);
@@ -1782,7 +1783,7 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check what will be sent' }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 20));
     });
 
@@ -2028,7 +2029,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     expect(masked).not.toContain('Zentapur');
     expect(masked).toContain('[[PARTY_3]]');
     // The preview was made again, so the one next step is open again at once.
-    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getAllByRole('button', { name: 'Confirm and send' })[0]! as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByRole('button', { name: `Show again: ${ZENT}` })).toBeTruthy();
 
     const hiddenParties = await saved(rows);
@@ -2054,7 +2055,7 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     const body = row.body as unknown as MatterBodyV1;
     fake.rows.set(row.meta.id, { ...row, meta: { ...row.meta, versions: { ...row.meta.versions, other: 1 } },
       body: { ...body, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: ZENT, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); await new Promise((done) => setTimeout(done, 60)); });
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!); await new Promise((done) => setTimeout(done, 60)); });
     expect(sent).toBe(0);
     // N5: the refusal is told in the advocate's words, never in a message built for the owner.
     expect(await screen.findByText('A real name could still be read in the text, so nothing was sent.')).toBeTruthy();
@@ -2163,7 +2164,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     const reason = 'A paragraph was left out because it gave an amount that your facts do not hold. See the questions in the Draft stage.';
@@ -2188,7 +2189,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/The section was drafted\..*A paragraph was left out because it gave an amount that your facts do not hold/)).toBeTruthy();
@@ -2205,7 +2206,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/1 citation was taken out and the question waits in the Draft stage/)).toBeTruthy();
@@ -2226,7 +2227,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     });
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     await openTab('Check and download');
@@ -2251,7 +2252,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/Nothing new came back/)).toBeTruthy();
@@ -2273,7 +2274,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/The section was drafted\. Read it before you approve it\./)).toBeTruthy();
@@ -2294,7 +2295,7 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText(/The section was drafted\. Read it before you approve it\./)).toBeTruthy();

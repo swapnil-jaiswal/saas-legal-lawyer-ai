@@ -94,8 +94,10 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     const only = buttons[0]!;
     expect(heading.compareDocumentPosition(only) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(only).not.toHaveAttribute('tabindex');
+    // The tick over the suggested names comes first; pressing the foot button before it sends nothing.
+    expect((only as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(only);
-    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    expect(props.onConfirm).not.toHaveBeenCalled();
     expect(onAddName).not.toHaveBeenCalled();
   });
 
