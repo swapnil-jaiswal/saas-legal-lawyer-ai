@@ -71,7 +71,7 @@ const shapes: Array<[string, Record<string, unknown>]> = [
   ['1.47', {
     schemaVersion: 1,
     exportedAt: NOW,
-    drafts: [draft('d147', { restoredAt: '2026-12-19T08:00:00.000Z', diaryBy: { nextDate: 'dev-old' } }, { diary: [] })],
+    drafts: [draft('d147', { restoredAt: '2026-12-19T08:00:00.000Z', diaryBy: OLD_DIARY_BY }, { diary: [OLD_DIARY_ENTRY] })],
     defectChecks: OLD_DEFECT_CHECKS,
     settings: { reportOrder: ['Invented Reporter'] },
   }],

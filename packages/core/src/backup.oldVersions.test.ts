@@ -68,8 +68,8 @@ const shapes: Array<[string, unknown]> = [
     exportedAt: NOW,
     drafts: [draft('d147', {
       restoredAt: '2026-12-19T08:00:00.000Z',
-      diaryBy: { nextDate: 'dev-old', diary: { h1: 'dev-old' } },
-    } as unknown as Partial<DraftRecord['meta']>, { diary: [] })],
+      diaryBy: OLD_DIARY_BY,
+    } as unknown as Partial<DraftRecord['meta']>, { diary: [OLD_DIARY_ENTRY] })],
     defectChecks: OLD_DEFECT_CHECKS,
     settings: { reportOrder: ['Invented Reporter'] },
   }],
