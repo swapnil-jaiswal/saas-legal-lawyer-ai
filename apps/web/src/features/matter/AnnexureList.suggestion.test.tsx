@@ -60,8 +60,27 @@ describe('AnnexureList, suggested annexure on an empty list', () => {
   });
 
   it('keeps the suggestion off a list that already has the impugned decree', () => {
-    setup([listed], 'first_appeal', matter({ annexures: [listed] }));
+    const impugned: Annexure = { id: 'q2', label: 'Exhibit Q-2', description: 'Impugned decree',
+      date: null, attached: true, scanned: false };
+    setup([impugned], 'first_appeal', matter({ annexures: [impugned] }));
     expect(screen.queryByText('Suggested for this draft')).not.toBeInTheDocument();
+  });
+
+  it('shows the suggestion on a list that holds no impugned decree, and adds a row beside it', async () => {
+    const { onChange, last } = setup([listed], 'first_appeal', matter({ annexures: [listed] }));
+    expect(screen.getByText('Suggested for this draft')).toBeInTheDocument();
+    expect(screen.getByText('Suggested annexure: Impugned decree')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Impugned decree' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(last()).toHaveLength(2);
+    expect(last()[0]!.id).toBe('q1');
+    expect(last()[1]!.description).toBe('Impugned decree');
+  });
+
+  it('shows the suggestion with the step props alone on a list without the impugned decree', () => {
+    render(<AnnexureList annexures={[listed]} docType="first_appeal" onChange={vi.fn()} template={template}
+      references={[]} used={0} />);
+    expect(screen.getByText('Suggested annexure: Impugned decree')).toBeInTheDocument();
   });
 
   it('speaks the suggestion heading and add button in Hindi', () => {
