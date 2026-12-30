@@ -362,9 +362,14 @@ describe('the supporting affidavit, verification and the download gate', () => {
     const noBasis = matter({ sections: fullSections({
       application_affidavit: sec('application_affidavit', [para('a1', 'Invented affidavit text.', null)]),
     }) })
-    expect(gateItem(gateOf(noBasis), 'verification_missing')?.status).toBe('block')
-    expect(gateItem(gateOf(noBasis), 'verification_missing')?.detail)
-      .toEqual(['Application for temporary injunction: Verification is empty'])
+    // The missing basis is named by its own item; the verification is not printed, but the gate does not also say
+    // the verification is empty, because the draft has no verification box to write in.
+    const noBasisGate = gateOf(noBasis)
+    expect(texts(build(noBasis)).some((text) => text.startsWith('I, the deponent above named, do hereby verify'))).toBe(false)
+    expect(gateItem(noBasisGate, 'sworn_basis')?.status).toBe('block')
+    expect(gateItem(noBasisGate, 'verification_missing')).toMatchObject({ status: 'pass', detail: [] })
+    expect(noBasisGate.blockedBy).toContain('sworn_basis')
+    expect(noBasisGate.blockedBy).not.toContain('verification_missing')
   })
 
   it('blocks with the same closing link when the affidavit has text but the verification slot is gone', () => {

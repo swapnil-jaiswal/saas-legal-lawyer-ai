@@ -14,7 +14,7 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
-  verificationPrints } from './buildDocument';
+  swornVerificationScope, verificationPrints } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
@@ -381,6 +381,16 @@ function swornScope(definition: DocTypeDefinition, verified: string, closing: bo
   return [verified, ...(closing || sworn.length > 0 ? sworn : context)];
 }
 
+// A closing verification is written only where at least one printed paragraph of its scope states a basis. When no
+// printed paragraph states one, the sworn_basis item already stops the file and names the section; reporting the
+// verification empty as well sends the advocate to a verification section the draft does not have. Only that cause is
+// skipped: a missing paragraph label or a section with no printed paragraph still reports the gap.
+function closingScopeHasNoBasis(m: MatterBodyV1, definition: DocTypeDefinition, closes: string): boolean {
+  const printed = swornVerificationScope(definition, closes).flatMap((key) =>
+    (revisionInForce(m.sections[key])?.paragraphs ?? []).filter(paragraphPrints));
+  return printed.length > 0 && printed.every((paragraph) => !paragraph.basis);
+}
+
 // The verification slots of this layout that print nothing while the affidavit text they swear to is drafted. The
 // printing rule is the builder's own (verificationPrints), so the gate and the file cannot disagree. The detail names
 // the document only.
@@ -396,6 +406,7 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
     if (verified === undefined || verified === null) continue;
     if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasVisibleText(m, key))) continue;
     if (verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf)) continue;
+    if (slot.sectionId === null && closingScopeHasNoBasis(m, definition, verified)) continue;
     const line = `${definition.title}: Verification is empty`;
     if (!gaps.includes(line)) gaps.push(line);
   }
