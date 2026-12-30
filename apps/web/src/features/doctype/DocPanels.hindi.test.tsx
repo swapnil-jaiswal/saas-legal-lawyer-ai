@@ -28,7 +28,7 @@ describe('document-type questions in Hindi', () => {
       if (asked.length === 0) continue;
       const { container, unmount } = render(
         <UiLangProvider value="hi">
-          <DocQuestionsPanel definition={definition} answers={{}} onChange={noop} />
+          <DocQuestionsPanel definition={definition} answers={{ ex_parte_ad_interim: true }} onChange={noop} />
         </UiLangProvider>,
       );
       const shown = labelTexts(container);
