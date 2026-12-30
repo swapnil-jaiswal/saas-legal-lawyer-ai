@@ -110,6 +110,32 @@ const LEFT_OUT_PHRASES: readonly { code: LeftOutReason; phrase: string; word: st
   { code: 'citation_marker', phrase: 'A citation marker was removed because it could not be checked:', word: 'workspace.msg.left_out.citation_marker' },
 ];
 
+const BASIS_MISSING_PREFIX = 'a sworn section needs a basis for every paragraph:';
+
+// Turns the request builder's internal "section/paragraph-id" list into the section and paragraph numbers the screen
+// shows, so the Draft all stop message names the same places the single-section alert does.
+const basisMissingPlaces = (said: string, matter: MatterBodyV1, document: DocumentId,
+  definition: DocTypeDefinition | null | undefined, numbering: CourtTemplate['numbering'],
+  t: T): string => {
+  if (!said.startsWith(BASIS_MISSING_PREFIX)) return '';
+  const printedNumbers = paragraphLabels(matter, document, numbering);
+  return said.slice(BASIS_MISSING_PREFIX.length).trim().split(',').map((part) => part.trim())
+    .filter((part) => part !== '')
+    .map((token) => {
+      const at = token.lastIndexOf('/');
+      const key = at >= 0 ? token.slice(0, at) : token;
+      const id = at >= 0 ? token.slice(at + 1) : '';
+      const fallback = definition?.sections.find((section) => section.key === key)?.title ?? key;
+      const wordKey = `sections.title.${fallback.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+      const named = t(wordKey);
+      const title = named === wordKey ? fallback : named;
+      const revision = revisionInForce(matter.sections[key as SectionKey]);
+      const position = revision === null ? -1 : revision.paragraphs.findIndex((p) => p.id === id);
+      const number = printedNumbers.get(id) ?? String(position + 1);
+      return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: number }) : title;
+    }).join('; ');
+};
+
 const leftOutKeys = (sent: MatterBodyV1, answer: MatterBodyV1, withoutCitations = false): string[] => {
   const known = new Set(sent.questions.map((question) => question.id));
   const keys: string[] = [];
@@ -721,26 +747,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
       setRefused((n) => n + 1);
-      const basisPrefix = 'a sworn section needs a basis for every paragraph:';
-      // The paper numbers paragraphs by its numbering runs, so the alert reads the same numbers the paper prints.
-      const printedNumbers = paragraphLabels(basedOn, (typeOfDraft ?? 'petition') as DocumentId, template.numbering);
-      const basisPlaces = said.startsWith(basisPrefix)
-        ? said.slice(basisPrefix.length).trim().split(',').map((part) => part.trim()).filter((part) => part !== '')
-          .map((token) => {
-            const at = token.lastIndexOf('/');
-            const key = at >= 0 ? token.slice(0, at) : token;
-            const id = at >= 0 ? token.slice(at + 1) : '';
-            const fallback = definition?.sections.find((section) => section.key === key)?.title ?? key;
-            const wordKey = `sections.title.${fallback.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
-            const named = t(wordKey);
-            const title = named === wordKey ? fallback : named;
-            const revision = revisionInForce(basedOn.sections[key as SectionKey]);
-            const position = revision === null ? -1 : revision.paragraphs.findIndex((p) => p.id === id);
-            const number = printedNumbers.get(id) ?? String(position + 1);
-            return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: number }) : title;
-          }).join('; ')
-        : '';
-      setError(said.startsWith(basisPrefix) ? t(BASIS_MISSING_AT, { places: basisPlaces })
+      const basisPlaces = basisMissingPlaces(said, basedOn, (typeOfDraft ?? 'petition') as DocumentId,
+        definition, template.numbering, t);
+      setError(said.startsWith(BASIS_MISSING_PREFIX) ? t(BASIS_MISSING_AT, { places: basisPlaces })
         : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
@@ -1124,9 +1133,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         names: nameGateRef.current?.names() ?? { choices: null, leaves: {} } });
     } catch (cause) {
       const said = cause instanceof Error ? cause.message : '';
+      const basisPlaces = basisMissingPlaces(said, m, (typeOfDraft ?? 'petition') as DocumentId,
+        definition, template.numbering, t);
       return { ok: false, kind: 'error',
-        message: said.startsWith('a sworn section needs a basis')
-          ? t(BASIS_MISSING_AT, { places: said.slice('a sworn section needs a basis for every paragraph:'.length).trim() })
+        message: said.startsWith(BASIS_MISSING_PREFIX)
+          ? t(BASIS_MISSING_AT, { places: basisPlaces })
           : said !== '' ? said : t(SECTION_FAILED) };
     }
     if (guarded.open.length > 0) return { ok: false, kind: 'open', message: t('case_names.answer_first') };
@@ -1144,7 +1155,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     return { ok: true, preview: { sectionId, instruction, request, json: built.body.json, body: built.body,
       basedOn: guardedMatter, omitted: omittedReasons(m, passageText, passageState) } };
-  }, [caseBlockedMessage, chosenDocType, core, deps, passageText, passageState, people, requestOf, t]);
+  }, [caseBlockedMessage, chosenDocType, core, deps, passageText, passageState, people, requestOf, t, template.numbering]);
 
   // A section title is a word of the screen: shown in the interface language when the catalogue has it.
   const titleInLang = useCallback((title: string): string => {

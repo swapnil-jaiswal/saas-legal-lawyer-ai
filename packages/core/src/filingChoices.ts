@@ -1,6 +1,6 @@
 // Two readings of the matter that more than one reader needs, kept in one place so the writer, the parts and the
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
-import type { CaseDetails, DocumentId, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
+import type { CaseDetails, DocumentId, EarlierPetitionChoice, InterviewAnswer, MatterBodyV1, Party } from './matter';
 import type { DocTypeDefinition } from './doctype';
 import { docAnswerOf } from './docAnswers';
 import { realParties } from './hiddenWords';
@@ -13,11 +13,72 @@ const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|
 // this file without a cycle.
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+// The whole answer to the earlier-proceedings question is a plain no: a no word on its own, or one fixed
+// negative sentence with no further words added, in English or Hindi. Any answer with more words (a pending
+// earlier petition, a case number, another assertion) is not read as a declaration and stays for the advocate.
+const PLAIN_NO_ANSWER = new RegExp(
+  '^\\s*(?:' +
+    '(?:no|none|नहीं|नही)(?:[\\s,.;:।!]*(?:no|none|नहीं|नही))*' +
+  '|' +
+    '(?:the\\s+order\\s+)?(?:has\\s+|have\\s+)?not\\s+(?:been\\s+)?challenged' +
+    '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
+  '|' +
+    'no\\s+earlier\\s+(?:proceeding|petition|case|application)s?\\s+' +
+    '(?:(?:was|were|has\\s+been|have\\s+been)\\s+)?(?:not\\s+)?' +
+    '(?:filed|instituted|challenged|moved|preferred|presented|appealed)' +
+  '|' +
+    'इस\\s+आदेश\\s+को\\s+किसी\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+में\\s+चुनौती\\s+नहीं\\s+दी\\s+गई(?:\\s+है)?' +
+  '|' +
+    '(?:कोई\\s+)?नहीं(?:\\s+दी(?:\\s+गई)?)?' +
+  '|' +
+    'कोई\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+(?:दाखिल\\s+)?नहीं(?:\\s+हुई)?' +
+  ')\\s*[.।!?]*\\s*$', 'iu');
+
+// A clause that states a step taken on an earlier petition (filed, challenged, dismissed, moved, preferred,
+// appealed) in English or Hindi. Each step word is affirmative unless a negative word stands right before it
+// (English) or right after it (Hindi); a negative elsewhere in the clause does not cover it, and clauses split
+// on a dash, a colon and the common joiners so "No —" cannot hide the step that follows.
+const CLAUSE_SPLIT = /[;,\n।:—–]+|\b(?:but|however|while|whereas)\b|किंतु|लेकिन|परंतु|परन्तु/iu;
+const AFFIRMATIVE_CLAUSE = /\b(?:filed|filing|challenged|challenge|dismissed|moved|preferred|instituted|presented|appealed|appeal|assailed)\b|चुनौती|दाखिल|दायर|अपील/iu;
+const NEGATED_BEFORE = /(?:\b(?:not|never|no|neither|nor|without|cannot|can't|didn't|doesn't|wasn't|isn't|hasn't|haven't|hadn't|won't)\b|नहीं|नही|बिना)(?:\s+[\p{L}\p{M}\d.]+){0,3}\s*$/iu;
+const NEGATED_AFTER = /^\s*(?:नहीं|नही)/u;
+const assertsAffirmative = (text: string): boolean => {
+  for (const clause of text.split(CLAUSE_SPLIT)) {
+    const steps = new RegExp(AFFIRMATIVE_CLAUSE.source, 'giu');
+    let step: RegExpExecArray | null;
+    while ((step = steps.exec(clause)) !== null) {
+      const before = clause.slice(0, step.index);
+      const after = clause.slice(step.index + step[0].length);
+      if (!NEGATED_BEFORE.test(before) && !NEGATED_AFTER.test(after)) return true;
+    }
+  }
+  return false;
+};
+
 // The advocate's choice on an earlier petition. Only the two exact values count; anything else stored, blank or
-// absent, is no choice at all, so nothing is declared for them.
+// absent, is no choice at all, so nothing is declared for them. When the choice was not made and the written
+// interview answer is wholly negative about earlier proceedings, that answer fills the none_filed choice; an
+// answer that asserts a challenge or a filing anywhere in it is never read as filed or as none_filed, because the
+// cases it names must be recorded first.
+export const earlierPetitionChoiceFromInterview = (
+  interview: readonly InterviewAnswer[] | undefined,
+): EarlierPetitionChoice | null => {
+  const given = [...(interview ?? [])].reverse().find((one) =>
+    one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));
+  if (given === undefined) return null;
+  const text = given.answer.trim();
+  if (PLAIN_YES.test(text) || assertsAffirmative(text)) return null;
+  return PLAIN_NO_ANSWER.test(text) ? 'none_filed' : null;
+};
+
 export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | null => {
   const stored: CaseDetails['earlierPetition'] = m.caseDetails?.earlierPetition;
-  return stored === 'none_filed' || stored === 'filed' ? stored : null;
+  if (stored === 'none_filed' || stored === 'filed') return stored;
+  const inferred = earlierPetitionChoiceFromInterview(m.interview);
+  // A draft that recorded an earlier case keeps printing it when no choice was stored: a written no answer
+  // fills the radio but never turns the recorded case into a conflict that hides both lines.
+  if (inferred === 'none_filed' && (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))) return null;
+  return inferred;
 };
 
 // The party the register names as the deponent: the first with that role in register order, whatever order the stored

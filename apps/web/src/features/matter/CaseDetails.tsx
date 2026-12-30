@@ -17,7 +17,8 @@
 // still reads the court from here.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
+import type { CaseDetails as CaseDetailsValue, DocumentId, InterviewAnswer } from '@arzi/core/matter';
+import { earlierPetitionChoiceFromInterview } from '@arzi/core/filingChoices';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
@@ -40,6 +41,8 @@ export interface CaseDetailsProps {
   templateId?: string;
   /** The draft's paper layout mark: an old notice (not paperLayout 2) still shows its Date box. */
   paperLayout?: unknown;
+  /** The interview answers, so a written no answer on earlier proceedings fills the radio until a choice is stored. */
+  interview?: readonly InterviewAnswer[];
 }
 
 // The fields of Case details that My details can supply. Typing any of them once in a draft quietly offers to keep
@@ -149,7 +152,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout, interview }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -158,7 +161,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
   const offerTextId = `${id}-my-details-offer`;
-  const chosen = chosenEarlierPetition(details);
+  const chosen = chosenEarlierPetition(details) || (earlierPetitionChoiceFromInterview(interview) ?? '');
   const [editing, setEditing] = useState<Editing | null>(null);
   // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
   // kept unless Keep is pressed. Not now dismisses the line for this draft only.
@@ -232,7 +235,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const writ = docType === 'petition' || docType === 'stay';
   const held = useRef({ number: false, earlier: false });
   if (!isBlank('applicationNumber')) held.current.number = true;
-  if (chosen !== '') held.current.earlier = true;
+  if (chosenEarlierPetition(details) !== '') held.current.earlier = true;
   const notice = definitionFor(docType)?.family === 'notice';
   // A new notice prints its own date and shows no Date box; an old notice keeps the box, as on 50aecd18.
   const noticeHidesDate = notice && isNewPaperLayout({ paperLayout });
