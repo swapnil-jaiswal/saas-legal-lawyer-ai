@@ -230,6 +230,7 @@ export const plainForReading = (text: string): string => foldPastedPunctuation(t
 
 // The same reading as plainForReading, with a map back to the text it came from, so a date quoted back to the
 // advocate can keep the digits and spelling they typed.
+// Only the reading copy plainForReading is never shown; the typed date words cut from original may be quoted back.
 const plainForReadingWithMap = (raw: string): { text: string; originalOf: (start: number, end: number) => string } => {
   const text = plainForReading(raw)
   // Plain ASCII has the same text and the same indices; no map is built for it.
@@ -1259,7 +1260,8 @@ const asksFutureDateOnly = (text: string, today: string | null): boolean => {
   const stated = dates[0]!
   const iso = stated.date === null ? null : isoOfParsed(stated.date)
   if (iso === null || iso >= today) return false
-  const residue = text.replace(stated.original, ' ').replace(/\s+/g, ' ').trim()
+  const written = new RegExp(escapeRegExp(stated.original).replace(/ /g, '\\s+'), 'u')
+  const residue = text.replace(written, ' ').replace(/\s+/g, ' ').trim()
   return FUTURE_DATE_FRAME.test(residue)
 }
 
