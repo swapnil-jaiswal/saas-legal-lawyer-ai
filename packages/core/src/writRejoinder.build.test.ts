@@ -120,6 +120,18 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     expect(hi).not.toContain('यह किसके प्रति शपथपत्र का उत्तर है')
   })
 
+  it('prints no row for a question the advocate left empty', () => {
+    const one = printedLines(build(filled({ docAnswers: { reply_being_answered: 'Invented counter affidavit of 2026' } })))
+    expect(one).not.toContain('Is the deponent the petitioner or a person authorised by the petitioner?')
+    expect(one).not.toContain('Is this reply being filed late? If so, why?')
+    expect(one).not.toContain('Does the counter affidavit raise any new fact that must be answered?')
+    const none = printedLines(build(filled({ docAnswers: {} }))).join('\n')
+    expect(none).not.toContain('Whose counter affidavit does this answer?')
+    expect(none).not.toContain('Is the deponent the petitioner or a person authorised by the petitioner?')
+    expect(none).not.toContain('Is this reply being filed late? If so, why?')
+    expect(none).not.toContain('Does the counter affidavit raise any new fact that must be answered?')
+  })
+
   it('prints the required date of filing in the paper, in English and Hindi', () => {
     const m = filled({ dateValues: { filing_date: '2026-12-01' } })
     const en = printedLines(build(m)).join('\n')
