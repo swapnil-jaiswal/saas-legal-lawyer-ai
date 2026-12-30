@@ -3,6 +3,10 @@
 // when it asks nothing but whether one past date lies in the future.
 import { describe, expect, it } from 'vitest'
 import { enforceGrounding } from './grounding'
+import { definitionFor } from './buildDocument'
+import { withDateFacts } from './dateFacts'
+import { emptyMatter } from './matterOps'
+import type { MatterBodyV1 } from './matter'
 
 const NOW = '2026-12-29T10:00:00.000Z'
 const ctx = (facts: ReadonlyMap<string, string>, now = NOW) => ({ sectionId: 'notice_body', requiresFacts: true, facts,
@@ -23,6 +27,13 @@ describe('a future-date question', () => {
       'Should the notice warn the drawer of future dishonour of the cheque dated 1 August 2026?',
       'Is 1 November 2026 in the future, and was the notice served within 30 days of the return memo?',
     ])
+  })
+
+  it('drops a future-date question whose date is written in Hindi digits and month', () => {
+    const out = enforceGrounding({ paragraphs: [], questions: [
+      { text: 'Is १ नवंबर २०२६ a future date?', factKey: null },
+    ] }, ctx(new Map()))
+    expect(out.questions).toEqual([])
   })
 })
 
@@ -87,5 +98,20 @@ describe('a dated blank for the return memo or the cheque', () => {
         'You entered 1 October 2026 as the date on the cheque. If this blank means that cheque, write it in.',
       ])
     }
+  })
+
+  it('shows the typed date in Hindi digits in the question about a dated blank', () => {
+    const definition = definitionFor('notice_ni_138')
+    if (definition === null) throw new Error('the shipped notice is missing')
+    const matter = { ...emptyMatter(), docTypeId: 'notice_ni_138', draftLanguage: 'hi', draftNumerals: 'devanagari',
+      dateValues: { cheque_date: '2028-02-29' } } as MatterBodyV1
+    const facts = new Map(withDateFacts(matter, definition).facts
+      .filter((fact) => fact.status === 'confirmed').map((fact) => [fact.id, fact.text] as [string, string]))
+    const out = enforceGrounding({ paragraphs: [
+      { id: 'p1', text: 'The cheque dated ____ was dishonoured.', factIds: ['date:cheque_date'] },
+    ], questions: [] }, ctx(facts))
+    expect(asked(out)).toEqual([
+      'You entered २९ फरवरी २०२८ as the date on the cheque. If this blank means that cheque, write it in.',
+    ])
   })
 })
