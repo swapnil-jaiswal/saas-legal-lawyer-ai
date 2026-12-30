@@ -13,11 +13,31 @@ const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|
 // this file without a cycle.
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+// The answer to a yes/no question that says no in the words the answer box accepts.
+const PLAIN_NO = /^\s*(no|n(?!\.?\s*a\b)|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu;
+
+// A written answer on earlier proceedings that plainly says none was filed, in English or Hindi.
+const NO_EARLIER_WORDS = /\bnot\s+(?:been\s+)?challenged\b|\bno\s+earlier\s+(?:proceeding|petition|case|application)s?\b|चुनौती\s+नहीं|कोई\s+पूर्व\s+(?:कार्यवाही|याचिका)|नहीं\s+दी/iu;
+
 // The advocate's choice on an earlier petition. Only the two exact values count; anything else stored, blank or
-// absent, is no choice at all, so nothing is declared for them.
+// absent, is no choice at all, so nothing is declared for them. When the choice was not made and the written
+// interview answer plainly says nothing was filed, that answer fills the none_filed choice; an affirmative answer
+// is never read as a filed choice, because the cases it names must be recorded first.
+export const earlierPetitionChoiceFromInterview = (
+  interview: MatterBodyV1['interview'] | undefined,
+): EarlierPetitionChoice | null => {
+  const given = [...(interview ?? [])].reverse().find((one) =>
+    one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));
+  if (given === undefined) return null;
+  const text = given.answer.trim();
+  if (PLAIN_YES.test(text)) return null;
+  return PLAIN_NO.test(text) || NO_EARLIER_WORDS.test(text) ? 'none_filed' : null;
+};
+
 export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | null => {
   const stored: CaseDetails['earlierPetition'] = m.caseDetails?.earlierPetition;
-  return stored === 'none_filed' || stored === 'filed' ? stored : null;
+  if (stored === 'none_filed' || stored === 'filed') return stored;
+  return earlierPetitionChoiceFromInterview(m.interview);
 };
 
 // The party the register names as the deponent: the first with that role in register order, whatever order the stored

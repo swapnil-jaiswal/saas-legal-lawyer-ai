@@ -15,7 +15,8 @@
 // these": the drafts list still reads the court from here.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
+import type { CaseDetails as CaseDetailsValue, DocumentId, InterviewAnswer } from '@arzi/core/matter';
+import { earlierPetitionChoiceFromInterview } from '@arzi/core/filingChoices';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { noSuchDate } from '@arzi/core/noSuchDate';
@@ -27,6 +28,8 @@ export interface CaseDetailsProps {
   onChange(details: CaseDetailsValue): void;
   /** The document type this draft is for; absent means the version 1 petition. */
   docType?: DocumentId;
+  /** The interview answers, so a written no answer on earlier proceedings fills the radio until a choice is stored. */
+  interview?: readonly InterviewAnswer[];
 }
 
 /** One row of the form: which field, the key of its label, and the key of the one line that explains it. */
@@ -119,7 +122,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', interview }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -127,7 +130,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition' }: CaseDet
   const laterHeadingId = `${id}-later`;
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
-  const chosen = chosenEarlierPetition(details);
+  const chosen = chosenEarlierPetition(details) || (earlierPetitionChoiceFromInterview(interview) ?? '');
   const [editing, setEditing] = useState<Editing | null>(null);
   // A press on another control blurs the opened field while the pointer is still down. Closing the field then would
   // take its height out of the page before the release, so the pressed control would slide away and lose its click.
