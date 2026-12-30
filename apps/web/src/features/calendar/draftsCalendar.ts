@@ -5,6 +5,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import { matchingTitleVariant } from '@arzi/core/docAnswers';
 import type { DocAnswers } from '@arzi/core/docAnswers';
 import { translate } from '@arzi/core/i18n';
+import { NAME_NOT_RESTORED, restoreNames } from '@arzi/core/hearingSheet';
 import { isIsoDate } from '@arzi/core/drafts';
 import { isSampleMatter } from '@arzi/core/sampleCase';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
@@ -73,9 +74,11 @@ const englishReference = (docType: string | undefined, court: string | null, opt
 
 /** The case reference of a draft whose matter is not open: no case number or party name is known here. */
 export const calendarCaseOfMeta = (meta: DraftMeta, t?: T): CalendarPanelCase => {
-  const court = safeCourtName(courtOf(meta), { title: meta.title });
-  const reference = neutralCaseReference(meta.docType, court, { title: meta.title, ...(t === undefined ? {} : { t }) });
-  const title = meta.title.trim();
+  // A title that still holds a hidden-name mark cannot be put back without the register, so it is left out.
+  const back = restoreNames(meta.title.trim(), []).trim();
+  const title = back === NAME_NOT_RESTORED ? '' : back;
+  const court = safeCourtName(courtOf(meta), { title });
+  const reference = neutralCaseReference(meta.docType, court, { title, ...(t === undefined ? {} : { t }) });
   const base: CalendarPanelCase = {
     id: meta.id,
     reference,
@@ -84,7 +87,7 @@ export const calendarCaseOfMeta = (meta: DraftMeta, t?: T): CalendarPanelCase =>
     parties: [],
   };
   if (t === undefined) return base;
-  const fileReference = englishReference(meta.docType, court, { title: meta.title });
+  const fileReference = englishReference(meta.docType, court, { title });
   return { ...base, namedReference: title === '' ? fileReference : title, fileReference };
 };
 
