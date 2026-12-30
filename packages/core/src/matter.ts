@@ -58,6 +58,9 @@ export type ModelSectionId = Exclude<V1SectionId, 'cause_title' | 'list_of_dates
 export type Basis = 'personal_knowledge' | 'records' | 'legal_advice';
 // text holds real names in the browser; may contain {{para:<id>}} and {{cite:<authorityId>#<passageId>}}
 export interface Paragraph { id: string; text: string; factIds: string[]; basis: Basis | null;
+  // Set when the advocate chose "not set" for this paragraph: an explicit choice, kept apart from a paragraph never
+  // touched (basis null with no mark), so the paragraph never inherits the draft-wide basis and blocks a sworn paper.
+  basisNotSet?: true;
   // Set only on words the advocate wrote or changed by hand in this app (paragraphEdit.ts). Absent on a paragraph
   // the model drafted and on every paragraph of a draft saved before this field, so an older draft opens unchanged
   // and saves back exactly as it was.

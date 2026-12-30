@@ -141,15 +141,35 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
+  // A card's empty value ("not set") is an explicit choice, kept apart from a null passed to clear an own basis and
+  // follow the draft-wide choice again.
+  const explicitNotSet = (basis as string | null) === '';
+  const sameChoice = (paragraph: Paragraph): boolean => {
+    if (explicitNotSet) return paragraph.basis === null && paragraph.basisNotSet === true;
+    if (basis === null) return paragraph.basis === null && paragraph.basisNotSet !== true;
+    return paragraph.basis === basis && paragraph.basisNotSet !== true;
+  };
+  const nextParagraph = (paragraph: Paragraph): Paragraph => {
+    if (explicitNotSet) return { ...paragraph, basis: null, basisNotSet: true };
+    if (basis === null) {
+      if (paragraph.basisNotSet === undefined) return { ...paragraph, basis: null };
+      const { basisNotSet: _cleared, ...rest } = paragraph;
+      return { ...rest, basis: null };
+    }
+    const { basisNotSet: _chosen, ...rest } = paragraph;
+    return { ...rest, basis };
+  };
   let changed = false;
   let effectiveChanged = false;
   const revisions = draft.revisions.map((revision, index) => index !== target ? revision : {
     ...revision,
     paragraphs: revision.paragraphs.map((paragraph) => {
-      const targetParagraph = paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
-      if (!targetParagraph || paragraph.basis === basis) return paragraph;
+      const targetParagraph = paragraphId === null
+        ? paragraph.basis === null && paragraph.basisNotSet !== true
+        : paragraph.id === paragraphId;
+      if (!targetParagraph || sameChoice(paragraph)) return paragraph;
       changed = true;
-      const next = { ...paragraph, basis };
+      const next = nextParagraph(paragraph);
       // Only a change in the basis the paragraph is actually sworn on lapses an approval: a stored basis that reads
       // the same draft-wide choice as the one it replaces leaves the words sworn on the same basis as before.
       if (basisOf(m, paragraph) !== basisOf(m, next)) effectiveChanged = true;
