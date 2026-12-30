@@ -51,6 +51,7 @@ export const CasePanel: FC<{ host: CaseHost; paper: HostPaper; open: boolean; on
   const [left, setLeft] = useState<{ draftId: string; count: number } | null>(null);
   useEffect(() => { if (!open) setLeft(null); }, [open]);
   useEffect(() => { setLeft(null); }, [paper.draftId]);
+  useEffect(() => { setPutBackFailed(false); }, [paper.draftId]);
   const notFreed = left !== null && left.draftId === paper.draftId ? left.count : 0;
   const register = useRef<HTMLDivElement | null>(null);
   const back = useRef<HTMLButtonElement | null>(null);
