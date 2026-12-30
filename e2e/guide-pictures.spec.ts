@@ -36,7 +36,20 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 /** Scrolls the screen so this element sits just under the sticky header and tabs. */
 const showUnderHeader = async (locator: Locator): Promise<void> => {
-  await locator.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -200); }");
+  await locator.evaluate((el: unknown) => {
+    const here = globalThis as unknown as { scrollBy(x: number, y: number): void };
+    (el as { scrollIntoView(o: { block: string }): void }).scrollIntoView({ block: 'start' });
+    here.scrollBy(0, -200);
+  });
+};
+
+/** Scrolls the screen so this element sits in the middle of the frame, then moves the screen by `by`. */
+const showInMiddle = async (locator: Locator, by = 0): Promise<void> => {
+  await locator.evaluate((el: unknown, move: number) => {
+    const here = globalThis as unknown as { scrollBy(x: number, y: number): void };
+    (el as { scrollIntoView(o: { block: string }): void }).scrollIntoView({ block: 'center' });
+    if (move !== 0) here.scrollBy(0, move);
+  }, by);
 };
 
 type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
@@ -120,7 +133,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await expect(page.getByText('Impugned order', { exact: true })).toBeVisible();
   await page.getByLabel('Impugned order').fill(ORDER);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await showUnderHeader(page.getByLabel('Impugned order'));
+  await showInMiddle(page.getByLabel('Impugned order'), 120);
   await expectOnScreen(page.getByText('Impugned order', { exact: true }));
   await expectOnScreen(page.getByLabel('Impugned order'));
   await expectOnScreen(page.getByLabel('Bare facts'));
@@ -195,7 +208,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await setBasis(page, 'Verification');
   const synopsis = page.getByRole('region', { name: 'Synopsis', exact: true });
   const approveSynopsis = synopsis.getByRole('button', { name: 'Approve', exact: true });
-  await approveSynopsis.evaluate("(el) => el.scrollIntoView({ block: 'center' })");
+  await showInMiddle(approveSynopsis);
   await expect(approveSynopsis).toBeInViewport();
   await shot(page, '13-draft-approved');
   await synopsis.getByLabel('Tell Arzi what to change').fill('Make the sentence shorter.');
