@@ -398,8 +398,9 @@ export const documentTitleHeadingFor = (definition: DocTypeDefinition, m: Matter
   const titleVariant = matchingTitleVariant(definition, m.docAnswers);
   const title = titleVariant !== null ? documentTitleFor(definition, m.docAnswers, m.draftLanguage)
     : printLanguageOf(m) === 'hi' ? (hindiDocumentTitle(definition.id, isNewPaperLayout(m)) ?? definition.title) : definition.title;
-  // A title the table marks (a row a later piece adds) prints its proposed Hindi through the one function.
-  return hindiFixedLine(title, { matter: m, hindiLines });
+  // A title the table marks (a row a later piece adds) prints its proposed Hindi through the one function; an old
+  // draft keeps its English title as on 50aecd18.
+  return isNewPaperLayout(m) || hindiLines ? hindiFixedLine(title, { matter: m, hindiLines }) : title;
 };
 
 // The title a counter affidavit prints above the oath: the respondent it is filed for, numbered as the cause title

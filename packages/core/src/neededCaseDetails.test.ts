@@ -57,8 +57,10 @@ describe('neededCaseDetailsFor', () => {
     for (const id of ['petition', 'stay']) {
       expect(neededCaseDetailsFor(id).map(({ field }) => field), id).toEqual(ALL_FIELDS)
     }
+    // A replication prints the deponent's name above DEPONENT (its plaintiff, or the typed detail), so the detail
+    // stays asked; only the bench has no line there. Combined with the unprinted list above.
     expect(neededCaseDetailsFor('replication').map(({ field }) => field))
-      .toEqual(ALL_FIELDS.filter((field) => field !== 'bench' && field !== 'deponent'))
+      .toEqual(ALL_FIELDS.filter((field) => field !== 'bench'))
   })
 
   it('keeps every field for an unknown or absent type', () => {

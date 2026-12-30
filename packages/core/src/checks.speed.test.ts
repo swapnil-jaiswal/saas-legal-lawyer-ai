@@ -225,6 +225,7 @@ describe('the same results on 200 seeded drafts', () => {
     // Changed again in the join of l1/n-notes-bench (C3) with l1/r-1560: the bench line, undated order notes, dated
     // blanks and the joined pieces' checks alter what some of the 200 seeded drafts print and report; the digest is
     // re-taken on the joined tree.
-    expect((digest >>> 0).toString(16)).toBe('4e49ba38');
+    // Retaken on the joined tree: the seeded checks keep the same results (digest 88a42ada).
+    expect((digest >>> 0).toString(16)).toBe('88a42ada');
   }, 120000);
 });

@@ -820,16 +820,25 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) {
       // The affidavit's opening line prints the deponent named in the party register when no deponent was typed, so
-      // that blank is filled by the register and not named here.
-      const fromRegister = field === 'deponent' ? deponentOnRegisterFor(m, definition) : null;
+      // that blank is filled by the register and not named here. A stay application keeps the register rule it had:
+      // only a deponent-role party fills the name, not its sole applicant.
+      const registerDeponent = document === 'stay' ? deponentOnRegister(m) : deponentOnRegisterFor(m, definition);
+      const fromRegister = field === 'deponent' ? registerDeponent : null;
       if (fromRegister !== null && hasVisibleText(fromRegister.name)) continue;
       // The affidavit's opening line and a replication's signature print the deponent the file names with no
       // deponent detail typed (a deponent-role party, or in a replication the named plaintiff), so that blank is
       // filled by the file itself and not named here.
-      if (field === 'deponent' && printedDeponentFor(m, {} as PartValues, document) !== BLANK_DETAIL) continue;
+      if (field === 'deponent' && document !== 'stay'
+        && printedDeponentFor(m, {} as PartValues, document) !== BLANK_DETAIL) continue;
       detail.push(label);
     }
   }
+  // A cause-title heading that prints a bench line names a blank bench even where the entry form does not ask for
+  // one: the paper would print a ruled blank under the court.
+  const neededFields = new Set(neededCaseDetailsFor(document, m).map((one) => one.field));
+  if (definition !== null && !neededFields.has('bench') && template?.causeTitle !== undefined
+    && templatePrintsCaseDetail(m, document, template, 'bench')
+    && !hasVisibleText(asRead(typed.bench ?? ''))) detail.push('bench');
   // The affidavit's opening line prints the deponent's name and his age, parentage and address from the register
   // entry, each of the particulars only where the template's own opening line holds its placeholder: a line written
   // without it prints nothing there. A value the entry does not hold prints as the ruled blank, so each blank is named
@@ -967,7 +976,18 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // the Delhi one never lands here. A blank case number only warns, because a new case has none; a notice prints no
   // cause title and is left as it was.
   const courtPaper = definition !== null && definition.family !== 'notice';
-  const blankCourtHeading = courtPaper && details.some((d) => d === 'court' || d === 'bench');
+  const headingTemplate = input.template?.causeTitle !== undefined || input.template?.parts?.stayTitle !== undefined;
+  const blankCourtHeading = courtPaper && (headingTemplate || !isNewPaperLayout(input.matter))
+    && details.some((d) => d === 'court' || d === 'bench');
+  // A blank in the sworn opening line (deponent name or particulars) blocks, as the notice sender and addressee do,
+  // where a deponent is named or asked for.
+  const openingDeponentBlock = details.some((d) =>
+    (d.startsWith('deponent ') && (hasVisibleText((input.matter.caseDetails?.deponent ?? '').trim())
+      || realParties(input.matter.parties).some((party) => party.role === 'deponent' && party.roleChosen !== false)))
+    || (d === 'deponent' && definition !== null
+      && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
+      && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
+        && sectionHasText(input.matter, id))));
   const partyRoles = partyRoleRepairs(input.matter);
   const partySides = partySideReport(input.matter, definition);
   const sideDetail = [...partySides.missing.map((gap) => gap.line), ...partySides.asks.map((ask) => ask.line)];
@@ -1007,13 +1027,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // missing sender or addressee stops a new draft only, and the old-draft rule above lowers that block to a
     // warning there.
     details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address'
-      || (d.startsWith('deponent ') && (hasVisibleText((input.matter.caseDetails?.deponent ?? '').trim())
-        || realParties(input.matter.parties).some((party) => party.role === 'deponent' && party.roleChosen !== false)))
-      || (d === 'deponent' && definition !== null
-        && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
-        && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
-          && sectionHasText(input.matter, id)))) || noCounterRespondent || blankCauseTitle || blankCourtHeading
+      || d === 'sender address' || d === 'addressee address') || openingDeponentBlock
+      || noCounterRespondent || blankCauseTitle || blankCourtHeading
       ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
@@ -1094,10 +1109,13 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
   const items: ExportGateItem[] = reported.map((id) => ({
     id,
-    // A blank court or bench heading, the stay vacation's blank cause title and a counter affidavit with no
-    // respondent block an old draft too; the notice sender and addressee keep the old-draft warning.
+    // A blank court or bench heading, the stay vacation's blank cause title, a counter affidavit with no
+    // respondent and a blank sworn opening block an old draft too; the notice sender and addressee keep the
+    // old-draft warning. A condonation application's unprinted dates block there too.
     status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id)
-      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle || blankCourtHeading)) ? 'warn' : state[id].status,
+      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle || blankCourtHeading || openingDeponentBlock))
+      && !(id === 'dates_not_printed' && document === 'condonation_application' && unprintedDates.length > 0)
+      ? 'warn' : state[id].status,
     detail: state[id].detail,
   }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
