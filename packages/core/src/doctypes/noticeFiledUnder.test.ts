@@ -62,7 +62,8 @@ describe('a notice pre-fills the section it is issued under', () => {
   it.each(Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[])('%s carries a screen default for a new draft', (id) => {
     const q = def(id).questions.find((one) => one.key === 'filed_under')
     expect(q?.screenDefault).toBe(DEFAULTS[id])
-    expect(q?.defaultAnswer).toBeUndefined()
+    // The section 138 notice also fills its filed under answer from its type, as release 1.56.0 had it.
+    expect(q?.defaultAnswer, id).toBe(id === 'notice_ni_138' ? 'Section 138 of the Negotiable Instruments Act' : undefined)
     expect(q?.interviewKey).toBeNull()
   })
 

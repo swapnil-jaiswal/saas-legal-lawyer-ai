@@ -11,6 +11,7 @@ const party = (id: string, role: Party['role'], order: number, name: string): Pa
 
 const notice = (body: string, parties: readonly Party[]): MatterBodyV1 => ({
   ...emptyMatter(),
+  paperLayout: 2,
   parties: [...parties],
   sections: { notice_body: { inForceRevisionId: 'r1', revisions: [{ id: 'r1', createdAt: '2026-12-28T10:00:00.000Z',
     source: 'advocate', paragraphs: [{ id: 'p1', text: body, factIds: [] }] }] } },
@@ -39,6 +40,12 @@ describe('a notice that prints its sender and addressees', () => {
     const notes = notesBeforeDownload({ matter: notice('Pay within 15 days.', [sender]), document: 'notice_ni_138',
       template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1 })
     expect(notes.map((note) => note.kind)).not.toContain('party_unnamed')
+  })
+
+  it('still gives a party_unnamed note on an old draft that prints no sender or addressee block', () => {
+    const old = { ...notice('Pay within 15 days.', [sender, first, second]), paperLayout: undefined }
+    expect(unnamed(old)).toEqual([
+      'sender Party register, row 1', 'addressee Party register, row 2', 'addressee Party register, row 3'])
   })
 
   it('is quiet on a paper that is not a notice, and on an empty notice', () => {

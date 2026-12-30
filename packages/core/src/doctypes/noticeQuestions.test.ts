@@ -17,6 +17,8 @@ const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) 
 const values = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
 const notice = (docAnswers?: Record<string, string | boolean>): MatterBodyV1 => ({
   ...emptyMatter(),
+  // A new draft prints the fixed opening block the stored answer is read into.
+  paperLayout: 2,
   docTypeId: 'notice_ni_138',
   docAnswers,
   sections: {

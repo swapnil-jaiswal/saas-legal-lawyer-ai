@@ -43,6 +43,9 @@ const docSentAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined)
     const from = docAnswerOf(answers, question.defaultFromAnswer);
     if (typeof from === 'string' && from.trim() !== '') return from;
   }
+  // A question with a screen default is offered in the box and saved with a new draft; its property-only default
+  // (the section 138 notice's provision filled from its type) stays out of the request until it is saved.
+  if (question.screenDefault !== undefined) return undefined;
   return question.defaultAnswer;
 };
 
