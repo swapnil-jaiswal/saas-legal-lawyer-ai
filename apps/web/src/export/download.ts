@@ -19,14 +19,15 @@ const noControl = (s: string): string => Array.from(s, (c) => {
 const safe = (s: string): string => noControl(s).replace(REFUSED, ' ').replace(/[.\s]+/g, ' ')
   .trim().replace(/[ -]+/g, '-').replace(/^-+|-+$/g, '');
 
-// Cut to the room the date leaves by whole characters, so an emoji or an accented letter is never split in two,
-// then drop a dash the cut may have left at the end.
+// Cut to the room the date leaves by whole grapheme clusters, so an emoji sequence, an accented letter or a Hindi
+// syllable is never split in two, then drop a dash the cut may have left at the end.
+const segmenter = new Intl.Segmenter('hi', { granularity: 'grapheme' });
 const fit = (s: string, room: number): string => {
   if (room <= 0) return '';
   let out = '';
-  for (const c of s) {
-    if (out.length + c.length > room) break;
-    out += c;
+  for (const { segment } of segmenter.segment(s)) {
+    if (out.length + segment.length > room) break;
+    out += segment;
   }
   return out.replace(/-+$/, '');
 };
