@@ -163,4 +163,26 @@ describe('clientQuestions: a RESPONDENT mark for a hidden name', () => {
       expect(clientQuestionText(list, ['q'], 'Please answer:'), ordinary).toBe(`Please answer:\n\n1. ${ordinary}`)
     }
   })
+  it('holds every RESPONDENT mark shape markText reads: spaces, Devanagari and fullwidth digits, fullwidth underscore, braille blank and CGJ', () => {
+    const marks = ['[[RESPONDENT 2 ]]', '[[ RESPONDENT 2]]', '[[RESPONDENT २]]', '[[RESPONDENT２]]',
+      '[[RESPONDENT＿1]]', 'RESPONDENT＿1', '[[RESPONDENT\u2800_1]]', '[[RESPONDENT\u034F_1]]']
+    for (const mark of marks) {
+      const list = clientQuestions([ask('q', `Did ${mark} get the notice?`)])
+      expect(list, mark).toEqual([{ id: 'q', text: `Did ${mark} get the notice?`, suggested: false }])
+      expect(clientQuestionText(list, ['q'], 'Please answer:'), mark).toBe('')
+    }
+    const hindi = 'क्या [[RESPONDENT २]] को नोटिस मिला?'
+    const list = clientQuestions([ask('h', hindi)])
+    expect(list).toEqual([{ id: 'h', text: hindi, suggested: false }])
+    expect(clientQuestionText(list, ['h'], 'कृपया उत्तर दें:')).toBe('')
+  })
+  it('leaves ordinary respondent words and identifiers for the client when they are not a mark', () => {
+    const ordinary = ['Fill the RESPONDENT_NAME field?', 'RESPONDENT_', 'RESPONDENT_A', '[Respondent_A]',
+      'RESPONDENT_ABC', 'respondent_abc', '[[RESPONDENT2A]]', 'MY_RESPONDENT_1', 'क्या RESPONDENT_NAME भरा है?']
+    for (const text of ordinary) {
+      const list = clientQuestions([ask('o', text)])
+      expect(list, text).toEqual([{ id: 'o', text, suggested: true }])
+      expect(clientQuestionText(list, ['o'], 'Please answer:'), text).toBe(`Please answer:\n\n1. ${text}`)
+    }
+  })
 })
