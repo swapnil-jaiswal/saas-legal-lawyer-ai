@@ -70,6 +70,12 @@ describe('the other words of the export panel', () => {
     }
   });
 
+  it('says the general layout is used for a district court paper in both languages', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    expect(entry?.en).toMatch(/district court/i);
+    expect(entry?.hi).toContain('जिला न्यायालय');
+  });
+
   it('counts the passed checks, one and many, and the layout settings it shows', () => {
     expect(UI_CATALOGUE['export_panel.check_passed']?.en).toBe('1 check passed');
     expect(UI_CATALOGUE['export_panel.checks_passed']?.en).toContain('{count}');
