@@ -337,7 +337,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   //    with the same map as the pages, then read again by the guard: a hidden word in a question never goes out. A
   //    shortened name (a surname or a first name alone) is masked word by word, so the question carries the party's
   //    token and not the name the advocate typed.
-  const ask = typeof question === 'string' ? question.trim() : ''
+  const ask = typeof question === 'string' ? question : ''
   let maskedQuestion: string | null = null
   if (task === 'followup') {
     if (ask === '') return refused('no_question', REFUSED.no_question)
