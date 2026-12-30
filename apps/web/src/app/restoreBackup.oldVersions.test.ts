@@ -95,7 +95,7 @@ for (const [version, payload] of shapes) {
       if (version === '1.17') expect((read as unknown as Record<string, unknown>).defectChecks).toBeUndefined();
       else expect((read as unknown as Record<string, unknown>).defectChecks).toEqual(OLD_DEFECT_CHECKS);
       expect((read as unknown as Record<string, unknown>).settings).toEqual(payload.settings);
-      if (version === '1.47') expect((read.drafts[0].meta as unknown as Record<string, unknown>).diaryBy).toEqual(OLD_DIARY_BY);
+      if (version === '1.47') expect((read.drafts[0] as unknown as { meta?: Record<string, unknown> } | undefined)?.meta?.diaryBy).toEqual(OLD_DIARY_BY);
       const store = await openDraftStore(freshKey());
       const restore = async () => {
         let n = 0;
