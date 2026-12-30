@@ -131,6 +131,7 @@ export const sectionsWords: UiCatalogue = {
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   // The reason a changed fact leaves in the record, which keeps it in English.
   'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
+  'sections.stale_basis': { en: 'a basis changed', hi: 'एक आधार बदला' },
   'sections.stale_party': {
     en: 'a party named here was renamed, removed or moved to the other side: correct the name, then approve',
     hi: 'यहाँ लिखे किसी पक्षकार का नाम या पक्ष बदला गया, या उसे हटाया गया: नाम सुधारें, फिर स्वीकृत करें', // translator: check
@@ -161,6 +162,39 @@ export const sectionsWords: UiCatalogue = {
   // The basis of a paragraph on oath. The stored values never change with the language.
   'sections.basis': { en: 'Basis', hi: 'आधार' },
   'sections.basis_not_set': { en: 'Not set', hi: 'तय नहीं' },
+  // One choice for the whole draft (oneBasis.ts): used by every sworn paragraph that has no basis of its own, and the
+  // verification words that choice produces stand beside it.
+  'sections.basis_draft': { en: 'Basis for the whole draft', hi: 'पूरे प्रारूप का आधार' },
+  'sections.basis_draft_hint': {
+    en: 'Used for sworn paragraphs with no basis of their own.',
+    hi: 'जिन शपथ पैराग्राफ़ों का अपना आधार नहीं है, उनके लिए।',
+  },
+  'sections.basis_draft_paragraphs': {
+    en: 'Paragraphs on the draft-wide basis',
+    // translator: check
+    hi: 'पूरे प्रारूप के आधार वाले पैराग्राफ़',
+  },
+  'sections.basis_draft_confirm': {
+    en: 'Confirm this with the deponent',
+    // translator: check
+    hi: 'शपथकर्ता से इसकी पुष्टि करें',
+  },
+  'sections.basis_verification_words': {
+    en: 'Verification will read: {words}',
+    hi: 'सत्यापन में लिखा जाएगा: {words}',
+  },
+  // The predicate words the preview above places in the sentence, in the interface language. The printed clause
+  // itself is English, so a Hindi screen shows the Hindi wording of the same predicate.
+  // translator: check
+  'sections.basis_verification.personal_knowledge': {
+    en: 'are true to my personal knowledge',
+    hi: 'मेरी निजी जानकारी के अनुसार सत्य हैं',
+  },
+  'sections.basis_verification.records': { en: 'are true as per records', hi: 'अभिलेखों के अनुसार सत्य हैं' },
+  'sections.basis_verification.legal_advice': {
+    en: 'are based on legal advice, which I believe to be true',
+    hi: 'कानूनी सलाह पर आधारित हैं, जिन्हें मैं सत्य मानता हूँ',
+  },
   'sections.basis.personal_knowledge': { en: 'Personal knowledge', hi: 'निजी जानकारी' },
   'sections.basis.records': { en: 'Records', hi: 'अभिलेख' },
   'sections.basis.legal_advice': { en: 'Legal advice', hi: 'कानूनी सलाह' },
@@ -219,4 +253,61 @@ export const sectionsWords: UiCatalogue = {
   'sections.preview.confirm': { en: 'Confirm and send', hi: 'पुष्टि करके भेजें' },
   'sections.preview.make_again': { en: 'Make the preview again', hi: 'पूर्वावलोकन फिर बनाएँ' },
   'sections.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  'sections.draft_all.button': { en: 'Draft all', hi: 'सभी तैयार करें' },
+  'sections.draft_all.title': { en: 'Draft all sections', hi: 'सभी खंड तैयार करें' },
+  'sections.draft_all.sum': {
+    en: '{count} sections will be drafted, one request each.',
+    hi: '{count} खंड तैयार किए जाएँगे, हर एक के लिए एक अनुरोध।',
+  },
+  'sections.draft_all.note_context': {
+    en: 'Words from {sections} will be added before this section is sent.',
+    hi: 'यह खंड भेजने से पहले {sections} के शब्द जोड़े जाएँगे।',
+  },
+  'sections.draft_all.preview_note': {
+    en: 'Later sections also carry text drafted earlier in the run and marked passages, so this sheet cannot show everything in advance.',
+    hi: 'बाद के खंडों में इस चाल में पहले तैयार किया गया पाठ और चिह्नित अंश भी जुड़ते हैं, इसलिए यह पत्रक सब कुछ पहले से नहीं दिखा सकता।',
+  },
+  'sections.draft_all.confirm': { en: 'Confirm and send all', hi: 'पुष्टि करके सभी भेजें' },
+  'sections.draft_all.stop': { en: 'Stop', hi: 'रोकें' },
+  'sections.draft_all.go_on': { en: 'Go on', hi: 'आगे बढ़ें' },
+  'sections.draft_all.progress': { en: '{done} of {total} done', hi: '{total} में से {done} पूरे' },
+  'sections.draft_all.stopped': {
+    en: 'The run stopped. Finished sections are kept.',
+    hi: 'चाल रुक गई। पूरे हुए खंड सुरक्षित हैं।',
+  },
+  'sections.draft_all.failed': {
+    en: 'The run stopped after a failed call. Finished sections are kept.',
+    hi: 'एक असफल कॉल के बाद चाल रुक गई। पूरे हुए खंड सुरक्षित हैं।',
+  },
+  'sections.draft_all.changed': {
+    en: 'The request changed since the preview. Check it and press Confirm and send.',
+    hi: 'पूर्वावलोकन के बाद अनुरोध बदल गया। उसे देखें और पुष्टि करके भेजें दबाएँ।',
+  },
+  'sections.draft_all.names': {
+    en: 'A name question or a new name came up. Answer it before going on.',
+    hi: 'नाम का प्रश्न या नया नाम आया है। आगे बढ़ने से पहले उसका उत्तर दें।',
+  },
+  'sections.draft_all.possible_name': {
+    en: 'A new possible name came up in the next request: {names}. Check it before going on.',
+    hi: 'अगले अनुरोध में एक नया संभावित नाम आया है: {names}। आगे बढ़ने से पहले उसे जाँचें।',
+  },
+  'sections.draft_all.judgments_ask': {
+    en: 'No judgment has a marked passage under Authorities yet. Only marked passages reach the Grounds request.',
+    hi: 'अभी प्राधिकार में किसी निर्णय का चिह्नित अंश नहीं है। आधार अनुरोध तक केवल चिह्नित अंश पहुँचते हैं।',
+  },
+  'sections.draft_all.add_judgments': { en: 'Add judgments', hi: 'निर्णय जोड़ें' },
+  'sections.draft_all.without_judgments': { en: 'Go on without', hi: 'बिना निर्णय आगे बढ़ें' },
+  'sections.draft_all.add_judgments_first': {
+    en: 'Add a judgment and mark a passage under Authorities, then press Go on.',
+    hi: 'प्राधिकार में एक निर्णय जोड़ें और अंश चिह्नित करें, फिर आगे बढ़ें दबाएँ।',
+  },
+  'sections.draft_all.next_section': {
+    en: 'Draft next section: {section}',
+    hi: 'अगला खंड तैयार करें: {section}',
+  },
+  'sections.draft_all.done': { en: 'All the chosen sections are drafted.', hi: 'चुने हुए सभी खंड तैयार हो गए।' },
+  'sections.draft_all.none': {
+    en: 'Every section already has words.',
+    hi: 'हर खंड में पहले से शब्द हैं।',
+  },
 }

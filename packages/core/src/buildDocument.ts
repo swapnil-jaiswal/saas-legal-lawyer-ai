@@ -172,7 +172,7 @@ export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDe
   labelOf: (paragraph: Paragraph, position: number) => string | null): string | null => {
   const parts = swornVerificationScope(definition, closesKey).flatMap((key) => {
     const revision = revisionInForce(m.sections[key]);
-    return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf }];
+    return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf, oneBasis: m.oneBasis }];
   });
   return parts.length === 0 ? null : affidavitVerificationClauseOf(parts);
 };

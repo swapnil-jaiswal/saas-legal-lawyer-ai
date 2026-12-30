@@ -2673,6 +2673,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       : {
         id: last.id,
         title: last.title,
+        updatedAt: last.updatedAt,
+        ...(last.nextSummary === undefined ? {} : { nextSummary: last.nextSummary }),
         dueDate: last.dueDate ?? null,
         nextDate: last.nextDate ?? null,
         urgent: last.urgent === true,
@@ -3769,6 +3771,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {driveOnly ? null : (
           <ContinueCard
             last={continueLast}
+            today={day}
             plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
             onContinue={continueDraft}
             onNew={() => { setView('drafts'); setNewDraftOpen(true); }}

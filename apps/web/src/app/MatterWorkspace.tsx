@@ -48,7 +48,7 @@ import type { ContradictionCoverage } from '../features/sections/SectionsScreen'
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
-import { definitionFor } from '@arzi/core/buildDocument';
+import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
@@ -125,6 +125,8 @@ import { IkCredit, IkNotConnected } from '../features/authorities/IkNotice';
 import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
 import { exportTimeText } from '../features/export/exportTimeText';
+import { NextLine } from '../features/next/NextLine';
+import { buildNextState, nextSummaryOf, useNextGo } from '../features/next/useNextState';
 import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, MarginFields, PaperField } from '../features/export/ExportChecks';
 import { NotesBeforeDownloadPanel, NotesFramingContext, IMPUGNED_ORDER_BOX, MOVED_LINE_ID, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
@@ -202,7 +204,7 @@ import { FirstDraftNote } from '../ui/FirstDraftNote';
 import { useUnsavedGuard, UnsavedEditsContext } from './unsavedEdits';
 import type { UnsavedEdits, UnsavedEntry, UnsavedGuardHandle } from './unsavedEdits';
 import { SideSheet } from '../ui/SideSheet';
-import { EntrySteps, OPTIONAL } from '../features/entry/EntrySteps';
+import { EntrySteps, NEEDED } from '../features/entry/EntrySteps';
 import { stepStatusOf } from '../features/entry/stepStatus';
 import { DraftOverview } from '../features/entry/DraftOverview';
 import type { ContinueTarget } from '../features/entry/DraftOverview';
@@ -211,7 +213,7 @@ import { hasNamedParty as hasNamedPartyRule } from '../features/matter/partyName
 import { QuestionsInDraft } from '../features/questions/QuestionsInDraft';
 import { titleInLang, PaperSheet, DraftViewSwitch, paperListOfDates, citedAt } from '../features/sections/PaperSheet';
 import type { DraftView, EntryStep, LegacyTab, Stage } from './stages';
-import { ENTRY_STEPS, STAGES, nextStage, stageOfTab } from './stages';
+import { ENTRY_STEPS, STAGES, stageOfTab } from './stages';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { saveFile } from '../export/download';
 import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
@@ -408,7 +410,6 @@ const draftHeaderToolsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap'
 const draftMetaStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', margin: 0, fontSize: '0.875rem', minWidth: 0 };
 const draftMetaTextStyle: CSSProperties = { minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' };
 const draftMenuStyle: CSSProperties = { position: 'absolute', insetInlineEnd: 0, top: '100%', zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, minWidth: 180, maxWidth: 'min(280px, calc(100vw - 32px))', padding: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius-card)', overflowWrap: 'anywhere' };
-const continueFootStyle: CSSProperties = { marginTop: 16, display: 'flex', flexWrap: 'wrap' };
 // Decision 19: the page settings and the e-filing PDF triggers sit in one row, wrapping on phones.
 const exportToolsRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start', marginBottom: 0, minWidth: 0 };
 // Decision 3: the parts beside Download (back up) and Download itself share one row, wrapping on phones.
@@ -592,20 +593,6 @@ function DraftHeader({ headerRef, title, typeName, court, metaBadge, saveState, 
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-/** The quiet next-step button at the foot of Draft and Authorities: Continue: <next stage>. */
-function ContinueFoot({ current, t, onContinue }: { current: Stage; t: T; onContinue(next: Stage): void }) {
-  const next = nextStage(current);
-  if (next === null) return null;
-  const key = STAGES.find((entry) => entry.id === next)?.labelKey ?? next;
-  return (
-    <div style={continueFootStyle}>
-      <button type="button" className="btn-quiet" onClick={() => onContinue(next)}>
-        {t('design_w.continue_to', { tab: t(key) })}
-      </button>
     </div>
   );
 }
@@ -899,6 +886,12 @@ const mostlyFrom = (part: string, whole: string): boolean => {
   const words = wordsOf(part);
   return whole.includes(part) || words.filter((word) => held.has(word)).length * 2 >= words.length;
 };
+
+// The small next-step answer stored with each saved draft. A module-level function, so the autosave callbacks keep
+// their identity across renders.
+const addNextSummary = (meta: DraftRecord['meta'], body: MatterBodyV1): DraftRecord['meta'] => ({
+  ...meta, nextSummary: nextSummaryOf(meta.docType ?? (body.docTypeId ?? 'petition'), body),
+});
 
 const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWorkspaceProps;
   initial: DraftRecord; stage: Stage; onStage(next: Stage): void }) => {
@@ -1253,7 +1246,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     ownSaved.current = { id: written.meta.id, versions: { ...written.meta.versions } };
     patchMeta(written);
   }, [patchMeta]);
-  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved });
+  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: noteSaved,
+    onSaveMeta: addNextSummary });
   // The switch is on also while the host itself is still loading (caseHost undefined): the app says so with
   // caseRegisterOn, because a host that is not there yet must not be taken for a switch that is off.
   const caseSwitchOn = p.caseRegisterOn === true || p.caseHost !== undefined || readCaseRegisterSetting().enabled;
@@ -2535,6 +2529,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   rawOnExportByDocRef.current[document] = rawExporter.onExport;
   const exporter: ExportState = { ...rawExporter, margins: marginOverride, onExport: requestExport };
 
+  // The one line "what to do next" under the draft's title, on every stage (gf57 points 2, 7).
+  const nextState = buildNextState({
+    docType, matter, definition,
+    blockingCount: exporter.gate.items.filter((item) => item.status === 'block').length,
+    lastDownloaded: exporter.lastExportAt === null ? null : exportTimeText(exporter.lastExportAt, uiLang),
+  });
+  const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
+
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
   // are written through the workspace's own autosave, so undo and the Drive sync behave as they do everywhere else.
@@ -3088,7 +3090,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The check that opening the tab starts is not a press here, so the hook's flag is the one that covers every run.
   const checkRunning = checkBusy || authorities.checksBusy;
 
-  const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
+  // A refused draft of a section stands once, at its card: not again at the top of the page, and not once the
+  // section is drafted or the cause is gone.
+  const sectionRefusal = ((): { sectionId: string; text: string } | null => {
+    const sectionId = drafting.errorSection;
+    const text = drafting.error;
+    if (sectionId === null || text === null) return null;
+    const current = revisionInForce(matter.sections[sectionId]);
+    if (current !== null && current.paragraphs.some((paragraph) => paragraph.text.trim() !== '')) return null;
+    const shown = showInLang(t, text);
+    if (shown === t('workspace.msg.basis_missing') && current !== null
+      && sectionAsksBasis(document, sectionId)
+      && current.paragraphs.every((paragraph) => paragraph.basis !== null)) return null;
+    if (shown === t('workspace.msg.confirm_fact_first')
+      && withDateFacts(matter, definitionFor(docType)).facts.some((fact) => fact.status === 'confirmed')) return null;
+    if (shown === caseBlockedMessage) return null;
+    if (shown === t('case_names.answer_first') && nameQuestions.open.length === 0) return null;
+    return { sectionId, text: shown };
+  })();
+  const notice = autosave.notice
+    ?? (drafting.fault === null && sectionRefusal === null ? drafting.error : null) ?? authorities.checksError;
   // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
   // copy. Otherwise it gives the time of the last stored change, on the clock in India.
   const saveState: SaveState = autosave.notice !== null || unreadable ? 'not_saved'
@@ -3101,10 +3122,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // reason into view. 'nearest' leaves the page where it is when the line is already on screen.
   useEffect(() => {
     const line = noticeRef.current;
-    if (drafting.error !== null && line !== null && typeof line.scrollIntoView === 'function') {
+    if (drafting.error !== null && drafting.errorSection === null && line !== null && typeof line.scrollIntoView === 'function') {
       line.scrollIntoView({ block: 'nearest' });
     }
-  }, [drafting.error, drafting.refused]);
+  }, [drafting.error, drafting.errorSection, drafting.refused]);
   // "Not saved, see why" puts the focus on the notice that says why: the autosave notice, the conflict-copy line, or
   // the unreadable-body alert. A ref with nothing drawn for it is skipped.
   const focusSaveWhy = useCallback((): void => {
@@ -3294,8 +3315,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const emptyDraft = orderText.trim() === '' && matter.bareFacts.trim() === '' && matter.facts.length === 0
     && namedParties.length === 0;
   const continueTo = useMemo<ContinueTarget>(() => {
-    // The optional steps (annexures, diary) never hold up the next action: the rail marks them Optional.
-    const nextStepId = ENTRY_STEPS.find((entry) => entry.id !== 'overview' && !OPTIONAL.includes(entry.id)
+    // Only the steps a draft cannot be written without hold up the next action: the optional steps (annexures,
+    // diary) and the questions never do.
+    const nextStepId = ENTRY_STEPS.find((entry) => NEEDED.includes(entry.id)
       && stepStatusOf(entry.id, matter, extraStatus).kind !== 'done')?.id;
     return nextStepId === undefined ? { kind: 'stage', stage: 'draft' } : { kind: 'step', step: nextStepId };
   }, [matter, extraStatus]);
@@ -3345,6 +3367,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           factsExist={matter.facts.length > 0}
           continueTo={continueTo}
           onContinue={onContinueOverview}
+          openQuestions={openQuestionCount}
+          onQuestions={() => onContinueOverview({ kind: 'step', step: 'questions' })}
         />
       ),
     },
@@ -3636,6 +3660,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       if (el !== null && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
     });
   }, [guard]);
+  // After "Confirm and send" on the reading of a paper, once a reading lands: open "Check facts and dates" with
+  // the focus on its heading. A failed reading adds nothing and moves nothing.
+  const readingWasBusy = useRef(false);
+  const readingSigAtStart = useRef('');
+  const readingSig = storedReadings.map((record) => `${record.id}:${String(record.results.length)}`).join('|');
+  useEffect(() => {
+    if (reading.busy) {
+      readingWasBusy.current = true;
+      readingSigAtStart.current = readingSig;
+      return;
+    }
+    if (!readingWasBusy.current) return;
+    readingWasBusy.current = false;
+    if (readingSig === readingSigAtStart.current) return;
+    guard(() => {
+      setStage('brief');
+      setStep('facts');
+      requestReveal('head');
+    });
+  }, [reading.busy, readingSig, guard, setStage, requestReveal]);
 
   // A body this app cannot read is never opened as a blank form and never written over.
   if (unreadable) {
@@ -3771,6 +3815,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('doctype.unconfirmed')}
           </span>
         )}>
+        <NextLine state={nextState} t={t} onGo={goNext} />
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
@@ -3925,8 +3970,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <FirstDraftNote />
       </StagePanel>
 
-      <StagePanel id="draft" shown={stage === 'draft'}
-        foot={<ContinueFoot current="draft" t={t} onContinue={goStage} />}>
+      <StagePanel id="draft" shown={stage === 'draft'}>
         <div>
           {/* Final design check, item 4: in the reading view on a phone the paper draws the one 48 px row above
               itself (the "Reading | Edit" switch and the Outline button), and "View citations" lives in the outline
@@ -3995,7 +4039,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               baseParagraphs={baseParagraphs}
               busy={drafting.busy}
               onStopWaiting={onStopWaiting}
-              error={drafting.error === null ? null : showInLang(t, drafting.error)}
+              error={drafting.error === null || drafting.errorSection !== null ? null : showInLang(t, drafting.error)}
+              sectionError={sectionRefusal}
               instructions={drafting.instructions}
               onGenerate={onGenerateSection}
               onRevise={onReviseSection}
@@ -4058,6 +4103,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 focusNonceRef.current += 1;
                 setFocusParagraph({ sectionId, paragraphId: '', nonce: focusNonceRef.current, paper: true });
               }}
+              onDraftSection={(sectionId) => onGenerateSection(sectionId as ModelSectionId)}
               view={draftView}
               onView={setDraftView}
               {...(authorities.occurrences.length > 0
@@ -4093,8 +4139,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         </div>
       </StagePanel>
 
-      <StagePanel id="authorities" shown={stage === 'authorities'}
-        foot={<ContinueFoot current="authorities" t={t} onContinue={goStage} />}>
+      <StagePanel id="authorities" shown={stage === 'authorities'}>
         <div style={sectionStyle}>
           {authorities.ikNotConnected ? <IkNotConnected /> : null}
           <AuthoritiesPanel

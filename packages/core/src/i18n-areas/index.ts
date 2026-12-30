@@ -87,6 +87,7 @@ import { clientQuestionsWords } from './client_questions'
 import { finalWordWords } from './final_word'
 import { scansWords } from './scans'
 import { chequeDatesWords } from './cheque_dates'
+import { nextStepWords } from './next_step'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -174,4 +175,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   scans: scansWords,
   cheque: chequeDatesWords,
   reference_papers: referencePapersWords,
+  next_step: nextStepWords,
 }

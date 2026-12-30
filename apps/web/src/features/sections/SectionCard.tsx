@@ -8,6 +8,7 @@ import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi/core/buildDocument';
+import { basisOf } from '@arzi/core/oneBasis';
 import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -103,11 +104,15 @@ const emptyStyle: CSSProperties = { margin: 0, fontSize: 14 };
 export interface SectionCardProps {
   spec: SectionSpec;
   draft: SectionDraft | undefined;
+  /** The draft-wide basis, for a paragraph that states none of its own; undefined means none. */
+  oneBasis?: Basis | null;
   // Paragraph id to the label the advocate reads (A, 1, 2 ...), never a number from the model.
   labels: ReadonlyMap<string, string>;
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
   render(text: string): string;
   busy: boolean;
+  /** A refused draft of this section: one red line at its card, focused when it appears. */
+  error?: string | null;
   /** Given once the section has been waited for too long: the button beside the waiting words. */
   onStopWaiting?: () => void;
   // What the advocate has typed towards a revision of this section. It is the workspace's, so it outlives a
@@ -150,9 +155,11 @@ export interface SectionCardProps {
 export const SectionCard = ({
   spec,
   draft,
+  oneBasis,
   labels,
   render,
   busy,
+  error = null,
   onStopWaiting,
   instruction,
   onGenerate,
@@ -173,6 +180,11 @@ export const SectionCard = ({
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
   const generateRef = useRef<HTMLButtonElement | null>(null);
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
+  // A refused draft of this section takes the focus to its line at the card.
+  useEffect(() => {
+    if (error !== null && error !== undefined) errorRef.current?.focus();
+  }, [error]);
   const reviseRef = useRef<HTMLButtonElement | null>(null);
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
@@ -225,7 +237,7 @@ export const SectionCard = ({
     : t(readers.length === 1 ? 'polish_paper.basis_hint_one' : 'polish_paper.basis_hint_many',
       { sworn: readers.join(t('sections.list_and')) });
   const withoutBasis = asksBasis && current !== null
-    ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
+    ? current.paragraphs.filter((p) => basisOf({ oneBasis: oneBasis ?? undefined }, p) === null && p.text.trim() !== '').length : 0;
 
   // Version 1.5: one clear next step in the card. Generate while the section has no draft; Approve while it has one that
   // is not approved (a stale draft counts as unapproved, as this card always counted it); none once it is approved.
@@ -386,7 +398,7 @@ export const SectionCard = ({
                           <select
                             id={`${fieldId}-basis-${paragraph.id}`}
                             style={controlStyle}
-                            value={paragraph.basis ?? ''}
+                            value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''}
                             disabled={busy}
                             onChange={(event) => onSetBasis(paragraph.id,
                               event.target.value === '' ? null : event.target.value as Basis)}
@@ -406,6 +418,11 @@ export const SectionCard = ({
           </>
         )}
       </div>
+      {error === null || error === undefined ? null : (
+        <p ref={errorRef} tabIndex={-1} role="alert" className="callout callout--danger" style={{ ...emptyStyle, marginBottom: 8 }}>
+          {error}
+        </p>
+      )}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>

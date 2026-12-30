@@ -1,0 +1,132 @@
+// Reads the state the workspace already holds into the small NextState shape nextStep needs (gf57 points 2, 7).
+// A pure reader so it can be tested without the app; the press hook below only moves the screen and the focus.
+import { useCallback } from 'react';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { requiredQuestionGaps } from '@arzi/core/exportGate';
+import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
+import { revisionInForce } from '@arzi/core/sections';
+import { nextSummary, type NextDocKind, type NextSummary, type NextState, type NextStep } from '@arzi/core/nextStep';
+import type { Stage, EntryStep } from '../../app/stages';
+
+export interface NextStateInputs {
+  docType: string;
+  matter: MatterBodyV1;
+  definition: DocTypeDefinition | null;
+  /** Things that stop the download (the gate's blocking items). */
+  blockingCount: number;
+  /** The last download in the screen's own words, or null when never downloaded. */
+  lastDownloaded: string | null;
+}
+
+const docKindOf = (docType: string, definition: DocTypeDefinition | null): NextDocKind => {
+  if (docType === 'petition') return 'petition';
+  if (docType === 'stay' || definition?.family === 'application') return 'application';
+  if (definition?.family === 'notice') return 'notice';
+  if (definition?.family === 'pleading' && /vakalat/i.test(docType)) return 'vakalatnama';
+  return 'other';
+};
+
+// A section counts as drafted once a revision of it is in force; a stale one still has text and is drafted.
+const sectionDrafted = (matter: MatterBodyV1, key: string): boolean => {
+  const draft = (matter.sections as Record<string, Parameters<typeof revisionInForce>[0]>)[key];
+  if (draft === undefined || draft.status === undefined) return false;
+  return draft.status !== undefined && revisionInForce(draft) !== null;
+};
+
+/** The next-line state from a matter as it stands. Open questions are never counted (point 7). */
+export function buildNextState({ docType, matter, definition, blockingCount, lastDownloaded }: NextStateInputs): NextState {
+  const named = (role: 'petitioner' | 'respondent'): number => matter.parties
+    .filter((party) => party.role === role && party.roleChosen !== false && party.name.trim() !== '').length;
+  const sectionsList = definition === null
+    ? (['facts', 'grounds', 'prayer', 'affidavit'] as const).map((key) => ({ key: key as string, title: key }))
+    : definition.sections.map((section) => ({ key: section.key as string, title: section.title }));
+  const drafted = sectionsList.filter((section) => sectionDrafted(matter, section.key)).length;
+  const undrafted = definition === null
+    ? null
+    : definition.sections.find((section) => (section.source ?? 'model') === 'model' && !sectionDrafted(matter, section.key));
+  const sectionsToReview = sectionsList
+    .filter((section) => {
+      const draft = (matter.sections as Record<string, { status?: string } | undefined>)[section.key];
+      return draft?.status === 'stale';
+    })
+    .map((section) => section.title);
+  const basisParagraphs: string[] = [];
+  if (definition !== null) {
+    for (const section of definition.sections) {
+      if (!sectionAsksBasis(docType as Parameters<typeof sectionAsksBasis>[0], section.key)) continue;
+      const paragraphs = revisionInForce(matter.sections[section.key])?.paragraphs ?? [];
+      paragraphs.forEach((paragraph, index) => {
+        if (paragraph.basis === null && paragraph.text.trim() !== '') basisParagraphs.push(String(index + 1));
+      });
+    }
+  }
+  const orderGiven = (matter.impugnedOrder?.text.trim() ?? '') !== '' || matter.bareFacts.trim() !== '';
+  return {
+    docKind: docKindOf(docType, definition),
+    petitioners: named('petitioner'),
+    respondents: named('respondent'),
+    orderAndFactsGiven: orderGiven || matter.facts.length > 0,
+    factsUnconfirmed: matter.facts.filter((fact) => fact.status === 'proposed').length,
+    datesUnconfirmed: matter.chronology.filter((row) => row.status === 'proposed').length,
+    stoppingQuestions: requiredQuestionGaps(matter, definition).length,
+    sections: { total: sectionsList.length, drafted, nextName: undrafted?.title ?? null },
+    sectionsToReview,
+    basisParagraphs,
+    downloadBlockers: blockingCount,
+    downloaded: lastDownloaded !== null,
+    lastDownloaded,
+  };
+}
+
+/** The small answer stored with a saved draft: kind and count only, never a party's name (gf57 point 6). */
+export function nextSummaryOf(docType: string, matter: MatterBodyV1): NextSummary {
+  return nextSummary(buildNextState({ docType, matter, definition: definitionFor(docType), blockingCount: 0, lastDownloaded: null }));
+}
+
+const BRIEF_STEP: Partial<Record<NextStep['place'], EntryStep>> = {
+  parties: 'parties', order: 'order', facts: 'facts', dates: 'facts', questions: 'questions',
+};
+
+export interface NextGo {
+  setStage(next: Stage): void;
+  setStep(step: EntryStep): void;
+  requestReveal(focus?: 'head' | 'target', field?: string | null): void;
+  setDraftView(view: 'sheet' | 'cards'): void;
+}
+
+/** Opens the place a step names and puts the focus in it after the screen has drawn. */
+export function useNextGo({ setStage, setStep, requestReveal, setDraftView }: NextGo): (step: NextStep) => void {
+  return useCallback((step: NextStep): void => {
+    if (step.place === 'done') return;
+    if (step.stage === 'brief') {
+      setStage('brief');
+      const briefStep = step.focus === 'petitioner' || step.focus === 'respondent' ? 'parties' : BRIEF_STEP[step.place];
+      if (briefStep === undefined) return;
+      setStep(briefStep);
+      requestReveal('target');
+      return;
+    }
+    if (step.stage === 'draft') {
+      setStage('draft');
+      if (step.place !== 'basis') setDraftView('cards');
+      if (typeof window === 'undefined') return;
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const panel = document.getElementById('panel-draft');
+          const headings = panel === null ? [] : Array.from(panel.querySelectorAll('h2, h3, h4'));
+          const target = step.place === 'basis'
+            ? panel?.querySelector('button, [tabindex]') ?? null
+            : headings.find((heading) => (heading.textContent ?? '').trim() === step.focus) ?? null;
+          if (target instanceof HTMLElement) {
+            if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+            target.scrollIntoView?.({ block: 'start' });
+            target.focus();
+          }
+        });
+      });
+      return;
+    }
+    setStage('check');
+  }, [setStage, setStep, requestReveal, setDraftView]);
+}

@@ -1,0 +1,141 @@
+// The one line "what to do next" for a draft, and the place its button opens. Pure: it reads the small state the
+// screen already holds and returns the first thing that stops the drafting or the download. Open questions are
+// optional, so they are never passed in and never counted. Every word is an i18n key (next_step.*), in both languages.
+
+export type NextDocKind = 'petition' | 'application' | 'notice' | 'vakalatnama' | 'other';
+
+/** The place the main button takes the advocate to; `place` names the item focus lands on. */
+export type NextPlace = 'parties' | 'order' | 'facts' | 'dates' | 'questions' | 'section' | 'review' | 'basis'
+  | 'download' | 'done';
+
+export type NextStage = 'brief' | 'draft' | 'check';
+
+/** What the app already knows about the draft, in the small shape nextStep needs. */
+export interface NextState {
+  docKind: NextDocKind;
+  /** Parties of the paper named so far. A paper needs the petitioner and the respondent named. */
+  petitioners: number;
+  respondents: number;
+  /** Order and facts given (the order text and the facts of the paper). */
+  orderAndFactsGiven: boolean;
+  /** Facts and dates not yet confirmed, counted separately. */
+  factsUnconfirmed: number;
+  datesUnconfirmed: number;
+  /** Questions of this paper that stop it while unanswered. Optional questions never come in here. */
+  stoppingQuestions: number;
+  /** Sections: how many the paper has, how many are drafted, and the name of the first undrafted one. */
+  sections: { total: number; drafted: number; nextName: string | null };
+  /** Drafted sections named again because an earlier fact changed after drafting. */
+  sectionsToReview: string[];
+  /** Paragraph numbers in the draft whose basis is not chosen yet (as written, e.g. "6", "8"). */
+  basisParagraphs: string[];
+  /** Things that stop the download (export gate blocking faults). */
+  downloadBlockers: number;
+  downloaded: boolean;
+  /** The last download in words from the screen's date words, or null when never downloaded. */
+  lastDownloaded: string | null;
+}
+
+export interface NextStep {
+  place: NextPlace;
+  /** The stage the button opens on: brief, draft or check. */
+  stage: NextStage;
+  /** Where focus lands inside that stage (a section name, a paragraph list, or the block above). */
+  focus: string;
+  /** How many items this step counts; 0 when nothing is left or the step counts nothing. */
+  count: number;
+  /** The i18n key of the line, and its parameters. */
+  key: string;
+  params: Record<string, string | number>;
+}
+
+const listOf = (items: readonly string[]): string =>
+  items.length <= 1 ? (items[0] ?? '')
+    : items.length === 2 ? `${items[0]} and ${items[1]}`
+      : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+
+export function nextStep(state: NextState): NextStep {
+  if (state.petitioners < 1) {
+    return { place: 'parties', stage: 'brief', focus: 'petitioner', count: 1,
+      key: 'next_step.petitioner', params: {} };
+  }
+  if (state.respondents < 1) {
+    return { place: 'parties', stage: 'brief', focus: 'respondent', count: 1,
+      key: 'next_step.respondent', params: {} };
+  }
+  if (!state.orderAndFactsGiven) {
+    return { place: 'order', stage: 'brief', focus: 'order', count: 1,
+      key: 'next_step.order', params: {} };
+  }
+  if (state.factsUnconfirmed > 0) {
+    const n = state.factsUnconfirmed;
+    return { place: 'facts', stage: 'brief', focus: 'facts', count: n,
+      key: n === 1 ? 'next_step.facts_one' : 'next_step.facts_many', params: { n } };
+  }
+  if (state.datesUnconfirmed > 0) {
+    const n = state.datesUnconfirmed;
+    return { place: 'dates', stage: 'brief', focus: 'dates', count: n,
+      key: n === 1 ? 'next_step.dates_one' : 'next_step.dates_many', params: { n } };
+  }
+  if (state.sectionsToReview.length > 0) {
+    const name = state.sectionsToReview[0] ?? '';
+    return { place: 'review', stage: 'draft', focus: name, count: state.sectionsToReview.length,
+      key: 'next_step.review', params: { name } };
+  }
+  if (state.stoppingQuestions > 0) {
+    const n = state.stoppingQuestions;
+    return { place: 'questions', stage: 'brief', focus: 'questions', count: n,
+      key: n === 1 ? 'next_step.questions_one' : 'next_step.questions_many', params: { n } };
+  }
+  if (state.sections.drafted < state.sections.total && state.sections.nextName !== null) {
+    const name = state.sections.nextName;
+    return { place: 'section', stage: 'draft', focus: name, count: state.sections.total - state.sections.drafted,
+      key: 'next_step.section', params: { name } };
+  }
+  if (state.basisParagraphs.length > 0) {
+    const n = state.basisParagraphs.length;
+    const paras = listOf(state.basisParagraphs);
+    return { place: 'basis', stage: 'draft', focus: paras, count: n,
+      key: n === 1 ? 'next_step.basis_one' : 'next_step.basis_many', params: { paras } };
+  }
+  if (state.downloadBlockers > 0) {
+    const n = state.downloadBlockers;
+    return { place: 'download', stage: 'check', focus: 'download', count: n,
+      key: n === 1 ? 'next_step.blocked_one' : 'next_step.blocked_many', params: { n } };
+  }
+  if (!state.downloaded) {
+    return { place: 'download', stage: 'check', focus: 'download', count: 1,
+      key: 'next_step.download', params: {} };
+  }
+  const date = state.lastDownloaded;
+  return { place: 'done', stage: 'check', focus: 'done', count: 0,
+    key: date === null ? 'next_step.nothing' : 'next_step.nothing_last', params: date === null ? {} : { date } };
+}
+
+/** The small answer a saved draft carries so the start screen knows its next step without reading the whole draft:
+ *  the kind of paper and the count (the stopping items left). */
+export interface NextSummary {
+  docKind: NextDocKind;
+  count: number;
+  place: NextPlace;
+  key: string;
+  params: Record<string, string | number>;
+}
+
+export function nextSummary(state: NextState): NextSummary {
+  const step = nextStep(state);
+  return { docKind: state.docKind, count: step.count, place: step.place, key: step.key, params: step.params };
+}
+
+/** The saved-time half of the start screen's one card line. The screen joins it to `t(step.key, step.params)` with a
+ *  full stop+space, e.g. "Saved today, 8:31 pm. Next: check 3 dates". */
+export interface SavedLine {
+  key: string;
+  params: Record<string, string | number>;
+}
+
+export function savedCardLine(when: 'today' | 'yesterday' | 'earlier', time: string, date: string): SavedLine {
+  if (when === 'today') return { key: 'next_step.saved_today', params: { time } };
+  if (when === 'yesterday') return { key: 'next_step.saved_yesterday', params: { time } };
+  return { key: 'next_step.saved_on', params: { date, time } };
+}

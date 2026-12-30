@@ -1,6 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
+import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
+import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
+import { revisionInForce } from '@arzi/core/sections';
+import { sectionAsksBasis } from '@arzi/core/buildDocument';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
@@ -10,6 +13,8 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
 import { StayTitleEditor } from './StayTitleEditor';
+import { DraftAllPanel } from './DraftAllPanel';
+import { draftAllActions } from '../../app/draftAllStore';
 
 /** How much of a draft the check for contradictions reads. */
 export type ContradictionCoverage = 'full' | 'partial' | 'none';
@@ -79,6 +84,8 @@ export interface SectionsScreenFactProps {
   /** How much of this document the check reads. */
   contradictionCoverage?: ContradictionCoverage;
   onOpenQuestions?(): void;
+  /** A refused draft of a section: its line stands once, at that section's card. */
+  sectionError?: { sectionId: string; text: string } | null;
 }
 
 /**
@@ -146,6 +153,7 @@ export const SectionsScreen = ({
   contradictionsFound = null,
   contradictionCoverage = 'full',
   onOpenQuestions,
+  sectionError = null,
   documents = V1_DOCUMENTS,
   focusParagraph = null,
   onFocusUsed,
@@ -159,11 +167,41 @@ export const SectionsScreen = ({
   & SectionsScreenFocusProps & SectionsScreenEditorProps & SectionsScreenStayTitleProps
   & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
+  const draftBasisId = useId();
+  const oneBasis = oneBasisOfSections(sections);
+  // Catalogue order is the order on the page: filter, never sort. The same section key appears in many definitions,
+  // so the open paper's own specs are the ones the screen reads below.
+  const shown = catalogue.filter((spec) => spec.document === document);
+  // Every paragraph the draft-wide choice covers: those in a section of the open paper that asks for a basis and
+  // that state none of their own. The catalogue names the same section in several definitions, so the sections are
+  // gathered once by id before their paragraphs are read. Its full text is shown beside the choice so the advocate
+  // can confirm the basis with the deponent.
+  const covered = oneBasis === null ? [] : (() => {
+    const asking = new Map<string, SectionSpec>();
+    for (const spec of shown) {
+      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      asking.set(spec.id, spec);
+    }
+    return [...asking.values()].flatMap((spec) => {
+      const current = revisionInForce(sections[spec.id]);
+      if (current === null) return [];
+      return current.paragraphs
+        .filter((paragraph) => paragraph.basis === null && paragraph.text.trim() !== '')
+        .map((paragraph) => ({
+          key: `${spec.id}-${paragraph.id}`,
+          label: labels.get(paragraph.id),
+          text: render(paragraph.text),
+        }));
+    });
+  })();
+  const basisOptions: readonly { value: Basis; labelKey: string }[] = [
+    { value: 'personal_knowledge', labelKey: 'sections.basis.personal_knowledge' },
+    { value: 'records', labelKey: 'sections.basis.records' },
+    { value: 'legal_advice', labelKey: 'sections.basis.legal_advice' },
+  ];
   // A document choice the workspace sends carries its own label, which is data and is never translated.
   const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
     ('labelKey' in entry ? t(entry.labelKey) : entry.label);
-  // Catalogue order is the order on the page: filter, never sort.
-  const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   // The words of the last answer, set once after each press of the check.
   const pressed = useRef(false);
@@ -276,6 +314,49 @@ export const SectionsScreen = ({
         ))}
       </div>
 
+      {/* One choice for the whole draft: empty until the advocate picks, used for every sworn paragraph with no basis
+          of its own, and the verification words that choice produces stand beside it. */}
+      <div style={{ marginBottom: 12, maxWidth: 420 }}>
+        <label style={{ display: 'block', fontSize: 14, marginBottom: 4 }} htmlFor={draftBasisId}>
+          {t('sections.basis_draft')}
+        </label>
+        <p className="muted" style={{ margin: '0 0 4px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_hint')}</p>
+        <select
+          id={draftBasisId}
+          style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: 16 }}
+          value={oneBasis ?? ''}
+          disabled={busy !== null}
+          onChange={(event) => {
+            const value = event.target.value;
+            onSetBasis(ONE_BASIS_SECTION, null, value === '' ? null : value as Basis);
+          }}
+        >
+          <option value="">{t('sections.basis_not_set')}</option>
+          {basisOptions.map((option) => (
+            <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+          ))}
+        </select>
+        {oneBasis === null ? null : (
+          <>
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>
+              {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${oneBasis}`) })}
+            </p>
+            {covered.length === 0 ? null : (
+              <ul aria-label={t('sections.basis_draft_paragraphs')}
+                style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 'var(--small-text, 13px)' }}>
+                {covered.map((entry) => (
+                  <li key={entry.key}>
+                    {entry.label === undefined ? null : <span style={{ marginRight: 4 }}>{entry.label}</span>}
+                    <span>{entry.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_confirm')}</p>
+          </>
+        )}
+      </div>
+
       <div style={toolbarStyle}>
         <button type="button" style={actionStyle} onClick={() => { pressed.current = true; setSaid(''); setPresses((n) => n + 1); onAnalyzeContradictions(); }}
           disabled={busy !== null}>
@@ -292,7 +373,12 @@ export const SectionsScreen = ({
         {contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
           <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
         ) : null}
+        <button type="button" onClick={() => draftAllActions.start()} disabled={busy !== null}>
+          {t('sections.draft_all.button')}
+        </button>
       </div>
+
+      <DraftAllPanel />
 
       {error !== null ? (
         <p role="alert" className="callout callout--danger" style={errorStyle}>
@@ -325,9 +411,11 @@ export const SectionsScreen = ({
               <SectionCard
               spec={spec}
               draft={sections[spec.id]}
+              oneBasis={oneBasis}
               labels={labels}
               render={render}
               busy={busy === spec.id}
+              error={sectionError !== null && sectionError.sectionId === spec.id ? sectionError.text : null}
               onStopWaiting={onStopWaiting}
               instruction={instructionOf(spec.id)}
               onGenerate={() => {

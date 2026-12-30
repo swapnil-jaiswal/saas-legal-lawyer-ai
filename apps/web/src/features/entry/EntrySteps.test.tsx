@@ -275,6 +275,12 @@ describe('EntrySteps on a wide screen', () => {
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
+  it('the facts step (last needed) ends with Next: Draft on a laptop too, never Next: Hearing diary', () => {
+    render(<Harness wide onFinish={vi.fn()} initial="facts" />);
+    expect(screen.queryByRole('button', { name: 'Next: Hearing diary' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next: Draft' })).toHaveClass('btn-primary');
+  });
+
   it('a change of step moves focus to the new pane heading and scrolls it to the top of the pane', async () => {
     const user = userEvent.setup();
     render(<Harness wide onFinish={vi.fn()} />);
