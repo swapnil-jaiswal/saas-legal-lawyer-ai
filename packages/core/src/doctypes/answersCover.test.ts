@@ -36,7 +36,7 @@ const FIXED: Readonly<Record<string, readonly string[]>> = {
   early_hearing_application: ['filed_under'],
   amendment_application: ['filed_under'],
   substitution_application: ['filed_under', 'setting_aside_abatement'],
-  interim_relief_application: ['filed_under'],
+  interim_relief_application: ['filed_under', 'main_case'],
   injunction_application: ['court', 'suit_number', 'filed_under'],
   notice_tpa_106: ['filed_under', 'sender_label', 'notice_mode', 'notice_address'],
   notice_ni_138: ['filed_under', 'sender_label', 'notice_mode', 'cheque_amount'],
@@ -48,8 +48,8 @@ const FIXED: Readonly<Record<string, readonly string[]>> = {
   fafo: ['filed_under'],
   special_appeal: ['filed_under'],
   counter_affidavit: [],
-  other_party_application: ['filed_under'],
-  interim_order_application: ['filed_under'],
+  other_party_application: ['filed_under', 'main_case'],
+  interim_order_application: ['filed_under', 'main_case'],
   criminal_application: ['filed_under', 'before_arrest', 'which_application', 'fir_number_date', 'police_station',
     'offence_sections', 'maximum_punishment', 'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited',
     'witnesses_examined', 'other_cases', 'earlier_bail', 'pending_bail', 'co_accused_bail', 'warrant_issued',
@@ -61,6 +61,7 @@ const ANSWER = (key: string): string => `Zq${key}zq`
 const answerOf = (q: DocTypeDefinition['questions'][number]): string | boolean => {
   if (q.kind === 'yes_no') return true
   if (q.kind === 'court') return formatSuitCourtAnswer('district_judge', '3')
+  if (q.key === 'main_case') return '45 of 2026'
   return ANSWER(q.key)
 }
 
@@ -82,6 +83,7 @@ const newPaper = (d: DocTypeDefinition): MatterBodyV1 => {
   for (const s of d.sections) if (s.source === 'model') sections[s.key] = sec(s.key, 'Invented drafted words.')
   const dateValues: Record<string, string> = {}
   for (const field of d.dateFields) dateValues[field.key] = '2030-01-10'
+  const printsMainCase = d.questions.some((q) => q.key === 'main_case')
   return {
     ...emptyMatter(), docTypeId: d.id, paperLayout: 2, draftLanguage: 'en', docAnswers, interview,
     sections: sections as MatterBodyV1['sections'], dateValues,
@@ -89,7 +91,8 @@ const newPaper = (d: DocTypeDefinition): MatterBodyV1 => {
       { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
       { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
     ],
-    caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1',
+    caseDetails: { court: 'Invented Court', bench: 'Invented Bench',
+      caseNumber: printsMainCase ? '' : 'Invented No. 1',
       advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: '', earlierPetition: 'filed',
       deponent: 'Zorvan Quillfeather', place: 'Invented Town', date: '2030-01-10' },
   } as unknown as MatterBodyV1
@@ -130,7 +133,8 @@ describe('the cover of answers: every question asked and where its answer goes',
       expect(lines.map((l) => l.question), d.id).toEqual(d.questions.map((q) => q.label))
       for (const q of d.questions) {
         const line = lines.find((l) => l.question === q.label)
-        const expected = q.kind === 'yes_no' ? 'Yes' : q.kind === 'court' ? 'District Judge, Court No. 3' : ANSWER(q.key)
+        const expected = q.kind === 'yes_no' ? 'Yes' : q.kind === 'court' ? 'District Judge, Court No. 3'
+          : q.key === 'main_case' ? '45 of 2026' : ANSWER(q.key)
         expect(line?.answer, `${d.id}/${q.key}`).toBe(expected)
       }
     }
@@ -156,6 +160,8 @@ describe('the cover of answers: every question asked and where its answer goes',
         }
         if (q.key === 'filed_under') {
           expect(placeText(m, d.id, 'Filed under, provision'), `${d.id}/${q.key}`).toContain(ANSWER(q.key))
+        } else if (q.key === 'main_case') {
+          expect(placeText(m, d.id, 'Case details, case number'), `${d.id}/${q.key}`).toContain('45 of 2026')
         } else if (q.key === 'notice_mode') {
           expect(placeText(m, d.id, 'Notice opening, mode'), `${d.id}/${q.key}`).toContain(ANSWER(q.key))
         } else if (q.key === 'notice_address') {
