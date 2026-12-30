@@ -27,6 +27,8 @@ export interface RestoreOutcome {
   clearedDateTitles?: string[];
   /** Titles of the live drafts on this device that a later deletion in the backup removed. One entry per draft. */
   removedTitles?: string[];
+  /** Deleted drafts in the backup that were written to this device as tombstones. Not shown on screen. */
+  deletedStored?: number;
 }
 
 export interface RestoreDeps {
@@ -67,6 +69,8 @@ interface OneDraft {
   clearedDate: boolean;
   /** The written record deletes a draft that was live on this device when it was read. */
   removedTitle?: string;
+  /** The written record is a deletion tombstone stored on a device that did not have that draft. */
+  tombstone?: boolean;
 }
 
 // A copy of a draft with the A4 default, used only when neither the backup nor the device has a size.
@@ -173,7 +177,8 @@ const restoreOne = async (remote: DraftRecord, restoreAt: IsoDateTime, d: Restor
     // A deletion that replaces a live draft on screen is reported by its title, so the advocate knows it went away.
     if (written) {
       const removedTitle = record.meta.deleted && local !== null && !local.meta.deleted ? local.meta.title : undefined;
-      return { ...done(record.meta.deleted ? 0 : 1, defaultedPaper, localBadDate), removedTitle };
+      return { ...done(record.meta.deleted ? 0 : 1, defaultedPaper, localBadDate), removedTitle,
+        ...(record.meta.deleted ? { tombstone: true } : {}) };
     }
     // Another tab saved first: read the draft again and merge onto that copy.
   }
@@ -198,6 +203,7 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
   const defaultPaperTitles: string[] = [];
   const clearedDateTitles: string[] = [];
   const removedTitles: string[] = [];
+  let deletedStored = 0;
   for (const remote of records) {
     if (!d.isCurrent()) break;
     const one = await restoreOne(remote, restoreAt, d);
@@ -212,10 +218,12 @@ export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Prom
     }
     // Two drafts with the same title are two removals, so this list is not de-duplicated.
     if (one.removedTitle !== undefined) removedTitles.push(one.removedTitle);
+    if (one.tombstone) deletedStored += 1;
   }
   if (defaultPaperTitles.length > 0) outcome.defaultPaperTitles = defaultPaperTitles;
   if (clearedDateTitles.length > 0) outcome.clearedDateTitles = clearedDateTitles;
   if (removedTitles.length > 0) outcome.removedTitles = removedTitles;
+  if (deletedStored > 0) outcome.deletedStored = deletedStored;
 
   return outcome;
 };

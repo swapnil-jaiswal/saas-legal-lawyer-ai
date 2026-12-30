@@ -191,7 +191,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const [importPassword, setImportPassword] = useState('');
   const [importError, setImportError] = useState<Words | null>(null);
   const [importNotice, setImportNotice] = useState<{
-    imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[];
+    imported: number; conflictCopies: number; failed?: number; defaultPaperTitles?: string[]; clearedDateTitles?: string[]; removedTitles?: string[]; deletedStored?: number;
   } | null>(null);
   const [importing, setImporting] = useState(false);
   // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
@@ -424,7 +424,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           </p>
         ) : null}
         {importNotice && importNotice.imported === 0 && importNotice.conflictCopies === 0 && !importNotice.failed
-          && (importNotice.removedTitles?.length ?? 0) === 0 ? (
+          && (importNotice.removedTitles?.length ?? 0) === 0 && (importNotice.deletedStored ?? 0) === 0 ? (
           // A count of nought alone does not say what became of the words on this device.
           <p role="status" className="callout callout--info">{t('backup.nothing_changed')}</p>
         ) : null}
