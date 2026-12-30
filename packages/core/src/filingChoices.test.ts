@@ -62,6 +62,16 @@ describe('earlierPetitionStatement', () => {
     expect(earlierPetitionStatement(m)).toBe('unset')
   })
 
+  it.each([
+    'No, the petitioner moved Invented W.P. No. 9 of 2025 against the order.',
+    'नहीं, इस आदेश के विरुद्ध पूर्व याचिका दाखिल की गई है।',
+    'No — the order was challenged in Invented W.P. No. 9 of 2025.',
+  ])('leaves an answer that opens with No but states a filing unanswered: %j', (text) => {
+    const m = matter({ interview: [{ ...answer, answer: text }] })
+    expect(earlierPetitionChoice(m)).toBeNull()
+    expect(earlierPetitionStatement(m)).toBe('unset')
+  })
+
   it('keeps a recorded earlier case and a written no answer as unset, not a conflict', () => {
     const m = matter({ interview: [answer], earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })
     expect(earlierPetitionChoice(m)).toBeNull()
