@@ -512,6 +512,35 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().canGoOn).toBe(true);
   });
 
+  it.each([
+    ['en', 'Facts, paragraph 1'],
+    ['hi', 'तथ्य, अनुच्छेद 1'],
+  ] as const)('names the paragraph waiting for a basis in the Draft all stop message (%s)', async (lang, place) => {
+    const basisCore = {
+      buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
+      buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+        instruction: string | null }) => {
+        if (i.sectionId === 'verification' && i.m.oneBasis === undefined
+          && Object.keys(i.m.sections).length > 0) {
+          throw new Error('a sworn section needs a basis for every paragraph: facts/p-facts');
+        }
+        return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+          parties: i.m.parties.map((party) => party.name),
+          context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })) };
+      },
+    } as unknown as DraftingCore;
+    const t = setup({ core: basisCore, lang });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().message).toContain(place);
+    expect(getDraftAll().message).not.toContain('facts/p-facts');
+  });
+
   it('Go on before a basis is chosen keeps the remaining sections and the Go on control', async () => {
     const basisCore = {
       buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
