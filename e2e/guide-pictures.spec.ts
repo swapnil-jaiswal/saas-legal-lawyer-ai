@@ -249,7 +249,9 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   const verdict = page.locator('.check-verdict').first();
   await expect(verdict).toBeVisible();
   await expect(verdict).toContainText('Ready to download.');
-  await expect(page.getByRole('heading', { name: 'Before the file is written', exact: true })).toBeVisible();
+  const beforeFile = page.getByRole('heading', { name: 'Before the file is written', exact: true });
+  await expect(beforeFile).toBeVisible();
+  await expectOnScreen(beforeFile);
   await shot(page, '18-check-and-download');
 
   // The Drafts list with a draft in it, the tracker and the week.
