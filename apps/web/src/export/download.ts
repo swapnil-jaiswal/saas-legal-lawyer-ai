@@ -7,6 +7,7 @@ const MAX_BEFORE_SUFFIX = 80;                                   // characters th
 const REFUSED = /[/\\:*?"<>|]/g;                                // characters a file system refuses
 const FALLBACK = 'draft';
 const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;  // device names Windows refuses on their own
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g; // unpaired halves
 
 // Control characters (newline, tab, DEL) would reach the file system as surprises, so each becomes a space.
 const noControl = (s: string): string => Array.from(s, (c) => {
@@ -16,8 +17,8 @@ const noControl = (s: string): string => Array.from(s, (c) => {
 
 // One pass keeps a name stable: refused characters and control characters become separators, runs of spaces and
 // separators collapse to one dash, and leading or trailing dashes and dots go (Windows trims dots, a leading dot hides).
-const safe = (s: string): string => noControl(s).replace(REFUSED, ' ').replace(/[.\s]+/g, ' ')
-  .trim().replace(/[ -]+/g, '-').replace(/^-+|-+$/g, '');
+const safe = (s: string): string => noControl(s).replace(LONE_SURROGATE, '').replace(REFUSED, ' ')
+  .replace(/[.\s]+/g, ' ').trim().replace(/[ -]+/g, '-').replace(/^-+|-+$/g, '');
 
 // Cut to the room the date leaves by whole grapheme clusters, so an emoji sequence, an accented letter or a Hindi
 // syllable is never split in two, then drop a dash the cut may have left at the end.
