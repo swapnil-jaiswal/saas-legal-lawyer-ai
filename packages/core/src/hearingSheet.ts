@@ -205,12 +205,10 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
   const docType = textOf(matter.docTypeId) || 'petition'
   const hasOtherPersonSide = ALL_DEFINITIONS.find((definition) => definition.id === docType)
     ?.parties.some((one) => one.role === 'other_person') === true
-  // The proforma respondent is a side only of the paper type whose definition holds it (the writ petition and its stay
-  // application); on every other type a row left in the register is never printed as a respondent who is none.
-  const hasProformaSide = ALL_DEFINITIONS.find((definition) => definition.id === docType)
-    ?.parties.some((one) => one.role === 'proforma_respondent') === true
+  // The paper prints the proforma respondent on every paper type's cause title, so the sheet names that side on
+  // every type too; the other person is a side only of a paper type whose definition holds it.
   const secondRoles: PartyRole[] = [
-    ...(hasProformaSide ? RESPONDENT_ROLES : (['respondent'] as PartyRole[])),
+    ...RESPONDENT_ROLES,
     ...(hasOtherPersonSide ? (['other_person'] as PartyRole[]) : []),
   ]
   // Each role in the order given, sorted as the paper sorts it, so the sheet and the paper name the sides alike.
