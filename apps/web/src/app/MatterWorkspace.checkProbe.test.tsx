@@ -102,11 +102,11 @@ const tick = async (ms = 0) => {
 };
 
 describe('Overview Continue check probes', () => {
-  it('offers Continue: Parties while parties are still empty', async () => {
+  it('offers Add order and facts while no facts are extracted yet', async () => {
     atWide();
     renderDraft({ ...beforeFacts(), parties: [], interview: [], caseDetails: undefined });
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Continue: Parties' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add order and facts' })).toBeInTheDocument();
   });
 
   it('offers Continue: Draft when every needed step is done and an annexure exists', async () => {
@@ -121,7 +121,7 @@ describe('Overview Continue check probes', () => {
     atWide();
     renderDraft(beforeFacts());
     await tick(20);
-    expect(screen.getByRole('button', { name: 'Continue: Check facts and dates' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add order and facts' })).toBeInTheDocument();
     expect(screen.queryByText(/Facts drafted/)).not.toBeInTheDocument();
   });
 
