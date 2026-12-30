@@ -1,17 +1,14 @@
 # L2 ready pieces
 
-## 30 Dec 6:00 PM IST: serious faults LIVE in 1.55.0 (origin/main 50aecd18)
-Found by tonight's first-visit walks, checked on 50aecd18 with the exact inputs (invented data). Repairs come as l2/ready-fix-live on top of 1d3f8b7a, shared causes first, one commit per paper.
-1. Second appeal: the typed "decree under appeal", "questions of law" and "earlier proceedings" answers never print; the paper reads Ready and NO warning names them. Wrong paper, no warning.
-2. Special appeal: the typed "earlier proceedings" and "order under appeal" never print; Ready, NO warning. Wrong paper, no warning.
-3. Second appeal: the required decree date (and the certified copy dates) never print; a "date not in the text" note shows, but the verdict still says "Ready to download".
-4. Replication: the required "date the reply was served" never prints; same note, still Ready.
-5. Replication: court, bench and case number print as three "__________" lines when Case details are left empty (the court picked at creation does not reach the paper); "details missing" note, still Ready.
-6. Stay application: the sworn opening line prints "I, __________, aged about ..." with an empty deponent; "details missing" note, still Ready.
-7. Rejoinder: the opening line prints "I, <name>, aged about __________ years, __________, resident of __________"; only a date note, still Ready.
-8. Evidence affidavit: the same three blanks for the deponent's age, parentage and address, and a blank second line of the cause title; still Ready.
-9. Every paper chosen under "Other document types": the export verdict gets no review count (MatterWorkspace.tsx:4205-4206, DocTypeExport renders ExportChecks without notesCount; the other panel passes notesCount={openNotes.length} at :4202), so it says plain "Ready to download." while the same screen lists open items. FOR L1 (MatterWorkspace.tsx is L1's): pass notesCount={openNotes.length} there too.
-Not live (trial papers, not in the live picker): writ rejoinder affidavit and vacate (application to vacate the interim order) have the same blanks, dropped answers and unprinted dates; repairs for those stay on ready-all-1.
+## 30 Dec 6:00 PM IST (corrected 6:45 PM): serious faults LIVE in 1.55.0 (origin/main 50aecd18)
+CORRECTION: the walks used a stand-in AI with fixed text. Typed answers and dates are not meant to print raw; they go to the AI with each section request (docAnswerLines, sections.ts:180; useDrafting.ts:471; dates through withDateFacts), and the AI writes them into sections such as "Questions of law". So the earlier items 1 to 4 (second appeal and special appeal answers, second appeal and replication dates) are NOT live faults and NO paper needs switching off. L2 now proves with tests on the real request builder that each answer and date reaches its section, and adds a soft note (never a stop) on Check and download when a required date or typed answer appears nowhere in the finished paper.
+Live faults that remain, repaired as l2/ready-fix-live on top of 1d3f8b7a (shared causes first, then one commit per paper):
+1. Replication: court, bench and case number print as three "__________" lines when Case details are left empty; the court chosen at creation does not reach the paper; still Ready.
+2. Stay application: the sworn opening line prints "I, __________, aged about ..." with an empty deponent; still Ready.
+3. Rejoinder: the opening line prints the deponent's age, parentage and address as blanks; still Ready.
+4. Evidence affidavit: the same three blanks and a blank second line of the cause title; still Ready.
+5. Every paper chosen under "Other document types": the export verdict gets no review count (MatterWorkspace.tsx:4205-4206, DocTypeExport renders ExportChecks without notesCount; the other panel passes notesCount={openNotes.length} at :4202), so it says plain "Ready to download." while the same screen lists open items. FOR L1 (MatterWorkspace.tsx is L1's): pass notesCount={openNotes.length} there too.
+Not live (trial papers, not in the live picker): writ rejoinder affidavit and vacate have the same blanks; their repairs stay on ready-all-1.
 
 ## 30 Dec 5:30 PM IST: l2/ready-all-1 is clean and pushed, f81d0049c
 **l2/ready-all-1 f81d0049c** = l2/wip-all-1 4ce044b4 + 3 repair commits (c58c4be2, 68990292, f81d0049). It is l2/ready-dates-and-batch 1d3f8b7a plus ALL 13 pieces: n-notice-q, amt-tiny, t-form, t-interview, t-reading, t-phone-tabs, rejoinder-questions and the six walk repairs (ws, counter, injunction, n106, writ, plaint), plus join repairs.
