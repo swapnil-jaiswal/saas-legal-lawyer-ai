@@ -202,7 +202,7 @@ export const SectionsScreen = ({
       const current = revisionInForce(sections[spec.id]);
       if (current === null) return [];
       return current.paragraphs
-        .filter((paragraph) => paragraph.basis === null && paragraph.text.trim() !== '')
+        .filter((paragraph) => paragraph.basis === null && paragraph.basisNotSet !== true && paragraph.text.trim() !== '')
         .map((paragraph) => ({
           key: `${spec.id}-${paragraph.id}`,
           label: labels.get(paragraph.id),

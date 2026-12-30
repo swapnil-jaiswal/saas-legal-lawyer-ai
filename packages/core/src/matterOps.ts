@@ -421,6 +421,9 @@ const parseSections = (value: unknown, errors: string[]): Partial<Record<Section
               ? null
               : readEnum(paragraph.basis, `${at}.revisions[${index}].paragraphs[${pIndex}].basis`,
                 ['personal_knowledge', 'records', 'legal_advice'] as const, errors, 'records'),
+            // An explicit "not set" stays apart from a paragraph never touched, so it survives save and reload and
+            // still blocks beside a draft-wide basis. An empty stored text reads as the same explicit choice.
+            ...(paragraph.basis === '' || paragraph.basisNotSet === true ? { basisNotSet: true as const } : {}),
             // The mark of the advocate's own words (paragraphEdit.ts). A mark this build does not know is dropped
             // here and never refuses the draft, and a paragraph without one adds no key, so its body is as it was.
             ...(paragraph.editedBy === 'advocate' ? { editedBy: 'advocate' as const } : {}),

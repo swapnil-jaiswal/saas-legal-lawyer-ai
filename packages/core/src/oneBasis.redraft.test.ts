@@ -36,14 +36,15 @@ describe('a redraft under a draft-wide basis', () => {
 })
 
 describe('explicit overrides stay explicit', () => {
-  it('keeps a paragraph basis over the draft-wide choice and returns to it when cleared', () => {
+  it('keeps a paragraph basis over the draft-wide choice and makes a not set choice explicit', () => {
     const m = draft(setOneBasis(base(), 'records'), 'facts', [para('f1', null, ['fact-1'])])
     const own = setParagraphBasis(m, 'facts', 'f1', 'legal_advice')
     expect(paras(own, 'facts')[0]?.basis).toBe('legal_advice')
     expect(basisOf(own, paras(own, 'facts')[0]!)).toBe('legal_advice')
     const cleared = setParagraphBasis(own, 'facts', 'f1', null)
     expect(paras(cleared, 'facts')[0]?.basis).toBeNull()
-    expect(basisOf(cleared, paras(cleared, 'facts')[0]!)).toBe('records')
+    expect(paras(cleared, 'facts')[0]?.basisNotSet).toBe(true)
+    expect(basisOf(cleared, paras(cleared, 'facts')[0]!)).toBeNull()
   })
 
   it('sets every paragraph with no stored basis explicitly for a section, and the stored value wins', () => {
@@ -92,12 +93,13 @@ describe('a change of basis on an approved section', () => {
     expect(out.sections.facts?.staleBecause).toBeNull()
   })
 
-  it('keeps an approved section approved when the stored basis changes and the effective basis does not', () => {
+  it('marks an approved section stale when a not set choice changes the effective basis and keeps it approved when the effective basis stays', () => {
     const stored = draft(base({ oneBasis: 'records' }), 'facts', [para('f1', 'records', ['fact-1'])], 'approved')
     const cleared = setParagraphBasis(stored, 'facts', 'f1', null)
     expect(paras(cleared, 'facts')[0]?.basis).toBeNull()
-    expect(basisOf(cleared, paras(cleared, 'facts')[0]!)).toBe('records')
-    expect(cleared.sections.facts?.status).toBe('approved')
+    expect(basisOf(cleared, paras(cleared, 'facts')[0]!)).toBeNull()
+    expect(cleared.sections.facts?.status).toBe('stale')
+    expect(cleared.sections.facts?.staleBecause).toBe(BASIS_STALE_REASON)
     const inherited = draft(base({ oneBasis: 'records' }), 'facts', [para('f1', null, ['fact-1'])], 'approved')
     const stated = setParagraphBasis(inherited, 'facts', 'f1', 'records')
     expect(paras(stated, 'facts')[0]?.basis).toBe('records')

@@ -60,7 +60,7 @@ const selectRevisionLikeScreen = (m: MatterBodyV1, sectionId: SectionId, rev: nu
   if (d === undefined) return m
   return { ...m, sections: { ...m.sections, [sectionId]: { ...d, currentRev: rev, status: 'drafted' } } }
 }
-const setBasisLikeScreen = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null, basis: Basis): MatterBodyV1 => {
+const setBasisLikeScreen = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null, basis: Basis | null): MatterBodyV1 => {
   const d = m.sections[sectionId]
   if (d === undefined) return m
   return { ...m, sections: { ...m.sections, [sectionId]: { ...d,
@@ -460,13 +460,13 @@ describe('9 every document type: what a printed sworn text reads, and what its c
 
 describe('10 a basis chosen and then taken away', () => {
   it('choosing "not set" again on a Facts paragraph (the card sends an empty value) blocks the download', () => {
-    // SectionCard: <option value="">not set</option> with onChange -> onSetBasis(paragraph.id, event.target.value as Basis)
-    const m = setBasisLikeScreen(petition(), 'facts', 'f-1', '' as Basis)
-    expect(revisionInForce(m.sections.facts)?.paragraphs[0]?.basis === null || (revisionInForce(m.sections.facts)?.paragraphs[0]?.basis as string) === '').toBe(true)
+    // SectionCard: <option value="">not set</option> with onChange -> onSetBasis(paragraph.id, null)
+    const m = setBasisLikeScreen(petition(), 'facts', 'f-1', null)
+    expect(revisionInForce(m.sections.facts)?.paragraphs[0]?.basis).toBeNull()
     expectBlocked(m)
   })
   it('a draft holding an empty basis can still be opened again', () => {
-    const m = setBasisLikeScreen(petition(), 'facts', 'f-1', '' as Basis)
+    const m = setBasisLikeScreen(petition(), 'facts', 'f-1', null)
     const parsed = parseMatterBody(JSON.parse(JSON.stringify(m)) as Record<string, unknown>)
     expect(parsed.ok).toBe(true)
     if (parsed.ok) expectBlocked(parsed.matter)

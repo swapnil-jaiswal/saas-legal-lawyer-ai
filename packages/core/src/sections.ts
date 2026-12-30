@@ -238,7 +238,9 @@ export const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(swornSectionsOf(V1
 const assertSwornBases = (m: MatterBodyV1, sectionId: SectionId, context: PromptSection[],
   own: SectionRevision | null): void => {
   const adopted = sectionId === 'verification'
-    ? context.flatMap((c) => c.paragraphs.filter((p) => basisOf(m, p) === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
+    // Context paragraphs already carry the basis they are sworn on (toPromptParagraph applies basisOf once), so an
+    // explicit not set is basis null here and never reads the draft-wide choice again.
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
   const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
     .map((p) => `${sectionId}/${p.id}`)
@@ -380,7 +382,11 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
   const rev = nextRev(existing)
   const revision: SectionRevision = {
     rev, createdAt: meta.at,
-    paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })),
+    paragraphs: paragraphs.map((p) => ({
+      id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis,
+      // An explicit "not set" (basisNotSet) is part of the paragraph and is kept with its words.
+      ...(p.basisNotSet === true ? { basisNotSet: true as const } : {}),
+    })),
     instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
   }
   const revisions = capRevisions([...(existing?.revisions ?? []), revision], revisionInForce(existing))

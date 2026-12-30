@@ -241,15 +241,28 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
+  // The contract's null ("not set") is always an explicit choice: it keeps the paragraph apart from an untouched one,
+  // clears any basis it held on its own, and blocks beside a draft-wide basis.
+  const sameChoice = (paragraph: Paragraph): boolean => {
+    if (basis === null) return paragraph.basis === null && paragraph.basisNotSet === true;
+    return paragraph.basis === basis && paragraph.basisNotSet !== true;
+  };
+  const nextParagraph = (paragraph: Paragraph): Paragraph => {
+    if (basis === null) return { ...paragraph, basis: null, basisNotSet: true };
+    const { basisNotSet: _chosen, ...rest } = paragraph;
+    return { ...rest, basis };
+  };
   let changed = false;
   let effectiveChanged = false;
   const revisions = draft.revisions.map((revision, index) => index !== target ? revision : {
     ...revision,
     paragraphs: revision.paragraphs.map((paragraph) => {
-      const targetParagraph = paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId;
-      if (!targetParagraph || paragraph.basis === basis) return paragraph;
+      const targetParagraph = paragraphId === null
+        ? paragraph.basis === null && paragraph.basisNotSet !== true
+        : paragraph.id === paragraphId;
+      if (!targetParagraph || sameChoice(paragraph)) return paragraph;
       changed = true;
-      const next = { ...paragraph, basis };
+      const next = nextParagraph(paragraph);
       // Only a change in the basis the paragraph is actually sworn on lapses an approval: a stored basis that reads
       // the same draft-wide choice as the one it replaces leaves the words sworn on the same basis as before.
       if (basisOf(m, paragraph) !== basisOf(m, next)) effectiveChanged = true;

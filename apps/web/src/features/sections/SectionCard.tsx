@@ -429,8 +429,7 @@ export const SectionCard = ({
                             value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''}
                             disabled={busy}
                             onChange={(event) => onSetBasis(paragraph.id,
-                              event.target.value === '' ? null : event.target.value as Basis)}
-                          >
+                              event.target.value === '' ? null : event.target.value as Basis)}>
                             <option value="">{t('polish_paper.choose_basis')}</option>
                             {basisOptions.map((option) => (
                               <option key={option.value} value={option.value}>
