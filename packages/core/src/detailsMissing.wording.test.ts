@@ -6,8 +6,7 @@ import { messageFor, messageIn } from './messages'
 import { emptyMatter } from './matterOps'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { DocumentId } from './doctype'
-import type { MatterBodyV1, Paragraph, SectionDraft } from './matter'
+import type { DocumentId, MatterBodyV1, Paragraph, SectionDraft } from './matter'
 
 const AT = '2031-04-05T09:00:00.000Z'
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
