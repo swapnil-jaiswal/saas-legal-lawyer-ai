@@ -27,6 +27,7 @@ export const annexuresWords: UiCatalogue = {
   'annexures.list.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
   'annexures.list.remove': { en: 'Remove', hi: 'हटाएँ' },
   'annexures.list.add': { en: 'Add annexure', hi: 'संलग्नक जोड़ें' },
+  'annexures.list.add_suggested': { en: 'Add {description}', hi: '{description} जोड़ें' },
   // translator: check
   'annexures.list.removed': { en: 'The annexure was removed.', hi: 'संलग्नक हटा दिया गया।' },
   'annexures.list.labels_in_force': {

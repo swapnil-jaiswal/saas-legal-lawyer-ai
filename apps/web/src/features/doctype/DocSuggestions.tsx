@@ -13,6 +13,8 @@ export interface DocSuggestionsProps {
   matter: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers' | 'annexures' | 'impugnedOrder'>;
   /** Starts a new paper of the suggested type; without it the suggestions stay plain text. */
   onStartPaper?(id: DocTypeId): void;
+  /** Adds the suggested annexure to the list; without it the annexure suggestion stays plain text. */
+  onAddAnnexure?(description: string): void;
 }
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 12px' };
@@ -20,7 +22,7 @@ const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px', overflowW
 const listStyle: CSSProperties = { margin: '0 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
 const buttonStyle: CSSProperties = { marginLeft: 8, fontSize: 'inherit', cursor: 'pointer' };
 
-export const DocSuggestions = ({ docTypeId, matter, onStartPaper }: DocSuggestionsProps) => {
+export const DocSuggestions = ({ docTypeId, matter, onStartPaper, onAddAnnexure }: DocSuggestionsProps) => {
   const t = useT();
   const applications = suggestedApplicationsFor(docTypeId, matter);
   const annexures = suggestedAnnexuresFor(docTypeId).filter((one) =>
@@ -43,7 +45,14 @@ export const DocSuggestions = ({ docTypeId, matter, onStartPaper }: DocSuggestio
           </li>
         ))}
         {annexures.map((one) => (
-          <li key={one.description}>{t('doctype.suggestions.annexure', { description: one.description })}</li>
+          <li key={one.description}>
+            {t('doctype.suggestions.annexure', { description: one.description })}
+            {onAddAnnexure === undefined ? null : (
+              <button type="button" style={buttonStyle} onClick={() => onAddAnnexure(one.description)}>
+                {t('annexures.list.add_suggested', { description: one.description })}
+              </button>
+            )}
+          </li>
         ))}
       </ul>
     </section>

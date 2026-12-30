@@ -1,7 +1,7 @@
 // On the Annexures step of an appeal with an empty list, the suggested annexure from DocSuggestions is named here
 // with a one-press add that fills its description. A list that is not empty, a petition or an absent matter is as before.
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Annexure, MatterBodyV1 } from '@arzi/core/matter'
 import type { CourtTemplate } from '@arzi/core/template'
@@ -13,7 +13,7 @@ const template: CourtTemplate = { id: 'test-only', defaultPaperSize: 'A4',
   annexure: { pattern: 'Exhibit Q-{n}', style: 'arabic' }, numbering: {} };
 type Parts = Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers' | 'annexures' | 'impugnedOrder'>;
 const matter = (over: Partial<Parts> = {}): Parts => ({
-  interview: [], questions: [], docAnswers: [], annexures: [], impugnedOrder: null, ...over,
+  interview: [], questions: [], docAnswers: {}, annexures: [], impugnedOrder: null, ...over,
 });
 const listed: Annexure = { id: 'q1', label: 'Exhibit Q-1', description: 'Invented receipt',
   date: null, attached: true, scanned: false };

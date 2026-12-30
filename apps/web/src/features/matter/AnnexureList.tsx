@@ -5,7 +5,7 @@ import { isIsoDate } from '@arzi/core/drafts';
 import { LAST_DATE } from '../shared/lastDate';
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Annexure } from '@arzi/core/matter';
+import type { Annexure, MatterBodyV1 } from '@arzi/core/matter';
 import { formatNumber } from '@arzi/core/numbering';
 import { annexureLabelMaker, labelIdentity, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
 import type { AnnexureReference } from '@arzi/core/annexures';
@@ -20,6 +20,7 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 import { BoxDictation } from '../dictation/BoxDictation';
+import { DocSuggestions } from '../doctype/DocSuggestions';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -276,9 +277,11 @@ export interface AnnexureListReferencesProps { references?: readonly AnnexureRef
   /** The draft's document type, for the applications the select offers. Absent reads as the main petition. */ docType?: string;
   /** True when the draft holds a saved PDF filing order: the index and the PDF follow it, not the list shown here. */
   filingOrder?: boolean;
+  /** Matter fields for the suggested annexure shown when the list is empty. Absent keeps the list as before. */
+  suggestionMatter?: Pick<MatterBodyV1, 'interview' | 'questions' | 'docAnswers' | 'annexures' | 'impugnedOrder'>;
   onChange(annexures: Annexure[], numberedAgain?: boolean): void }
 
-export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0, docType, filingOrder = false }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
+export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0, docType, filingOrder = false, suggestionMatter }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
   const t = useT();
   const applicationIds = useMemo(() => applicationIdsFor(docType), [docType]);
   const defaultApplication = defaultApplicationFor(docType);
@@ -391,6 +394,12 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     { id: newAnnexureId(), label: '', description: '', date: null, attached: false, scanned: false },
   ]);
 
+  // The suggested annexure on an empty list: one press adds a row with the suggested description as its title.
+  const addSuggested = (description: string) => emitStructure([
+    ...annexures,
+    { id: newAnnexureId(), label: '', description, date: null, attached: false, scanned: false },
+  ]);
+
   const numberAgain = () => {
     if (!askedOnce) {
       setAskedOnce(true);
@@ -409,6 +418,9 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
     <div ref={rootRef} tabIndex={-1} className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
+      ) : null}
+      {annexures.length === 0 && docType !== undefined && suggestionMatter !== undefined ? (
+        <DocSuggestions docTypeId={docType} matter={suggestionMatter} onAddAnnexure={addSuggested} />
       ) : null}
       {annexures.length === 0 && removed === null ? null : (
         <ul style={listStyle}>
