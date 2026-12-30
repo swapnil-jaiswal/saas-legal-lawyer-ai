@@ -205,4 +205,17 @@ describe('every paper type with empty optional answers', () => {
       }
     },
   )
+
+  it.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as const))(
+    '%s old drafts print no heading over a required section that holds only empty words',
+    (id, definition) => {
+      for (const language of LANGUAGES) {
+        for (const paperLayout of [undefined, 1]) {
+          const matter = { ...neededOnlyMatter(definition, language, '   '), paperLayout } as unknown as MatterBodyV1
+          const doc = buildDocument(matter, definition)
+          expect(bareHeadings(doc), `${id} ${language} layout ${String(paperLayout)}`).toEqual([])
+        }
+      }
+    },
+  )
 })
