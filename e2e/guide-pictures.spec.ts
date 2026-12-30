@@ -12,7 +12,8 @@ import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, fakeWorld, openStep, openTab, selectInJudgment, signIn, type World,
+  BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, fakeWorld, openStep, openTab, selectInJudgment, setCaseDetail, signIn,
+  type World,
 } from './fixtures/flow';
 
 const FOLDER = (process.env.GUIDE_PICTURES ?? '').trim();
@@ -144,6 +145,12 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await factsList.getByRole('button', { name: 'Confirm this fact', exact: true }).click();
   await expect(factsList.getByText('Confirmed', { exact: true }).first()).toBeVisible();
   await shot(page, '11-facts');
+
+  // Court and counsel: the court and the bench the paper prints.
+  await openStep(page, 'Court and counsel');
+  await expect(page.getByRole('heading', { name: /^Court and counsel/ }).first()).toBeVisible();
+  await setCaseDetail(page, 'Court', 'Invented High Court');
+  await setCaseDetail(page, 'Bench', 'Invented Bench');
 
   // Draft: the reading view, then the section cards.
   await openTab(page, 'Draft');
