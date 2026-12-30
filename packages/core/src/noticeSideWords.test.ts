@@ -1,7 +1,8 @@
 // A notice body that still calls the sides the petitioner and the respondent: the finder names the sentences that
 // can be changed, and the replacer changes them to my client / I and you, never inside a quotation or a case title.
 import { describe, expect, it } from 'vitest';
-import { findNoticeSideWords, noticeSideWordsFor, previewNoticeSideWords } from './noticeSideWords';
+import { findNoticeSideWords, noticeRequestText, noticeSideWordsFor, previewNoticeSideWords } from './noticeSideWords';
+import { exportPanelWords } from './i18n-areas/export_panel';
 
 const EN_ADV = noticeSideWordsFor({ caseDetails: { advocateName: 'Invented Advocate' }, draftLanguage: 'en' }, 'notice_ni_138');
 const EN_SELF = noticeSideWordsFor({ caseDetails: {}, draftLanguage: 'en' }, 'notice_tpa_106');
@@ -124,5 +125,45 @@ describe('the notice side words in block capitals and possessives', () => {
     expect(findNoticeSideWords('प्रतिवादिनी ने उत्तर नहीं दिया।').map((hit) => hit.side)).toEqual(['addressee']);
     const plan = previewNoticeSideWords([{ id: 'p1', text: 'प्रतिवादिनी ने उत्तर नहीं दिया।' }], HI_ADV);
     expect(plan.paragraphs[0]?.text).toBe('आपने उत्तर नहीं दिया।');
+  });
+});
+
+describe('a notice request names the addressee side, and Hindi titles keep every court word form', () => {
+  it("replaces a possessive respondent in a notice request with The drawer's", () => {
+    expect(noticeRequestText("The respondent's cheque was dishonoured.", noticeSideWordsFor({ caseDetails: { advocateName: 'Invented Advocate' }, draftLanguage: 'en' }, 'notice_ni_138')))
+      .toBe("The drawer's cheque was dishonoured.");
+    expect(noticeRequestText("The respondent's cheque was dishonoured.", noticeSideWordsFor({ caseDetails: {}, draftLanguage: 'en' }, 'notice_tpa_106')))
+      .toBe("The addressee's cheque was dishonoured.");
+  });
+
+  it('leaves Hindi feminine and plural court words inside a case title alone', () => {
+    expect(findNoticeSideWords('याची बनाम प्रत्यर्थिनी खारिज हुआ।')).toEqual([]);
+    expect(findNoticeSideWords('प्रतिवादिनीगण बनाम याची खारिज हुआ।')).toEqual([]);
+    expect(findNoticeSideWords('प्रत्यर्थिनीगण बनाम याची खारिज हुआ।')).toEqual([]);
+    expect(findNoticeSideWords('प्रत्यर्थिनियों की याचिका।')).toEqual([]);
+    expect(findNoticeSideWords('याची बनाम प्रत्यर्थिनी खारिज हुआ। प्रत्यर्थिनी ने उत्तर नहीं दिया।').map((hit) => hit.side))
+      .toEqual(['addressee']);
+    const title = 'याची बनाम प्रत्यर्थिनी खारिज हुआ।';
+    const plan = previewNoticeSideWords([{ id: 'p1', text: title }],
+      noticeSideWordsFor({ caseDetails: { advocateName: 'Invented Advocate' }, draftLanguage: 'hi' }, 'notice_ni_138'));
+    expect(plan.changes).toEqual([]);
+    expect(plan.paragraphs).toEqual([{ id: 'p1', text: title }]);
+  });
+
+  it('keeps the Replace with my client / you action label in English and Hindi', () => {
+    expect(exportPanelWords['export_panel.action.replace_notice_sides']).toEqual({
+      en: 'Replace with my client / you', hi: 'मेरे मुवक्किल / आप से बदलें',
+    });
+  });
+});
+
+describe('the message for a notice body naming the court words tells the advocate to change them', () => {
+  it('says in English and Hindi to change the words to my client / you', async () => {
+    const { messageFor } = await import('./messages');
+    const { hindiMessageFor } = await import('./messagesHi');
+    expect(messageFor('notice_side_words')).toContain('my client');
+    expect(messageFor('notice_side_words')).toContain('you');
+    expect(hindiMessageFor('notice_side_words')).toContain('मेरे मुवक्किल');
+    expect(hindiMessageFor('notice_side_words')).toContain('आप');
   });
 });
