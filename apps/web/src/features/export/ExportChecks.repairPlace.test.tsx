@@ -41,6 +41,34 @@ describe('the repair button of a placeholder or a name code leads to the place i
   })
 })
 
+describe('a blocked case details row caused by the affidavit opening blanks leads to the party register', () => {
+  const opening = [
+    'Affidavit opening, line 1, deponent age',
+    'Affidavit opening, line 1, deponent parentage',
+    'Affidavit opening, line 1, deponent address',
+  ];
+
+  it('repairs on Brief at Parties for the three opening places', () => {
+    expect(repairOf({ id: 'details_missing', status: 'block', detail: opening }))
+      .toEqual({ target: 'entry', fold: 'parties' })
+  })
+
+  it('the Fix button of the row hands the workspace Parties', async () => {
+    const onRepair = vi.fn()
+    const view = render(<ExportVerdict gate={{ canExport: false, blockedBy: ['details_missing'],
+      items: [{ id: 'details_missing', status: 'block', detail: opening }] }} onRepair={onRepair} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Repair in/ }))
+    view.unmount()
+    expect(onRepair.mock.calls[0]).toEqual(['entry', 'parties'])
+  })
+
+  it('keeps Court and counsel when the row names court fields beside the opening', () => {
+    expect(repairOf({ id: 'details_missing', status: 'block',
+      detail: ['advocate enrolment', 'counsel for', ...opening] }))
+      .toEqual({ target: 'entry', fold: 'case' })
+  })
+})
+
 describe('the blocked section 138 amount check leads to the amount questions', () => {
   it('repairs on Brief at the Questions step', () => {
     expect(repairOf({ id: 'cheque_demand_amount', status: 'block', detail: [] }))
