@@ -538,7 +538,8 @@ export const outgoingNamesNotInRegister = (definition: DocTypeDefinition | null,
   registerNames: readonly string[], instruction: string | null = null): string[] => {
   const typed = instruction === null ? [] : [instruction];
   if (definition === null) return namesNotKnown(typed, registerNames);
-  const topics = new Set(definition.questions.map((question) => question.interviewKey ?? question.key));
+  const topics = new Set(definition.questions.filter((question) => question.notAName !== true)
+    .map((question) => question.interviewKey ?? question.key));
   return namesNotKnown([...docAnswerFreeTexts(definition, matter.docAnswers,
     matter.interview.filter((entry) => topics.has(entry.key))), ...typed], registerNames);
 };
