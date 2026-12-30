@@ -259,6 +259,15 @@ describe('the Questions step counts what it shows for the document type', () => 
     expect(statusOf({ stay: { sought: false, interimRelief: 'Stay the order.' } })).toBe('started');
   });
 
+  it('needs attention while the Filed under question of a misc application is empty', () => {
+    const waiting = baseMatter({ docTypeId: 'misc_application', docAnswers: {} });
+    expect(stepStatusOf('questions', waiting, { diaryCount: 0 }))
+      .toEqual({ kind: 'attention', messageKey: 'polish_entry.status.questions_required' });
+    const answered = baseMatter({ docTypeId: 'misc_application',
+      docAnswers: { filed_under: 'Section 151 of the Invented Code' } });
+    expect(stepStatusOf('questions', answered, { diaryCount: 0 })).toEqual({ kind: 'started' });
+  });
+
   it('counts no answer the step does not show, and no blank one', () => {
     // Left over from another document type, or from the stay application while the petition is in front.
     expect(statusOf({ docTypeId: 'replication', docAnswers: { decree_under_appeal: 'Decree' } })).toBe('not_started');

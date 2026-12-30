@@ -8,6 +8,10 @@ import type { EntryStep, StepStatus } from '../../app/stages';
 import { hasNamedParty } from '../matter/partyNames';
 import { caseNumberFor } from '@arzi/core/caseNumber';
 import { BLANK_DETAIL, printedDeponentFor } from '@arzi/core/parts';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { docAnswerOf, questionShown } from '@arzi/core/docAnswers';
+import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from '@arzi/core/filedUnder';
+import { hasVisibleText } from '@arzi/core/visibleText';
 
 export interface StepStatusExtra {
   diaryCount: number;
@@ -34,9 +38,34 @@ const interviewStatus = (matter: MatterBodyV1): StepStatus => {
   return answered > 0 ? STARTED : NOT_STARTED;
 };
 
-// The step also shows the document type's own questions and the stay boxes. An answer there is a start, even with no
-// topic answered; an answer to a question this document does not ask is not shown, so it does not count.
+// A question the document type marks required that still has no answer, the same rule the download gate reads: a
+// required text box needs a visible word, a yes/no needs a choice, and Filed under is read the way its own block
+// reads it (so an older draft whose answer sits in the interview or an empty provision is not called missing here).
+const requiredOwnQuestionMissing = (matter: MatterBodyV1, definition: DocTypeDefinition | null): boolean => {
+  if (definition === null) return false;
+  return definition.questions.some((question) => {
+    if (question.required !== true || question.interviewKey !== null) return false;
+    if (!questionShown(question, matter.docAnswers)) return false;
+    if (question.key === 'filed_under') {
+      // Filed under of a stay or interim order application is not mandatory: the gate leaves it open, so the
+      // step does not ask for it either. Where it is mandatory, the answer is read the way its own block reads it.
+      if (!asksFiledUnder(definition) || !filedUnderRequired(definition)) return false;
+      return filedUnderAnswer(matter, definition) === '' || filedUnderHasBlank(matter, definition);
+    }
+    const held = docAnswerOf(matter.docAnswers, question.key);
+    if (question.kind === 'yes_no') return held !== true && held !== false;
+    return typeof held !== 'string' || !hasVisibleText(held);
+  });
+};
+
+// The step also shows the document type's own questions and the stay boxes. A required question left empty asks
+// for attention before the paper can be filed; an answered own question is a start even with no topic answered; an
+// answer to a question this document does not ask is not shown, so it does not count.
 const questionsStatus = (matter: MatterBodyV1, paper: DocumentId): StepStatus => {
+  const definition = definitionFor(paper);
+  if (requiredOwnQuestionMissing(matter, definition)) {
+    return { kind: 'attention', messageKey: 'polish_entry.status.questions_required' };
+  }
   const topics = interviewStatus(matter);
   if (topics !== NOT_STARTED) return topics;
   const own = (definitionFor(paper)?.questions ?? []).some((question) => {

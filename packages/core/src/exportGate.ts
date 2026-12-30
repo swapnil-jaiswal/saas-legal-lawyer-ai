@@ -27,7 +27,7 @@ import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 import { docAnswerOf, questionShown } from './docAnswers';
-import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
+import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL, FILED_UNDER_KEY } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasVisibleText } from './visibleText';
@@ -460,6 +460,9 @@ export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinit
   if (definition === null) return [];
   return definition.questions
     .filter((question) => question.required === true)
+    // Filed under has its own item (filed_under_missing), which also names a blank provision and reads the older
+    // places an old draft keeps the answer in. Naming it here too would block the same box twice.
+    .filter((question) => question.key !== FILED_UNDER_KEY)
     .filter((question) => questionShown(question, m.docAnswers))
     .filter((question) => {
       const value = docAnswerOf(m.docAnswers, question.key);

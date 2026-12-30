@@ -732,14 +732,14 @@ describe('the forum and High Court leftovers', () => {
     const expected: Record<string, string> = {
       petition: '5c3f3b7a2d6f7cd26748bb047f208ee8bc020ddac3000df95f5cd8dd9a7907c3',
       stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
-      // The six general applications took titleHeading (187a831c "Notice, counter affidavit, application and appeal
-      // headings"), so each prints its own title as a heading in the body: the definition now carries titleHeading.
-      misc_application: '7c9943b24c2e4d2e4af27de9f4586b46e2801644816ef7e83e836c20a6c12533',
-      condonation_application: 'ddef5e603bca00264fbe7908363bc685d622e50ccaf366dafb03d3847330dcb5',
-      early_hearing_application: '5753f387c56bb3148b36b63eefa2aac088a1023ddf5320da22344831bf7ef25f',
-      amendment_application: 'af4aef3b8b23f45bca07932829c8da71ccf38cad60038d735ea9ae2aef359848',
-      substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
-      interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
+      // The six general applications took titleHeading (187a831c), and in this repair each marks its Filed under
+      // question required, so the panel shows the word and the Questions rail asks for it before export.
+      misc_application: 'b66af6f921ade2ae883afd78ceb9e5144af80a53e24fe7a503450a43f22d48f8',
+      condonation_application: '91eabff0f378cf86d7d79b7e3ffb1a75b758581b77979c64479d8b0ad22872e5',
+      early_hearing_application: 'c88b667b5754d319521f98a4610ed5d222bb337dacbe9be56bb239c7c9ae9677',
+      amendment_application: 'fed89282065af5e3dac62a161a879037e2ab6cb631963b53fc35347c4be6d81a',
+      substitution_application: 'e48e134a452a98443152f10041719bb40a355bc76c209699ff97b5c4b6afa9c1',
+      interim_relief_application: 'ac104f47df24c37aedea3b83d7593df095599300cb9b5cdf9c0935f9534831ee',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
       // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
