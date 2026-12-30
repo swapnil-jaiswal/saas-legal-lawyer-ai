@@ -494,16 +494,6 @@ const withoutAnswered = (docTypeId: string | undefined): ((reference: ReferenceT
   return (reference) => ({ ...reference, text: reference.text.replace(theirs, ' ') })
 }
 
-// The text speaks of an annexure unless the word is only followed by an ordinary word of a sentence, as in
-// "The Annexure is filed."; a number, a possessive or another word still shows the place.
-const speaksOfAnnexure = (reading: string, word: RegExp): boolean => {
-  for (const match of reading.matchAll(new RegExp(word.source, 'gu'))) {
-    const next = /^\s+([\p{L}\p{M}]+)/u.exec(reading.slice(match.index + match[0].length))?.[1]?.toLowerCase()
-    if (next === undefined || !ORDINARY_WORDS.has(next)) return true
-  }
-  return false
-}
-
 // The texts of a matter that can name an annexure: every text the documents print, and every text the advocate typed
 // that a draft repeats.
 const referenceTexts = (m: M.MatterBodyV1): ReferenceText[] => {
@@ -525,7 +515,7 @@ export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => st
   const known = new Set(annexureRows(m).map((annexure) => labelIdentity(rowLabel(annexure))))
   for (const text of texts) {
     const labels = labelsIn(text.text, scan, known)
-    if (labels.length === 0 && readings(text.text).some((reading) => speaksOfAnnexure(reading.toLowerCase(), word))) labels.push('')
+    if (labels.length === 0 && readings(text.text).some((reading) => word.test(reading.toLowerCase()))) labels.push('')
     for (const label of labels) {
       const key = `${label}\u0000${text.place}\u0000${text.paragraphId}`
       if (seen.has(key)) continue
