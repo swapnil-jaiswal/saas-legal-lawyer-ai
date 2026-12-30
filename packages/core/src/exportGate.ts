@@ -817,21 +817,23 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const sectionDefs = definition === null ? [] : definition.sections;
   const sectionById = new Map(sectionDefs.map((section) => [section.key, section]));
   // A section marked blocksWhenEmpty stops the download while it holds no text; its heading is named in the detail,
-  // never its key. Every other required section keeps the advisory warning and the key it always reported. An ex parte
-  // request whose urgency reasons section is empty blocks the same way (the proviso to Order XXXIX Rule 3).
-  // An old draft keeps the blocks it had on 50aecd18: a section marked blocksWhenEmpty only by the later text rule
-  // (withRequiredSectionsHoldingText) warns there, as it did before that rule.
+  // never its key. A new draft also stops on any required section without text: the file would silently leave it out,
+  // and its detail keeps the key it always reported. An ex parte request whose urgency reasons section is empty blocks
+  // the same way (the proviso to Order XXXIX Rule 3). An old draft keeps the blocks it had on 50aecd18: a section
+  // marked blocksWhenEmpty only by the later text rule (withRequiredSectionsHoldingText) warns there, as it did before
+  // that rule.
   const oldDraft = !isNewPaperLayout(input.matter)
   const blockingSections = sectionDefs.filter((section) =>
-    section.blocksWhenEmpty === true && unstored.includes(section.key)
+    (section.blocksWhenEmpty === true || (!oldDraft && section.required === true))
+    && unstored.includes(section.key)
     && (!oldDraft || OLD_BLOCKING_SECTION_KEYS.has(section.key)));
-  const blockingTitles = [...new Set([...blockingSections.map((section) => section.title),
-    ...exParteReasonGaps(input.matter, definition)])];
+  const exParte = exParteReasonGaps(input.matter, definition);
+  const blockingTitles = [...new Set([...blockingSections.map((section) => section.title), ...exParte])];
   const sectionsDetail = unstored.map((key) => {
     const section = sectionById.get(key);
     return section?.blocksWhenEmpty === true ? section.title : key;
   });
-  for (const title of blockingTitles) {
+  for (const title of exParte) {
     if (!sectionsDetail.includes(title)) sectionsDetail.push(title);
   }
   const verifications = verificationGaps(input.matter, document, definition, input.template);
