@@ -312,15 +312,4 @@ describe('the same answers as before, on made-up texts', () => {
     expect(held).toBeGreaterThan(0)
   })
 
-  it('checks a nine-thousand word notice for fourteen parties in under a hundred milliseconds', () => {
-    const rand = seededRandom(9000)
-    const unique = Array.from({ length: 2250 }, () => madeLatinWord(rand).toLowerCase())
-    const words = Array.from({ length: 9000 }, (_, at) => unique[at % unique.length]!)
-    const text = words.join(' ')
-    const names: string[] = []
-    while (names.length < 14) names.push(madeName(rand, false))
-    const started = performance.now()
-    for (const name of names) nameIsMissingFrom([name], text)
-    expect(performance.now() - started).toBeLessThan(100)
-  })
 })

@@ -419,10 +419,4 @@ describe('markedFigures', () => {
     expect(markedFigures([`${'x'.repeat(20000)} Rs. 50,000`])).toEqual([])
     expect(markedFigures([`Rs. 50,000 ${'x'.repeat(20000)}`])).toEqual([{ text: '50,000', value: 5000000 }])
   })
-  it('reads a pasted numeric schedule in under 50 ms', () => {
-    const text = `Schedule of meter readings: ${'1 '.repeat(40000)}End.`
-    const started = Date.now()
-    expect(markedFigures([text])).toEqual([])
-    expect(Date.now() - started).toBeLessThan(50)
-  })
 })

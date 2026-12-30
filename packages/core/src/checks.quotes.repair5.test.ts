@@ -90,14 +90,3 @@ describe('apostrophes in a clean sentence give no finding, with one or two citat
   });
 });
 
-describe('4,000 repeated citations in one paragraph stay fast', () => {
-  it('indexes near the 1.6.1 time', () => {
-    const oneSentence = `The court said “${RIGHT}” in Zed v. State {{cite:a1#p1}}; `;
-    const text = oneSentence.repeat(4000);
-    const started = performance.now();
-    const index = indexDraftQuotations(text);
-    const elapsed = performance.now() - started;
-    expect(index.spans.length).toBe(4000);
-    expect(elapsed).toBeLessThan(500);
-  });
-});

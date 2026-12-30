@@ -95,16 +95,6 @@ describe('a Hindi line is no running title', () => {
   })
 })
 
-describe('page lines are read in linear time', () => {
-  const SPACES = ' '.repeat(50_000)
-  it.each([`Contd${SPACES}x`, `12${SPACES}x`, `-${SPACES}x`, `(${SPACES}12${SPACES}x`, `Page 3${SPACES}of${SPACES}x`])(
-    'answers quickly for a long run of spaces (%#)', (line) => {
-      const started = performance.now()
-      expect(isPageLine(line)).toBe(false)
-      expect(performance.now() - started).toBeLessThan(500)
-    })
-})
-
 describe('a name split at a page end stays hidden or refused', () => {
   it('with a capital half and a Hindi page line', () => {
     const masked = maskDocument(docOf(page(1, 'Notice was issued to\nMIREL\nपृष्ठ 12'), page(2, 'TANDAKAR of Chandpur in 2018.')), map, [])

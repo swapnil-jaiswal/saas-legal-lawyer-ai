@@ -4,8 +4,19 @@ import { configDefaults, defineConfig } from 'vitest/config'
 // project: a second file running beside them would take the time another worker is using and fail a tight limit.
 const speedTests = [
   'packages/core/src/annexures.speed.test.ts',
+  'packages/core/src/caseLookAlike.speed.test.ts',
+  'packages/core/src/caseNameDecisions.speed.test.ts',
+  'packages/core/src/caseNameForms.speed.test.ts',
+  'packages/core/src/caseNameForms.spellings.speed.test.ts',
+  'packages/core/src/checks.quotes.repair5.speed.test.ts',
   'packages/core/src/checks.speed.test.ts',
+  'packages/core/src/draftSearch.speed.test.ts',
   'packages/core/src/finalWord.speed.test.ts',
+  'packages/core/src/importText.numbering.speed.test.ts',
+  'packages/core/src/noticeDemand.speed.test.ts',
+  'packages/core/src/noticePartyNames.speed.test.ts',
+  'packages/core/src/pageLines.speed.test.ts',
+  'packages/core/src/sentences.speed.test.ts',
 ]
 
 export default defineConfig({
