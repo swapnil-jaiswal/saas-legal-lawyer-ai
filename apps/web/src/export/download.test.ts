@@ -131,6 +131,15 @@ describe('exportFileName', () => {
     expect(name).toBe(name.replace(lone, ''));
   });
 
+  it('calms the console aliases and superscript device names too', () => {
+    for (const title of ['CONIN$', 'CONOUT$', 'COM¹', 'LPT²']) {
+      const name = exportFileName(title, 'petition', '');
+      const head = name.slice(0, name.indexOf('.')).toLowerCase();
+      expect(['conin$', 'conout$', 'com¹', 'lpt²']).not.toContain(head);
+      expect(name.toLowerCase()).not.toBe(`${title.toLowerCase()}.docx`);
+    }
+  });
+
   it('gives two downloads of one draft the same stable name', () => {
     const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
     const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
