@@ -63,11 +63,19 @@ export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'> & { docAn
   if (definition.id === 'other_party_application') {
     const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
     const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
-    if (!yes) return null;
-    const added = realParties(m.parties)
-      .filter((party) => party.role === 'other_person' && party.roleChosen !== false && hasVisibleText(party.name))
+    if (yes) {
+      const added = realParties(m.parties)
+        .filter((party) => party.role === 'other_person' && party.roleChosen !== false && hasVisibleText(party.name))
+        .sort(byRegisterOrder);
+      return added.length === 1 ? added[0]! : null;
+    }
+    // Answered No (or an older draft with no answer): the paper's own sole petitioner swears, as on any other
+    // application with one applicant.
+    const applicants = realParties(m.parties)
+      .filter((party) => party.role === 'petitioner' && party.roleChosen !== false && hasVisibleText(party.name))
       .sort(byRegisterOrder);
-    return added.length === 1 ? added[0]! : null;
+    if (applicants.length === 1) return applicants[0]!;
+    return null;
   }
   if (definition.causeTitleQuestions === undefined
     || !definition.sections.some((section) => section.sworn)
