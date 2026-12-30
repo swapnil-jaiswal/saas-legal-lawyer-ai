@@ -25,12 +25,15 @@ const GONE = ['Territorial jurisdiction', 'Earlier proceedings', 'Necessary part
 const ALL = ['Delay', ...GONE];
 const REPLIES = ['replication', 'rejoinder', 'writ_rejoinder_affidavit'];
 // A reply answers a paper in a case already before the court: it keeps delay and the deponent's authority only.
+// A replication has no affidavit, so it keeps delay alone.
 const REPLY_GONE = ['Territorial jurisdiction', 'Earlier proceedings', 'Necessary parties', 'Urgency',
   'Maintainability and alternative remedy'];
 const REPLY_HELD = ['Delay', "Deponent's authority"];
+const REPLICATION_GONE = [...REPLY_GONE, "Deponent's authority"];
 /** The topics a paper is not asked: a counter affidavit answers a petition already before the court. */
 const notAsked = (paper: string): string[] =>
-  paper.startsWith('notice_') ? ALL : REPLIES.includes(paper) ? REPLY_GONE
+  paper.startsWith('notice_') ? ALL : paper === 'replication' ? REPLICATION_GONE
+    : REPLIES.includes(paper) ? REPLY_GONE
     : paper === 'counter_affidavit' || paper === 'interim_order_application' ? ['Urgency'] : [];
 
 type Stay = { sought: boolean; interimRelief: string };
@@ -68,7 +71,7 @@ describe('the interview asks a paper only what can apply to it', () => {
   it('asks a reply its own delay question in English and Hindi, with the deponent topic and no stay', () => {
     for (const paper of REPLIES) {
       render(<Paper paper={paper} />);
-      expect(shown()).toEqual([...REPLY_HELD].sort());
+      expect(shown()).toEqual((paper === 'replication' ? ['Delay'] : REPLY_HELD).sort());
       expect(screen.getByRole('textbox', { name: 'Is this reply being filed late? If so, why?' })).toBeInTheDocument();
       expect(stayShown()).toBe(false);
       cleanup();
@@ -76,10 +79,16 @@ describe('the interview asks a paper only what can apply to it', () => {
       expect(screen.getByRole('group', { name: 'देरी' })).toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों?' }))
         .toBeInTheDocument();
-      expect(screen.getByRole('group', { name: 'शपथकर्ता का अधिकार' })).toBeInTheDocument();
+      if (paper === 'replication') {
+        expect(screen.queryByRole('group', { name: 'शपथकर्ता का अधिकार' })).toBeNull();
+        expect(screen.queryByRole('group', { name: "Deponent's authority" })).toBeNull();
+        expect(screen.queryByText('How does the deponent know the facts stated in the affidavit?')).toBeNull();
+      } else {
+        expect(screen.getByRole('group', { name: 'शपथकर्ता का अधिकार' })).toBeInTheDocument();
+        expect(englishLeft(view.container, [translate('hi', 'doctype.question.writ_rejoinder_affidavit.deponent_authority')]))
+          .toEqual([]);
+      }
       expect(screen.queryByRole('group', { name: 'तात्कालिकता' })).toBeNull();
-      expect(englishLeft(view.container, [translate('hi', 'doctype.question.writ_rejoinder_affidavit.deponent_authority')]))
-        .toEqual([]);
       cleanup();
     }
   });
@@ -89,6 +98,7 @@ describe('the interview asks a paper only what can apply to it', () => {
     render(<Paper paper="replication" held={[
       { key: 'urgency', answer: 'Invented stored urgency answer.', notApplicable: false, answeredAt: at },
       { key: 'necessary_parties', answer: '', notApplicable: true, answeredAt: at },
+      { key: 'deponent_authority', answer: 'Invented stored authority answer.', notApplicable: false, answeredAt: at },
     ]} />);
     expect(shown()).toEqual(['Delay', "Deponent's authority", 'Necessary parties', 'Urgency'].sort());
     const box = screen.getByRole('textbox', { name: 'Urgency' }) as HTMLTextAreaElement;
