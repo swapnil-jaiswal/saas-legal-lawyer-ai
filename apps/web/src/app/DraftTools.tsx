@@ -26,6 +26,7 @@ import { VakalatnamaPanel } from '../features/vakalatnama/VakalatnamaPanel';
 import type { VakalatnamaCore, VakalatnamaSaveResult } from '../features/vakalatnama/VakalatnamaPanel';
 import { readNewPapersSetting, readReadyPapersSetting, readTryPapersSetting } from '../features/vakalatnama/vakalatnamaSetting';
 import type { ScansPanelProps } from '../scans/contractScans';
+import { registerDraftToolShortcut } from './draftToolShortcut';
 
 // The scans tool is large and seldom used, so it is fetched when it is opened. A failed fetch says so in its place and
 // never takes the draft down with it.
@@ -116,13 +117,16 @@ export const readDraftTools = (
   ];
 };
 
-export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => (
-  <>
-    {tools.map((tool) => (
-      <button key={tool} type="button" className="btn-quiet" data-closes-menu="" onClick={() => onOpen(tool)}>{t(`${tool}.open`)}</button>
-    ))}
-  </>
-);
+export const DraftToolButtons: FC<{ t: T; tools: readonly DraftTool[]; onOpen(tool: DraftTool): void }> = ({ t, tools, onOpen }) => {
+  useEffect(() => registerDraftToolShortcut(onOpen, tools), [onOpen, tools]);
+  return (
+    <>
+      {tools.map((tool) => (
+        <button key={tool} type="button" className="btn-quiet" data-closes-menu="" onClick={() => onOpen(tool)}>{t(`${tool}.open`)}</button>
+      ))}
+    </>
+  );
+};
 
 export interface DraftToolPanelProps {
   t: T;

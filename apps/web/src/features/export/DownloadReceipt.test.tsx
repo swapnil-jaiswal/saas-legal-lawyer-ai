@@ -1,8 +1,9 @@
 // The receipt under the one Download (decision 6.9): the file name, that the download started and that the document
 // was not filed in court. Every name here is made up for this test.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { englishLeft, renderHindi } from '../../i18n/testing'
+import { registerDraftToolShortcut } from '../../app/draftToolShortcut'
 import { DownloadReceipt } from './DownloadReceipt'
 
 describe('the download receipt', () => {
@@ -42,5 +43,20 @@ describe('the download receipt', () => {
     render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
     expect(within(screen.getByRole('status')).getByRole('button', { name: 'Check my final Word file' }))
       .toBeInTheDocument()
+  })
+
+  it('opens a tool through the links the open workspace registered and shows only its tools', () => {
+    const open = vi.fn()
+    const clear = registerDraftToolShortcut(open, ['hearing_sheet', 'final_word'])
+    try {
+      render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+      const receipt = screen.getByRole('status')
+      expect(within(receipt).getByRole('button', { name: 'Hearing sheet' })).toBeInTheDocument()
+      expect(within(receipt).queryByRole('button', { name: 'Questions for my client' })).toBeNull()
+      fireEvent.click(within(receipt).getByRole('button', { name: 'Check my final Word file' }))
+      expect(open).toHaveBeenCalledWith('final_word')
+    } finally {
+      clear()
+    }
   })
 })

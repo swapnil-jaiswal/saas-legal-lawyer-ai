@@ -23,4 +23,8 @@ export const design6CWords: UiCatalogue = {
     en: 'This document has not been filed in court.',
     hi: 'यह दस्तावेज़ न्यायालय में दाख़िल नहीं हुआ है।',
   },
+  'stagesix_check.receipt.word_steps': {
+    en: 'Open it in Word, press Ctrl+A and then F9, and read it through.',
+    hi: 'इसे Word में खोलें, Ctrl+A और फिर F9 दबाएँ, और पूरा पढ़ें।',
+  },
 }
