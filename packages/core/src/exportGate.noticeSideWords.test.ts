@@ -27,11 +27,10 @@ const item = (m: MatterBodyV1, documentId = 'notice_ni_138') =>
   gate(m, documentId).items.find((one) => one.id === 'notice_side_words');
 
 describe('the notice side words warning', () => {
-  it('blocks a notice body that says the petitioner or the respondent', () => {
+  it('warns, never blocks, a notice body that says the petitioner or the respondent', () => {
     const m = body('The petitioner issued this notice. The respondent ignored it.');
-    expect(item(m)?.status).toBe('block');
-    expect(item(m)?.detail).toEqual(['the petitioner', 'the respondent']);
-    expect(gate(m).blockedBy).toContain('notice_side_words');
+    expect(item(m)?.status).toBe('warn');
+    expect(gate(m).blockedBy).not.toContain('notice_side_words');
   });
 
   it('passes a notice body that names the sides as my client and you', () => {
