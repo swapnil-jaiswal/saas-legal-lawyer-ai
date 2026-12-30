@@ -47,9 +47,14 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
       </label>
       {/* One line above the list: the options carry plain names and the groups carry the headings. */}
       {unconfirmed ? (
-        <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
-          {t('doctype.unconfirmed')}
-        </p>
+        <>
+          <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
+            {t('doctype.unconfirmed')}
+          </p>
+          <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', maxWidth: '100%', overflowWrap: 'anywhere' }}>
+            {t('doctype.unconfirmed_hint')}
+          </p>
+        </>
       ) : null}
       <select
         id={selectId}

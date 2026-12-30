@@ -53,6 +53,10 @@ const BASE_WORDS: UiCatalogue = {
   // Document type.
   'doctype.label': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'doctype.unconfirmed': { en: 'Not yet confirmed', hi: 'अभी पुष्ट नहीं' },
+  'doctype.unconfirmed_hint': {
+    en: 'Not yet confirmed: a trial paper. Read the text before you file.',
+    hi: 'अभी पुष्ट नहीं: यह एक परीक्षण दस्तावेज़ है। दायर करने से पहले पाठ पढ़ें।',
+  },
   'doctype.limitation_notice': {
     en: 'The app does not work out limitation. Check the limitation period and any delay yourself before you file.',
     hi: 'यह ऐप परिसीमा की गणना नहीं करता। दायर करने से पहले परिसीमा की अवधि और कोई भी देरी आप स्वयं जाँच लें।',

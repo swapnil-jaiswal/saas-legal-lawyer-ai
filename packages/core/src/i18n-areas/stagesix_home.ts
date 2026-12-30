@@ -10,6 +10,10 @@ export const design6HWords: UiCatalogue = {
   'stagesix_home.type.petition': { en: 'Writ petition', hi: 'रिट याचिका' },
   'stagesix_home.type.stay': { en: 'Stay application only', hi: 'केवल स्थगन प्रार्थना-पत्र' },
   'stagesix_home.type.other': { en: 'Other document types', hi: 'अन्य प्रकार के दस्तावेज़' },
+  'stagesix_home.type.other_hint': {
+    en: 'Applications to vacate an interim order are under Other document types.',
+    hi: 'अंतरिम आदेश निरस्त करने के आवेदन अन्य प्रकार के दस्तावेज़ के अंतर्गत हैं।',
+  },
   'stagesix_home.form.create': { en: 'Create and open draft', hi: 'मसौदा बनाकर खोलें' },
   // Court choice for a new writ petition; the default is the Lucknow Bench template.
   'stagesix_home.court.label': { en: 'Court', hi: 'न्यायालय' },
