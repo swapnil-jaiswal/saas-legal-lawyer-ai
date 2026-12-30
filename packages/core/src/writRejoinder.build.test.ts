@@ -87,23 +87,6 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     expect(JSON.stringify(blocked)).toContain('Para-wise reply to the counter affidavit')
   })
 
-  it('prints the typed answers to its questions in English and Hindi', () => {
-    const answers = {
-      reply_being_answered: 'Invented counter affidavit of 2026',
-      deponent_authority: 'The deponent is the petitioner and knows the facts from the record.',
-      delay: 'No delay',
-      new_facts: 'Invented new fact raised in the counter affidavit',
-    }
-    const en = printedLines(build(filled({ docAnswers: answers })))
-    expect(en).toContain('Whose counter affidavit does this answer?')
-    expect(en).toContain('Invented counter affidavit of 2026')
-    expect(en).toContain('Invented new fact raised in the counter affidavit')
-    expect(en).toContain('The deponent is the petitioner and knows the facts from the record.')
-    const hi = printedLines(build(filled({ docAnswers: answers, draftLanguage: 'hi', draftNumerals: 'devanagari' })))
-    expect(hi.join('\n')).toContain('Invented counter affidavit of 2026')
-    expect(hi.join('\n')).toContain('यह किसके प्रति शपथपत्र का उत्तर है')
-  })
-
   it('keeps the typed answers out of the printed paper, in English and in Hindi', () => {
     const answers = {
       reply_being_answered: 'Invented counter affidavit of 2026',

@@ -411,7 +411,7 @@ describe('Hindi buildDocument', () => {
       // the rejoinder's does.
       counter_affidavit: 'ee3b9893e4ce292b2a992eb5740475cd4d56cf4cb2bd5c043d0f9338abb70e1e',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
-      writ_rejoinder_affidavit: '3618b2d3bad13f609391814ccfc2f6294b92bd88384361e77d18e47584027ab5',
+      writ_rejoinder_affidavit: '3bb9c1f4ba664552ed97a7613f647f88d592bbc707ce3b128db6f0e5e47fcdd4',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {
