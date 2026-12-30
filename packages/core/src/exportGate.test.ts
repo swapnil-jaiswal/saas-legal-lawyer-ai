@@ -1157,10 +1157,11 @@ describe('exportGate: the dates the document type asks for', () => {
   it('does not look for an entered date in a case detail the document never prints', () => {
     // A notice leaves the sender and reaches the addressee: its filing order holds no cause title, so the court,
     // the bench and the case number reach no page of it. A date standing only in the court field is not in the
-    // file; the cheque date the advocate entered is printed on its own date line.
+    // file, and the cheque date it was entered for is still named.
     const m = notice({ dateValues: { cheque_date: '2026-10-13' },
       caseDetails: { ...DETAILS, court: 'Zq District Court, dated 13 October 2026' } })
-    expect(item(gateFor(m), 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
+    expect(item(gateFor(m), 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
+      detail: ['Date on the cheque'] })
   })
 
   it('still looks for it in the causes a petition prints, and not in the one it does not', () => {
