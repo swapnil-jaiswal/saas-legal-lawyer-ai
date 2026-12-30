@@ -101,7 +101,11 @@ describe('long inputs in the core', () => {
     const doc = build(m, t);
     const cause = doc.sections.find((s) => s.part === 'cause_title');
     const lines = textsOf(cause?.blocks ?? []);
-    expect(lines.filter((line) => /^\d+\. /.test(line))).toHaveLength(12);
+    expect(lines.filter((line) => /^\d+\. /.test(line))).toEqual([
+      '1. Zorvan Quillfeather', '2. Mirel Tandakar', '3. Rovan Selk', '4. Kestra Vindrel', '5. Obald Mernik',
+      '6. Tavrik Tavrosh', '1. Nurel Dunmar and others', '2. Silvan Kesterly', '3. Ardan Brindel',
+      '4. Belen Orvane', '5. Corin Selk', '6. Darel Vindrel',
+    ]);
     // The single respondent row names several respondents, so the side reads plural.
     expect(lines).toContain('\u2026Respondents');
     expect(lines).not.toContain('\u2026Respondent');
@@ -223,10 +227,24 @@ describe('long inputs in the core', () => {
     expect(labelsInIndex).toContain('Annexure AB');
     const serials = rows.map((row) => row.cells.map((cell) => ('text' in cell.value ? cell.value.text : ''))[0]);
     expect(serials).toEqual(rows.map((_, i) => String(i + 1)));
+    const sectionTargets = new Map<string, string>();
+    for (const section of doc.sections) {
+      const head = section.blocks.find((b) => b.kind === 'heading');
+      const first = section.blocks.find((b) => b.kind !== 'pageBreak' && b.bookmark !== null && b.bookmark !== undefined);
+      if (head?.kind !== 'heading' || first === undefined || first.kind === 'pageBreak' || first.bookmark === null
+        || first.bookmark === undefined) continue;
+      sectionTargets.set(head.runs.map((r) => r.text).join('').replace(/\s+/g, ' ').trim(), first.bookmark);
+    }
     for (const row of rows) {
+      const description = row.cells[1]?.value;
+      const name = description !== undefined && 'text' in description ? description.text : '';
+      if (annexureRows.includes(row)) continue;
       const page = row.cells[3];
+      expect(page !== undefined && 'pageRef' in page.value, name).toBe(true);
       if (page === undefined || !('pageRef' in page.value)) continue;
-      expect(doc.bookmarks).toContain(page.value.pageRef);
+      expect(doc.bookmarks, name).toContain(page.value.pageRef);
+      expect(sectionTargets.has(name), name).toBe(true);
+      expect(page.value.pageRef, name).toBe(sectionTargets.get(name));
     }
     for (const row of annexureRows) {
       const page = row.cells[3];
@@ -266,6 +284,10 @@ describe('long inputs in the core', () => {
     expect(table.rows).toHaveLength(30);
     const printedDates = table.rows.map((row) => row.cells[1]?.value);
     expect(printedDates.length).toBe(30);
+    const cellText = (cell: (typeof table.rows)[number]['cells'][number] | undefined): string =>
+      cell !== undefined && 'text' in cell.value ? cell.value.text : '';
+    expect(table.rows.map((row) => cellText(row.cells[0]))).toEqual(rowsInOrder.map((r) => r.dateText));
+    expect(table.rows.map((row) => cellText(row.cells[1]))).toEqual(rowsInOrder.map((r) => r.event));
     expect(notesBeforeDownload({ matter: m, document: 'petition', template: t, left: [] })
       .filter((one) => one.kind === 'date_order' && one.detail === 'list_out_of_order')).toEqual([]);
     // A row put out of place is noted at that row, and the move puts it back before the later row above it.
