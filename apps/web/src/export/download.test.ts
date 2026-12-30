@@ -142,6 +142,8 @@ describe('exportFileName', () => {
 
   it('gives two downloads of one draft the same stable name', () => {
     const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
+    expect(first).toBe('मीरल-तंदाकर-stay-application-2026-03-04.docx');
+    expect(FORBIDDEN.test(first.slice(0, -'.docx'.length))).toBe(false);
     const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
     expect(second).toBe(first);
     expect(first.length).toBeLessThanOrEqual(150);
