@@ -863,8 +863,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>
     question.origin === 'citation' && question.status === 'open').length;
-  // A notice body that still calls its sides the petitioner and the respondent: the words can be changed to my client
-  // or I and you, never inside a quotation or a case title. The warning only says so; it never changes the text.
+  // A notice body that still calls its sides the petitioner and the respondent blocks the file: the advocate changes
+  // the words to my client or I and you, never inside a quotation or a case title. Nothing here changes the text.
   const noticeBody = definition?.family === 'notice'
     ? (revisionInForce(input.matter.sections.notice_body)?.paragraphs ?? []).map((p) => ({ id: p.id, text: p.text }))
     : [];
@@ -937,7 +937,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     cheque_demand_missing: { status: document === 'notice_ni_138' && bodyDemand === 'none' ? 'warn' : 'pass', detail: [] },
     cheque_demand_unclear: { status: document === 'notice_ni_138' && bodyDemand === 'unclear' ? 'warn' : 'pass', detail: [] },
     cheque_demand_amount: { status: demandAmount.status, detail: demandAmount.detail },
-    notice_side_words: { status: noticeSidePreview !== null && noticeSidePreview.changes.length > 0 ? 'warn' : 'pass',
+    notice_side_words: { status: noticeSidePreview !== null && noticeSidePreview.changes.length > 0 ? 'block' : 'pass',
       detail: noticeSidesFound },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
