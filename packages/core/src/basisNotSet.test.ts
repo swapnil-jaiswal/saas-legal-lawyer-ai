@@ -54,7 +54,7 @@ const recordOf = (body: MatterBodyV1): DraftRecord => ({
 describe('an explicit not set on a paragraph', () => {
   it('blocks a sworn paper even when the whole draft states one basis', () => {
     const m = setOneBasis(base(), 'records')
-    const picked = setParagraphBasis(m, 'facts', 'f-1', '' as Basis)
+    const picked = setParagraphBasis(m, 'facts', 'f-1', null)
     expect(basisOf(picked, factsPara(picked))).toBeNull()
     expect(sworn(picked)?.status).toBe('block')
     expect(sworn(picked)?.detail).toContain('Facts')
@@ -69,7 +69,7 @@ describe('an explicit not set on a paragraph', () => {
   })
 
   it('survives draftRepair and a save, reload and save again', () => {
-    const picked = setParagraphBasis(setOneBasis(base(), 'records'), 'facts', 'f-1', '' as Basis)
+    const picked = setParagraphBasis(setOneBasis(base(), 'records'), 'facts', 'f-1', null)
     const first = parseMatterBody(JSON.parse(JSON.stringify(picked)) as Record<string, unknown>)
     expect(first.ok).toBe(true)
     if (!first.ok) return
@@ -87,7 +87,7 @@ describe('an explicit not set on a paragraph', () => {
   })
 
   it('claims no basis for that paragraph in the verification clause the Word paper prints', () => {
-    const picked = setParagraphBasis(setOneBasis(base(), 'records'), 'facts', 'f-1', '' as Basis)
+    const picked = setParagraphBasis(setOneBasis(base(), 'records'), 'facts', 'f-1', null)
     const clause = affidavitVerificationClauseOf([{ paragraphs: picked.sections.facts!.revisions[0]!.paragraphs,
       labelOf: () => '1', oneBasis: picked.oneBasis }])
     expect(clause).toBeNull()
