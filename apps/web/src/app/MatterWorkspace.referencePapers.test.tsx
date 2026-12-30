@@ -121,7 +121,7 @@ describe('P2-6: the block at the draft button', () => {
     switchOn()
     await open([typed], true)
     await pressDraft()
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm and send' }))
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Confirm and send' }))[0]!)
     await screen.findByRole('button', { name: 'Try again' })
     await takeBackTyped()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
