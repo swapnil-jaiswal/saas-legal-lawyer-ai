@@ -2,8 +2,12 @@
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
 import type { CaseDetails, DocumentId, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
 import type { DocTypeDefinition } from './doctype';
+import { docAnswerOf } from './docAnswers';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
+
+// The answer to a yes/no question that says yes in the words the answer box accepts.
+const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu;
 
 // Register order, as every reader uses it (printedTexts.byRegisterOrder). Written out here so printedTexts can import
 // this file without a cycle.
@@ -37,11 +41,22 @@ export const deponentForDocument = (m: Pick<MatterBodyV1, 'parties'>, document: 
 // The deponent a paper that swears an affidavit prints when the advocate has not named one: a counter affidavit's
 // one named respondent, else the sole applicant side party, where the paper names no deponent role of its own to
 // record. A paper that offers a deponent role keeps asking for it, and a paper with no sworn section has no deponent.
-export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'>,
+export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] },
   definition: DocTypeDefinition | null): Party | null => {
   const recorded = deponentOnRegister(m);
   if (recorded !== null || definition === null) return recorded;
   if (definition.id === 'counter_affidavit') return deponentForDocument(m, definition.id);
+  // On the impleadment application the answer that the person to be added is making the application names that
+  // person as the deponent, so the register entry of the added party is the one the affidavit prints.
+  if (definition.id === 'other_party_application') {
+    const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
+    const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
+    if (!yes) return null;
+    const added = realParties(m.parties)
+      .filter((party) => party.role === 'other_person' && party.roleChosen !== false && hasVisibleText(party.name))
+      .sort(byRegisterOrder);
+    return added.length === 1 ? added[0]! : null;
+  }
   if (definition.causeTitleQuestions === undefined
     || !definition.sections.some((section) => section.sworn)
     || definition.parties.some((side) => side.role === 'deponent')) return null;
