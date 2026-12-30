@@ -1,0 +1,99 @@
+// The shared state of judgments in the petition: what the Grounds hold and which marked passages are outside them,
+// and the one answer to the offer made before the Grounds are drafted. The offer's answer lives here, not in a card,
+// so the single draft and a draft-all run read the same answer and the question is never asked twice.
+import { useSyncExternalStore } from 'react'
+import type { MatterBodyV1 } from '@arzi/core/matter'
+import { groundsDrafted, hasMarkedPassage, marksOutsidePetition } from '@arzi/core/petitionJudgments'
+import type { MarkedOutsidePetition } from '@arzi/core/petitionJudgments'
+
+export interface PetitionJudgmentsSnapshot {
+  matterId: string | null
+  /** True when the Grounds hold drafted words. */
+  groundsDrafted: boolean
+  /** True when at least one judgment has a marked passage. */
+  marked: boolean
+  /** Marked passages whose cite marker is not in the Grounds in force. */
+  outside: readonly MarkedOutsidePetition[]
+  /** True once the advocate answered the one offer before the Grounds are drafted. */
+  offerAnswered: boolean
+}
+
+const EMPTY: PetitionJudgmentsSnapshot = {
+  matterId: null, groundsDrafted: false, marked: false, outside: [], offerAnswered: false,
+}
+
+let snapshot: PetitionJudgmentsSnapshot = EMPTY
+const listeners = new Set<() => void>()
+let reviseHandler: ((title: string) => void) | null = null
+
+const emit = (): void => {
+  for (const listener of [...listeners]) listener()
+}
+
+const same = (a: PetitionJudgmentsSnapshot, b: PetitionJudgmentsSnapshot): boolean =>
+  a.matterId === b.matterId && a.groundsDrafted === b.groundsDrafted && a.marked === b.marked
+  && a.offerAnswered === b.offerAnswered && a.outside.length === b.outside.length
+  && a.outside.every((one, index) => {
+    const other = b.outside[index]
+    return other !== undefined && one.authorityId === other.authorityId && one.passageId === other.passageId
+      && one.title === other.title
+  })
+
+/** Keeps the snapshot in step with the open draft. A different draft starts the offer fresh again. */
+export const publishPetitionJudgments = (matterId: string, matter: MatterBodyV1): void => {
+  const reset = matterId !== snapshot.matterId
+  const next: PetitionJudgmentsSnapshot = {
+    matterId,
+    groundsDrafted: groundsDrafted(matter),
+    marked: hasMarkedPassage(matter),
+    outside: marksOutsidePetition(matter),
+    offerAnswered: reset ? false : snapshot.offerAnswered,
+  }
+  if (same(snapshot, next)) return
+  snapshot = next
+  emit()
+}
+
+/** Records the advocate's one answer to the offer before the Grounds are drafted. */
+export const answerJudgmentsOffer = (): void => {
+  if (snapshot.offerAnswered) return
+  snapshot = { ...snapshot, offerAnswered: true }
+  emit()
+}
+
+export const getPetitionJudgmentsSnapshot = (): PetitionJudgmentsSnapshot => snapshot
+
+/** The drafting hook listens here for "revise the Grounds using this passage". */
+export const setReviseGroundsHandler = (handler: ((title: string) => void) | null): (() => void) => {
+  reviseHandler = handler
+  return () => {
+    if (reviseHandler === handler) reviseHandler = null
+  }
+}
+
+export const requestReviseGrounds = (title: string): void => {
+  reviseHandler?.(title)
+}
+
+/** Moves the open draft to another stage by pressing its own stage tab. */
+const pressTab = (id: string): void => {
+  const tab = globalThis.document?.getElementById(id)
+  if (tab instanceof HTMLElement) tab.click()
+}
+export const goToAuthoritiesTab = (): void => { pressTab('tab-authorities') }
+export const goToDraftTab = (): void => { pressTab('tab-draft') }
+
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export const usePetitionJudgments = (): PetitionJudgmentsSnapshot =>
+  useSyncExternalStore(subscribe, () => snapshot, () => snapshot)
+
+/** For tests only: forget the state one case leaves behind. */
+export const resetPetitionJudgments = (): void => {
+  snapshot = EMPTY
+  reviseHandler = null
+  emit()
+}

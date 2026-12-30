@@ -235,6 +235,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [searchError, setSearchError] = useState<Line | RelayFault | null>(null);
   const [searching, setSearching] = useState(false);
   const [hitNotice, setHitNotice] = useState<Line | null>(null);
+  // True once a judgment was added in this panel: the line under the list says only marked passages are used.
+  const [passageOfferOn, setPassageOfferOn] = useState(false);
 
   const held = searchHold?.(query) ?? null;
   const ticket = held === null ? null : heldTicket(held, [query]);
@@ -389,7 +391,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       if (answer.ok) {
         const already = (answer as { alreadyListed?: boolean }).alreadyListed === true;
         // Only the address that was looked up is cleared: another typed while it ran stays in the box.
-        if (!already) setLink((typed) => (typed.trim() === url ? '' : typed));
+        if (!already) {
+          setLink((typed) => (typed.trim() === url ? '' : typed));
+          setPassageOfferOn(true);
+        }
         setLinkNotice({ key: already ? 'authorities.link.duplicate' : 'authorities.link.added' });
       } else {
         setLinkError(linkErrorLine(answer));
@@ -546,6 +551,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   setHitNotice(null);
                   void (async () => {
                     await onAddHit(hit);
+                    setPassageOfferOn(true);
                     announce(t('authorities.link.added'));
                   })();
                 }}>
@@ -625,6 +631,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                     const result = await onManualConfirm(citation, entry);
                     if (result === undefined || result.ok) {
                       setManualError(null);
+                      setPassageOfferOn(true);
                       setManualOpen(false);
                       return;
                     }
@@ -650,6 +657,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           <Icon name="book-open" size={18} />
           {t('authorities.title')}
         </h2>
+        {passageOfferOn ? (
+          <p role="status" style={{ margin: '0 0 8px', fontSize: 14 }}>{t('authorities.passage_offer')}</p>
+        ) : null}
         {/* Every entry in this list was added from Indian Kanoon, so the logo stands on top of the list itself. */}
         {entriesCameFromIk ? <IkCreditMark attribution={attribution} showWords={false} /> : null}
         {listAttribution ? <Attribution attribution={listAttribution} /> : null}

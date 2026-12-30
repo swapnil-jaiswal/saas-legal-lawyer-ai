@@ -13,6 +13,7 @@ import { Icon } from '../../ui/Icon';
 import { announce } from '../../ui/announce';
 import { orderCitationText } from '@arzi/core/reportOrder';
 import { useReportOrder } from '../settings/reportOrderStore';
+import { goToDraftTab, requestReviseGrounds, usePetitionJudgments } from './petitionJudgmentsStore';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -199,6 +200,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
 }: JudgmentViewerProps & { backTo?: JudgmentBack }) => {
   const t = useT();
   const [reportOrder] = useReportOrder();
+  const petition = usePetitionJudgments();
+  const outsidePetition = petition.outside.find((one) => one.authorityId === authority.id);
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
@@ -302,6 +305,15 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
               </li>
             ))}
           </ul>
+          {outsidePetition === undefined ? null : (
+            <div style={{ marginTop: 12 }}>
+              <p role="status" style={noticeStyle}>{t('authorities.petition.marked_not_in_petition')}</p>
+              <button type="button" className="btn-primary"
+                onClick={() => { requestReviseGrounds(authority.title); goToDraftTab(); }}>
+                {t('authorities.petition.revise_grounds')}
+              </button>
+            </div>
+          )}
           {passages.length >= MAX_MARKED_PASSAGES ? (
             <p className="muted" style={hintStyle}>{t(limitKey(passages.length), { max: MAX_MARKED_PASSAGES })}</p>
           ) : null}
