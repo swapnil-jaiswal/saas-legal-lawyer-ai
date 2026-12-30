@@ -316,3 +316,34 @@ describe('long inputs round 2: shortened rows that close with punctuation', () =
     expect(all).not.toContain("No earlier petition on this cause has been filed by the petitioner in this Hon'ble Court or in any other court.");
   });
 });
+
+describe('long inputs round 2: mixed shortened row forms', () => {
+  const causeLinesOf = (respondentName: string): string[] => {
+    const m = baseMatter({
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 1, respondentName)],
+      [PAPER_CHOICES_KEY]: { partyLabelsByCount: true },
+    } as never);
+    const cause = build(m, template()).sections.find((s) => s.part === 'cause_title');
+    return textsOf(cause?.blocks ?? []);
+  };
+
+  it('reads ampersand, counted, bracketed, abbreviated and Hindi conjunction rows as several', () => {
+    const names = ['Nurel Dunmar & others', 'Nurel Dunmar & Others', 'Nurel Dunmar और अन्य',
+      'Nurel Dunmar तथा अन्य', 'Nurel Dunmar and 3 others', 'Nurel Dunmar and two others',
+      'Nurel Dunmar & 2 others', 'Nurel Dunmar and others (since deceased)', 'Nurel Dunmar and anr.'];
+    for (const name of names) {
+      const lines = causeLinesOf(name);
+      expect(lines, name).toContain('\u2026Respondents');
+      expect(lines, name).not.toContain('\u2026Respondent');
+    }
+  });
+
+  it('keeps one party for a firm or a ministry whose name carries and', () => {
+    for (const name of ['Quill and Sons', 'Ministry of Health and Family Welfare']) {
+      const lines = causeLinesOf(name);
+      expect(lines, name).toContain('\u2026Respondent');
+      expect(lines, name).not.toContain('\u2026Respondents');
+    }
+  });
+});
