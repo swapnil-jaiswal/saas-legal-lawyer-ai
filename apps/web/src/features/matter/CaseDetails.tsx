@@ -172,7 +172,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', interview
   const writ = docType === 'petition' || docType === 'stay';
   const held = useRef({ number: false, earlier: false });
   if (!isBlank('applicationNumber')) held.current.number = true;
-  if (chosen !== '') held.current.earlier = true;
+  if (chosenEarlierPetition(details) !== '') held.current.earlier = true;
   const notice = definitionFor(docType)?.family === 'notice';
   const fields = FIELDS.filter(({ field }) => !(notice && field === 'date')).filter(({ field }) => field !== 'applicationNumber' || writ || held.current.number).filter(({ field }) =>
     !CAUSE_TITLE_DETAIL_FIELDS.includes(field) || needed.has(field) || unprinted.has(field) || !isBlank(field)
