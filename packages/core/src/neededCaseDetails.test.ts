@@ -68,3 +68,20 @@ describe('neededCaseDetailsFor', () => {
     expect(neededCaseDetailsFor(undefined).map(({ field }) => field)).toEqual(ALL_FIELDS)
   })
 })
+
+// A first appeal prints no bench line in a new draft, so its bench stands under the unprinted details; a paper whose
+// cause title prints the bench, such as the second appeal, keeps it as a needed detail. An old draft (no paperLayout 2)
+// keeps its bench line in every paper, so its bench stays needed there, as before.
+describe('bench under the unprinted details for papers without a bench line', () => {
+  it('names the bench unprinted for a first appeal and keeps it needed for a paper that prints one', () => {
+    expect(unprintedCaseDetailsFor('first_appeal')).toContain('bench')
+    expect(neededCaseDetailsFor('first_appeal').map(({ field }) => field)).not.toContain('bench')
+    expect(unprintedCaseDetailsFor('second_appeal')).not.toContain('bench')
+    expect(neededCaseDetailsFor('second_appeal').map(({ field }) => field)).toContain('bench')
+  })
+
+  it('keeps the bench of an old first appeal as a needed printed detail, as before', () => {
+    expect(unprintedCaseDetailsFor('first_appeal', {})).not.toContain('bench')
+    expect(neededCaseDetailsFor('first_appeal', {}).map(({ field }) => field)).toContain('bench')
+  })
+})
