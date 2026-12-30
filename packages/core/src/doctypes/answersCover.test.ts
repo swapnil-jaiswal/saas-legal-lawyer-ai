@@ -125,6 +125,21 @@ describe('the cover of answers: every question asked and where its answer goes',
     }
   })
 
+  it('notice sender_label: the table records it prints only with no saved counselFor and an advocate named', () => {
+    const d = ALL_DEFINITIONS.find((one) => one.id === 'notice_tpa_106')!
+    const base = newPaper(d)
+    const withSaved = { ...base, caseDetails: { ...base.caseDetails, counselFor: 'Advocate for the Petitioner' } } as MatterBodyV1
+    expect(placeText(withSaved, 'notice_tpa_106', 'Notice closing, signature')).toBe('Advocate for the Petitioner')
+    const noAdvocate = { ...base, caseDetails: { ...base.caseDetails, advocateName: '' } } as MatterBodyV1
+    expect(placeText(noAdvocate, 'notice_tpa_106', 'Notice closing, line 1')).toBe('Zorvan Quillfeather')
+    for (const m of [withSaved, noAdvocate]) {
+      expect(printedTexts(m, 'notice_tpa_106', tpl()).map((p) => p.text).join('\n')).not.toContain(ANSWER('sender_label'))
+      expect(docAnswerLines(d, m.docAnswers).some((line) => line.answer === ANSWER('sender_label'))).toBe(true)
+    }
+    expect(FIXED_CONDITIONS.notice_tpa_106?.sender_label)
+      .toBe('prints only when Case details counselFor is empty and an advocate is named')
+  })
+
   it('carries every question of every paper type in its section request, in order, Yes or No and court words', () => {
     for (const d of ALL_DEFINITIONS) {
       const answers: Record<string, string | boolean> = {}
