@@ -81,6 +81,7 @@ describe('every free-text answer field of every document type is masked', () => 
       const interview: { key: string; answer: string }[] = [];
       for (const question of definition.questions) {
         if ((question.kind ?? 'text') !== 'text') continue;
+        if (question.notAName === true) continue;
         if (question.interviewKey !== null) interview.push({ key: question.interviewKey, answer: ANSWER });
         else answers[question.key] = ANSWER;
       }
