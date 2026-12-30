@@ -38,15 +38,25 @@ describe('AnnexureList, suggested annexure on an empty list', () => {
     expect(last()[0]!.attached).toBe(false);
   });
 
-  it('shows nothing extra for a petition or when no matter is passed', () => {
-    for (const [docType, suggestionMatter] of [['petition', matter()], ['first_appeal', undefined]] as const) {
-      const { unmount } = render(<AnnexureList annexures={[]} onChange={vi.fn()} template={template}
-        docType={docType} suggestionMatter={suggestionMatter} />);
-      expect(screen.getByText('No annexures yet')).toBeInTheDocument();
-      expect(screen.queryByText('Suggested for this draft')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^Add Impugned/ })).not.toBeInTheDocument();
-      unmount();
-    }
+  it('shows nothing extra for a petition', () => {
+    render(<AnnexureList annexures={[]} onChange={vi.fn()} template={template}
+      docType="petition" suggestionMatter={matter()} />);
+    expect(screen.getByText('No annexures yet')).toBeInTheDocument();
+    expect(screen.queryByText('Suggested for this draft')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Add Impugned/ })).not.toBeInTheDocument();
+  });
+
+  it('names the suggested decree with the step props alone, as the workspace passes them', async () => {
+    const onChange = vi.fn<(next: Annexure[], numberedAgain?: boolean) => void>();
+    render(<AnnexureList annexures={[]} docType="first_appeal" onChange={onChange} template={template}
+      references={[]} used={0} />);
+    expect(screen.getByText('No annexures yet')).toBeInTheDocument();
+    expect(screen.getByText('Suggested for this draft')).toBeInTheDocument();
+    expect(screen.getByText('Suggested annexure: Impugned decree')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Impugned decree' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls.at(-1)![0]).toHaveLength(1);
+    expect(onChange.mock.calls.at(-1)![0][0]!.description).toBe('Impugned decree');
   });
 
   it('keeps the suggestion off a list that already has the impugned decree', () => {
