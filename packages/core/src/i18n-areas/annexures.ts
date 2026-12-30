@@ -28,6 +28,9 @@ export const annexuresWords: UiCatalogue = {
   'annexures.list.remove': { en: 'Remove', hi: 'हटाएँ' },
   'annexures.list.add': { en: 'Add annexure', hi: 'संलग्नक जोड़ें' },
   'annexures.list.add_suggested': { en: 'Add {description}', hi: '{description} जोड़ें' },
+  // The names the suggested annexure can carry, in the language of the screen, as the blocked message names them.
+  'annexures.suggestion.impugned_decree': { en: 'Impugned decree', hi: 'आक्षेपित डिक्री' },
+  'annexures.suggestion.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
   // translator: check
   'annexures.list.removed': { en: 'The annexure was removed.', hi: 'संलग्नक हटा दिया गया।' },
   'annexures.list.labels_in_force': {

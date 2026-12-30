@@ -21,6 +21,12 @@ const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%',
 const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px', overflowWrap: 'anywhere' };
 const listStyle: CSSProperties = { margin: '0 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
 const buttonStyle: CSSProperties = { marginLeft: 8, fontSize: 'inherit', cursor: 'pointer' };
+// The suggested names the catalogue translates; any other description stays as the data gives it. The row added to the
+// list always carries the description the data gave, never the translated words.
+const suggestedNameKeys: Readonly<Record<string, string>> = {
+  'impugned decree': 'annexures.suggestion.impugned_decree',
+  'impugned order': 'annexures.suggestion.impugned_order',
+};
 
 export const DocSuggestions = ({ docTypeId, matter, onStartPaper, onAddAnnexure }: DocSuggestionsProps) => {
   const t = useT();
@@ -44,16 +50,20 @@ export const DocSuggestions = ({ docTypeId, matter, onStartPaper, onAddAnnexure 
             )}
           </li>
         ))}
-        {annexures.map((one) => (
-          <li key={one.description}>
-            {t('doctype.suggestions.annexure', { description: one.description })}
-            {onAddAnnexure === undefined ? null : (
-              <button type="button" style={buttonStyle} onClick={() => onAddAnnexure(one.description)}>
-                {t('annexures.list.add_suggested', { description: one.description })}
-              </button>
-            )}
-          </li>
-        ))}
+        {annexures.map((one) => {
+          const key = suggestedNameKeys[one.description.trim().toLowerCase()];
+          const name = key === undefined ? one.description : t(key);
+          return (
+            <li key={one.description}>
+              {t('doctype.suggestions.annexure', { description: name })}
+              {onAddAnnexure === undefined ? null : (
+                <button type="button" style={buttonStyle} onClick={() => onAddAnnexure(one.description)}>
+                  {t('annexures.list.add_suggested', { description: name })}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

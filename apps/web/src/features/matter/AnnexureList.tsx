@@ -424,9 +424,6 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
       {annexures.length === 0 ? (
         <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : null}
-      {docType !== undefined && suggestionSource !== null ? (
-        <DocSuggestions docTypeId={docType} matter={suggestionSource} onAddAnnexure={addSuggested} />
-      ) : null}
       {annexures.length === 0 && removed === null ? null : (
         <ul style={listStyle}>
           {annexures.map((annexure, index) => (
@@ -451,6 +448,10 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
           {noteAt(annexures.length)}
         </ul>
       )}
+      {/* After the rows, so the list items a screen reader counts are the annexures first. */}
+      {docType !== undefined && suggestionSource !== null ? (
+        <DocSuggestions docTypeId={docType} matter={suggestionSource} onAddAnnexure={addSuggested} />
+      ) : null}
       <button type="button" style={buttonStyle} onClick={add}>
         <Icon name="plus" size={16} />
         {t('annexures.list.add')}
