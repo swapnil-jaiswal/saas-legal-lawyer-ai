@@ -584,4 +584,25 @@ describe('the Word file of every paper type', () => {
     expect(validate(withTable('<w:tblW w:w="9500" w:type="dxa"/>'))
       .some((fault) => fault.includes('table width'))).toBe(true);
   });
+
+  it('checks numbering definitions and their abstract numbering', () => {
+    const b = built[0] as Built;
+    const doc = b.parts.get('word/document.xml') ?? '';
+    const numbered = doc.replace('</w:body>',
+      '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'
+      + '<w:r><w:t>Invented numbered line</w:t></w:r></w:p></w:body>');
+    const numbering = (abstractVal: string, withAbstract: boolean) =>
+      '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+      + (withAbstract ? '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum>' : '')
+      + `<w:num w:numId="1"><w:abstractNumId w:val="${abstractVal}"/></w:num></w:numbering>`;
+    const make = (numXml: string | null) => {
+      const parts = new Map(b.parts);
+      parts.set('word/document.xml', numbered);
+      if (numXml !== null) parts.set('word/numbering.xml', numXml);
+      return { ...b, parts };
+    };
+    expect(validate(make(numbering('0', true))).filter((fault) => fault.includes('number'))).toEqual([]);
+    expect(validate(make(numbering('9', true))).some((fault) => fault.includes('abstract'))).toBe(true);
+    expect(validate(make(null)).some((fault) => fault.includes('numbering definition'))).toBe(true);
+  });
 });
