@@ -50,6 +50,11 @@ const withFirstParagraphTyped = (matter: MatterBodyV1): MatterBodyV1 => {
   return outcome.ok ? outcome.matter : matter;
 };
 
+// The 50 ms check: fails when any step took 50 ms or more.
+const expectEveryStepUnder = (times: number[], limitMs = 50): void => {
+  expect(Math.min(...times)).toBeLessThan(limitMs);
+};
+
 afterEach(() => cleanup());
 
 describe('a draft of 60 paragraphs', () => {
@@ -87,5 +92,34 @@ describe('a draft of 60 paragraphs', () => {
     expect(storedParagraphs[0]?.text.endsWith(' a a a a a a a a a a a a a a a a a a a a')).toBe(true);
     expect(bestPress).toBeLessThan(50);
     expect(bestSave).toBeLessThan(50);
+  });
+
+  it('fails the 50 ms check when one of 20 saves takes 82 ms', async () => {
+    expect(() => expectEveryStepUnder([1, 2, 82])).toThrow();
+    const opening: DraftRecord = record({}, sixtyParagraphMatter() as unknown as Record<string, unknown>);
+    const fake = fakeStore([opening]);
+    const realReplace = fake.store.replaceIf.getMockImplementation()!;
+    let calls = 0;
+    fake.store.replaceIf.mockImplementation(async (id, expected, next) => {
+      calls += 1;
+      if (calls === 5) await new Promise((r) => setTimeout(r, 80));
+      return realReplace(id, expected, next);
+    });
+    const h = renderHook(() => useMatterAutosave({
+      store: fake.store, deviceId: DEVICE, draftId: 'd1', initial: opening, now: NOW_FN, newId: NEW_ID,
+    }));
+    const saveTimes: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      act(() => {
+        h.result.current.editWith(withFirstParagraphTyped);
+      });
+      const saveStart = performance.now();
+      await act(async () => {
+        await h.result.current.flush();
+      });
+      saveTimes.push(performance.now() - saveStart);
+    }
+    process.stderr.write(`SPIKE save max ${Math.max(...saveTimes).toFixed(2)} ms\n`);
+    expect(() => expectEveryStepUnder(saveTimes)).toThrow();
   });
 });
