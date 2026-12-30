@@ -188,8 +188,11 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   // Court and counsel: the court and the bench the paper prints.
   await openStep(page, 'Court and counsel');
   await expect(page.getByRole('heading', { name: /^Court and counsel/ }).first()).toBeVisible();
-  await setCaseDetail(page, 'Court', 'Invented High Court');
+  await setCaseDetail(page, 'Deponent', 'Zorvan Quillfeather');
+  await setCaseDetail(page, 'Place', 'Invented Town');
+  await setCaseDetail(page, 'Date', '2 December 2026');
   await setCaseDetail(page, 'Bench', 'Invented Bench');
+  await setCaseDetail(page, 'Court', 'Invented High Court');
 
   // Draft: the reading view, then the section cards.
   await openTab(page, 'Draft');
