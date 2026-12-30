@@ -74,8 +74,9 @@ export const sectionsWords: UiCatalogue = {
   'sections.title.plaintiff': { en: 'Plaintiff', hi: 'वादी' },
   // translator: check
   'sections.title.defendant': { en: 'Defendant', hi: 'प्रतिवादी' },
-  'sections.title.sender': { en: 'Sender', hi: 'प्रेषक' },
-  'sections.title.addressee': { en: 'Addressee', hi: 'प्रेषिती' },
+  // translator: check
+  'sections.title.sender': { en: 'Sender of the notice', hi: 'प्रेषक' },
+  'sections.title.addressee': { en: 'Addressee of the notice', hi: 'प्रेषिती' },
   'sections.title.sender_address': { en: 'Sender address', hi: 'प्रेषक का पता' },
   'sections.title.addressee_address': { en: 'Addressee address', hi: 'प्रेषिती का पता' },
   'sections.title.filed_under': { en: 'Filed under', hi: 'किसके अंतर्गत दायर' },
