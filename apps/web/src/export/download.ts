@@ -42,8 +42,10 @@ export const exportFileName: ExportFileNameFn = (title, document, date) => {
   const mark = kind === '' ? '' : `-${kind}`;
   const room = MAX_BEFORE_SUFFIX - (day.length + 1);
   let base = fit(named, room - mark.length) || fit(safe(FALLBACK), room - mark.length) || FALLBACK;
-  if (RESERVED_NAME.test(base)) base = fit(`${base}-draft`, room - mark.length) || FALLBACK;
-  return `${base}${mark}${day ? `-${day}` : ''}${SUFFIX}`;
+  const tail = `${mark}${day ? `-${day}` : ''}`;
+  // Only a bare stem can be a device name; the date or the stay mark already keeps it clear of one.
+  if (tail === '' && RESERVED_NAME.test(base)) base = fit(`${base}-draft`, room - mark.length) || FALLBACK;
+  return `${base}${tail}${SUFFIX}`;
 };
 
 // The same name for the sample case: the Word file's name starts with SAMPLE, always. The rest follows the ordinary
