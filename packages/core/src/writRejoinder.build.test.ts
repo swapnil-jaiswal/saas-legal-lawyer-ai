@@ -44,6 +44,11 @@ function build(m: MatterBodyV1): CaseDocument {
 
 const printedSections = (doc: CaseDocument): (string | null)[] =>
   doc.sections.filter((s) => s.sectionId !== null).map((s) => s.sectionId)
+const printedLines = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b) => {
+  if (b.kind === 'pageBreak') return []
+  if (b.kind === 'table') return b.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')))
+  return [b.runs.map((r) => r.text).join('')]
+}))
 const titleCount = (doc: CaseDocument): number => JSON.stringify(doc).split(TITLE).length - 1
 const gate = (m: MatterBodyV1) => exportGate({
   matter: m, template: template(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
@@ -80,5 +85,22 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     const blocked = gate(empty)
     expect(blocked.canExport).toBe(false)
     expect(JSON.stringify(blocked)).toContain('Para-wise reply to the counter affidavit')
+  })
+
+  it('prints the typed answers to its questions in English and Hindi', () => {
+    const answers = {
+      reply_being_answered: 'Invented counter affidavit of 2026',
+      deponent_authority: 'The deponent is the petitioner and knows the facts from the record.',
+      delay: 'No delay',
+      new_facts: 'Invented new fact raised in the counter affidavit',
+    }
+    const en = printedLines(build(filled({ docAnswers: answers })))
+    expect(en).toContain('Whose counter affidavit does this answer?')
+    expect(en).toContain('Invented counter affidavit of 2026')
+    expect(en).toContain('Invented new fact raised in the counter affidavit')
+    expect(en).toContain('The deponent is the petitioner and knows the facts from the record.')
+    const hi = printedLines(build(filled({ docAnswers: answers, draftLanguage: 'hi', draftNumerals: 'devanagari' })))
+    expect(hi.join('\n')).toContain('Invented counter affidavit of 2026')
+    expect(hi.join('\n')).toContain('यह किसके प्रति शपथपत्र का उत्तर है')
   })
 })
