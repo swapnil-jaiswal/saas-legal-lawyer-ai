@@ -84,6 +84,16 @@ describe('section 138 amount reading', () => {
     expect(itemFor('', '1,00,000')?.detail).toEqual([SAME_NOTE])
   })
 
+  it('compares the cheque amount with an untouched demand that follows it', () => {
+    const item = exportGate({
+      matter: notice({ cheque_amount: '1,25,000' }), template: template(), unconfirmed: [],
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
+      importPending: false, defects: [], documentId: 'notice_ni_138',
+    }).items.find((one) => one.id === 'cheque_demand_amount')
+    expect(item?.status).toBe('pass')
+    expect(item?.detail).toEqual([])
+  })
+
   it('reads only a whole figure in digits with the allowed wrappers', () => {
     expect(readAmount('Rs 5,00,000')).toEqual({ value: 500000, complete: true })
     expect(readAmount('5,00,000.25')).toEqual({ value: 500000.25, complete: true })
