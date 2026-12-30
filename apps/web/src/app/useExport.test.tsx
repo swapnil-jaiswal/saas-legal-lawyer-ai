@@ -257,23 +257,26 @@ describe('the case details row when the affidavit opening line prints blanks', (
     sectionId, status: 'approved', currentRev: 1, staleBecause: null,
     revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs }],
   });
-  const counterWithBlankOpening = (): MatterBodyV1 => ({
+  const counterWithBlankOpening = (partyEdits: Partial<Party> = {},
+    detailEdits: Partial<NonNullable<MatterBodyV1['caseDetails']>> = {}): MatterBodyV1 => ({
     ...emptyMatter(),
     docTypeId: 'counter_affidavit',
     parties: [
       { ...party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), address: 'Invented Address One' },
-      party('r1', 'respondent', 2, 'Mirel Tandakar'),
+      { ...party('r1', 'respondent', 2, 'Mirel Tandakar'), ...partyEdits },
     ],
     caseDetails: { court: 'Invented High Court of Qorvath', bench: 'Invented Bench at Qorvath',
       caseNumber: 'Writ Petition No. 7 of 2031', advocateName: 'Adv. L. Wrenfield', advocateEnrolment: 'INV/1234',
-      counselFor: 'the respondent', deponent: 'Mirel Tandakar', place: 'Invented Qorvath', date: '5 April 2031' },
+      counselFor: 'the respondent', deponent: 'Mirel Tandakar', place: 'Invented Qorvath', date: '5 April 2031',
+      ...detailEdits },
     sections: {
       preliminary_submissions: section('preliminary_submissions', [paragraph('ps1', 'Invented reply paragraph.')]),
     },
   });
-  const mountCounter = (lang: 'en' | 'hi' = 'en') => renderHook(() => useExport({
-    matter: counterWithBlankOpening(), title: 'Invented counter', labels: new Map(), documentId: 'counter_affidavit',
-    onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+  const mountCounter = (lang: 'en' | 'hi' = 'en', partyEdits: Partial<Party> = {},
+    detailEdits: Partial<NonNullable<MatterBodyV1['caseDetails']>> = {}) => renderHook(() => useExport({
+    matter: counterWithBlankOpening(partyEdits, detailEdits), title: 'Invented counter', labels: new Map(),
+    documentId: 'counter_affidavit', onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
     citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
     now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: steps(),
   }), { wrapper: ({ children }) => <UiLangProvider value={lang}>{children}</UiLangProvider> });
@@ -298,5 +301,33 @@ describe('the case details row when the affidavit opening line prints blanks', (
     const words = result.current.gateText('details_missing');
     expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held']?.hi);
     expect(words).toMatch(/[\u0900-\u097F]/);
+  });
+
+  it('names both places when the same blocked row also lists a Court and counsel field', () => {
+    const { result } = mountCounter('en', {}, { advocateEnrolment: '', counselFor: '' });
+    const item = result.current.gate.items.find((entry) => entry.id === 'details_missing');
+    expect(item?.detail).toEqual(['advocate enrolment', 'counsel for',
+      'Affidavit opening, line 1, deponent age',
+      'Affidavit opening, line 1, deponent parentage',
+      'Affidavit opening, line 1, deponent address']);
+    const words = result.current.gateText('details_missing');
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_both']?.en);
+    expect(words).toMatch(/party register/);
+    expect(words).toMatch(/Brief > Court and counsel/);
+    const hindi = mountCounter('hi', {}, { advocateEnrolment: '', counselFor: '' });
+    expect(hindi.result.current.gateText('details_missing'))
+      .toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_both']?.hi);
+  });
+
+  it('names only the blank particulars when one of the three is empty', () => {
+    const { result } = mountCounter('en', { age: '44', parentage: 'son of Invented Elder Tandakar' });
+    const item = result.current.gate.items.find((entry) => entry.id === 'details_missing');
+    expect(item?.detail).toEqual(['Affidavit opening, line 1, deponent address']);
+    const words = result.current.gateText('details_missing');
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_particulars']?.en);
+    expect(words).not.toMatch(/age|parentage/);
+    const hindi = mountCounter('hi', { age: '44', parentage: 'son of Invented Elder Tandakar' });
+    expect(hindi.result.current.gateText('details_missing'))
+      .toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_particulars']?.hi);
   });
 });
