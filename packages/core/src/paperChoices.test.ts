@@ -88,7 +88,7 @@ describe('the choices kept with the draft', () => {
     expect(paperChoicesOf(matter())).toEqual({});
     expect(wantsBreakBeforeFacts({})).toBe(false);
     expect(wantsLeadInSplit({})).toBe(true);
-    expect(paperOrder({})).toEqual(['index', 'memo_of_parties', 'cause_title']);
+    expect(paperOrder({})).toEqual(['index', 'cause_title', 'memo_of_parties']);
   });
 
   it('drops a damaged value on its own and keeps the rest', () => {
@@ -123,7 +123,7 @@ describe('the choices kept with the draft', () => {
       } as never);
     };
     const today = build({}).sections.map((s) => s.part ?? s.sectionId);
-    expect(today.slice(0, 3)).toEqual(['index', 'memo_of_parties', 'cause_title']);
+    expect(today.slice(0, 3)).toEqual(['index', 'cause_title', 'memo_of_parties']);
     const moved = build({ order: ['cause_title', 'index', 'memo_of_parties'] }).sections.map((s) => s.part ?? s.sectionId);
     expect(moved.slice(0, 3)).toEqual(['cause_title', 'index', 'memo_of_parties']);
     expect(moved.slice(3)).toEqual(today.slice(3));

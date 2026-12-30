@@ -109,7 +109,7 @@ describe('the nineteen live papers in Hindi', () => {
         expect(dev.lines.join('\n'), definition.id).toContain('दिनांक: १३ अक्टूबर २०२६')
         expect(dev.lines.some((line) => line.startsWith('Date:')), definition.id).toBe(false)
       } else {
-        expect(dev.lines.join('\n'), definition.id).toContain('Date: १३ अक्टूबर २०२६')
+        expect(dev.lines.join('\n'), definition.id).toContain('दिनांक: १३ अक्टूबर २०२६')
       }
       const lat = linesOf(definition, 'latin')
       for (const label of lat.labels) expect(label, `${definition.id}: ${label}`).toMatch(/^[^०-९]*$/)
@@ -117,7 +117,7 @@ describe('the nineteen live papers in Hindi', () => {
         expect(lat.lines.join('\n'), definition.id).toContain('दिनांक: 13 अक्टूबर 2026')
         expect(lat.lines.some((line) => line.startsWith('Date:')), definition.id).toBe(false)
       } else {
-        expect(lat.lines.join('\n'), definition.id).toContain('Date: 13 अक्टूबर 2026')
+        expect(lat.lines.join('\n'), definition.id).toContain('दिनांक: 13 अक्टूबर 2026')
       }
     }
   })

@@ -81,8 +81,8 @@ describe('FM2 point 1: each part starts on a new page, and the file does not ope
     expect(starts(build())).toEqual([
       ['index', false],
       ['list_of_dates', true], ['synopsis', false],
-      ['memo_of_parties', true],
-      ['cause_title', true], ['facts', false], ['grounds', false], ['earlier_proceedings', false],
+      ['cause_title', true],
+      ['memo_of_parties', true], ['facts', false], ['grounds', false], ['earlier_proceedings', false],
       ['alternative_remedy', false], ['prayer', false],
       ['affidavit', true],
       ['verification', true], ['advocate_block', false],
@@ -90,7 +90,7 @@ describe('FM2 point 1: each part starts on a new page, and the file does not ope
   })
 
   it('starts a group at its first printed member when the first one is absent', () => {
-    expect(starts(build({ m: matter({ chronology: [] }) })).slice(0, 3)).toEqual([['index', false], ['synopsis', true], ['memo_of_parties', true]])
+    expect(starts(build({ m: matter({ chronology: [] }) })).slice(0, 3)).toEqual([['index', false], ['synopsis', true], ['cause_title', true]])
   })
 
   it('never marks the first section, whichever it is', () => {
@@ -258,8 +258,8 @@ describe('FM2 point 1 (added): where a group starts, and where it does not', () 
 
 describe('FM2 point 1 (added): the petition order', () => {
   it('prints the petition in the order a petition is filed', () => {
-    expect(build().sections.map(keyOf)).toEqual(['index', 'list_of_dates', 'synopsis', 'memo_of_parties',
-      'cause_title', 'facts', 'grounds', 'earlier_proceedings', 'alternative_remedy', 'prayer', 'affidavit',
+    expect(build().sections.map(keyOf)).toEqual(['index', 'list_of_dates', 'synopsis', 'cause_title',
+      'memo_of_parties', 'facts', 'grounds', 'earlier_proceedings', 'alternative_remedy', 'prayer', 'affidavit',
       'verification', 'advocate_block'])
   })
 
@@ -391,7 +391,7 @@ describe('FM2 point 3 (added): the plan is handed the body, and only once', () =
     expect(d.indexPlan).toHaveBeenCalledTimes(1)
     const body = d.indexPlan.mock.calls[0]?.[0] as readonly DocSection[] | undefined
     expect(body?.some((s) => s.part === 'index')).toBe(false)
-    expect(body?.map(keyOf)).toEqual(['list_of_dates', 'synopsis', 'memo_of_parties', 'cause_title', 'facts',
+    expect(body?.map(keyOf)).toEqual(['list_of_dates', 'synopsis', 'cause_title', 'memo_of_parties', 'facts',
       'grounds', 'earlier_proceedings', 'alternative_remedy', 'prayer', 'affidavit', 'verification', 'advocate_block'])
   })
 

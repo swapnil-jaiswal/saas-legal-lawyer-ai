@@ -186,8 +186,8 @@ describe('Hindi Word export probes', () => {
     expect(texts[0]).toBe('सत्यापन');
     expect(texts).toContain('मैं सत्यापन करता हूँ कि यह सही है।');
     expect(texts[texts.length - 1]).toBe('शपथकर्ता');
-    expect(texts).toContain('Place: काल्पनिक नगर');
-    expect(texts).toContain('Date: 2030-01-10');
+    expect(texts).toContain('स्थान: काल्पनिक नगर');
+    expect(texts).toContain('दिनांक: 2030-01-10');
   });
 
   it('P10 prints the verification at the end of every document type in Hindi', () => {

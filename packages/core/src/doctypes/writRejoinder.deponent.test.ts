@@ -84,6 +84,8 @@ describe('the rejoinder affidavit opening', () => {
 describe('the rejoinder oath stands above the first section that prints', () => {
   const OATH = 'I, Zorvan Quillfeather, aged about 41 years, son of Invented Father, resident of 12 Invented Lane, '
     + 'the deponent, do hereby solemnly affirm and state as under:'
+  const OATH_HI = 'मैं, Zorvan Quillfeather, आयु लगभग 41 वर्ष, son of Invented Father, निवासी 12 Invented Lane, '
+    + 'शपथकर्ता, इस प्रकार सत्यनिष्ठा से घोषणा एवं कथन करता/करती हूँ कि:'
   const headings = {
     en: { preliminary: 'Reply to the preliminary submissions', paraWise: 'Para-wise reply to the counter affidavit' },
     hi: { preliminary: 'प्रारंभिक प्रस्तुतियों का उत्तर', paraWise: 'प्रति शपथपत्र का पैरा-वार उत्तर' },
@@ -102,7 +104,7 @@ describe('the rejoinder oath stands above the first section that prints', () => 
         if (variant === 'onlyFirst' || variant === 'neither') delete m.sections.rejoinder_para_wise
         if (variant === 'onlySecond' || variant === 'neither') delete m.sections.rejoinder_preliminary
         const texts = textsOf(build(m, 'writ_rejoinder_affidavit'))
-        const oathAt = texts.flatMap((text, at) => (text === OATH ? [at] : []))
+        const oathAt = texts.flatMap((text, at) => (text === (lang === 'hi' ? OATH_HI : OATH) ? [at] : []))
         if (variant === 'neither') {
           expect(oathAt).toEqual([])
           expect(texts).not.toContain(headings[lang].preliminary)
@@ -123,12 +125,12 @@ describe('the rejoinder oath stands above the first section that prints', () => 
 describe('the counter affidavit opening', () => {
   it('prints the opening above the first reply section, byte for byte', () => {
     const hash = createHash('sha256').update(JSON.stringify(build(counterAffidavit(), 'counter_affidavit'))).digest('hex')
-    expect(hash).toBe('ae6c1bcb1465cfe17e03af2021eb383c920ca7d1cee4e620e2dc8100781bd0e8')
+    expect(hash).toBe('8166d2139e3578ce64b6aff98e38c1174b02c48a168499d3d47a60f4a8dcdad8')
   })
 
   it('prints the opening line above the preliminary submissions', () => {
     expect(textsOf(build(counterAffidavit(), 'counter_affidavit'))).toEqual([
-      '__________', '__________', '__________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
+      'Court: __________', 'Bench: __________', 'Case number: __________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
       '1. Mirel Tandakar', '…Respondent(s)',
       'COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. 1',
       'I, Mirel Tandakar, aged about __________ years, __________, resident of __________, the deponent, do hereby '

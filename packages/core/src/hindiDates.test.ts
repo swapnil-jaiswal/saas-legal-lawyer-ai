@@ -252,10 +252,10 @@ describe.each(TYPES)('%s: Hindi dates and paragraph numbers in the built file an
     const all = [...built.lines, ...built.xmlLines].join('\n');
     expect(all).not.toMatch(/\bundefined\b/i);
     expect(all).not.toMatch(/\bnull\b/i);
-    const dateLines = built.lines.filter((line) => line.startsWith('Date:'));
+    const dateLines = built.lines.filter((line) => line.startsWith('Date:') || line.startsWith('दिनांक:'));
     expect(dateLines.length, 'the Date lines are printed').toBeGreaterThan(0);
     for (const line of dateLines) {
-      const value = line.slice('Date:'.length).trim();
+      const value = line.replace(/^(?:Date:|दिनांक:)/, '').trim();
       expect(value.length, `empty date text in "${line}"`).toBeGreaterThan(0);
       expect(value).not.toBe('__________');
     }
@@ -514,7 +514,7 @@ describe('Hindi dates the app writes itself', () => {
   // locked in Latin digits and was wrong; the release note promises the numerals the draft asks for.
   it('prints a Hindi month and the draft numerals on the Date line of a Hindi draft that asked for dates in words', () => {
     const m = { ...matterFor(COUNTER, 'hi', 'devanagari'), paperChoices: { dateStyle: 'dmy_words' } } as MatterBodyV1;
-    const line = build(COUNTER, m).lines.find((entry) => entry.startsWith('Date:'));
-    expect(line).toBe('Date: १० जनवरी २०३०');
+    const line = build(COUNTER, m).lines.find((entry) => entry.startsWith('दिनांक:'));
+    expect(line).toBe('दिनांक: १० जनवरी २०३०');
   });
 });
