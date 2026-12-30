@@ -1109,11 +1109,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
   const items: ExportGateItem[] = reported.map((id) => ({
     id,
-    // A blank court or bench heading, the stay vacation's blank cause title, a counter affidavit with no
-    // respondent and a blank sworn opening block an old draft too; the notice sender and addressee keep the
-    // old-draft warning. A condonation application's unprinted dates block there too.
+    // A blank court or bench heading keeps the old-draft warning. A stay vacation's blank cause title, a counter
+    // affidavit with no respondent and a blank sworn opening block an old draft too; the notice sender and
+    // addressee keep the old-draft warning. A condonation application's unprinted dates block there too.
     status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id)
-      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle || blankCourtHeading || openingDeponentBlock))
+      && !(id === 'details_missing' && (noCounterRespondent || blankCauseTitle || openingDeponentBlock))
       && !(id === 'dates_not_printed' && document === 'condonation_application' && unprintedDates.length > 0)
       ? 'warn' : state[id].status,
     detail: state[id].detail,

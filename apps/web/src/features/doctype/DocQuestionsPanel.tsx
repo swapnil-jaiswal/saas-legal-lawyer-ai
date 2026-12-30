@@ -295,10 +295,16 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
         }
         const boxId = `${prefix}-${question.key}`;
         const hint = hints.find((one) => one.key === question.key) ?? null;
-        const stored = typeof held === 'string' ? held : undefined;
+        // A screen default is stored with a new draft; an old draft without the stored answer leaves the box empty
+        // rather than showing a default the paper does not hold.
+        const stored = typeof held === 'string'
+          && (question.screenDefault === undefined || docAnswerOf(answers, question.key) !== undefined
+            || (question.defaultFromAnswer !== undefined && docAnswerOf(answers, question.defaultFromAnswer) !== undefined))
+          ? held : undefined;
         // Nothing is written into the box without a press: a stored answer is the advocate's own, and every hint
         // (held or likely) is only offered with its source named and the button 'Use this answer'.
-        const value = stored !== undefined ? stored : (question.defaultAnswer ?? '');
+        const value = stored !== undefined ? stored
+          : (question.screenDefault === undefined ? (question.defaultAnswer ?? '') : '');
         const offered = hint !== null && stored === undefined ? hint : null;
         const offerSourceKey = offered === null ? null
           : offered.origin === 'facts' ? 'doctype.answer.from_facts'

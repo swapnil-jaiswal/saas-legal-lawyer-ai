@@ -36,7 +36,7 @@ const matterFor = (id: string, over: Partial<MatterBodyV1> = {}): MatterBodyV1 =
   const dateValues = Object.fromEntries(definition.dateFields.filter((field) => field.required)
     .map((field) => [field.key, '2026-11-20']))
   return {
-    ...emptyMatter(), docTypeId: id, draftLanguage: 'en',
+    ...emptyMatter(), paperLayout: 2, docTypeId: id, draftLanguage: 'en',
     parties: [
       party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
       party('r-1', 'respondent', 2, 'Mirel Tandakar'),
