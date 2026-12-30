@@ -108,6 +108,12 @@ describe('the download receipt', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
+  it('offers no tool button in the receipt when read in Hindi', () => {
+    const { container } = renderHindi(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+    const receipt = within(container).getByRole('status')
+    expect(within(receipt).queryAllByRole('button')).toEqual([])
+  })
+
   it('opens a tool through the links the open workspace registered', () => {
     const open = vi.fn()
     const clear = registerDraftToolShortcut(open, ['hearing_sheet', 'final_word'])
