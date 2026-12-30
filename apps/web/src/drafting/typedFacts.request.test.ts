@@ -416,7 +416,7 @@ describe('odd typed strings reach the request builders byte for byte', () => {
   });
 
   it('old saved drafts keep their typed facts, chronology and answers when their facts section is built', () => {
-    const fixtures = fixturesJson as unknown as { body: unknown }[];
+    const fixtures = fixturesJson as unknown as { body: Record<string, unknown> }[];
     expect(fixtures.length).toBeGreaterThan(0);
     for (const fixture of fixtures) {
       const parsed = parseMatterBody(fixture.body);
