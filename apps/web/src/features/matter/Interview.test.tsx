@@ -254,4 +254,14 @@ describe('Interview on a wide screen: one topic per screen', () => {
     setup({ mode: 'full_form' });
     for (const title of TOPICS) expect(screen.getByRole('textbox', { name: title })).toBeInTheDocument();
   });
+
+  it('asks a condonation application its own delay question, not the petition question', async () => {
+    const AnyInterview = Interview as ComponentType<InterviewProps & { paper?: string }>;
+    render(<AnyInterview answers={[]} mode="interview" onModeChange={vi.fn()} onAnswer={vi.fn()}
+      stay={{ sought: false, interimRelief: '' }} onStayChange={vi.fn()} paper="condonation_application" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Next topic' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next topic' }));
+    expect(screen.getByRole('textbox', { name: 'What has held up the filing?' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: QUESTIONS[2] })).not.toBeInTheDocument();
+  });
 });
