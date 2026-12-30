@@ -124,6 +124,13 @@ describe('exportFileName', () => {
     expect(exportFileName('NUL-draft', 'petition', '2026-03-04')).toBe('NUL-draft-2026-03-04.docx');
   });
 
+  it('leaves no unpaired surrogate from the title', () => {
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+    const name = exportFileName('\uD83D', 'petition', '2026-03-04');
+    expect(name).toBe('draft-2026-03-04.docx');
+    expect(name).toBe(name.replace(lone, ''));
+  });
+
   it('gives two downloads of one draft the same stable name', () => {
     const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
     const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
