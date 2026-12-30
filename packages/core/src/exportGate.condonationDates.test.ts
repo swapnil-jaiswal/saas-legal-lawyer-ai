@@ -51,4 +51,11 @@ describe('the typed order and knowledge dates of a condonation application', () 
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
     expect(g.blockedBy).not.toContain('dates_not_printed')
   })
+
+  it('reports an optional typed date that is not in ISO form and is not printed', () => {
+    const m = matter('The order was passed on 10 March 2026.')
+    m.dateValues = { order_date: '2026-03-10', knowledge_date: '02/04/2026' }
+    const g = gateOf(m)
+    expect(item(g, 'dates_not_printed')?.detail).toContain('Date of knowledge')
+  })
 })
