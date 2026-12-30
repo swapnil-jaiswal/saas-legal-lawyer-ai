@@ -1124,3 +1124,22 @@ describe('an ordinary word after the word Annexure is not read as an annexure nu
     expect(check.items.map((i) => [i.label, i.status])).toEqual([['Annexure A', 'listed_not_referenced']])
   })
 })
+
+describe('a stored annexure label is read back as its number however it is spaced or punctuated', () => {
+  const row = (id: string, label: string): Annexure =>
+    ({ id, label, description: 'Invented paper', date: null, attached: true, scanned: false })
+  it('Annexure No.1 is number 1 and the next row takes number 2', () => {
+    const labelOf = (n: number) => `Annexure No. ${n}`
+    const rows = [row('a1', 'Annexure No.1'), row('a2', '')]
+    expect(highestNumber(rows, labelOf)).toBe(1)
+    expect(annexuresToRead(rows, [], labelOf, 0).map((r) => r.label)).toEqual(['Annexure No.1', 'Annexure No. 2'])
+    expect(numberAnnexures(rows, [], labelOf, 0).annexures.map((r) => r.label)).toEqual(['Annexure No.1', 'Annexure No. 2'])
+  })
+  it('Annexure P-1. is number 1 and the next row takes number 2', () => {
+    const labelOf = (n: number) => `Annexure P-${n}`
+    const rows = [row('a1', 'Annexure P-1.'), row('a2', '')]
+    expect(numberAnnexures(rows, [], labelOf, 0).annexures.map((r) => r.label)).toEqual(['Annexure P-1.', 'Annexure P-2'])
+    expect(highestNumber([row('a1', 'Annexure P 1')], labelOf)).toBe(1)
+    expect(highestNumber([row('a1', 'Annexure No. 1.')], (n) => `Annexure No. ${n}`)).toBe(1)
+  })
+})
