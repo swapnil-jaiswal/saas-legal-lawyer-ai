@@ -8,7 +8,7 @@
 // docs/guide/pictures. The pictures are not committed (.gitignore names that folder).
 //
 //   GUIDE_PICTURES=first-run npx playwright test e2e/guide-pictures.spec.ts --trace off --workers=1
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
@@ -21,6 +21,12 @@ const SHOTS = FOLDER === '' ? '' : resolve(process.cwd(), 'docs', 'guide', 'pict
 const TITLE = 'Invented first petition guide pictures';
 const ORDER = 'The invented authority passed the impugned order on 3 March 2026.';
 const PASSWORD = ['invented', 'pass', 'word'].join('-');
+const PICTURES = [
+  '01-sign-in', '02-dates-due', '03-new-draft', '04-new-draft-more-choices', '05-brief-overview',
+  '06-order-and-facts', '07-party-sheet', '08-parties', '09-questions', '10-masked-text', '11-facts',
+  '12-draft-sections', '13-draft-approved', '14-revise-section', '15-authorities-search', '16-marked-passage',
+  '17-citation-checks', '18-check-and-download', '19-drafts-list', '20-tracker', '21-week', '22-settings', '23-backup',
+];
 
 test.skip(FOLDER === '', 'set GUIDE_PICTURES to a folder name under docs/guide/pictures to take the guide pictures');
 test.skip(FOLDER !== '' && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(FOLDER), 'GUIDE_PICTURES is one folder name');
@@ -279,14 +285,13 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await expect(page.getByRole('button', { name: TITLE })).toBeVisible();
   await shot(page, '19-drafts-list');
   const tracker = page.getByRole('button', { name: 'Tracker', exact: true });
-  if (await tracker.isVisible()) {
-    await tracker.click();
-    await expect(page.locator('table').first()).toBeVisible();
-    await shot(page, '20-tracker');
-    await page.getByRole('button', { name: 'Week', exact: true }).click();
-    await expect(page.getByText(/^Week of /).first()).toBeVisible();
-    await shot(page, '21-week');
-  }
+  await expect(tracker).toBeVisible();
+  await tracker.click();
+  await expect(page.locator('table').first()).toBeVisible();
+  await shot(page, '20-tracker');
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(page.getByText(/^Week of /).first()).toBeVisible();
+  await shot(page, '21-week');
 
   // Settings: the usage meter and the language settings.
   const menu = page.getByRole('button', { name: 'Menu' });
@@ -303,4 +308,6 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await shot(page, '23-backup');
 
   expect(world.escaped, 'no real network').toEqual([]);
+  const written = (await readdir(SHOTS)).filter((name) => name.endsWith('.png'));
+  expect(written.sort(), 'every picture is written').toEqual(PICTURES.map((name) => `${name}.png`).sort());
 });
