@@ -248,7 +248,9 @@ export const SectionCard = ({
   const groundsCard = spec.id === 'grounds' || (spec.id as string) === 'grounds_of_appeal';
   const listedAuthorities = authorities ?? [];
   const markedAuthorities = listedAuthorities.filter((entry) => entry.passages.length > 0).length;
-  const offerJudgments = canGenerate && authorities !== undefined && groundsCard && current === null
+  const groundsHaveWords = current !== null
+    && current.paragraphs.map((paragraph) => paragraph.text).join('\n').trim() !== '';
+  const offerJudgments = canGenerate && authorities !== undefined && groundsCard && !groundsHaveWords
     && markedAuthorities === 0 && !judgments.offerAnswered;
   const offerWords = offerJudgments
     ? t(listedAuthorities.length === 0 ? 'authorities.offer.add'
