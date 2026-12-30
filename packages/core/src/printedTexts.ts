@@ -23,6 +23,7 @@ import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { causeTitleQuestionsFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
 import { readStayTitleOverride, stayTitleHasBody } from './stayTitle';
+import { dropsBenchLine } from './benchLine';
 import { BLANK_DETAIL } from './parts';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
@@ -295,6 +296,38 @@ export const templatePrintsCaseDetail = (
     if (lines === undefined || linesHoldPlaceholder(lines, name)) return true;
   }
   return false;
+};
+
+/**
+ * True when this document's cause-title or stay-title lines would print a blank bench line: the bench placeholder
+ * sits on a line the writer keeps even with the bench empty. A bare {{bench}} line the writer drops is no blank:
+ * the gate and the writer read the same shared rule (benchLine.ts), so a paper never demands a blank it omits.
+ */
+export const templatePrintsBlankBenchLine = (
+  m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+): boolean => {
+  const definition = definitionFor(document);
+  if (definition === null) return false;
+  if (!templatePrintsCaseDetail(m, document, template, 'bench')) return false;
+  const slots = resolveSlots(definition);
+  const holdsPart = (...parts: string[]): boolean =>
+    slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
+  const lines: string[] = [];
+  if (holdsPart('cause_title')) {
+    const cause = template?.causeTitle;
+    if (cause === undefined) return true;
+    lines.push(...(cause.courtLines ?? []), ...(cause.caseNumberLine !== '' ? [cause.caseNumberLine] : []));
+  }
+  if (holdsPart('stay_title')) {
+    const override = readStayTitleOverride(m);
+    const spec = template?.parts?.stayTitle;
+    if (spec === undefined && override === null) return true;
+    const stay = override !== null && stayTitleHasBody(override.lines) ? override.lines : spec?.lines;
+    if (stay === undefined) return true;
+    lines.push(...stay);
+  }
+  const benchLines = lines.filter((line) => /\{\{\s*bench\s*\}\}/i.test(line));
+  return benchLines.some((line) => !dropsBenchLine(line, m, document));
 };
 
 // The 1-based line of the block that holds a placeholder, or null when the block holds none: the place a reader names

@@ -72,13 +72,13 @@ describe('CaseDiaryPanel Dictate targets', () => {
     expect(boxFor('diary:e1:order_note').boxRef?.current).toBe(screen.getByRole('textbox', { name: 'Order in short' }));
     expect(boxList()[0]).toMatchObject({
       boxKey: 'diary:e1:order_note',
-      label: '2026-04-02: Order in short',
+      label: '2 Apr 2026: Order in short',
       tab: 'brief',
       maxLength: DIARY_NOTE_MAX,
     });
     expect(boxList()[1]).toMatchObject({
       boxKey: 'diary:e1:to_do',
-      label: '2026-04-02: What is to be done',
+      label: '2 Apr 2026: What is to be done',
       tab: 'brief',
       maxLength: DIARY_TEXT_MAX,
     });
@@ -89,7 +89,7 @@ describe('CaseDiaryPanel Dictate targets', () => {
 
   it('names the boxes in Hindi with the date, then the field', () => {
     openPanel('hi');
-    expect(labelsOnScreen()).toEqual(['2026-04-02: आदेश संक्षेप में', '2026-04-02: क्या करना है']);
+    expect(labelsOnScreen()).toEqual(['2 अप्रैल 2026: आदेश संक्षेप में', '2 अप्रैल 2026: क्या करना है']);
     expect(new Set(boxList().map((box) => box.boxKey)).size).toBe(boxList().length);
   });
 
@@ -106,8 +106,8 @@ describe('CaseDiaryPanel Dictate targets', () => {
     ]);
     const labels = labelsOnScreen();
     expect(labels).toEqual([
-      '2026-04-02 (1): Order in short', '2026-04-02 (1): What is to be done',
-      '2026-04-02 (2): Order in short', '2026-04-02 (2): What is to be done',
+      '2 Apr 2026 (1): Order in short', '2 Apr 2026 (1): What is to be done',
+      '2 Apr 2026 (2): Order in short', '2 Apr 2026 (2): What is to be done',
       'Entry 3: Order in short', 'Entry 3: What is to be done',
     ]);
     expect(new Set(labels).size).toBe(labels.length);

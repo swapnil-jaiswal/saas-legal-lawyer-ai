@@ -46,6 +46,8 @@ const fillCaseDetails = async (page: Page): Promise<void> => {
   await setCaseDetail(page, 'Bench', 'Invented Bench at Qorvath');
   await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 11 of 2031');
   await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Petitioner');
   // The applicant swears the affidavit in support, so the applicant is the deponent of this draft.
   await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
   await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
@@ -157,7 +159,7 @@ test('an interim relief application draft blocks until its affidavit basis and F
   await signIn(page);
   await openDraftOfType(page, 'Invented interim relief application', 'interim_relief_application');
 
-  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_A, 'Petitioner', { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await addParty(page, NAME_B, 'Respondent');
   await fillCaseDetails(page);
   await answerQuestions(page);

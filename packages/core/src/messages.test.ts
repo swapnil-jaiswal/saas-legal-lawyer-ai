@@ -84,7 +84,7 @@ describe('messageFor', () => {
     expect(en).toMatch(/check the printed file/i);
     const hi = messageIn('hi', 'template_unconfirmed');
     expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
-    expect(hi).toContain('छपी हुई फ़ाइल');
+    expect(hi).toContain('छपी फ़ाइल');
   });
 
   it('asks the advocate to check the printed file when the format is not confirmed, in English and Hindi', () => {
@@ -93,7 +93,7 @@ describe('messageFor', () => {
     expect(en).toMatch(/check the printed file/i);
     const hi = messageIn('hi', 'format_unconfirmed');
     expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
-    expect(hi).toContain('छपी हुई फ़ाइल');
+    expect(hi).toContain('छपी फ़ाइल');
   });
 
   it('asks to add the annexure first when the annexure list is empty, in English and Hindi', () => {

@@ -1,6 +1,6 @@
 // A typed answer the paper never shows is named in a soft note before the download. Invented words only.
 import { describe, expect, it } from 'vitest'
-import { notesBeforeDownload } from './notesBeforeDownload'
+import { notesBeforeDownload, readLeftNotes, setLeftNote } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
 import { emptyMatter } from './matterOps'
 import type { MatterBodyV1, SectionDraft, SectionId } from './matter'
@@ -13,7 +13,7 @@ const section = (sectionId: SectionId, text: string): SectionDraft => ({
 })
 
 const paper = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  ...emptyMatter(), docTypeId: 'second_appeal',
+  ...emptyMatter(), paperLayout: 2, docTypeId: 'second_appeal',
   parties: [
     { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
@@ -105,5 +105,63 @@ describe('notesBeforeDownload: a typed answer missing from the paper', () => {
     const notes = typedNotes(m)
     expect(notes.length).toBe(1)
     expect(notes[0]?.detail).toBe('Are there earlier proceedings between the parties?|No earlier proceeding was filed.')
+  })
+
+  it('stays quiet on an old draft without paperLayout 2', () => {
+    const m = paper({ paperLayout: undefined, docAnswers: { questions_of_law: 'Invented answer that is unprinted.' } })
+    expect(typedNotes(m)).toEqual([])
+  })
+
+  it('keys the note by the stable question id, never by the answer text, and keeps Leave it for a long answer', () => {
+    const long = 'Invented words about the disputed reply '.repeat(12).trim()
+    expect(long.length).toBeGreaterThan(400)
+    const m = paper({
+      docTypeId: 'replication',
+      sections: {
+        reply: section('reply', 'The reply answers the invented plaint.'),
+        verification: section('verification', 'Verified at Invented Town.'),
+      },
+      docAnswers: { reply_being_answered: long },
+    })
+    const notes = notesBeforeDownload({ matter: m, document: 'replication', template: null, left: [] })
+      .filter((note) => note.kind === 'typed_answer_unprinted')
+    expect(notes.length).toBe(1)
+    const note = notes[0]!
+    expect(note.key).toContain('reply_being_answered')
+    expect(note.key).not.toContain(long)
+    expect(note.key.length).toBeLessThanOrEqual(300)
+    expect(note.detail).toContain(long)
+    expect(note.fingerprint).toMatch(/^[0-9a-f]{16}$/)
+    const next = setLeftNote(m, note.key, note.fingerprint, true)
+    const remaining = notesBeforeDownload({ matter: next, document: 'replication', template: null, left: readLeftNotes(next) })
+      .filter((one) => one.kind === 'typed_answer_unprinted')
+    expect(remaining).toEqual([])
+  })
+
+  it('ignores notes saved under the old answer-text key and drops a damaged long entry without breaking', () => {
+    const answer = 'Invented answer that is unprinted.'
+    const m = paper({ docAnswers: { questions_of_law: answer } })
+    const oldKey = `typed_answer_unprinted|questions_of_law|-|Which questions of law arise for decision?|${answer}`
+    const saved = { ...m, notesLeftBeforeDownload: [`${oldKey}\u001f0123456789abcdef`] }
+    expect(typedNotes(saved).length).toBe(1)
+    const tooLong = `typed_answer_unprinted|questions_of_law|-|${'x'.repeat(400)}`
+    const damaged = { ...m, notesLeftBeforeDownload: [`${tooLong}\u001f0123456789abcdef`] }
+    expect(readLeftNotes(damaged)).toEqual([])
+    expect(typedNotes(damaged).length).toBe(1)
+  })
+
+  it('finds whole numbers and whole words only: day 7 is not found in day 17', () => {
+    const m = paper({
+      sections: { ...paper().sections,
+        questions_of_law: section('questions_of_law', 'The notice was served on day 17 of the month.') },
+      docAnswers: { questions_of_law: 'Day 7 of the notice' },
+    })
+    expect(typedNotes(m).length).toBe(1)
+    const words = paper({
+      sections: { ...paper().sections,
+        questions_of_law: section('questions_of_law', 'The catalogue stands as the invented record.') },
+      docAnswers: { questions_of_law: 'cat' },
+    })
+    expect(typedNotes(words).length).toBe(1)
   })
 })

@@ -10,29 +10,48 @@ import { expect, test, type Page } from '@playwright/test';
 import { messageFor } from '../packages/core/src/messages';
 import {
   BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent,
-  fakeWorld, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment, setStoredTemplateId, signIn,
-  wordText, type World,
+  fakeWorld, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment, setCaseDetail,
+  setStoredTemplateId, signIn, wordText, type World,
 } from './fixtures/flow';
 
 const modelCalls = (world: World, task: string): number =>
   world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
 
 /** Add a party with its role chosen: a party left without a role holds the export gate (piece K3). */
-const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
+const addPartyWithRole = async (page: Page, name: string, role: 'Petitioner' | 'Respondent',
+  particulars?: { age: string; parentage: string; address: string }): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  if (particulars !== undefined) {
+    const more = sheet.getByRole('button', { name: 'Address and other details' });
+    if (await more.getAttribute('aria-expanded') === 'false') await more.click();
+    await sheet.getByLabel('Age', { exact: true }).fill(particulars.age);
+    await sheet.getByLabel('Parentage (for example son of ...)', { exact: true }).fill(particulars.parentage);
+    await sheet.getByLabel('Address', { exact: true }).fill(particulars.address);
+  }
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
 };
 
 /** Entry, interview, preview and extraction; the extracted fact is confirmed so a section can stand on it. */
 const enterMatter = async (page: Page, world: World, width: number): Promise<void> => {
-  await addPartyWithRole(page, NAME_A, 'Petitioner');
+  await addPartyWithRole(page, NAME_A, 'Petitioner', { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await addPartyWithRole(page, NAME_B, 'Respondent');
+  await openStep(page, 'Court and counsel');
+  await setCaseDetail(page, 'Court', 'Invented High Court of Qorvath');
+  await setCaseDetail(page, 'Bench', 'Invented Bench at Qorvath');
+  await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 11 of 2031');
+  await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Petitioner');
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
+  await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
+  await page.getByLabel('Date', { exact: true }).fill('2031-04-05');
+  await page.getByLabel('Date', { exact: true }).blur();
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 

@@ -178,6 +178,18 @@ describe('the notes before a download', () => {
     renderPanel({ notes: [], left: [left] })
     expect(screen.queryByText(/items? to review/)).toBeNull()
     expect(screen.getByRole('region', { name: 'Notes you left' })).toBeInTheDocument()
+    view.unmount()
+  })
+
+  it('leaves the number to the verdict when the verdict already shows it', () => {
+    const inVerdict = { blocked: false, headingInFold: false, countInVerdict: true }
+    render(
+      <NotesFramingContext.Provider value={inVerdict}>
+        <NotesBeforeDownloadPanel notes={[note()]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </NotesFramingContext.Provider>,
+    )
+    expect(screen.getByRole('heading', { name: 'Notes before the download' })).toBeInTheDocument()
+    expect(screen.queryByText(/items? to review/)).toBeNull()
   })
 })
 

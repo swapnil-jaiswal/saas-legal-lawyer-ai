@@ -6,8 +6,8 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { translate } from '../packages/core/src/i18n';
 import {
-  BARE_FACTS, NAME_A, NAME_B, fakeWorld, openSettings, openStep, openTab, readDocxPart, signIn, showDrafts,
-  wordText, type World,
+  BARE_FACTS, NAME_A, NAME_B, fakeWorld, openSettings, openStep, openTab, readDocxPart, setCaseDetail, signIn,
+  showDrafts, wordText, type World,
 } from './fixtures/flow';
 
 const en = (key: string, params?: Record<string, string | number>): string => translate('en', key, params);
@@ -27,17 +27,23 @@ const createDraft = async (page: Page, title: string, docType: string): Promise<
   return world;
 };
 
-const addSide = async (page: Page, name: string, role: string, address?: string): Promise<void> => {
+const addSide = async (page: Page, name: string, role: string, address?: string,
+  particulars?: { age: string; parentage: string; address: string }): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   await page.getByLabel('Name', { exact: true }).last().fill(name);
-  if (address !== undefined) {
+  if (address !== undefined || particulars !== undefined) {
     const more = sheet.getByRole('button', { name: 'Address and other details' });
     if (await more.getAttribute('aria-expanded') === 'false') await more.click();
-    await page.getByLabel('Address', { exact: true }).last().fill(address);
+    if (address !== undefined) await page.getByLabel('Address', { exact: true }).last().fill(address);
+    if (particulars !== undefined) {
+      await page.getByLabel('Age', { exact: true }).last().fill(particulars.age);
+      await page.getByLabel('Parentage (for example son of ...)', { exact: true }).last().fill(particulars.parentage);
+      await page.getByLabel('Address', { exact: true }).last().fill(particulars.address);
+    }
   }
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
@@ -150,8 +156,20 @@ const setupRejoinder = async (page: Page, title: string, paper: RejoinderCase): 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 1800 });
   const world = await createDraft(page, title, paper.docType);
-  await addSide(page, NAME_A, 'Petitioner');
+  await addSide(page, NAME_A, 'Petitioner', undefined,
+    { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await addSide(page, NAME_B, 'Respondent');
+  await openStep(page, 'Court and counsel');
+  await setCaseDetail(page, 'Court', 'Invented High Court of Qorvath');
+  await setCaseDetail(page, 'Bench', 'Invented Bench at Qorvath');
+  await page.getByLabel('Case number', { exact: true }).fill('Writ Petition No. 11 of 2031');
+  await page.getByLabel('Advocate name', { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel('Advocate enrolment', { exact: true }).fill('ENR-11-11');
+  await page.getByLabel('Counsel for', { exact: true }).fill('Petitioner');
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
+  await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
+  await page.getByLabel('Date', { exact: true }).fill('2031-04-05');
+  await page.getByLabel('Date', { exact: true }).blur();
   await openStep(page, 'Questions about the case');
   for (const [question, answer] of paper.answers) await page.getByLabel(question, { exact: true }).fill(answer);
   await extractAndConfirm(page, world);

@@ -19,8 +19,8 @@ import { definitionFor, noticeSubjectTextFor, printedSwornTexts, printsCauseTitl
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
-import { printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
-  sectionsOf, templatePrintsCaseDetail, unconfirmedChronology, AFFIDAVIT_OPENING_SECTIONS } from './printedTexts';
+import { AFFIDAVIT_OPENING_SECTIONS, printedRolesFor, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+  sectionsOf, templatePrintsBlankBenchLine, templatePrintsCaseDetail, unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
 import { neededCaseDetailsFor } from './neededCaseDetails';
 import { caseNumberFor } from './caseNumber';
@@ -843,9 +843,9 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   // The affidavit's opening line prints the deponent's name and his age, parentage and address from the register
   // entry, each of the particulars only where the template's own opening line holds its placeholder: a line written
   // without it prints nothing there. A value the entry does not hold prints as the ruled blank, so each blank is named
-  // here and holds the download.
+  // here and holds the download. This is the new rule for a new draft alone; an old draft warns and reports as it did.
   const openingBlock = template?.parts?.affidavitOpening;
-  const printsOpening = sectionsOf(document).some((id) =>
+  const printsOpening = isNewPaperLayout(m) && sectionsOf(document).some((id) =>
     AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(m, id));
   if (printsOpening) {
     const typedDeponent = typeof typed.deponent === 'string' && hasVisibleText(typed.deponent) ? typed.deponent : ''
@@ -966,7 +966,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // The stay vacation's cause title opens with the court, the bench and the case number: with any of the three
   // empty the paper heads itself with ruled blanks, so the download stops and the detail names the blank.
   const blankCauseTitle = document === 'interim_order_application'
-    && details.some((line) => line === 'court' || line === 'bench' || line === 'case number');
+    && details.some((line) => line === 'court' || line === 'case number'
+      || (line === 'bench' && templatePrintsBlankBenchLine(input.matter, document, input.template)));
   // A counter affidavit names the respondent it answers for in its cause title and heading; with no respondent
   // printed (for example an old draft whose only other party is stored as Deponent) the file cannot be downloaded.
   const noCounterRespondent = document === 'counter_affidavit'
@@ -977,7 +978,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // the Delhi one never lands here. A blank case number only warns, because a new case has none; a notice prints no
   // cause title and is left as it was.
   const courtPaper = definition !== null && definition.family !== 'notice';
-  const blankCourtHeading = courtPaper && details.some((d) => d === 'court' || d === 'bench');
+  const blankCourtHeading = courtPaper && details.some((d) => d === 'court'
+    || (d === 'bench' && templatePrintsBlankBenchLine(input.matter, document, input.template)));
   // A blank in the sworn opening line (deponent name or particulars) blocks, as the notice sender and addressee do,
   // where a deponent is named or asked for.
   const openingDeponentBlock = details.some((d) =>

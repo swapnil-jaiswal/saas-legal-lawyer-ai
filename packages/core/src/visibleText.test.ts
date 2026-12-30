@@ -53,16 +53,22 @@ const injSections = (over: Record<string, SectionDraft> = {}): Record<string, Se
   }
   return out
 }
-const injectMatter = (over: Partial<MatterBodyV1> = {}, sections: Record<string, SectionDraft> = injSections()): MatterBodyV1 => ({
-  ...filled(def(ID)), sections,
-  // A new draft (paperLayout 2): the brief facts block for empty text came with this release (ff109d0a); an old
-  // draft only warns there (exportGate.ts OLD_BLOCKING_SECTION_KEYS, b75b730d).
-  paperLayout: 2,
-  docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2 of the Invented Code, 1908',
-    court: 'In the Court of the Civil Judge, Lucknow', suit_number: 'Invented Suit No. 17 of 2031',
-    subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition of the boundary wall' },
-  ...over,
-})
+const injectMatter = (over: Partial<MatterBodyV1> = {}, sections: Record<string, SectionDraft> = injSections()): MatterBodyV1 => {
+  const base = filled(def(ID))
+  return {
+    ...base, sections,
+    // A new draft (paperLayout 2): the brief facts block for empty text came with this release (ff109d0a); an old
+    // draft only warns there (exportGate.ts OLD_BLOCKING_SECTION_KEYS, b75b730d).
+    paperLayout: 2,
+    // The deponent's particulars the sworn opening line prints, so this fixture does not count as a blank opening.
+    parties: [...base.parties, { id: 'd1', role: 'deponent', order: 2, name: 'Kavren Solwick', age: '40',
+      parentage: 'son of Invented Father', address: 'Invented Address', aliases: [], description: '' }],
+    docAnswers: { filed_under: 'Order XXXIX Rules 1 and 2 of the Invented Code, 1908',
+      court: 'In the Court of the Civil Judge, Lucknow', suit_number: 'Invented Suit No. 17 of 2031',
+      subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition of the boundary wall' },
+    ...over,
+  }
+}
 function build(m: MatterBodyV1, document: string): CaseDocument {
   let n = 0
   const t = template()

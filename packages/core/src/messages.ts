@@ -42,7 +42,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   invalid_output: 'The draft that came back could not be used. Try again, or make the section shorter.',
 
   // Warnings about the document being built.
-  template_unconfirmed: 'Part of the court format is not confirmed. Check the printed file carefully before you file it.',
+  template_unconfirmed: 'Part of the court format is not confirmed. Check the printed file against your court\'s format before you export.',
   template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
   index_pages_by_field: 'The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.',
   annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',
@@ -65,7 +65,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   impugned_order_missing: 'Add an annexure first if the list is empty: the suggested one is "Impugned order". Tick it as the impugned order or decree with Attached, then export again.',
   impugned_decree_missing: 'Add an annexure first if the list is empty: the suggested one is "Impugned decree". Tick it as the impugned order or decree with Attached, then export again.',
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
-  format_unconfirmed: 'The format has not been confirmed by an advocate yet. Check the printed file carefully before you file it.',
+  format_unconfirmed: 'The format has not been confirmed. Check the printed file against your court\'s format before you export.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
   cheque_demand_missing: 'The notice does not ask the drawer to pay within 15 days of receiving it. Without that demand a notice under the Act fails. Add the demand paragraph.',
   cheque_demand_unclear: 'Check that the notice demands the cheque amount within 15 days of its receipt.',

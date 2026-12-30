@@ -76,6 +76,9 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   applicant: 'doctype.side.criminal_application.applicant',
   'opposite party': 'doctype.side.criminal_application.opposite_party',
   'stay application number': 'parties.case.application_number',
+  'deponent age': 'parties.register.age',
+  'deponent parentage': 'parties.register.parentage',
+  'deponent address': 'parties.register.address',
 };
 
 /** The catalogue key of each label the gate reports for a blank case detail. */
@@ -441,8 +444,29 @@ const PLACE_REPAIRS: readonly (readonly [RegExp, Repair])[] = [
   [/^(?:Section heading, |.+, paragraph \d+)/, { target: 'sections' }],
 ];
 
-/** The repair of a blocked check, shared by the checks row and the phone's red verdict panel. */
-export const repairOf = ({ id, detail }: ExportGateItem): Repair | undefined => {
+/** The side words a missing party name is reported under: each type's own label for its two sides, in lower case. */
+const PARTY_NAME_WORDS: ReadonlySet<string> = new Set(['petitioner', 'respondent', 'appellant', 'applicant',
+  'plaintiff', 'defendant', 'sender', 'addressee', 'opposite party']);
+
+/**
+ * A case-detail line that belongs to the party register, not the Case details step: a missing side name or its
+ * address, a deponent's name or particulars, or a party whose role the title does not print.
+ */
+const partyDetail = (detail: string): boolean =>
+  PARTY_NAME_WORDS.has(detail) || detail === 'sender address' || detail === 'addressee address'
+  || detail === 'deponent' || detail.startsWith('deponent ')
+  || /^\d+ part(?:y|ies) whose role is not printed$/.test(detail);
+
+/** A blank detail of the case details check that stops the download: the two side names and addresses, the
+ *  deponent and its particulars, and the court or bench line of a court paper's cause title. Every other detail is
+ *  only an advisory, printed as a blank line to fill in by hand. */
+const blockingDetail = (detail: string): boolean =>
+  detail === 'court' || detail === 'bench'
+  || detail === 'sender' || detail === 'addressee'
+  || detail === 'sender address' || detail === 'addressee address'
+  || detail === 'deponent' || detail.startsWith('deponent ');
+
+const repairOfOther = ({ id, detail }: Pick<ExportGateItem, 'id' | 'detail'>): Repair | undefined => {
   if (id === 'placeholder_left' || id === 'token_unknown') {
     const place = detail[0] ?? '';
     const found = PLACE_REPAIRS.find(([re]) => re.test(place));
@@ -451,6 +475,43 @@ export const repairOf = ({ id, detail }: ExportGateItem): Repair | undefined => 
   const target = REPAIR_TARGET[id];
   if (target === undefined) return undefined;
   return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
+};
+
+/**
+ * The repairs of a blocked check, shared by the checks row and the phone's red verdict panel. A case-details check
+ * goes by the details that block, never by an advisory detail that stands first, and gives one repair for each Brief
+ * step that holds a blocking detail: Case details for the court, bench or other case detail, Parties for a side, a
+ * deponent or the deponent's particulars. With no blocking detail named, the first detail still chooses the step.
+ */
+export const repairsOf = ({ id, detail }: ExportGateItem): Repair[] => {
+  if (id === 'details_missing') {
+    const blocking = detail.filter(blockingDetail);
+    const places = blocking.length > 0 ? blocking : detail.slice(0, 1);
+    const out: Repair[] = [];
+    for (const one of places) {
+      const fold = partyDetail(one) ? 'parties' : 'case';
+      if (!out.some((repair) => repair.fold === fold)) out.push({ target: 'entry', fold });
+    }
+    return out;
+  }
+  const only = repairOfOther({ id, detail });
+  return only === undefined ? [] : [only];
+};
+
+/** The repair of a blocked check: the first step, where a check can need more than one (see repairsOf). */
+export const repairOf = (item: ExportGateItem): Repair | undefined => repairsOf(item)[0];
+
+/** The Brief step words that name a fold on a repair button, when a check needs two steps and each button says its own. */
+const STEP_LABEL: Partial<Record<string, string>> = {
+  case: 'stagesix_brief.step.court',
+  parties: 'stagesix_brief.step.parties',
+};
+
+/** The words a repair button names for its destination: the stage alone for one step, the stage and its Brief step for two. */
+const repairTab = (one: Repair, manySteps: boolean, t: T): string => {
+  const tab = t(`workspace.tab.${one.target}`);
+  const step = manySteps && one.fold !== undefined ? STEP_LABEL[one.fold] : undefined;
+  return step === undefined ? tab : `${tab} · ${t(step)}`;
 };
 
 /**
@@ -609,8 +670,9 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
     : item.status === 'not_checked' ? 'info' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)'
     : item.status === 'not_checked' ? 'var(--muted)' : 'var(--ok)';
-  const repair = item.status === 'block' || (item.status === 'warn' && item.id === 'citations')
-    || item.id === 'cheque_demand_unclear' ? repairOf(item) : undefined;
+  const repairs = item.status === 'block' || (item.status === 'warn' && item.id === 'citations')
+    || item.id === 'cheque_demand_unclear' ? repairsOf(item) : [];
+  const repair = repairs[0];
   // The two amount-check sentinels are already said in the row's sentence: they are never shown as a label.
   const detailLabels = item.id === 'cheque_demand_amount'
     ? item.detail.filter((label) => label !== 'enter_cheque_amount' && label !== 'demand_amount_blank')
@@ -720,14 +782,19 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
               </button>
             ) : null}
           </>
-        ) : repair !== undefined && onRepair !== undefined ? (
-        <button
-          type="button"
-          style={linkButtonStyle}
-          onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
-        >
-          {t('design_x.export.fix_in', { tab: t(`workspace.tab.${repair.target}`) })}
-        </button>
+        ) : repairs.length > 0 && onRepair !== undefined ? (
+        <>
+          {repairs.map((one) => (
+            <button
+              key={`${one.target}:${one.fold ?? ''}`}
+              type="button"
+              style={linkButtonStyle}
+              onClick={() => { runRepair(item, one, onRepair, t, lang); }}
+            >
+              {t('design_x.export.fix_in', { tab: repairTab(one, repairs.length > 1, t) })}
+            </button>
+          ))}
+        </>
         ) : null}
         {/* A citation taken out leaves its question open in the Draft stage: the row is the link to that question. */}
         {item.id === 'citations' && item.status === 'warn' && openQuestionId !== undefined && onOpenQuestion !== undefined ? (
@@ -836,7 +903,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
-          const repair = repairOf(item);
+          const repairs = repairsOf(item);
           return (
             <li key={item.id} style={blockerItemStyle}>
               <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
@@ -844,14 +911,19 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
                 <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
                   {t('export_panel.action.add_demand')}
                 </button>
-              ) : repair === undefined || onRepair === undefined ? null : (
-                <button
-                  type="button"
-                  style={repairButtonStyle}
-                  onClick={() => { runRepair(item, repair, onRepair, t, lang); }}
-                >
-                  {t('design_m.repair_in', { tab: t(`workspace.tab.${repair.target}`) })}
-                </button>
+              ) : repairs.length === 0 || onRepair === undefined ? null : (
+                <>
+                  {repairs.map((one) => (
+                    <button
+                      key={`${one.target}:${one.fold ?? ''}`}
+                      type="button"
+                      style={repairButtonStyle}
+                      onClick={() => { runRepair(item, one, onRepair, t, lang); }}
+                    >
+                      {t('design_m.repair_in', { tab: repairTab(one, repairs.length > 1, t) })}
+                    </button>
+                  ))}
+                </>
               )}
             </li>
           );

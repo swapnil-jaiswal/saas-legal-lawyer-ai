@@ -52,7 +52,7 @@ const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null
 
 const STORE_UNAVAILABLE = 'The drafts saved on this device could not be opened. Try again.';
 const LIST_UNREADABLE = 'The drafts on this device could not be read. Try again.';
-const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
+export const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
 const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was before. Try again.';
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';

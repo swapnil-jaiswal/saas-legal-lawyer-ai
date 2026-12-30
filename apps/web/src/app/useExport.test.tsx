@@ -214,9 +214,9 @@ describe('the gate of a document type other than petition', () => {
   it('gives an appeal its own required sections and readies the file', () => {
     const { result } = mountFor('second_appeal');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['facts', 'questions_of_law', 'grounds_of_appeal', 'prayer']);
-    // Decided rule: an appeal is blocked until its impugned order is ticked, the court fee is stated, the filed-under
-    // provision is given, its cause-title court and bench lines are filled, its required dates are given and both
-    // its sides are named. An empty appeal cannot export yet.
+    // Decided rule: an appeal is blocked until its impugned order is ticked, the court fee is stated, its cause-title
+    // court and bench lines are filled, the filed-under provision is given, its required dates are given and both
+    // its sides are named. An empty appeal therefore cannot export yet.
     expect(result.current.gate.blockedBy).toEqual(['impugned_order_missing', 'appeal_particulars', 'details_missing',
       'filed_under_missing', 'required_date_missing', 'party_side_missing']);
     expect(result.current.gate.canExport).toBe(false);

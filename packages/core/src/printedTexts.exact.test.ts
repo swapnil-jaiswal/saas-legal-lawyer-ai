@@ -57,6 +57,9 @@ const matterFor = (definition: DocTypeDefinition, variant: Variant = 'parties'):
       age: '40', parentage: 'son of Invented Father', aliases: [], description: 'Invented description one.' },
     { id: 'r1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', address: 'Invented Address Two',
       aliases: [], description: 'Invented description two.' },
+    // The deponent's particulars the sworn opening line prints, so this fixture does not count as a blank opening.
+    { id: 'd1', role: 'deponent' as const, order: 3, name: 'Zorvan Quillfeather', age: '40',
+      parentage: 'son of Invented Father', address: 'Invented Address One', aliases: [], description: '' },
   ]
   return {
     ...emptyMatter(), paperLayout: 2,

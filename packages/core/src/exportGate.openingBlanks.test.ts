@@ -33,6 +33,7 @@ const item = (g: ReturnType<typeof exportGate>, id: string): ExportGateItem | un
 
 const base = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   ...emptyMatter(),
+  // A new draft: the blank opening line blocks a new draft only, an old draft keeps its warning.
   paperLayout: 2,
   parties: [
     party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
@@ -63,6 +64,28 @@ describe('exportGate: a blank in the sworn opening line stops the download', () 
     expect(g.canExport).toBe(false)
     expect(details?.status).toBe('block')
     expect(details?.detail).toEqual(expect.arrayContaining(['deponent age', 'deponent parentage', 'deponent address']))
+  })
+
+  it('leaves an old draft as it was: no deponent particulars named, the detail only warns', () => {
+    const m = base({
+      paperLayout: undefined,
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+        party('d-1', 'deponent', 3, 'Ilona Pembroke'),
+      ],
+      sections: {
+        deponent_particulars: section('deponent_particulars', 'I, Ilona Pembroke, state as follows.'),
+        statement_of_facts: section('statement_of_facts', 'The facts are true.'),
+        affidavit_closing: section('affidavit_closing', 'Nothing further.'),
+      },
+    })
+    const g = gate('evidence_affidavit', m)
+    const details = item(g, 'details_missing')
+    expect(details?.status).toBe('warn')
+    expect(details?.detail ?? []).not.toContain('deponent age')
+    expect(details?.detail ?? []).not.toContain('deponent parentage')
+    expect(details?.detail ?? []).not.toContain('deponent address')
   })
 
   it('names a blank deponent name for the stay affidavit when the register holds none', () => {

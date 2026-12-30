@@ -198,7 +198,7 @@ describe('WeekView', () => {
 
   it('heads the view with the week and lists overdue drafts first', () => {
     render(<WeekView t={t} week={week} onOpen={() => undefined} />)
-    expect(screen.getByRole('heading', { name: '[tracker.week_of monday=2026-12-14 sunday=2026-12-20]' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '[tracker.week_of monday=14 [screen_date.month.dec] 2026 sunday=20 [screen_date.month.dec] 2026]' })).toBeInTheDocument()
     const sections = screen.getAllByRole('region')
     expect(sections).toHaveLength(8)
     expect(sections[0]).toHaveAccessibleName('[tracker.overdue_heading]')

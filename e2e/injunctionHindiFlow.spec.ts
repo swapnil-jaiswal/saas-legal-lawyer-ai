@@ -149,7 +149,8 @@ const answerQuestionsHi = async (
   }
 };
 
-const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respondent'): Promise<void> => {
+const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respondent',
+  particulars?: { age: string; parentage: string; address: string }): Promise<void> => {
   await openStepHi(page, hi('stagesix_brief.step.parties'));
   await page.getByRole('button', { name: hi('parties.register.add') }).click();
   const dialog = page.getByRole('dialog');
@@ -157,13 +158,29 @@ const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respon
   await page.getByLabel(hi('stagesix_parties.choose_role')).last()
     .selectOption(role);
   await page.getByLabel(hi('parties.register.name'), { exact: true }).last().fill(name);
+  if (particulars !== undefined) {
+    const more = dialog.getByRole('button', { name: hi('stagesix_parties.address_details') });
+    if (await more.getAttribute('aria-expanded') === 'false') await more.click();
+    await dialog.getByLabel(hi('parties.register.age'), { exact: true }).fill(particulars.age);
+    await dialog.getByLabel(hi('parties.register.parentage'), { exact: true }).fill(particulars.parentage);
+    await dialog.getByLabel(hi('parties.register.address'), { exact: true }).fill(particulars.address);
+  }
   await dialog.getByRole('button', { name: hi('stagesix_parties.close') }).click();
   await expect(dialog).toBeHidden();
 };
 
 const enterPartiesAndFactsHi = async (page: Page, world: World): Promise<void> => {
-  await addPartyHi(page, NAME_A, 'petitioner');
+  await addPartyHi(page, NAME_A, 'petitioner',
+    { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' });
   await addPartyHi(page, NAME_B, 'respondent');
+  await openStepHi(page, hi('stagesix_brief.step.court'));
+  await page.getByLabel(hi('parties.case.advocate_name'), { exact: true }).fill('Adv. L. Wrenfield');
+  await page.getByLabel(hi('parties.case.advocate_enrolment'), { exact: true }).fill('ENR-11-11');
+  await page.getByLabel(hi('parties.case.counsel_for'), { exact: true }).fill(hi('parties.role.petitioner'));
+  await page.getByLabel(hi('parties.case.deponent'), { exact: true }).fill(NAME_A);
+  await page.getByLabel(hi('parties.case.place'), { exact: true }).fill('Invented Qorvath');
+  await page.getByLabel(hi('parties.case.date'), { exact: true }).fill('10 February 2027');
+  await page.getByLabel(hi('parties.case.date'), { exact: true }).blur();
   await openStepHi(page, hi('stagesix_brief.step.order'));
   await page.getByLabel(hi('facts.bare_facts')).fill(HINDI_FACTS);
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();

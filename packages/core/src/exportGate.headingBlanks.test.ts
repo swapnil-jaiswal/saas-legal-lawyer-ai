@@ -86,8 +86,19 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
     expect(details?.detail ?? []).not.toContain('court')
   })
 
-  it('blocks a replication whose court is filled and whose bench is empty', () => {
-    const g = gate('replication', matterFor('replication', { caseDetails: { ...DETAILS, bench: '' } }))
+  it('warns a writ petition whose court is filled and whose bench is empty, when the template drops the empty bench line', () => {
+    const g = gate('petition', matterFor('petition', { caseDetails: { ...DETAILS, bench: '' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('warn')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(true)
+    expect(g.blockedBy).not.toContain('details_missing')
+  })
+
+  it('blocks a writ petition when the template line prints a blank bench beside words', () => {
+    const tpl = template()
+    tpl.causeTitle.courtLines = ['{{court}}', 'Bench: {{bench}}']
+    const g = gate('petition', matterFor('petition', { caseDetails: { ...DETAILS, bench: '' } }), tpl)
     const details = detailsItem(g)
     expect(details?.status).toBe('block')
     expect(details?.detail).toContain('bench')
@@ -95,23 +106,41 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
     expect(g.blockedBy).toContain('details_missing')
   })
 
-  it('blocks an interim order application whose court is filled and whose bench is empty', () => {
+  it('warns an interim order application whose court is filled and whose bench is empty', () => {
     const g = gate('interim_order_application',
       matterFor('interim_order_application', { caseDetails: { ...DETAILS, bench: '' } }))
     const details = detailsItem(g)
-    expect(details?.status).toBe('block')
+    expect(details?.status).toBe('warn')
     expect(details?.detail).toContain('bench')
-    expect(g.canExport).toBe(false)
-    expect(g.blockedBy).toContain('details_missing')
+    expect(g.canExport).toBe(true)
+    expect(g.blockedBy).not.toContain('details_missing')
   })
 
-  it('blocks a Hindi replication whose court is filled and whose bench holds only an invisible mark', () => {
+  it('warns a Hindi writ petition whose court is filled and whose bench holds only an invisible mark', () => {
+    const g = gate('petition', matterFor('petition',
+      { draftLanguage: 'hi', caseDetails: { ...DETAILS, bench: '\u200B' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('warn')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('warns a replication whose court is filled and whose bench is empty, when the template drops the empty bench line', () => {
+    const g = gate('replication', matterFor('replication', { caseDetails: { ...DETAILS, bench: '' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('warn')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(true)
+    expect(g.blockedBy).not.toContain('details_missing')
+  })
+
+  it('warns a Hindi replication whose court is filled and whose bench holds only an invisible mark', () => {
     const g = gate('replication', matterFor('replication',
       { draftLanguage: 'hi', caseDetails: { ...DETAILS, bench: '\u200B' } }))
     const details = detailsItem(g)
-    expect(details?.status).toBe('block')
+    expect(details?.status).toBe('warn')
     expect(details?.detail).toContain('bench')
-    expect(g.canExport).toBe(false)
+    expect(g.canExport).toBe(true)
   })
 
   it('does not block a replication on the Delhi template whose bench is empty', () => {
@@ -122,6 +151,15 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
     expect(details?.detail ?? []).not.toContain('court')
     expect(details?.detail ?? []).not.toContain('bench')
     expect(g.blockedBy).not.toContain('details_missing')
+  })
+
+  it('only warns an old draft whose court is empty, though it names the court', () => {
+    const old = gate('replication', matterFor('replication', { caseDetails: {}, paperLayout: undefined }))
+    const details = detailsItem(old)
+    expect(details?.status).toBe('warn')
+    expect(details?.detail).toContain('court')
+    expect(old.blockedBy).not.toContain('details_missing')
+    expect(old.canExport).toBe(true)
   })
 
   it('passes a writ petition whose court is filled and whose case number is empty', () => {

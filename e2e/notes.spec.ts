@@ -37,9 +37,10 @@ test('a note before the download is read, left, remembered and linked to its pla
   await expectNoHorizontalScroll(page, 375, 'Export')
 
   // The list names the parts this kind of paper normally has and this one has not, without a word about the text.
-  // Final design polish: the list heads with its count and the quiet promise that the download is still open.
-  const heading = page.getByRole('heading', { name: /^\d+ items? to review · You can still download$/ })
-  await expect(heading).toBeVisible()
+  // The number is said once, in the verdict that also says the file can be downloaded; the list has a plain heading.
+  await expect(page.locator('.check-verdict')).toContainText(/It can be downloaded, but these parts are empty: .*\. \d+ things? to look at first\./)
+  await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toBeVisible()
+  await expect(page.getByText(/items? to review/)).toHaveCount(0)
   await expect(page.getByText('This part is empty: Verification.')).toBeVisible()
   await expect(page.getByText('This part is empty: List of dates.')).toBeVisible()
   await expect(page.getByText('This party has no address in the register.').first()).toBeVisible()

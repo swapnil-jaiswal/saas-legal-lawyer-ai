@@ -65,7 +65,7 @@ describe('the shared local day of the tracker and the week', () => {
     await goToDrafts();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Week' }));
-    expect(screen.getByText('Week of 2023-12-25 to 2023-12-31')).toBeInTheDocument();
+    expect(screen.getByText('Week of 25 Dec 2023 to 31 Dec 2023')).toBeInTheDocument();
     expect(screen.queryByText('Overdue drafts')).not.toBeInTheDocument();
 
     // Midnight passes while the week is open, and the advocate comes back to the window.
@@ -76,8 +76,8 @@ describe('the shared local day of the tracker and the week', () => {
     });
 
     // The same screen, no other view opened: the week is the week of the new day.
-    expect(screen.getByText('Week of 2024-01-01 to 2024-01-07')).toBeInTheDocument();
-    expect(screen.queryByText('Week of 2023-12-25 to 2023-12-31')).not.toBeInTheDocument();
+    expect(screen.getByText('Week of 1 Jan 2024 to 7 Jan 2024')).toBeInTheDocument();
+    expect(screen.queryByText('Week of 25 Dec 2023 to 31 Dec 2023')).not.toBeInTheDocument();
     // The draft due on Sunday 31 December fell before the new Monday, so the week lists it as overdue.
     expect(screen.getByText('Overdue drafts')).toBeInTheDocument();
     expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0);
@@ -126,13 +126,13 @@ describe('the shared local day of the tracker and the week', () => {
     renderOn(store, () => day);
     await goToDrafts();
     await userEvent.click(await screen.findByRole('button', { name: 'Week' }));
-    expect(screen.getByText('Week of 2024-01-01 to 2024-01-07')).toBeInTheDocument();
+    expect(screen.getByText('Week of 1 Jan 2024 to 7 Jan 2024')).toBeInTheDocument();
 
     act(() => {
       fireEvent(window, new Event('focus'));
       fireEvent(document, new Event('visibilitychange'));
     });
-    expect(screen.getByText('Week of 2024-01-01 to 2024-01-07')).toBeInTheDocument();
+    expect(screen.getByText('Week of 1 Jan 2024 to 7 Jan 2024')).toBeInTheDocument();
   });
 });
 

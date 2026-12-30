@@ -827,14 +827,26 @@ const unnamedPartyNotes = (m: MatterBodyV1, document: DocumentId, printed: reado
 // number, count as appearing; a Devanagari word keeps its combining marks.
 const answerWords = (text: string): string[] =>
   text.toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter((word) => word !== '')
+// A run of whole words, never inside a longer word.
+const hasWordRun = (haystack: readonly string[], needle: readonly string[]): boolean => {
+  if (needle.length === 0 || needle.length > haystack.length) return false
+  for (let at = 0; at + needle.length <= haystack.length; at += 1) {
+    let same = true
+    for (let step = 0; step < needle.length; step += 1) {
+      if (haystack[at + step] !== needle[step]) { same = false; break }
+    }
+    if (same) return true
+  }
+  return false
+}
 const answerAppears = (answer: string, printedText: string): boolean => {
-  const haystack = printedText.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+  const haystack = answerWords(printedText)
   const numbers = answer.match(/[0-9\u0966-\u096F]+/gu) ?? []
   if (numbers.some((number) => haystack.includes(number))) return true
   const words = answerWords(answer)
-  if (words.length < 3) return words.length > 0 && haystack.includes(words.join(' '))
+  if (words.length < 3) return hasWordRun(haystack, words)
   for (let at = 0; at + 3 <= words.length; at += 1) {
-    if (haystack.includes(words.slice(at, at + 3).join(' '))) return true
+    if (hasWordRun(haystack, words.slice(at, at + 3))) return true
   }
   return false
 }
@@ -847,6 +859,7 @@ const typedAnswerFor = (m: MatterBodyV1, question: DocQuestion): string => {
   return given?.answer.trim() ?? ''
 }
 const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readonly PrintedText[]): Draft[] => {
+  if (!isNewPaperLayout(m)) return []
   const definition = definitionFor(document)
   if (definition === null) return []
   const text = printed.filter((one) => one.section !== 'Headings').map((one) => one.text).join('\n')
@@ -856,9 +869,16 @@ const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readon
     if (answer === '') continue
     if (answerAppears(answer, text)) continue
     const section = definition.sections.find((one) => one.key === question.key) ?? definition.sections[0]
+    const sectionKey = section?.key ?? 'facts'
     const label = docQuestionScreenLabel(definition, question, m.draftLanguage === 'hi' ? 'hi' : 'en')
-    out.push(noteOf(document, 'typed_answer_unprinted', section?.title ?? 'The paper', section?.key ?? 'facts',
-      null, `${label}|${answer}`, `${label}\n${answer}`))
+    const detail = `${label}|${answer}`
+    // The key is the question's stable id, never the answer text: a long answer keeps its Leave it record. The
+    // answer stays in what is shown (detail) and in the fingerprint of the words it was read in.
+    out.push({
+      key: ['typed_answer_unprinted', sectionKey, '-', question.key].join('|'),
+      kind: 'typed_answer_unprinted', place: section?.title ?? 'The paper', sectionId: sectionKey,
+      itemId: null, detail, fingerprint: shortHash(`${label}\n${answer}`), document,
+    })
   }
   return out
 }

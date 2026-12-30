@@ -7,6 +7,7 @@ import type { HideProblem } from '@arzi/core/hiddenWords';
 import { MAX_POSSIBLE_NAME_MARKS } from '@arzi/core/possibleNames';
 import { previewMask } from '@arzi/core/masking';
 import type { PrintedLabelSource } from '@arzi/core/contextRefs';
+import { screenDateBy } from '@arzi/core/screenDate';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { HiddenWordsNotice, VisibleNameNotice, problemKeys, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
 import { textOfBody } from '../../drafting/bodyText';
@@ -201,7 +202,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       </p>
       {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
       {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.language_hi')}</p> : null}
-      {sentToday === null ? null : <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.today', { date: sentToday })}</p>}
+      {sentToday === null ? null : <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.today', { date: screenDateBy(sentToday, t) })}</p>}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {shownPossible.length > 0 ? (

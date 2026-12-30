@@ -49,16 +49,23 @@ const filled = (d: DocTypeDefinition, over: Partial<MatterBodyV1> = {}): MatterB
   const interview: MatterBodyV1['interview'] = [{ key: 'filed_under', answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }]
   const dateValues = Object.fromEntries(d.dateFields.filter((f) => f.required === true).map((f) => [f.key, '2031-01-01']))
   // A paper with a first and a second party blocks while either side has no named party (e7ef79ae), so a filled
-  // matter names both sides.
+  // matter names both sides. A new draft also stops on a blank deponent or a blank court or bench detail, so the
+  // fixture carries them and the deponent's particulars.
   const parties: Party[] = [
     { id: 'p-1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    { id: 'd-1', role: 'deponent', order: 3, name: 'Kavren Solwick', age: '40', parentage: 'son of Invented Father',
+      address: 'Invented Address', aliases: [], description: '' },
   ]
-  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, dateValues, interview,
-    // A completed court file carries the court, the bench and the case number its cause title prints.
-    caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1 of 2026' },
-    parties, ...over }
+  const caseDetails: NonNullable<MatterBodyV1['caseDetails']> = {
+    court: 'Invented District Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1',
+    advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'petitioner',
+    deponent: 'Kavren Solwick', place: 'Invented Town', date: '2031-01-01',
+  }
+  return { ...emptyMatter(), docTypeId: d.id, paperLayout: 2, sections, docAnswers, interview, dateValues, parties,
+    caseDetails, ...over }
 }
+
 // The other required answers of the type, without the provision whose own default and blank the provision tests set.
 const requiredAnswers = (d: DocTypeDefinition): Readonly<Record<string, string | boolean>> => {
   const { filed_under: _filedUnder, ...rest } = filled(d, { interview: [] }).docAnswers ?? {}
@@ -126,10 +133,14 @@ describe('the two applications build from their own definitions', () => {
   }
 
   it('the stay vacation names its sole petitioner as the deponent in the affidavit opening line', () => {
-    const m = filled(def('interim_order_application'), { parties: [
-      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-      { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
-    ] })
+    const base = filled(def('interim_order_application'))
+    const m = {
+      ...base, parties: [
+        { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'r1', role: 'respondent' as const, order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { ...base.caseDetails, deponent: undefined },
+    }
     const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
     expect(text).toContain('I, Zorvan Quillfeather, aged about')
   })

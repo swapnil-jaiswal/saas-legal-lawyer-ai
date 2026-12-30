@@ -179,6 +179,17 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     expect(document.activeElement).toBe(tab);
   });
 
+  it('moves the focus to the new stage tab when the next stage is chosen from the tab strip', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
+    mount({ store });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
+    const tab = screen.getByRole('tab', { name: 'Authorities' });
+    fireEvent.click(tab);
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab);
+  });
+
   it('says the new tab name in the app announcer when the tab changes', async () => {
     const region = document.createElement('p');
     region.id = 'app-announcer';

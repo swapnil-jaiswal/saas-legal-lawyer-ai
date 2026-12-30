@@ -265,6 +265,17 @@ describe('exportGate', () => {
     expect(g.blockedBy).toEqual(['details_missing'])
   })
 
+  // A new draft's cause-title heading stops the file when it would print a blank court or bench line; the other
+  // blanks are advised only.
+  it('names every empty case detail and blocks a blank court heading on a new draft', () => {
+    const g = exportGate(input({ matter: { ...matter(), paperLayout: 2, caseDetails: {} } }))
+    expect(item(g, 'details_missing')?.status).toBe('block')
+    expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
+      'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
+    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).toEqual(['details_missing'])
+  })
+
   // A detail that holds nothing but a mark which prints nothing is a blank line on the page, so it is named too.
   it('names a detail whose only characters print nothing', () => {
     const g = exportGate(input({ matter: { ...matter(), caseDetails: { ...DETAILS, place: '\u200B\u2060', bench: ' ' } } }))

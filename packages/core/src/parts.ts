@@ -22,6 +22,7 @@ import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
 import { noticeClosingBlocks } from './noticeParties';
 import { isNewPaperLayout } from './paperLayout';
+import { dropsBenchLine } from './benchLine';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -78,16 +79,7 @@ const countInRow = (name: string): number => {
 // is filled in AND the court is a High Court or a tribunal with benches. No exception for old drafts: a bench line
 // follows the same rule whatever the draft's age. The evidence affidavit's heading is the definition's own title
 // (titleHeadingPrintsFor, docAnswers.ts), printed every time for that type.
-const BENCH_LINE = /^\{\{\s*bench\s*\}\}$/i;
-const printsBenchLine = (ctx: PartContext): boolean => {
-  // An old draft prints its bench line as 50aecd18 did: every filled bench, whatever the forum.
-  if (!isNewPaperLayout(ctx.matter)) return true;
-  const definition = ALL_DEFINITIONS.find((d) => d.id === (ctx.document ?? ctx.matter.docTypeId));
-  // A type this build does not know keeps every detail printed as before: no definition places its court.
-  if (definition === undefined) return true;
-  const benches = definition.forum === 'high_court' || definition.forum === 'tribunal';
-  return benches && hasVisibleText(ctx.matter.caseDetails?.bench);
-};
+// The standalone bench line rule is shared with the gate (benchLine.ts): one rule, never a second copy.
 
 // A line that already says the words around a detail ("aged about {{deponent_age}} years") must not say them twice
 // when the advocate typed them into the detail too. The words are dropped from the value only where the line holds them.
@@ -569,7 +561,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         blocks.push(paragraph(ctx.causeTitleLines.suitNumber, c.align));
       } else {
         for (const raw of c.courtLines) {
-          if (BENCH_LINE.test(raw.trim()) && !printsBenchLine(ctx)) continue;
+          if (dropsBenchLine(raw, ctx.matter, ctx.document ?? ctx.matter.docTypeId)) continue;
           blocks.push(...courtHeadingLine(raw, c.align, 'heading'));
         }
         if (c.caseNumberLine.trim() !== '') blocks.push(...courtHeadingLine(c.caseNumberLine, c.align));
@@ -672,7 +664,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const numberLineAt = caseLineAt >= 0 ? caseLineAt : spec.lines.findIndex((raw) => /\{\{\s*application_number\s*\}\}/.test(raw));
       let placed = false;
       for (const [at, raw] of spec.lines.entries()) {
-        if (BENCH_LINE.test(raw.trim()) && !printsBenchLine(ctx)) continue;
+        if (dropsBenchLine(raw, ctx.matter, ctx.document ?? ctx.matter.docTypeId)) continue;
         // A stay title's numbered line that carries the application number: the number of parties is not in it.
         body.push(...lineParagraphs(raw, spec.align));
         if (!placed && ctx.underLine !== undefined && at === numberLineAt) {

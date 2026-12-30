@@ -59,7 +59,7 @@ describe('CaseDiaryPanel Show revealer', () => {
     expect(screen.queryByRole('button', { name: /^Show / })).not.toBeNull();
 
     // Show reopens the panel, mounts the note again and focuses it.
-    fireEvent.click(screen.getByRole('button', { name: 'Show 2026-04-02: Order in short' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 Apr 2026: Order in short' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Order in short' })).toBeInTheDocument());
     await waitFor(() => expect(noteBox()).toHaveFocus());
     expect(toggleButton()).toHaveAttribute('aria-expanded', 'true');
