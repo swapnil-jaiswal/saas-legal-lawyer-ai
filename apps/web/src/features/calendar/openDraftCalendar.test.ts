@@ -174,6 +174,12 @@ describe('calendarCasesOfOpenDraft paper name', () => {
     const [item] = calendarCasesOfOpenDraft(meta({ docType: 'criminal_application', title: ' ', court: '' }), bail)
     expect(item?.reference).toBe('Bail application, case number not entered')
   })
+
+  it('treats a damaged null docAnswers as no answers', () => {
+    const bail = matterOf({ docTypeId: 'criminal_application', docAnswers: null })
+    const [item] = calendarCasesOfOpenDraft(meta({ docType: 'criminal_application', title: ' ', court: '' }), bail)
+    expect(item?.reference).toBe('Bail application, case number not entered')
+  })
 })
 
 describe('calendarCasesOfOpenDraft signing name', () => {
