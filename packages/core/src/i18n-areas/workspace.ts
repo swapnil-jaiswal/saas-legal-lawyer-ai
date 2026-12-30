@@ -88,10 +88,6 @@ export const workspaceWords: UiCatalogue = {
 
   // What the drafting call answers, said on the workspace's own status line.
   'workspace.msg.section_failed': { en: 'That section could not be drafted. Try again.', hi: 'वह खंड तैयार नहीं किया जा सका। फिर से कोशिश करें।' },
-  'workspace.msg.basis_missing': {
-    en: 'A sworn paragraph has no basis yet. Choose a basis for each paragraph of this section and, for the verification, of the facts and the affidavit. Then try again.',
-    hi: 'शपथ वाले किसी अनुच्छेद का आधार अभी नहीं चुना गया है। इस खंड के हर अनुच्छेद का और सत्यापन के लिए तथ्यों तथा शपथपत्र के हर अनुच्छेद का आधार चुनें। फिर दोबारा कोशिश करें।',
-  },
   'workspace.msg.basis_missing_at': {
     en: 'A sworn paragraph has no basis yet: {places}. Choose a basis for each paragraph, then try again.',
     hi: 'शपथ वाले किसी अनुच्छेद का आधार अभी नहीं चुना गया है: {places}। हर अनुच्छेद का आधार चुनें, फिर दोबारा कोशिश करें।',

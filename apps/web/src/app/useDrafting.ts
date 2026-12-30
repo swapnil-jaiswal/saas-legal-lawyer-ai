@@ -20,7 +20,7 @@
 // advocate's words.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
-import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { Party, LeftOutReason, MatterBodyV1, ModelSectionId, DocumentId } from '@arzi/core/matter';
 import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
@@ -37,6 +37,7 @@ import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
 import { useT } from '../i18n/language';
 import { translate } from '@arzi/core/i18n';
@@ -666,6 +667,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const said = cause instanceof Error ? cause.message : '';
       setRefused((n) => n + 1);
       const basisPrefix = 'a sworn section needs a basis for every paragraph:';
+      // The paper numbers paragraphs by its numbering runs, so the alert reads the same numbers the paper prints.
+      const printedNumbers = paragraphLabels(basedOn, (typeOfDraft ?? 'petition') as DocumentId, template.numbering);
       const basisPlaces = said.startsWith(basisPrefix)
         ? said.slice(basisPrefix.length).trim().split(',').map((part) => part.trim()).filter((part) => part !== '')
           .map((token) => {
@@ -678,7 +681,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             const title = named === wordKey ? fallback : named;
             const revision = revisionInForce(basedOn.sections[key as SectionKey]);
             const position = revision === null ? -1 : revision.paragraphs.findIndex((p) => p.id === id);
-            return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: String(position + 1) }) : title;
+            const number = printedNumbers.get(id) ?? String(position + 1);
+            return position >= 0 ? t(BASIS_MISSING_PLACE, { section: title, n: number }) : title;
           }).join('; ')
         : '';
       setError(said.startsWith(basisPrefix) ? t(BASIS_MISSING_AT, { places: basisPlaces })
@@ -716,7 +720,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setPreview({ sectionId, instruction, request, json: built.body.json, body: built.body, basedOn: guardedMatter,
       omitted: omittedReasons(basedOn, passageText, passageState) });
   }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType,
-    caseBlockedMessage, people, applyGuardedMatter]);
+    caseBlockedMessage, people, applyGuardedMatter, template.numbering]);
   showPreviewRef.current = showPreview;
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
