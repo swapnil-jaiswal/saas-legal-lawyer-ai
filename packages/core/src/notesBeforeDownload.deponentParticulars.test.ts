@@ -1,10 +1,26 @@
 // The deponent's age, parentage and address print as blanks in the affidavit's opening line when the register has
 // none; the notes before the download say so and point at the register entry. Invented words only.
 import { describe, expect, it } from 'vitest'
-import { PARTY_REGISTER_PLACE, notesBeforeDownload } from './notesBeforeDownload'
+import { PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes, setLeftNote } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
+import { exportGate } from './exportGate'
 import { emptyMatter } from './matterOps'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { AnnexureReport, ExportGateInput, ExportGateItem } from './export'
 import type { DocumentId, MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from './matter'
+
+const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const report = (m: MatterBodyV1): AnnexureReport => ({
+  items: m.annexures.map((a) => ({ annexureId: a.id, label: a.label, status: 'attached' as const,
+    referencedIn: [], query: null })), complete: true,
+})
+const gateDetails = (m: MatterBodyV1, docTypeId: DocumentId, t: CourtTemplateV1): ExportGateItem | undefined => {
+  const input: ExportGateInput = { matter: { ...m, docTypeId }, template: t, unconfirmed: [],
+    citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: report(m), importPending: false,
+    defects: [], documentId: docTypeId }
+  return exportGate(input).items.find((one) => one.id === 'details_missing')
+}
 
 const AT = '2099-01-01T00:00:00Z'
 
@@ -137,5 +153,60 @@ describe('notesBeforeDownload: the deponent particulars in the opening line', ()
       },
     })
     expect(missing(notes(m))).toEqual([])
+  })
+})
+
+describe('notesBeforeDownload: a blocking deponent note agrees with the download gate', () => {
+  it('keeps Leave blank where the gate only warns on an application whose sole applicant swears', () => {
+    const m: MatterBodyV1 = {
+      ...emptyMatter(), paperLayout: 2, docTypeId: 'injunction_application',
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r-1', 'respondent', 2, 'Mirel Tandakar')],
+      caseDetails: { court: 'Invented District Court', bench: 'Bench One', advocateName: 'Invented Advocate',
+        advocateEnrolment: 'ENR-1', counselFor: 'Invented Side', place: 'Invented Town', date: 'Invented date line' },
+      sections: { application_affidavit: section('application_affidavit',
+        [para('a-1', 'I, Zorvan Quillfeather, say as follows.')]) },
+    }
+    const t = template()
+    const list = missing(notesBeforeDownload({ matter: m, document: 'injunction_application', template: t, left: [] }))
+    const details = gateDetails(m, 'injunction_application', t)
+    expect(details?.status).toBe('warn')
+    expect(list.map((note) => note.detail)).toEqual(['age', 'parentage', 'address'])
+    expect(list.map((note) => note.blocks ?? false)).toEqual([false, false, false])
+  })
+
+  it('keeps Leave blank where the template opening prints no particular placeholder', () => {
+    const t = template()
+    t.parts.affidavitOpening = { heading: null, lines: ['I, {{deponent}}, state as follows:'], align: 'justify' }
+    const m: MatterBodyV1 = {
+      ...emptyMatter(), paperLayout: 2, docTypeId: 'petition',
+      parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+        party('d-1', 'deponent', 3, 'Ilona Pembroke')],
+      caseDetails: { court: 'Invented District Court', bench: 'Bench One', advocateName: 'Invented Advocate',
+        advocateEnrolment: 'ENR-1', counselFor: 'Invented Side', place: 'Invented Town', date: 'Invented date line',
+        deponent: 'Ilona Pembroke' },
+      sections: { affidavit: section('affidavit', [para('a-1', 'I, Ilona Pembroke, state as follows.')]) },
+    }
+    const list = missing(notesBeforeDownload({ matter: m, document: 'petition', template: t, left: [] }))
+    const details = gateDetails(m, 'petition', t)
+    expect(details?.status).toBe('warn')
+    expect(list.map((note) => note.blocks ?? false)).toEqual([false, false, false])
+  })
+
+  it('shows a blocking deponent note again even when a stored record says it was left', () => {
+    const t = template()
+    const m = paper({ paperLayout: 2, parties: [
+      party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+      party('d-1', 'deponent', 3, 'Kavren Solwick'),
+    ], caseDetails: { deponent: 'Kavren Solwick', place: 'Invented Town', date: '1 June 2031' } })
+    const before = missing(notesBeforeDownload({ matter: m, document: 'petition', template: t, left: [] }))
+    expect(before).toHaveLength(3)
+    expect(before.map((note) => note.blocks)).toEqual([true, true, true])
+    const stored = setLeftNote(m, before[0]!.key, before[0]!.fingerprint, true)
+    const records = readLeftNotes(stored)
+    const after = missing(notesBeforeDownload({ matter: stored, document: 'petition', template: t, left: records }))
+    expect(gateDetails(stored, 'petition', t)?.status).toBe('block')
+    expect(after).toHaveLength(3)
+    expect(noteIsLeft(records, before[0]!)).toBe(false)
   })
 })
