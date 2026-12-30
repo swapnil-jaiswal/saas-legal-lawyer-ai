@@ -635,4 +635,26 @@ describe('the Word file of every paper type', () => {
       + 'officeDocument/2006/relationships/styles" Target="/word/styles.xml"/>');
     expect(validate(absolute).filter((fault) => fault.includes('target /word/styles.xml'))).toEqual([]);
   });
+
+  it('checks bookmark order without relying on attribute order and reads header bookmarks', () => {
+    const b = built[0] as Built;
+    const doc = b.parts.get('word/document.xml') ?? '';
+    const reversedDoc = doc.replace('</w:body>',
+      '<w:p><w:r><w:t>Invented line</w:t></w:r><w:bookmarkEnd w:id="88"/>'
+      + '<w:bookmarkStart w:name="BmOrder" w:id="88"/></w:p></w:body>');
+    const reversed = {
+      ...b,
+      doc: { ...b.doc, bookmarks: [...b.doc.bookmarks, 'BmOrder'] },
+      parts: new Map(b.parts).set('word/document.xml', reversedDoc),
+    };
+    expect(validate(reversed)).toContain(`${b.key}: bookmark 88 ends before it starts`);
+    const header = '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+      + '<w:p><w:r><w:t>Invented header</w:t></w:r><w:bookmarkStart w:id="89" w:name="BmHeader"/>'
+      + '<w:bookmarkEnd w:id="89"/></w:p></w:hdr>';
+    const withHeaderBookmark = {
+      ...b,
+      parts: new Map(b.parts).set('word/header1.xml', header),
+    };
+    expect(validate(withHeaderBookmark)).toContain(`${b.key}: placed bookmark BmHeader not in model`);
+  });
 });
