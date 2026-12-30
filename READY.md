@@ -2,7 +2,8 @@
 
 **L2 workers running: 5, waiting: 10 (at 30 Dec 11:21 PM IST).** fv3-up1510ena-n1570b, rp-fv3-up1471hia-n1570b, ck-notice-words-r1, rp-fv3-up1471hib-n1570b, rp-fv3-up1550en-n1570b
 
-## 31 Dec 1:50 AM IST: 1.56.1 LIVE REPAIR l2/ready-notice-words eb671802a (on release-1.56.0 993198b4)
+## 31 Dec 1:50 AM IST: DO NOT USE l2/ready-notice-words eb671802a - WITHDRAWN (2:05 AM IST)
+**Withdrawn: the request rewrote words inside the typed facts, and in Hindi the new words were hidden as names. L1 repairs the notice wording itself, sending the facts as typed. Not in any L2 join.**
 - A notice request and every fixed notice text name the sides sender and addressee (my client with an advocate, I without; the drawer for section 138), never petitioner or respondent; English and Hindi; hidden names and tokens unchanged (tested byte for byte).
 - After the answer, a notice body that still says the petitioner or the respondent gets a WARN in Check and download (never a block). previewNoticeSideWords (before/after sentences) and the label export_panel.action.replace_notice_sides are ready for L1.
 - FOR L1: ExportChecks.tsx needs a PLACES entry for notice_side_words (so the sentences show) and the Replace with my client / you button wired to previewNoticeSideWords.
