@@ -302,8 +302,8 @@ const validate = (b: Built): string[] => {
   }
 
   // Bookmarks: paired ids, unique names, Word-safe and referenced only when placed.
-  const starts = tagsOf(documentXml, 'w:bookmarkStart').map((tag) => attrsOf(tag));
-  const ends = tagsOf(documentXml, 'w:bookmarkEnd').map((tag) => attrsOf(tag));
+  const starts = tagsOf(allXml, 'w:bookmarkStart').map((tag) => attrsOf(tag));
+  const ends = tagsOf(allXml, 'w:bookmarkEnd').map((tag) => attrsOf(tag));
   const startIds = new Set<string>();
   const names = new Set<string>();
   for (const start of starts) {
@@ -325,11 +325,19 @@ const validate = (b: Built): string[] => {
   for (const id of startIds) if (!endIds.has(id)) faults.push(`${key}: bookmark start ${id} has no end`);
   for (const name of b.doc.bookmarks) if (!names.has(name)) faults.push(`${key}: model bookmark ${name} not placed`);
   for (const name of names) if (!b.doc.bookmarks.includes(name)) faults.push(`${key}: placed bookmark ${name} not in model`);
-  for (const start of starts) {
-    const id = start['w:id'] ?? '';
-    const a = documentXml.indexOf(`w:id="${id}" w:name=`);
-    const z = documentXml.indexOf(`<w:bookmarkEnd w:id="${id}"`);
-    if (a >= 0 && z >= 0 && a > z) faults.push(`${key}: bookmark ${id} ends before it starts`);
+  const startPositions = new Map<string, number>();
+  for (const match of allXml.matchAll(/<w:bookmarkStart\b[^>]*\/>/g)) {
+    const id = attrsOf(match[0])['w:id'] ?? '';
+    if (!startPositions.has(id)) startPositions.set(id, match.index ?? 0);
+  }
+  const endPositions = new Map<string, number>();
+  for (const match of allXml.matchAll(/<w:bookmarkEnd\b[^>]*\/>/g)) {
+    const id = attrsOf(match[0])['w:id'] ?? '';
+    if (!endPositions.has(id)) endPositions.set(id, match.index ?? 0);
+  }
+  for (const [id, at] of startPositions) {
+    const z = endPositions.get(id);
+    if (z !== undefined && at > z) faults.push(`${key}: bookmark ${id} ends before it starts`);
   }
   let pageFields = 0;
   const checkInstruction = (instr: string): void => {
