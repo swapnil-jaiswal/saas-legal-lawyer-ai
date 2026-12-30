@@ -13,7 +13,7 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printedFactDateLines, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
@@ -336,14 +336,6 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   };
   const linesHaveBody = (lines: readonly string[] | undefined): boolean => (lines ?? []).some(linePrints);
   const specHasBody = (spec: BlockSpec | undefined, extra = 0): boolean => extra > 0 || linesHaveBody(spec?.lines);
-  // The stay vacation prints the required fact date it was given (the interim order date) as its own line. The
-  // builder and this reader ask the same function, so the gate sees the line the file prints.
-  if (definition !== null) {
-    for (const line of printedFactDateLines(m, definition)) {
-      out.push({ place: `Date field, ${line.key}`, section: 'Date fields', text: line.text,
-        sectionId: 'date_fields', itemId: line.key, checked: false });
-    }
-  }
   // The typed particulars of an appeal print with the memo of parties, even when the template leaves out that
   // component; the gate reads the value exactly as printed.
   if (holdsPart('memo_of_parties')) {

@@ -415,28 +415,6 @@ export const requiredPaperDate = (m: MatterBodyV1, definition: DocTypeDefinition
   };
 };
 
-/**
- * The required fact dates the stay vacation states in its text (the date of the interim order it asks to vacate),
- * each with the line it prints: label and date in the draft's language and date style. The gate and the builder
- * read this one list.
- */
-export const printedFactDateLines = (m: MatterBodyV1, definition: DocTypeDefinition):
-  readonly { key: string; text: string }[] => {
-  if (definition.id !== 'interim_order_application') return [];
-  const hindi = printLanguageOf(m) === 'hi';
-  const style = paperChoicesOf(m).dateStyle ?? 'dmy_words';
-  const lines: { key: string; text: string }[] = [];
-  for (const field of definition.dateFields) {
-    if (!field.required || requiredDateKind(definition.id, field.key) !== 'fact') continue;
-    const value = (m.dateValues?.[field.key] ?? '').trim();
-    if (value === '' || !isIsoDate(value)) continue;
-    const label = hindi ? (catalogueHindi(`doctype.date_print.${field.key}`) ?? field.label) : field.label;
-    const date = formatPaperDate(value, style, m.draftLanguage ?? 'en', draftNumerals(m));
-    lines.push({ key: field.key, text: `${label}: ${date}` });
-  }
-  return lines;
-};
-
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const m = i.matter;
   // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
@@ -1095,27 +1073,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       body.splice(oathAt, 0, titleSection);
     }
   }
-  // A paper whose own title heading prints inserts it after the cause title.
+  // A type that asks for its own title in the body prints it as a heading after the cause title, never before it.
+  // An answer that renames the paper renames this heading too, so it never disagrees with the rest of the file.
   const printedTitle = documentTitleHeadingFor(definition, m);
-  const causeAt = body.findIndex((section) => section.part === 'cause_title');
-  // The slot just below the cause title; it moves past the paper's own title heading when that heading prints.
-  let afterCause = causeAt >= 0 ? causeAt + 1 : 0;
   if (definition.titleHeading === true && printedTitle.trim() !== '') {
     const titleSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
       blocks: [heading(printedTitle, null, 'document_title_heading')] };
-    body.splice(afterCause, 0, titleSection);
-    afterCause += 1;
-  }
-  // The stay vacation states the date of the interim order it asks to vacate as an unnumbered line below the
-  // paper's title heading and above its first section, so the date the advocate entered reaches the paper.
-  const factDates = printedFactDateLines(m, definition);
-  if (factDates.length > 0) {
-    const dateSection: DocSection = { id: i.newId(), sectionId: null, part: null, startOnNewPage: false,
-      blocks: factDates.map((line) => ({
-        kind: 'paragraph', id: i.newId(), label: null, runs: [runFor(line.text, null, null)],
-        align: t.body.alignment, keepWithNext: false, bookmark: null,
-      })) };
-    body.splice(afterCause, 0, dateSection);
+    const causeAt = body.findIndex((section) => section.part === 'cause_title');
+    body.splice(causeAt >= 0 ? causeAt + 1 : 0, 0, titleSection);
   }
 
   // Notices: the fixed opening and closing blocks stand outside the model-written sections. The fixed Dated line of

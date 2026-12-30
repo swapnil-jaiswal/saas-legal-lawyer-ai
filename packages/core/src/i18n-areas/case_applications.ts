@@ -75,10 +75,4 @@ export const caseApplicationWords: UiCatalogue = {
     en: 'What harm does the order cause while it stands?',
     hi: 'आदेश लागू रहते हुए इससे क्या हानि हो रही है? (What harm does the order cause while it stands?)',
   },
-  // The date label as the paper prints it, without the screen's English gloss.
-  // translator: check
-  'doctype.date_print.interim_order_date': {
-    en: 'Date of the interim order',
-    hi: 'अंतरिम आदेश की तिथि',
-  },
 }
