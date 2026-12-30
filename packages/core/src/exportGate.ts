@@ -785,7 +785,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
     // A date the advocate entered for this document kind that the printed text does not hold in any written form: the
     // file would go out without it. Advisories only, and nothing is computed from a date.
-    dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
+    // A condonation application has no printed place for its typed dates, so the file waits until the text holds
+    // them rather than going out behind "Ready to download." Every other type keeps the advisory warning.
+    dates_not_printed: { status: unprintedDates.length > 0
+      ? (document === 'condonation_application' ? 'block' : 'warn') : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice compares the demand with the cheque amount: a different figure warns and names both typed values.
