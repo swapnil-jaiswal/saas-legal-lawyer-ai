@@ -748,25 +748,26 @@ describe('the forum and High Court leftovers', () => {
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
       // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
-      // notice gained cheque_amount and demand_amount in bde2abaa.
-      notice_tpa_106: 'b8b24eef13ec0cdabcaf3eb606001698ee77e0da33357fd36e468f79b2a35298',
+      // notice gained cheque_amount and demand_amount in bde2abaa. Both notices, all four appeals and the bail and
+      // impleadment applications mark filed_under required in the fix round.
+      notice_tpa_106: '2d088a72b3b2795aaaa78b9b92ea83497ad937932c2782c34b53dc7007418a6a',
       // The section 138 notice also gained cheque_amount and demand_amount in bde2abaa "Cheque dates: counting,
       // unclaimed and refused notices, the amount demanded"; its title and titleHeading came in 187a831c.
-      notice_ni_138: '2c1b34c74386948ad3de0085c7a2e78c5e0a41232d26be69214916a47bbd30bf',
+      notice_ni_138: '0f204de186da181cf9e7a82f57f0a962a4dd88b0809778c77b1fed027a7967de',
       // The three reply papers ask why late and, for replication and rejoinder, new facts and leave of court.
       replication: '8e94bdac7d7df7381493501805e0e65f9225d953facaef9f29c959112594978d',
       rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
       evidence_affidavit: 'd81db32489c931b18c73e5a4499a2a1ce1ce1b2036aefb706e0f43ed16cc6e35',
-      first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
-      second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
-      fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
-      special_appeal: 'e2391b96495bbb87c7ab7e4e1ea974d6b1acaeb37d41d51da1e06f92a003257a',
+      first_appeal: '9de46b9d608301772a75868ccb31698c2b982d47cd037bbfc19a1cfb89ff940a',
+      second_appeal: '7abdf6c0dc711cb9043a3ba25a369101f0998c3b74c7d79c59929d7f197af9df',
+      fafo: 'f0b98b8c87e8462684f270145a6aa453b5f0826387168b4d2420f8724cd6d5f2',
+      special_appeal: 'd824341eb4aa3f0b8574b4145148631649889539cb06c96d5951a22e9205a5dc',
       counter_affidavit: 'c209bf7a25ec2d128b594bdf3725bcdec941e3216349ba03d8fdaabee7555297',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
-      other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
+      other_party_application: '2c3eb0c62a857f9725b3a588946d89b3122f7576f1d589b08dfce4d92a33c837',
       interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
-      criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
+      criminal_application: 'c81426d94a875dc8f4d9fbba9c3dcf88a8d7ad09fbc569cca5db515bf7c9294d',
       writ_rejoinder_affidavit: '0589ff3857d86de25fa6fbee519a6070860e8dc09f08b7461be4dca9d5dc679b',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
