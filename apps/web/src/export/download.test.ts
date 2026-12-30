@@ -108,6 +108,15 @@ describe('exportFileName', () => {
       .toBe(`${'कि'.repeat(34)}-2026-03-04.docx`);
   });
 
+  it('keeps the whole name at most 150 characters even when the date is long', () => {
+    const a = exportFileName('Title', 'petition', 'a'.repeat(200));
+    expect(a.length).toBeLessThanOrEqual(150);
+    expect(a.endsWith('.docx')).toBe(true);
+    const b = exportFileName('x'.repeat(80), 'stay', '2026-03-04 '.repeat(20));
+    expect(b.length).toBeLessThanOrEqual(150);
+    expect(b.endsWith('.docx')).toBe(true);
+  });
+
   it('gives two downloads of one draft the same stable name', () => {
     const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
     const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
