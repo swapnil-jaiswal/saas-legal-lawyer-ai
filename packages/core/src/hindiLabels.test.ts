@@ -404,10 +404,10 @@ describe('Hindi buildDocument', () => {
       rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
       evidence_affidavit: '942c9696bcc3f3f077134d184bb0e0996881b28320ef8223ee483b390a7677f5',
       // Re-taken: appeal grounds print the court template heading and numbering.
-      first_appeal: 'a2686f17052df5e4c8395e43fbb41d1474abdec877132376669bc1c36ec4992b',
-      second_appeal: 'b94bc1c27eada16b29b1938c0072f386e762bda385a8d17ba89828b93b0a98ad',
-      fafo: '012279102eeac947048ba209f3c4ef4375e52bdcaf508b1ab5f2a237510f27ce',
-      special_appeal: '753ee7b7cd1a268bd5196d079aba0db85e351cfa6b189a540d5894757c2cdf4e',
+      first_appeal: 'b0488ff48fe7ba2387dec18e404ad7e1524a492ec8e4ef2b7aa3106de9d91f5f',
+      second_appeal: 'be5c1af0db7532a94280721624963ff473e8779365b251e428f6d30fca679331',
+      fafo: '68bde0c57779b48f99b407c7bd94c1d7764677fd151abab2ab0179cd49b90b0d',
+      special_appeal: 'eec25ca1dfe4676100317279ac79522348aaa5acae129549aaf15c4bbf31114f',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
       counter_affidavit: '726a9c5be8bf1731681d06469ad4f9758bd37a4eb8eb6e61900aa0c1d6fe4edc',
