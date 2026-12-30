@@ -77,8 +77,16 @@ export const calendarCaseOfMeta = (meta: DraftMeta, t?: T): CalendarPanelCase =>
   // A title that still holds a hidden-name mark cannot be put back without the register, so it is left out.
   const back = restoreNames(meta.title.trim(), []).trim();
   const title = back === NAME_NOT_RESTORED ? '' : back;
+  // The title variant the draft's answer selected, kept beside the body; a damaged choice selects nothing.
+  const variant: unknown = meta.titleVariant;
+  const question = typeof variant === 'object' && variant !== null && typeof (variant as { question?: unknown }).question === 'string'
+    ? (variant as { question: string }).question : '';
+  const answer = typeof variant === 'object' && variant !== null && typeof (variant as { answer?: unknown }).answer === 'boolean'
+    ? (variant as { answer: boolean }).answer : null;
+  const answers: DocAnswers | undefined = question === '' || answer === null ? undefined : { [question]: answer };
   const court = safeCourtName(courtOf(meta), { title });
-  const reference = neutralCaseReference(meta.docType, court, { title, ...(t === undefined ? {} : { t }) });
+  const reference = neutralCaseReference(meta.docType, court, { title,
+    ...(answers === undefined ? {} : { answers }), ...(t === undefined ? {} : { t }) });
   const base: CalendarPanelCase = {
     id: meta.id,
     reference,
@@ -87,7 +95,7 @@ export const calendarCaseOfMeta = (meta: DraftMeta, t?: T): CalendarPanelCase =>
     parties: [],
   };
   if (t === undefined) return base;
-  const fileReference = englishReference(meta.docType, court, { title });
+  const fileReference = englishReference(meta.docType, court, { title, ...(answers === undefined ? {} : { answers }) });
   return { ...base, namedReference: title === '' ? fileReference : title, fileReference };
 };
 

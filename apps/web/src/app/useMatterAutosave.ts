@@ -48,8 +48,11 @@
 // that has landed in the store while its base is not updated yet is that editor's own, never another device.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
-import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { matchingTitleVariant } from '@arzi/core/docAnswers';
+import type { DocAnswers } from '@arzi/core/docAnswers';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
@@ -157,6 +160,19 @@ const withStoredRules = (matter: MatterBodyV1, meta: DraftRecord['meta']): Matte
   // Every party of this draft carries its side-word setting to the party sheet.
   rememberPartiesApplicationSides(ruled.parties, hasApplicantSideLabels(ruled));
   return ruled;
+};
+
+// The answer that selects a title variant (an anticipatory bail application, a substitution application that also
+// seeks setting aside of abatement) is kept beside the body, so the drafts list names the paper as the paper itself
+// does. A body whose answer no longer selects a variant keeps no stale choice; a damaged answers map selects none.
+const withStoredTitleVariant = (meta: DraftRecord['meta'], body: Record<string, unknown>): DraftRecord['meta'] => {
+  const { titleVariant: _left, ...rest } = meta;
+  const typeId = meta.docType ?? (typeof body.docTypeId === 'string' ? body.docTypeId : 'petition');
+  const definition = definitionFor(typeId as DocumentId);
+  const answers = body.docAnswers;
+  const variant = definition === null || typeof answers !== 'object' || answers === null || Array.isArray(answers)
+    ? null : matchingTitleVariant(definition, answers as DocAnswers);
+  return variant === null ? rest : { ...rest, titleVariant: { question: variant.question, answer: variant.answer } };
 };
 
 /**
@@ -542,7 +558,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       Promise<DraftRecord | null> => {
       if (droppedRef.current) return null;
       if (copy !== null) {
-        const next = markDiarySave(copy, { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen }, deviceId);
+        const next = markDiarySave(copy, { ...copy, meta: bumpVersion(withStoredTitleVariant(copy.meta, screen), deviceId, now()), body: screen }, deviceId);
         if (!await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next)) return null;
         wroteRef.current.set(next.meta.id, next);
         return next;
@@ -552,7 +568,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       const first: DraftRecord = {
         ...from,
         schemaVersion: 1,
-        meta: { ...withoutDiaryMarks(from.meta), id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
+        meta: { ...withStoredTitleVariant(withoutDiaryMarks(from.meta), screen), id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
           createdAt: at, updatedAt: at, deleted: false, conflictOf: from.meta.id },
         body: screen,
       };
@@ -673,7 +689,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // A change back to what is already stored needs no write.
         if (sameBody(snapshot, base.body)) continue;
 
-        const meta = snapshot.applicationSides === 'applicant' ? { ...base.meta, applicationSides: 'applicant' as const } : base.meta;
+        const meta = withStoredTitleVariant(
+          snapshot.applicationSides === 'applicant' ? { ...base.meta, applicationSides: 'applicant' as const } : base.meta,
+          snapshot);
         const next = markDiarySave(base, { ...base, meta: bumpVersion(meta, deviceId, now()), body: snapshot }, deviceId);
         // A stored record that holds the same saves but other words was written by somebody else: a restore, or a
         // second tab sharing this device id. replaceIf compares the counts alone, so a write on these counts would
@@ -1093,7 +1111,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
         const body = bodyOf(withStoredRules(change(matterOf(copy.body)), copy.meta));
         if (sameBody(body, copy.body)) return 'copy';
-        const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
+        const next: DraftRecord = { ...copy, meta: bumpVersion(withStoredTitleVariant(copy.meta, body), deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
           wroteRef.current.set(copyId, next);
           return 'copy';

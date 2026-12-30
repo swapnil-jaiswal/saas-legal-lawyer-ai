@@ -36,6 +36,11 @@ export interface DraftMeta {
   // sets it, and adding, editing or removing a party never does. Kept beside the body while the body is empty, like
   // the grounds rule.
   applicationSides?: 'applicant';
+  // The answer that selects a title variant of the paper (an anticipatory bail application, a substitution
+  // application that also seeks setting aside of abatement) kept beside the body so the drafts list names the paper
+  // by the title the paper itself carries. Absent when no answer selects one. Only the matching question and answer
+  // are kept, never the advocate's typed answers.
+  titleVariant?: { question: string; answer: boolean };
   // Set only on the sample case kept in this browser, and on a paper made from it. Absent on every other draft.
   sample?: true;
   // Set on a paper made from the sample (it is a sample, but not the one "Open a sample case" opens).
