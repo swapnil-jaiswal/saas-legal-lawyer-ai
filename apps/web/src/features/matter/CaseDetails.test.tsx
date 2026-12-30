@@ -422,4 +422,12 @@ describe('CaseDetails: a filled detail the paper does not print', () => {
     expect(within(unprinted).getByText('Bench: Invented Bench at Qorvath')).toBeInTheDocument();
     expect(within(unprinted).getByRole('button', { name: 'Change' })).toBeInTheDocument();
   });
+
+  it('keeps a blank bench of an old first appeal under the needed group, not the unprinted group', () => {
+    render(<CaseDetails docType="first_appeal" paperLayout={1} details={{}} onChange={() => undefined} />);
+    const needed = screen.getByRole('group', { name: 'Needed for the file' });
+    expect(within(needed).getByRole('textbox', { name: 'Bench' })).toBeInTheDocument();
+    const unprinted = screen.getByRole('group', { name: 'This paper does not print these' });
+    expect(within(unprinted).queryByRole('textbox', { name: 'Bench' })).not.toBeInTheDocument();
+  });
 });
