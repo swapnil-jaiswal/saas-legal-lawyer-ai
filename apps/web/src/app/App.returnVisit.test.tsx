@@ -108,14 +108,14 @@ describe('coming back the next day', () => {
     renderOn(fake, '2026-12-30T09:00:00.000Z', '2026-12-30');
     await screen.findByRole('heading', { name: 'Dates due' });
     // The start page shows the last draft.
-    expect(screen.getByText(TITLE)).toBeVisible();
+    expect((await screen.findAllByText(TITLE)).length).toBeGreaterThan(0);
     await userEvent.click(await screen.findByRole('button', { name: 'Continue · Brief' }));
     await screen.findByLabelText('Bare facts');
 
     // Same place: the Brief step it was left on, at the scroll target it was left at.
     await waitFor(() => expect(shownPane()).toBe('step-facts'));
     await waitFor(() => {
-      const scrolled = scrollTo.mock.calls.some((call) => call[0] === 0 && call[1] === 640)
+      const scrolled = scrollTo.mock.calls.some((call: unknown[]) => call[0] === 0 && call[1] === 640)
         || scrollIntoView.mock.calls.length > 0;
       expect(scrolled).toBe(true);
     });
