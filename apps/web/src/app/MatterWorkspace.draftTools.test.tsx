@@ -2,7 +2,7 @@
 // switches off nothing of them is drawn. Switched on, each opens on the page, closes the menu and reads the draft as it
 // stands; the Word check reads it through the real file writer. Every name and number is invented.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
@@ -251,7 +251,7 @@ describe('the scans tool among them', () => {
     // The flag was used up: scans opened again with nothing chosen close alone and never close the draft.
     await openTool(NAME);
     fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    await waitFor(() => expect(screen.queryByTestId('draft-tool')).toBeNull());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -265,8 +265,7 @@ describe('the scans tool among them', () => {
     expect(await screen.findByRole('heading', { name: 'Hearing sheet' })).toBeInTheDocument();
     // The scans opened again must not honour that old leave on the way in: the panel stays on the screen.
     await openTool(NAME);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
-    expect(screen.getByRole('heading', { name: NAME })).toBeInTheDocument();
-    expect(screen.getByLabelText('Add photos or PDFs')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: NAME })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Add photos or PDFs')).toBeInTheDocument();
   });
 });
