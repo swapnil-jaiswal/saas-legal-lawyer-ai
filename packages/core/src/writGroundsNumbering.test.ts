@@ -82,7 +82,7 @@ describe('writ petition grounds numbering', () => {
     expect(sectionTexts(doc, 'grounds')[0]).toBe('Invented ground one, see paragraph B.')
   })
 
-  it('leaves the numbering of every other document type as it was', () => {
+  it('keeps the court template numbering for the other document types', () => {
     const m = matter({
       groundsNumbering: 'roman',
       sections: {
@@ -93,9 +93,9 @@ describe('writ petition grounds numbering', () => {
       },
     })
     const labels = paragraphLabels(m, 'first_appeal', tpl().numbering)
-    expect(['a1', 'a2'].map((id) => labels.get(id))).toEqual(['1', '2'])
+    expect(['a1', 'a2'].map((id) => labels.get(id))).toEqual(['A', 'B'])
     expect(labels.get('pr1')).toBe('a')
     const doc = build(m, 'first_appeal')
-    expect(sectionLabels(doc, 'grounds_of_appeal')).toEqual(['1', '2'])
+    expect(sectionLabels(doc, 'grounds_of_appeal')).toEqual(['A.', 'B.'])
   })
 })

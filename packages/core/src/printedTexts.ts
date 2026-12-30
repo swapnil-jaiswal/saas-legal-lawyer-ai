@@ -13,11 +13,11 @@ import type { PaperDateStyle } from './paperChoices';
 import { draftNumerals } from './draftLanguage';
 import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, verificationPrints } from './buildDocument';
+import { counterAffidavitHeadingFor, definitionFor, documentTitleHeadingFor, noticeSubjectLabelFor, noticeSubjectTextFor, printsDeponentSignature, printsIndex, printsListOfDates, requiredPaperDate, templateSectionKey, verificationPrints } from './buildDocument';
 import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures, orderedAnnexures } from './indexPlan';
 import { readFilingSettings } from './pdfJoinPlan';
-import { appealParticularsView } from './doctypes/appeals';
+import { appealDateRows, appealParticularsView } from './doctypes/appeals';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
 import { docAnswerOf, matchingTitleVariant, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
@@ -28,7 +28,7 @@ import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
 import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
-import { hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiDateLabel, hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { noticePrintedTexts } from './noticeParties';
 
@@ -344,6 +344,13 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       out.push({ place: `Appeal particulars, ${row.key}`, section: 'Appeal particulars', text: row.value,
         sectionId: 'memo_of_parties', itemId: row.key, checked: false });
     }
+    for (const row of appealDateRows(document, m.dateValues)) {
+      const written = formatPaperDate(row.date, paperChoicesOf(m).dateStyle ?? 'dmy_words',
+        m.draftLanguage ?? 'en', draftNumerals(m));
+      const label = printLanguageOf(m) === 'hi' ? (hindiDateLabel(row.key) ?? row.label) : row.label;
+      out.push({ place: `Appeal dates, ${row.key}`, section: 'Appeal dates', text: `${label}: ${written}`,
+        sectionId: 'memo_of_parties', itemId: `date_${row.key}`, checked: false });
+    }
   }
 
   // The provision the document is filed under prints as the centred UNDER line, so its answer is matter text the
@@ -393,11 +400,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
-    const fromTemplate = template?.sectionTitles?.[sectionId];
+    const fromTemplate = template?.sectionTitles?.[templateSectionKey(definition, sectionId)];
     const english = fromTemplate !== undefined
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definition.sections.find((section) => section.key === sectionId)?.title ?? null);
     if (english === null || english.trim() === '' || !hindiDraft) return english;
+    if (definition.family === 'appeal' && sectionId === 'grounds_of_appeal') {
+      return catalogueHindi('sections.title.grounds_of_appeal') ?? english;
+    }
     return hindiHeading(english, sectionId) ?? english;
   };
   const draftedText = (sectionId: SectionId): boolean => {

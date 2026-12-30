@@ -70,6 +70,28 @@ describe('the other words of the export panel', () => {
     }
   });
 
+  it('says the general layout is used for a district court paper in both languages', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    expect(entry?.en).toMatch(/district court/i);
+    expect(entry?.hi).toContain('जिला न्यायालय');
+  });
+
+  it('does not say a named high court layout is the general district court format', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    expect(entry?.en).not.toMatch(/It is the general format/i);
+    expect(entry?.en).not.toMatch(/used for a district court paper too/i);
+    expect(entry?.hi).not.toContain('यह सामान्य प्रारूप है');
+    expect(entry?.hi).not.toContain('जिला न्यायालय के कागज़ के लिए भी लिया जाता है');
+  });
+
+  it('names the Brief tab by its Hindi label in the layout note', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    const brief = UI_CATALOGUE['workspace.tab.entry'];
+    expect(brief?.hi).toBeDefined();
+    expect(entry?.hi).toContain(brief?.hi ?? '');
+    expect(entry?.hi).not.toContain('संक्षेप में');
+  });
+
   it('counts the passed checks, one and many, and the layout settings it shows', () => {
     expect(UI_CATALOGUE['export_panel.check_passed']?.en).toBe('1 check passed');
     expect(UI_CATALOGUE['export_panel.checks_passed']?.en).toContain('{count}');

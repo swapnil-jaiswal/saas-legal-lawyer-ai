@@ -752,10 +752,11 @@ describe('the forum and High Court leftovers', () => {
       replication: '8e94bdac7d7df7381493501805e0e65f9225d953facaef9f29c959112594978d',
       rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
       evidence_affidavit: 'd81db32489c931b18c73e5a4499a2a1ce1ce1b2036aefb706e0f43ed16cc6e35',
-      first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
-      second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
-      fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
-      special_appeal: 'e2391b96495bbb87c7ab7e4e1ea974d6b1acaeb37d41d51da1e06f92a003257a',
+      // Re-taken: the order or decree under appeal question says the file does not print the answer.
+      first_appeal: 'e4d49994fc3590f60a4ffb88bec9a576cf431d2f6e656c244d31d0c53f28fd55',
+      second_appeal: 'f0dd000c6a28d875e48b3d9a5a6fe7542dfc6d81ef2cb45a7aff7486fa70028b',
+      fafo: 'aab9ccd642547f89aa28ef4951410c4da91c96fb6c27d3922d5ffb1880bead18',
+      special_appeal: '7b01437c5cdfd825595adc69f440cbf4813218eadda85cf67efcbe8fa1b2be16',
       counter_affidavit: 'c209bf7a25ec2d128b594bdf3725bcdec941e3216349ba03d8fdaabee7555297',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
       other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',

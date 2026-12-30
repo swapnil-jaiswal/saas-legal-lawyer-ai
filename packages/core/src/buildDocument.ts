@@ -15,14 +15,14 @@ import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfi
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
 import { isIsoDate } from './drafts';
-import { appealParticularsView } from './doctypes/appeals';
+import { appealDateRows, appealParticularsView } from './doctypes/appeals';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
-import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiDateLabel, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { hindiFixedLine } from './hindiFixedLines';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
@@ -42,6 +42,9 @@ const REGISTRY = buildRegistry(ALL_DEFINITIONS);
 
 /** The definition of one document type, or null when this build has none (a type a later build added). */
 export const definitionFor = (document: DocumentId): DocTypeDefinition | null => definitionById(REGISTRY, document);
+// The template's own section keys name the grounds of an appeal 'grounds'; the appeal definition keeps its longer key.
+export const templateSectionKey = (definition: DocTypeDefinition, sectionId: string): string =>
+  definition.family === 'appeal' && sectionId === 'grounds_of_appeal' ? 'grounds' : sectionId;
 
 // True when a section of a document type needs a confirmed fact before it can be drafted. One rule for every
 // reader: the runner, the drafting hook and the section card all ask this one function of the document type, so a
@@ -617,7 +620,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (label === undefined) return null;
     // A new writ petition's grounds print in parentheses; a draft begun before that rule keeps the template marks.
     if (petitionGroundsRoman(m, i.document, sectionId)) return `(${label})`;
-    const rule = t.numbering[sectionId];
+    const rule = t.numbering[templateSectionKey(definition, sectionId)];
     if (rule !== undefined) return `${rule.prefix}${label}${rule.suffix}`;
     const own = definition.numbering[sectionId];
     if (own !== undefined && (own.prefix !== undefined || own.suffix !== undefined)) {
@@ -677,12 +680,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // The application's own heading carries the variant an answer selects: the same resolver the title and the index read.
     const fromVariant = variantHeadingFor(definition, m.docAnswers, sectionId, m.draftLanguage);
     if (fromVariant !== null) return fromVariant;
-    const fromTemplate = t.sectionTitles[sectionId];
+    const fromTemplate = t.sectionTitles[templateSectionKey(definition, sectionId)];
     const definitionTitle = sectionDefs.get(sectionId)?.title;
     const english = fromTemplate !== undefined
       ? (fromTemplate.trim() === '' ? null : fromTemplate)
       : (definitionTitle === undefined || definitionTitle.trim() === '' ? null : definitionTitle);
     if (english === null || !hindiDraft) return english;
+    if (definition.family === 'appeal' && sectionId === 'grounds_of_appeal') {
+      return catalogueHindi('sections.title.grounds_of_appeal') ?? fixed(english);
+    }
     return hindiHeading(english, sectionId) ?? fixed(english);
   };
 
@@ -1034,20 +1040,35 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // A blank optional field prints nothing; a field type with no particulars has none.
   const appealParticularsSection = (): DocSection | null => {
     const view = appealParticularsView(definition.id, m.fieldValues)
-    if (view.lines.length === 0) return null
-    const labelOf = (row: { key: string; label: string }): string => {
-      const label = hindiDraft ? (catalogueHindi(`doctype.field.${row.key}`) ?? row.label) : row.label
-      return applyNumeralScript(label, numerals)
-    }
+    const dateRows = appealDateRows(definition.id, m.dateValues)
+    if (view.lines.length === 0 && dateRows.length === 0) return null
+    const labelOf = (key: string, fallback: string): string =>
+      applyNumeralScript(hindiDraft ? (catalogueHindi(key) ?? fallback) : fallback, numerals)
     const blocks: DocBlock[] = view.rows.filter((row) => row.value !== '').map((row) => ({
       kind: 'paragraph',
       id: i.newId(),
       label: null,
-      runs: [runFor(referencesOf(`${labelOf(row)}: ${row.value}`).text, null, null)],
+      runs: [runFor(referencesOf(`${labelOf(`doctype.field.${row.key}`, row.label)}: ${row.value}`).text, null, null)],
       align: t.body.alignment,
       keepWithNext: false,
       bookmark: null,
     }))
+    const dateStyle = paperChoicesOf(m).dateStyle ?? 'dmy_words'
+    const lang = m.draftLanguage ?? 'en'
+    for (const row of dateRows) {
+      const written = formatPaperDate(row.date, dateStyle, lang, draftNumerals(m))
+      const fallback = row.label
+      const label = hindiDraft ? (hindiDateLabel(row.key) ?? fallback) : fallback
+      blocks.push({
+        kind: 'paragraph',
+        id: i.newId(),
+        label: null,
+        runs: [runFor(referencesOf(`${applyNumeralScript(label, numerals)}: ${written}`).text, null, null)],
+        align: t.body.alignment,
+        keepWithNext: false,
+        bookmark: null,
+      })
+    }
     return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks }
   };
 

@@ -24,14 +24,15 @@ describe('the dates and answers a first appeal asks for', () => {
     now: '2031-04-01T00:00:00Z', newId: () => `id-${++n}` },
   { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan }).sections)
 
-  it('are not printed in the file by themselves', () => {
-    expect(file).not.toContain('2031')
+  it('prints the entered appeal date line under the memo of parties', () => {
+    expect(file).toContain('Date of the decree: 7 March 2031')
     expect(file).not.toContain('Invented Civil Court')
+    expect(file).not.toContain('Which decree is under appeal')
   })
-  it('are not said to be printed by the guide', () => {
+  it('is described as printing the appeal dates in the guide', () => {
     const guide = readFileSync(new URL('../../../docs/guide/18-document-types.md', import.meta.url), 'utf8')
     expect(guide).not.toContain('The app stores the date and prints it')
-    expect(guide).toContain('The Word file does not print these dates by itself')
+    expect(guide).toContain('An appeal prints the dates you enter under the memo of parties')
     expect(guide).toContain('does not print the decree or order under appeal')
   })
 })

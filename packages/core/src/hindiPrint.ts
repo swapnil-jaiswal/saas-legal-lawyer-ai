@@ -52,6 +52,22 @@ const wordFor = (keys: readonly string[]): string | null => {
 export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
 
+// The plain Hindi labels of the dates an appeal prints under the memo of parties. The screen catalogue holds each
+// with its English gloss in brackets, so the paper needs its own plain word.
+const PRINT_DATE_LABELS: Readonly<Record<string, string>> = {
+  // translator: check
+  order_date: 'आदेश की तिथि',
+  // translator: check
+  decree_date: 'डिक्री की तिथि',
+  // translator: check
+  copy_applied_date: 'प्रमाणित प्रति के लिए आवेदन की तिथि',
+  // translator: check
+  copy_ready_date: 'प्रमाणित प्रति तैयार होने की तिथि',
+}
+
+/** The Hindi word for a printed date label, or null when the paper has no plain Hindi word for it. */
+export const hindiDateLabel = (key: string): string | null => PRINT_DATE_LABELS[key] ?? null;
+
 // The plain Hindi words for the paper headings added for notices, the general applications and appeals. The screen
 // catalogue holds some of them with the English gloss in brackets (screen text) and none for the others; these words
 // still wait for a translator: check.

@@ -62,6 +62,21 @@ export const appealParticularsView = (
   }
 }
 
+export interface AppealDateRow { key: string; label: string; date: string }
+const ISO_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/
+
+/** The dates entered for an appeal, in the order its definition names; a blank or non-date field prints nothing. */
+export const appealDateRows = (
+  definitionId: string,
+  values: Readonly<Record<string, string>> | undefined,
+): AppealDateRow[] => {
+  const definition = appealById(definitionId)
+  if (definition === undefined) return []
+  return definition.dateFields
+    .map((field) => ({ key: field.key, label: field.label, date: ownText(values, field.key) }))
+    .filter((row) => ISO_DATE_SHAPE.test(row.date))
+}
+
 const APPELLANT_AND_RESPONDENT = [
   { role: 'petitioner', label: 'Appellant' },
   { role: 'respondent', label: 'Respondent' },
@@ -124,6 +139,9 @@ const decisionQuestion = (what: 'decree' | 'order'): DocQuestion => ({
   key: `${what}_under_appeal`,
   label: what === 'decree' ? 'Which decree is under appeal?' : 'Which order is under appeal?',
   interviewKey: null,
+  guidance: what === 'decree'
+    ? 'The Word file does not print this answer. Write the decree and its date in the Facts section.'
+    : 'The Word file does not print this answer. Write the order and its date in the Facts section.',
 })
 const questionsOfLawQuestion = (): DocQuestion => ({
   key: 'questions_of_law', label: 'Which questions of law arise for decision?', interviewKey: null,
