@@ -325,15 +325,18 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   };
 
   // A field sits in the "filled" list while it holds a value or while it is open for a change from its line; a
-  // blank field, and a blank field the advocate is typing into, sits under its group heading.
+  // blank field, and a blank field the advocate is typing into, sits under its group heading. A filled field the
+  // paper does not print stays under the group that says so, never under the values printed on the file.
   const inGroup = (field: keyof CaseDetailsValue): boolean => {
     if (editing?.field === field) return editing.inGroup;
     return isBlank(field);
   };
-  const filledFields = fields.filter(({ field }) => {
+  const isFilled = (field: keyof CaseDetailsValue): boolean => {
     if (editing?.field === field) return !editing.inGroup;
     return !isBlank(field);
-  });
+  };
+  const filledFields = fields.filter(({ field }) => !unprinted.has(field) && isFilled(field));
+  const filledUnprintedFields = fields.filter(({ field }) => unprinted.has(field) && isFilled(field));
   // A counter affidavit's heading and opening name the deponent, and the impleadment application's affidavit names
   // its deponent from the added-party answer or register row, so that field is needed for those papers.
   const neededGroup = docType === 'counter_affidavit' || docType === 'other_party_application'
@@ -344,6 +347,28 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const laterFields = groupFields(false);
   const unprintedFields = fields.filter(({ field }) => unprinted.has(field) && inGroup(field));
 
+  const renderLine = (field: keyof CaseDetailsValue, labelKey: string, hintKey: string) => {
+    if (editing?.field === field) return renderField(field, labelKey, hintKey);
+    const lineId = `${id}-${field}-line`;
+    return (
+      <div style={lineRowStyle} key={field}>
+        <p id={lineId} style={lineStyle}>{`${t(labelKey)}: ${rawOf(field)}`}</p>
+        <button
+          type="button"
+          style={changeButtonStyle}
+          aria-describedby={lineId}
+          onClick={() => beginChange(field)}
+        >
+          {t('stagesix_entry.change')}
+        </button>
+        {fromSet.has(field) ? (
+          <span className="muted" style={tagStyle}>{t('my_details.from')}</span>
+        ) : null}
+        {dateNote(field)}
+      </div>
+    );
+  };
+
   return (
     <section className="card" style={pageStyle} aria-labelledby={headingId}>
       <h2 className="section-title" style={headingStyle} id={headingId}>
@@ -352,27 +377,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
       </h2>
       <p className="muted" style={introStyle}>{t('parties.case.intro')}</p>
 
-      {filledFields.map(({ field, labelKey, hintKey }) => {
-        if (editing?.field === field) return renderField(field, labelKey, hintKey);
-        const lineId = `${id}-${field}-line`;
-        return (
-          <div style={lineRowStyle} key={field}>
-            <p id={lineId} style={lineStyle}>{`${t(labelKey)}: ${rawOf(field)}`}</p>
-            <button
-              type="button"
-              style={changeButtonStyle}
-              aria-describedby={lineId}
-              onClick={() => beginChange(field)}
-            >
-              {t('stagesix_entry.change')}
-            </button>
-            {fromSet.has(field) ? (
-              <span className="muted" style={tagStyle}>{t('my_details.from')}</span>
-            ) : null}
-            {dateNote(field)}
-          </div>
-        );
-      })}
+      {filledFields.map(({ field, labelKey, hintKey }) => renderLine(field, labelKey, hintKey))}
 
       {neededFields.length > 0 ? (
         <div role="group" aria-labelledby={neededHeadingId}>
@@ -392,12 +397,15 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
         </div>
       ) : null}
 
-      {unprintedFields.length > 0 ? (
+      {unprintedFields.length > 0 || filledUnprintedFields.length > 0 ? (
         <div role="group" aria-labelledby={unprintedHeadingId}>
           <h3 id={unprintedHeadingId} style={groupHeadingStyle}>{t('stagesix_entry.unprinted')}</h3>
-          <div className="form-grid" style={{ alignItems: 'end' }}>
-            {unprintedFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
-          </div>
+          {filledUnprintedFields.map(({ field, labelKey, hintKey }) => renderLine(field, labelKey, hintKey))}
+          {unprintedFields.length > 0 ? (
+            <div className="form-grid" style={{ alignItems: 'end' }}>
+              {unprintedFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
