@@ -422,6 +422,13 @@ export const repairOf = ({ id, detail }: ExportGateItem): Repair | undefined => 
     const found = PLACE_REPAIRS.find(([re]) => re.test(place));
     if (found !== undefined) return found[1];
   }
+  // A case details block caused only by the affidavit opening blanks is mended in the party register, like the same
+  // places on a placeholder; a row that also names a Court and counsel field stays on that step.
+  if (id === 'details_missing' && detail.length > 0) {
+    const found = detail.map((line) => PLACE_REPAIRS.find(([re]) => re.test(line))?.[1]);
+    const first = found[0];
+    if (first !== undefined && found.every((repair) => repair !== undefined && repair.fold === first.fold)) return first;
+  }
   const target = REPAIR_TARGET[id];
   if (target === undefined) return undefined;
   return { target, fold: target === 'entry' ? REPAIR_FOLD[id] : undefined };
