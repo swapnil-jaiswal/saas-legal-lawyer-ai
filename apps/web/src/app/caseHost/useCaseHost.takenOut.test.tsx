@@ -1,7 +1,7 @@
 // The host of the open draft names the case a taken-out paper was taken out of, while its case id stays null.
 import { renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { AT, matterOf, paperOf } from '@arzi/core/caseFixtures';
+import { AT, caseRecordOf, matterOf, paperOf } from '@arzi/core/caseFixtures';
 import { linkPaper, takeOutPaper } from '@arzi/core/caseMembership';
 import { translate } from '@arzi/core/i18n';
 import type { DraftRecord } from '@arzi/core/types';
@@ -40,4 +40,18 @@ it('names its own id for the first paper taken out, and none for a paper in no c
   const alone = hostFor(paperOf('d2', matterOf()));
   await waitFor(() => expect(alone.result.current).toBeDefined());
   expect(alone.result.current?.takenOutCaseId ?? null).toBeNull();
+});
+
+it('reads the record of the taken-out case so a deleted case is known', async () => {
+  const open = paperOf('d1', takeOutPaper(linkPaper(matterOf(), 'd1', 'd9')));
+  const deleted = caseRecordOf({ id: 'd9', deleted: true });
+  const store: CaseStore = {
+    get: async (id) => (id === 'd9' ? deleted : null), all: async () => [deleted], update: async () => null, close: vi.fn(),
+  };
+  const live = { openStore: async () => store } as CaseRegisterDeps;
+  const drafts = draftStore(async () => [open]);
+  const { result } = renderHook(() => useCaseHost({ deps: live, accountKey: 'invented-a', email: null,
+    account: { store: drafts, deviceId: 'dev-a' }, openId: open.meta.id, rows: [], t,
+    today: '2031-03-02', now: () => AT, newId: () => 'id-1', onOpen: vi.fn(), onWritten: vi.fn() }));
+  await waitFor(() => expect(result.current?.state.record).toMatchObject({ id: 'd9', deleted: true }));
 });

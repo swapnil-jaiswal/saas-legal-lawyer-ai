@@ -2,7 +2,7 @@
 // "Put back into this case" button, not the Add-to-a-case form. Put back restores the link as it was. Invented names only.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { matterOf, paperOf } from '@arzi/core/caseFixtures';
+import { caseRecordOf, matterOf, paperOf } from '@arzi/core/caseFixtures';
 import { linkPaper, takeOutPaper } from '@arzi/core/caseMembership';
 import { translate } from '@arzi/core/i18n';
 import { CaseMenuButton, CasePanel } from './CasePanel';
@@ -57,4 +57,43 @@ it('the menu button says Case register for a paper taken out of its case', () =>
   expect(screen.getByRole('button', { name: en('case_register.open') })).toBeTruthy();
   expect(screen.queryByRole('button', { name: en('case_register.add_to_case') })).toBeNull();
   expect(w.matter).toBeTruthy();
+});
+
+it('says the case was deleted and offers no Put back when the taken-out case is deleted', async () => {
+  const matter = takeOutPaper(linkPaper(matterOf(), 'd1', 'd1'));
+  const w = world({ records: [caseRecordOf({ deleted: true })], caseId: 'd1', matter,
+    drafts: [paperOf('d1', matter)] });
+  const host = { ...w.host(), caseId: null, takenOutCaseId: 'd1' } as CaseHost;
+  renderPanel(host, w);
+  expect(await screen.findByText(en('case_register.deleted'))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: en('case_register.take_out_undo') })).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Start a new case' })).toBeTruthy();
+});
+
+it('says the case was deleted and offers no Put back for a joined paper whose taken-out case is deleted', async () => {
+  const matter = takeOutPaper(linkPaper(matterOf(), 'd1', 'd9'));
+  const w = world({ records: [caseRecordOf({ id: 'd9', deleted: true })], caseId: 'd9', matter,
+    drafts: [paperOf('d1', matter)] });
+  const host = { ...w.host(), caseId: null, takenOutCaseId: 'd9' } as CaseHost;
+  renderPanel(host, w);
+  expect(await screen.findByText(en('case_register.deleted'))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: en('case_register.take_out_undo') })).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Start a new case' })).toBeTruthy();
+});
+
+it('clears the failed put-back notice when another paper is shown', async () => {
+  const records = [caseRecordOf({ id: 'd1' }), caseRecordOf({ id: 'd2' })];
+  const w = world({ records, caseId: null, drafts: [paperOf('d1', takeOutPaper(linkPaper(matterOf(), 'd1', 'd1')))] });
+  w.refuse.paper = true;
+  const host = { ...w.host(), takenOutCaseId: 'd1' } as CaseHost;
+  const first = { ...w.paper(), draftId: 'd1' };
+  const second = { ...w.paper(), draftId: 'd2' };
+  const { rerender } = render(
+    <CasePanel host={host} paper={first} open guard={guard} onOpen={() => {}} onClose={() => {}} />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: en('case_register.take_out_undo') }));
+  expect(await screen.findByText(en('case_register.error.not_saved'))).toBeTruthy();
+  rerender(<CasePanel host={{ ...host, takenOutCaseId: 'd2' } as CaseHost} paper={second} open guard={guard}
+    onOpen={() => {}} onClose={() => {}} />);
+  expect(screen.queryByText(en('case_register.error.not_saved'))).toBeNull();
 });
