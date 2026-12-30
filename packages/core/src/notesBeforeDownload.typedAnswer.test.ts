@@ -71,4 +71,39 @@ describe('notesBeforeDownload: a typed answer missing from the paper', () => {
       'Are there earlier proceedings between the parties?', 'Which decree is under appeal?',
     ])
   })
+
+  it('names a typed answer to the document type\u2019s own question, not only the fixed four', () => {
+    const m = paper({
+      docTypeId: 'replication',
+      sections: {
+        reply: section('reply', 'The reply answers the invented plaint.'),
+        verification: section('verification', 'Verified at Invented Town.'),
+      },
+      docAnswers: { reply_being_answered: 'Invented reply of the defendant filed on 1 January 2026' },
+    })
+    const notes = notesBeforeDownload({ matter: m, document: 'replication', template: null, left: [] })
+      .filter((note) => note.kind === 'typed_answer_unprinted')
+    expect(notes.length).toBe(1)
+    expect(notes[0]?.detail).toBe('Which reply this answers|Invented reply of the defendant filed on 1 January 2026')
+  })
+
+  it('stays quiet when a Hindi typed answer appears verbatim in the paper', () => {
+    const m = paper({
+      sections: { ...paper().sections,
+        questions_of_law: section('questions_of_law', 'क्या आदेश वैध है'),
+      },
+      docAnswers: { questions_of_law: 'क्या आदेश वैध है' },
+    })
+    expect(typedNotes(m)).toEqual([])
+  })
+
+  it('names an older draft\u2019s typed answer kept only in the interview', () => {
+    const m = paper({
+      interview: [{ key: 'earlier_proceedings', answer: 'No earlier proceeding was filed.',
+        notApplicable: false, answeredAt: '2099-01-01T00:00:00Z' }],
+    })
+    const notes = typedNotes(m)
+    expect(notes.length).toBe(1)
+    expect(notes[0]?.detail).toBe('Are there earlier proceedings between the parties?|No earlier proceeding was filed.')
+  })
 })

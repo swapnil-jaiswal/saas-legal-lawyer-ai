@@ -22,8 +22,8 @@ const report = (m: MatterBodyV1): AnnexureReport => ({
     referencedIn: [], query: null })), complete: true,
 })
 
-const gate = (docTypeId: DocumentId, m: MatterBodyV1) => {
-  const input: ExportGateInput = { matter: { ...m, docTypeId }, template: template(), unconfirmed: [],
+const gate = (docTypeId: DocumentId, m: MatterBodyV1, t: CourtTemplateV1 = template()) => {
+  const input: ExportGateInput = { matter: { ...m, docTypeId }, template: t, unconfirmed: [],
     citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: report(m), importPending: false,
     defects: [], documentId: docTypeId }
   return exportGate(input)
@@ -100,5 +100,64 @@ describe('exportGate: a blank in the sworn opening line stops the download', () 
     expect(details?.detail).toContain('deponent address')
     expect(details?.detail).not.toContain('deponent age')
     expect(details?.detail).not.toContain('deponent parentage')
+  })
+
+  it('names blank deponent particulars for a petition whose affidavit section carries the opening line', () => {
+    const m = base({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+        party('d-1', 'deponent', 3, 'Kavren Solwick'),
+      ],
+      caseDetails: { court: 'Invented District Court', bench: 'Bench One', advocateName: 'Invented Advocate',
+        advocateEnrolment: 'ENR-1', counselFor: 'Invented Side', place: 'Invented Town', date: 'Invented date line' },
+      sections: { affidavit: section('affidavit', 'I, Kavren Solwick, state as follows.') },
+    })
+    const g = gate('petition', m)
+    const details = item(g, 'details_missing')
+    expect(details?.status).toBe('block')
+    expect(details?.detail).toEqual(expect.arrayContaining(['deponent age', 'deponent parentage', 'deponent address']))
+  })
+
+  it('names blank deponent particulars for a condonation application with its application affidavit', () => {
+    const m = base({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+        party('d-1', 'deponent', 3, 'Kavren Solwick'),
+      ],
+      caseDetails: { court: 'Invented District Court', bench: 'Bench One', advocateName: 'Invented Advocate',
+        advocateEnrolment: 'ENR-1', counselFor: 'Invented Side', place: 'Invented Town', date: 'Invented date line' },
+      sections: { application_affidavit: section('application_affidavit', 'I, Kavren Solwick, state as follows.') },
+    })
+    const g = gate('condonation_application', m)
+    const details = item(g, 'details_missing')
+    expect(details?.status).toBe('block')
+    expect(details?.detail).toEqual(expect.arrayContaining(['deponent age', 'deponent parentage', 'deponent address']))
+  })
+
+  it('does not name deponent particulars when the template opening prints no such placeholder', () => {
+    const t = template()
+    t.parts.affidavitOpening = { heading: null, lines: ['I, {{deponent}}, state as follows:'], align: 'justify' }
+    const m = base({
+      parties: [
+        party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'),
+        party('r-1', 'respondent', 2, 'Mirel Tandakar'),
+        party('d-1', 'deponent', 3, 'Ilona Pembroke'),
+      ],
+      caseDetails: { court: 'Invented District Court', bench: 'Bench One', advocateName: 'Invented Advocate',
+        advocateEnrolment: 'ENR-1', counselFor: 'Invented Side', place: 'Invented Town', date: 'Invented date line' },
+      sections: {
+        deponent_particulars: section('deponent_particulars', 'I, Ilona Pembroke, state as follows.'),
+        statement_of_facts: section('statement_of_facts', 'The facts are true.'),
+        affidavit_closing: section('affidavit_closing', 'Nothing further.'),
+      },
+    })
+    const g = gate('evidence_affidavit', m, t)
+    const details = item(g, 'details_missing')
+    expect(details?.status).not.toBe('block')
+    expect(details?.detail ?? []).not.toEqual(expect.arrayContaining(['deponent age']))
+    expect(details?.detail ?? []).not.toEqual(expect.arrayContaining(['deponent parentage']))
+    expect(details?.detail ?? []).not.toEqual(expect.arrayContaining(['deponent address']))
   })
 })
