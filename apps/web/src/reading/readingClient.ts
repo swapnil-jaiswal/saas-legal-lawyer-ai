@@ -352,7 +352,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
   // the full masked result — unmasked hits, doubtful name parts, visible name parts and number warnings — before
   // approval. The panel shows those warnings and waits for its tick; here the guard refuses an unmasked hit and a
   // masked text past the relay's cap, so nothing is sent after approval that the relay would refuse.
-  const rawFocus = task === 'summary' && typeof args.focus === 'string' ? args.focus.trim() : ''
+  const rawFocus = task === 'summary' && typeof args.focus === 'string' ? args.focus : ''
   let maskedFocus: string | null = null
   if (rawFocus.length > 0) {
     if (rawFocus.length > MAX_FOCUS_CHARS) return refused('focus_too_long', REFUSED.focus_too_long)
