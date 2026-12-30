@@ -2,6 +2,13 @@
 
 **L2 workers running: 5, waiting: 10 (at 30 Dec 11:21 PM IST).** fv3-up1510ena-n1570b, rp-fv3-up1471hia-n1570b, ck-notice-words-r1, rp-fv3-up1471hib-n1570b, rp-fv3-up1550en-n1570b
 
+## 31 Dec 1:50 AM IST: 1.56.1 LIVE REPAIR l2/ready-notice-words eb671802a (on release-1.56.0 993198b4)
+- A notice request and every fixed notice text name the sides sender and addressee (my client with an advocate, I without; the drawer for section 138), never petitioner or respondent; English and Hindi; hidden names and tokens unchanged (tested byte for byte).
+- After the answer, a notice body that still says the petitioner or the respondent gets a WARN in Check and download (never a block). previewNoticeSideWords (before/after sentences) and the label export_panel.action.replace_notice_sides are ready for L1.
+- FOR L1: ExportChecks.tsx needs a PLACES entry for notice_side_words (so the sentences show) and the Replace with my client / you button wired to previewNoticeSideWords.
+- Gate: typecheck, eslint OK; 37 test files, 520 passed; privacy 0; wording 0.
+- Not in it yet (later round): the warning names the words rather than the sentences; the Hindi possessive oblique form.
+
 ## 30 Dec 9:45 PM IST: HOLD l2/ready-next-1570b - do NOT release it yet
 Two things must be done first: (1) basisBeforeExport.check.test.ts 'choosing not set again on a Facts paragraph blocks the download' fails on it: a sworn paper could go out without a basis. This is a HIGH fault from draft-all / one basis, being repaired now as l2/ready-basis-notset. (2) The upgrade rehearsal (1.47.1, 1.51.0, 1.55.0, English and Hindi) is being finished in six parts. A new line here will say when next-1570b may be released.
 - 1.56.1: l2/ready-fix-heading (court papers with a blank court or case type stop at Check and download; a blank case number only warns) is being built on l2/ready-fix-live. l2/ready-fix-links is L1's.
