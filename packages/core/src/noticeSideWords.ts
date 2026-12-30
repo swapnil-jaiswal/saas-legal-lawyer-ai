@@ -135,16 +135,31 @@ const wordForHit = (hit: NoticeSideWordHit, words: NoticeSideWords): string => {
   return upper ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 };
 
+/** The word a possessive hit is replaced with: your for the addressee, my client's (or my) for the sender. */
+const possessiveForHit = (hit: NoticeSideWordHit, words: NoticeSideWords): string => {
+  if (words.hindi) {
+    if (hit.side === 'addressee') return 'आपका';
+    return words.sender === 'मैं' ? 'मेरा' : `${words.sender} का`;
+  }
+  const raw = hit.side === 'sender' ? (words.sender === 'I' ? 'my' : `${words.sender}'s`) : 'your';
+  const upper = /^\p{Lu}/u.test(hit.text);
+  return upper ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
+};
+
 interface Replacement { start: number; end: number; text: string }
 
-/** The replacement spans for every hit, with the Hindi join of मैं/आप with a following ने. */
+/** The replacement spans for every hit, with the possessive and the Hindi join of मैं/आप with a following ने. */
 const replacementsOf = (text: string, hits: readonly NoticeSideWordHit[], words: NoticeSideWords): Replacement[] => {
   const out: Replacement[] = [];
   for (const hit of hits) {
     const word = wordForHit(hit, words);
     let end = hit.end;
     let replaced = word;
-    if (words.hindi && (word === 'मैं' || word === 'आप')) {
+    const possessive = /^['’]s?(?![\p{L}\p{M}])/u.exec(text.slice(hit.end));
+    if (possessive !== null) {
+      end = hit.end + possessive[0].length;
+      replaced = possessiveForHit(hit, words);
+    } else if (words.hindi && (word === 'मैं' || word === 'आप')) {
       const tail = /^\s+ने(?![\p{L}\p{M}])/u.exec(text.slice(hit.end));
       if (tail !== null) { end = hit.end + tail[0].length; replaced = `${word}ने`; }
     }
