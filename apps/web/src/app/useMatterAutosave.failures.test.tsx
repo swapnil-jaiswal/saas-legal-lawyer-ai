@@ -59,4 +59,16 @@ describe('closing the tab with unsaved words', () => {
     act(() => { window.dispatchEvent(quiet); });
     expect(quiet.defaultPrevented).toBe(false);
   });
+
+  it('stays quiet when the typed words were edited back to the stored text', () => {
+    const opening = record({}, body('words already stored'));
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    // The advocate types a letter and deletes it again, so the body on screen equals the stored one.
+    act(() => h.result.current.edit(matterOf('words already stored')));
+
+    const quiet = new Event('beforeunload', { cancelable: true });
+    act(() => { window.dispatchEvent(quiet); });
+    expect(quiet.defaultPrevented).toBe(false);
+  });
 });
