@@ -2,7 +2,7 @@
 // 20 times each on the hook with an in-memory store. Each step must stay under 50 ms.
 // Invented names and sentences only.
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1, Paragraph, SectionDraft } from '@arzi/core/matter';
@@ -52,7 +52,7 @@ const withFirstParagraphTyped = (matter: MatterBodyV1): MatterBodyV1 => {
 
 // The 50 ms check: fails when any step took 50 ms or more.
 const expectEveryStepUnder = (times: number[], limitMs = 50): void => {
-  expect(Math.min(...times)).toBeLessThan(limitMs);
+  for (const t of times) expect(t).toBeLessThan(limitMs);
 };
 
 afterEach(() => cleanup());
@@ -68,6 +68,7 @@ describe('a draft of 60 paragraphs', () => {
 
     const pressTimes: number[] = [];
     const saveTimes: number[] = [];
+    const timeoutSpy = vi.spyOn(globalThis, 'setTimeout');
     for (let i = 0; i < 20; i += 1) {
       // One key press: the state update and autosave scheduling.
       const pressStart = performance.now();
@@ -75,6 +76,9 @@ describe('a draft of 60 paragraphs', () => {
         h.result.current.editWith(withFirstParagraphTyped);
       });
       pressTimes.push(performance.now() - pressStart);
+      // The press scheduled a write and did not write by itself.
+      expect(h.result.current.pending).toBe(true);
+      expect(fake.store.replaceIf).toHaveBeenCalledTimes(i);
 
       // One save: the write of that change to the store.
       const saveStart = performance.now();
@@ -83,15 +87,23 @@ describe('a draft of 60 paragraphs', () => {
       });
       saveTimes.push(performance.now() - saveStart);
     }
+    const idleTimers = timeoutSpy.mock.calls.filter(([, ms]) => ms === 1000).length;
+    timeoutSpy.mockRestore();
     const bestPress = Math.min(...pressTimes);
     const bestSave = Math.min(...saveTimes);
     process.stderr.write(`TIMES key press best ${bestPress.toFixed(2)} ms max ${Math.max(...pressTimes).toFixed(2)} ms; ` +
       `save best ${bestSave.toFixed(2)} ms max ${Math.max(...saveTimes).toFixed(2)} ms\n`);
+    // Every edit scheduled the idle save timer.
+    expect(idleTimers).toBeGreaterThanOrEqual(20);
     const stored = fake.rows.get('d1') as DraftRecord;
     const storedParagraphs = (stored.body as unknown as MatterBodyV1).sections.facts?.revisions[0]?.paragraphs ?? [];
-    expect(storedParagraphs[0]?.text.endsWith(' a a a a a a a a a a a a a a a a a a a a')).toBe(true);
-    expect(bestPress).toBeLessThan(50);
-    expect(bestSave).toBeLessThan(50);
+    expect(storedParagraphs).toHaveLength(60);
+    expect(storedParagraphs.map((p) => p.id)).toEqual(Array.from({ length: 60 }, (_, i) => `facts-${i + 1}`));
+    expect(storedParagraphs.map((p) => p.text)).toEqual(
+      Array.from({ length: 60 }, (_, i) => (i === 0 ? `${paragraph(0).text}${' a'.repeat(20)}` : paragraph(i).text)));
+    expect(fake.store.replaceIf).toHaveBeenCalledTimes(20);
+    expectEveryStepUnder(pressTimes);
+    expectEveryStepUnder(saveTimes);
   });
 
   it('fails the 50 ms check when one of 20 saves takes 82 ms', async () => {
