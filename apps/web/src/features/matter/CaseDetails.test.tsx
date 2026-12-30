@@ -249,6 +249,40 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     expect(screen.getByRole('radio', { name: 'Not answered yet' })).not.toBeChecked();
   });
 
+  it('keeps "Not answered yet" checked after it is chosen over a written no answer', () => {
+    const INTERVIEW = [{ key: 'earlier_proceedings' as const,
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }];
+    let latest: CaseDetailsValue = {};
+    const Harness = () => {
+      const [details, setDetails] = useState<CaseDetailsValue>({});
+      return <CaseDetails details={details} onChange={(next) => { latest = next; setDetails(next); }} interview={INTERVIEW} />;
+    };
+    render(<Harness />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Not answered yet' }));
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(Object.keys(latest)).not.toContain('earlierPetition');
+  });
+
+  it('keeps "Not answered yet" checked after it is chosen over a stored filed answer with a written no answer', () => {
+    const INTERVIEW = [{ key: 'earlier_proceedings' as const,
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }];
+    let latest: CaseDetailsValue = {};
+    const Harness = () => {
+      const [details, setDetails] = useState<CaseDetailsValue>({ earlierPetition: 'filed' });
+      return <CaseDetails details={details} onChange={(next) => { latest = next; setDetails(next); }} interview={INTERVIEW} />;
+    };
+    render(<Harness />);
+    expect(screen.getByRole('radio', { name: 'An earlier petition was filed' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Not answered yet' }));
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(Object.keys(latest)).not.toContain('earlierPetition');
+  });
+
   it('does not show the earlier petition question on a paper that is not a writ petition or its stay application', () => {
     render(<CaseDetails docType="notice" details={{}} onChange={() => undefined}
       interview={[{ key: 'earlier_proceedings',
