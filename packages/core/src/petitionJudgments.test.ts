@@ -47,6 +47,15 @@ describe('judgments in the petition', () => {
     expect(hasMarkedPassage(matter({ authorities: [entry('a1', false)] }))).toBe(false)
   })
 
+  it('counts a marked passage cited in another petition section as in the petition', () => {
+    const facts: SectionDraft = { ...grounds('Invented fact citing {{cite:a1#p1}} here.'), sectionId: 'facts' }
+    const inFacts = matter({
+      authorities: [entry('a1', true)],
+      sections: { facts, grounds: grounds('Invented ground without a cite.') },
+    })
+    expect(marksOutsidePetition(inFacts)).toEqual([])
+  })
+
   it('says each new screen line in English and in Hindi', () => {
     const keys = ['authorities.passage_offer', 'authorities.petition.marked_not_in_petition',
       'authorities.petition.revise_grounds', 'authorities.petition.revise_instruction',
