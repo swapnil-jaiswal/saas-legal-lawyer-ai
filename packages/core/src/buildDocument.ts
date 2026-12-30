@@ -713,11 +713,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
       return null;
     }
-    // An optional section, and one marked to print only with text, stays out of the file (heading included) while
-    // empty. The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
-    if ((!required || (sectionDefs.get(sectionId) !== undefined
-      && sectionPrintsOnlyWithText(definition, sectionDefs.get(sectionId)!, m)))
-      && !revision.paragraphs.some(paragraphPrints)) return null;
+    // A section with no printing paragraph stays out of the file (heading included): a new draft never prints a
+    // heading over empty words. An old draft keeps its 50aecd18 reading unless the section is optional or marked to
+    // print only with text. The emptiness check reads the stored paragraphs without allocating ids, so the heading
+    // keeps its id first.
+    if (!revision.paragraphs.some(paragraphPrints)
+      && (isNewPaperLayout(m) || !required || (sectionDefs.get(sectionId) !== undefined
+        && sectionPrintsOnlyWithText(definition, sectionDefs.get(sectionId)!, m)))) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));

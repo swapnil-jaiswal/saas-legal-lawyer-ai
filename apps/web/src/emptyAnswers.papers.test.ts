@@ -73,7 +73,7 @@ function neededOnlyMatter(definition: DocTypeDefinition, language: 'en' | 'hi', 
 
 const reportFor = (definition: DocTypeDefinition) => ({
   items: REQUIRES_APPEAL_FIELDS.has(definition.id)
-    ? [{ annexureId: 'ann-1', label: 'Annexure A', status: 'attached', referencedIn: [], query: null }]
+    ? [{ annexureId: 'ann-1', label: 'Annexure A', status: 'attached' as const, referencedIn: [], query: null }]
     : [],
   complete: true,
 })
