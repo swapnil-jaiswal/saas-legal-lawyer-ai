@@ -76,14 +76,14 @@ describe('NewDraftForm document type', () => {
 
   it('shows the unconfirmed line while the picker list holds an unconfirmed type, once for the list', async () => {
     render(<NewDraftForm onCreate={vi.fn()} docTypeChoices={CHOICES} />);
-    expect(screen.queryByText('Not yet confirmed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Template not yet confirmed')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
     const picker = screen.getByLabelText('Document type', { selector: 'select' });
-    expect(screen.getAllByText('Not yet confirmed')).toHaveLength(1);
+    expect(screen.getAllByText('Template not yet confirmed')).toHaveLength(1);
 
     await userEvent.selectOptions(picker, 'notice_tpa_106');
-    expect(screen.getAllByText('Not yet confirmed')).toHaveLength(1);
+    expect(screen.getAllByText('Template not yet confirmed')).toHaveLength(1);
   });
 
   it('is the version 1 form when it is given no types: no choices, no picker, no docType', async () => {

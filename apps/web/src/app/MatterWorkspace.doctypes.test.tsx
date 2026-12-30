@@ -250,7 +250,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     await goTab('Check and download');
     const checkPanel = document.getElementById('panel-check') as HTMLElement;
     expect(within(checkPanel).getByText(NOTICE_TITLE)).toBeTruthy();
-    expect(screen.getAllByText(/Not yet confirmed/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/Template not yet confirmed/).length).toBeGreaterThan(1);
     const checks = screen.getByRole('list', { name: 'Export checks' });
     expect(checks.textContent).toContain('Warning');
     // Every check that passed is counted rather than given a row of its own.
@@ -473,15 +473,15 @@ describe('the interface language of an open draft', () => {
     const f = modelFetch('unused');
     const r = render(view({ store, fetchImpl: f.impl, uiLang: 'en' }));
     await opened();
-    expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
+    expect(screen.getByText('Template not yet confirmed')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dates this document type asks for' })).toBeInTheDocument();
 
     // The same open draft, the app now in Hindi: every new screen of it reads Hindi on the next turn.
     r.rerender(view({ store, fetchImpl: f.impl, uiLang: 'hi' }));
     await tick(20);
-    expect(screen.getByText('अभी पुष्ट नहीं')).toBeInTheDocument();
+    expect(screen.getByText('टेम्पलेट अभी पुष्ट नहीं')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'इस दस्तावेज़ के प्रकार की तिथियाँ' })).toBeInTheDocument();
-    expect(screen.queryByText('Not yet confirmed')).toBeNull();
+    expect(screen.queryByText('Template not yet confirmed')).toBeNull();
   });
 });
 

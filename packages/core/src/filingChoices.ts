@@ -2,8 +2,12 @@
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
 import type { CaseDetails, DocumentId, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
 import type { DocTypeDefinition } from './doctype';
+import { docAnswerOf } from './docAnswers';
 import { realParties } from './hiddenWords';
 import { hasVisibleText } from './visibleText';
+
+// The answer to a yes/no question that says yes in the words the answer box accepts.
+const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu;
 
 // Register order, as every reader uses it (printedTexts.byRegisterOrder). Written out here so printedTexts can import
 // this file without a cycle.
@@ -22,6 +26,18 @@ export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | 
 export const deponentOnRegister = (m: Pick<MatterBodyV1, 'parties'>): Party | null =>
   realParties(m.parties).filter((p) => p.role === 'deponent' && p.roleChosen !== false).sort(byRegisterOrder)[0] ?? null;
 
+// True when the impleadment application's answer says the person to be added is making the application and no named
+// other_person row is recorded, so a party recorded with the deponent role is that person to be added. A separate
+// deponent-role party (an authorised signatory when the answer is No, or a second party beside an other_person row)
+// is not the added side.
+export const otherPartyDeponentIsAdded = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] }): boolean => {
+  const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
+  const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
+  if (!yes) return false;
+  return !realParties(m.parties).some((party) => party.role === 'other_person' && party.roleChosen !== false
+    && hasVisibleText(party.name));
+};
+
 // The deponent the paper takes from the register: a party whose role is deponent, else on a counter affidavit the
 // one named respondent, who swears the reply. Two or more respondents with no deponent recorded settle nobody.
 export const deponentForDocument = (m: Pick<MatterBodyV1, 'parties'>, document: DocumentId): Party | null => {
@@ -37,13 +53,33 @@ export const deponentForDocument = (m: Pick<MatterBodyV1, 'parties'>, document: 
 // The deponent a paper that swears an affidavit prints when the advocate has not named one: a counter affidavit's
 // one named respondent, else the sole applicant side party, where the paper names no deponent role of its own to
 // record. A stay vacation application is sworn through its one affidavit and offers no deponent role, so its sole
-// petitioner signs it. A paper that offers a deponent role keeps asking for it, and a paper with no sworn section has
-// no deponent.
-export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'>,
+// petitioner signs it. The impleadment application names the added person as the deponent when its answer says the
+// added person makes the application. A paper that offers a deponent role keeps asking for it, and a paper with no
+// sworn section has no deponent.
+export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] },
   definition: DocTypeDefinition | null): Party | null => {
   const recorded = deponentOnRegister(m);
   if (recorded !== null || definition === null) return recorded;
   if (definition.id === 'counter_affidavit') return deponentForDocument(m, definition.id);
+  // On the impleadment application the answer that the person to be added is making the application names that
+  // person as the deponent, so the register entry of the added party is the one the affidavit prints.
+  if (definition.id === 'other_party_application') {
+    const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
+    const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
+    if (yes) {
+      const added = realParties(m.parties)
+        .filter((party) => party.role === 'other_person' && party.roleChosen !== false && hasVisibleText(party.name))
+        .sort(byRegisterOrder);
+      return added.length === 1 ? added[0]! : null;
+    }
+    // Answered No (or an older draft with no answer): the paper's own sole petitioner swears, as on any other
+    // application with one applicant.
+    const applicants = realParties(m.parties)
+      .filter((party) => party.role === 'petitioner' && party.roleChosen !== false && hasVisibleText(party.name))
+      .sort(byRegisterOrder);
+    if (applicants.length === 1) return applicants[0]!;
+    return null;
+  }
   const soleApplicantPaper = definition.family === 'application'
     || definition.id === 'writ_rejoinder_affidavit'
     || definition.id === 'interim_order_application';

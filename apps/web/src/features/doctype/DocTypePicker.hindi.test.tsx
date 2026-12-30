@@ -30,7 +30,7 @@ describe('DocTypePicker in both languages', () => {
     render(<DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />);
     expect(screen.getByRole('option', { name: 'Writ petition' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Condonation of delay' })).toBeInTheDocument();
-    expect(screen.getAllByText('Not yet confirmed')).toHaveLength(1);
+    expect(screen.getAllByText('Template not yet confirmed')).toHaveLength(1);
     const status = screen.getByRole('status');
     const select = screen.getByLabelText('Document type', { selector: 'select' });
     expect(status.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
