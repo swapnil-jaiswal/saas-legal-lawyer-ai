@@ -387,13 +387,13 @@ export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, valu
 
 export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields, context) => {
   const gaps: VakalatnamaGap[] = []
-  const definition = definitionFor(matter.docTypeId ?? 'petition')
+  const document = context?.document ?? matter.docTypeId ?? 'petition'
+  const definition = definitionFor(document)
   const questions = definition?.causeTitleQuestions
   if (questions !== undefined) {
     if (!hasVisibleText(docAnswerOf(matter.docAnswers, questions.court))) gaps.push('court')
     if (!hasVisibleText(docAnswerOf(matter.docAnswers, questions.suitNumber))) gaps.push('case_number')
   } else {
-    const document = matter.docTypeId ?? 'petition'
     const template = context?.template
       ?? resolveTemplate(matter.templateId, loadCatalogue(COURT_TEMPLATE_DATA), DEFAULT_COURT_TEMPLATE_ID)?.template
       ?? null
