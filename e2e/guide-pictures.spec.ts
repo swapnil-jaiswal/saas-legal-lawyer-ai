@@ -167,14 +167,17 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await setBasis(page, 'Affidavit');
   await draftSection(page, world, 'Verification');
   await setBasis(page, 'Verification');
-  await shot(page, '13-draft-approved');
   const synopsis = page.getByRole('region', { name: 'Synopsis', exact: true });
+  await expect(synopsis.getByRole('button', { name: 'Approve', exact: true })).toBeInViewport();
+  await shot(page, '13-draft-approved');
   await synopsis.getByLabel('Tell Arzi what to change').fill('Make the sentence shorter.');
   const revisionsBefore = modelCalls(world, 'revise_section');
   await synopsis.getByRole('button', { name: 'Redraft', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
   await expect.poll(() => modelCalls(world, 'revise_section')).toBe(revisionsBefore + 1);
   await expect(synopsis.getByRole('button', { name: 'Earlier versions', exact: true })).toBeVisible();
+  await expect(synopsis.getByLabel('Tell Arzi what to change')).toBeInViewport();
+  await expect(synopsis.getByRole('button', { name: 'Earlier versions', exact: true })).toBeInViewport();
   await shot(page, '14-revise-section');
 
   // Authorities: search, the judgment, the passage marked.
