@@ -705,16 +705,15 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
   return out
 }
 
-// Words of a count, not a sum: "Rs. 500 and two books" lists 500 rupees and two books, never 502 rupees.
-const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|'
-  + 'sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
+// Words of a small count, not a sum: "Rs. 500 and two books" lists 500 rupees and two books, never 502 rupees.
+const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine'
 // A count word is read as a count only right before a plain plural noun that names what is counted: "Rs. 500 and
-// two books". A word beside a sum word, or before any other word ("fifty towards rent", "fifty is due"), is a sum
-// and is kept. Words that end in "s" without being a plural noun ("is", "was", "has", "as", "this") are no count.
-// A word ending in "s" before a predicate ("falls due", "costs more") is a verb, not a plural noun, so the count
-// word beside it is a sum.
+// two books". A two-digit word after the conjunction ("fifty", "sixty") is read as a sum, so a changed sum word
+// before any verb is reported and never dropped: "Rs. 500 and fifty goes towards the rent". A count word of ten
+// or more is likewise read as a sum, so a change is shown and not hidden. Words that end in "s" without being a
+// plural noun ("is", "was", "has", "as", "this") are no count.
 const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or)\\s+)(${BARE_COUNT_WORDS})`
-  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa|is|was|has|as|us|its|his|this|yes|plus|thus|does|says|sees|gets|adds|pays|owes|comes|owns)\\b)(?![\\p{L}]{2,}s\\s+(?:due|payable|overdue|refundable|recoverable|outstanding|unpaid|more|less)\\b)[\\p{L}]{2,}s(?![\\p{L}]))', 'giu')
+  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa|is|was|has|as|us|its|his|this|yes|plus|thus|does|says|sees|gets|adds|pays|owes|comes|owns)\\b)[\\p{L}]{2,}s(?![\\p{L}]))', 'giu')
 const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
   source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
 
