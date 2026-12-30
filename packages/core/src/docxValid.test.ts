@@ -320,8 +320,7 @@ const validate = (b: Built): string[] => {
     if (a >= 0 && z >= 0 && a > z) faults.push(`${key}: bookmark ${id} ends before it starts`);
   }
   let pageFields = 0;
-  for (const field of tagsOf(allXml, 'w:fldSimple')) {
-    const instr = attrsOf(field)['w:instr'] ?? '';
+  const checkInstruction = (instr: string): void => {
     const trimmed = instr.trim();
     const pageRef = /^PAGEREF\s+(\S+)\s+\\h$/.exec(trimmed);
     if (pageRef !== null) {
@@ -334,8 +333,40 @@ const validate = (b: Built): string[] => {
     } else {
       faults.push(`${key}: unexpected field instruction ${instr}`);
     }
+  };
+  for (const field of blocksOf(allXml, 'w:fldSimple')) {
+    const instr = attrsOf(/^<w:fldSimple[^>]*>/.exec(field)?.[0] ?? '')['w:instr'] ?? '';
+    checkInstruction(instr);
     if (/#REF!|Error!/.test(field)) faults.push(`${key}: field result carries error text`);
   }
+  const complexStack: { phase: 'instr' | 'result'; instr: string; result: string }[] = [];
+  const fieldTokens = /<w:fldChar\b[^>]*\/>|<w:instrText(?:\s[^>]*)?>[\s\S]*?<\/w:instrText>|<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g;
+  for (const match of allXml.matchAll(fieldTokens)) {
+    const token = match[0];
+    if (token.startsWith('<w:fldChar')) {
+      const kind = attrsOf(token)['w:fldCharType'] ?? '';
+      if (kind === 'begin') complexStack.push({ phase: 'instr', instr: '', result: '' });
+      else if (kind === 'separate') {
+        const top = complexStack[complexStack.length - 1];
+        if (top === undefined) faults.push(`${key}: complex field is not closed`);
+        else top.phase = 'result';
+      } else if (kind === 'end') {
+        const done = complexStack.pop();
+        if (done === undefined) faults.push(`${key}: complex field is not closed`);
+        else {
+          checkInstruction(done.instr);
+          if (/#REF!|Error!/.test(done.result)) faults.push(`${key}: field result carries error text`);
+        }
+      } else faults.push(`${key}: complex field has an unknown fldCharType ${kind}`);
+      continue;
+    }
+    const top = complexStack[complexStack.length - 1];
+    if (top === undefined) continue;
+    const text = token.replace(/^<[^>]*>/, '').replace(/<\/[^>]*>$/, '');
+    if (token.startsWith('<w:instrText')) top.instr += text;
+    else if (top.phase === 'result') top.result += text;
+  }
+  if (complexStack.length > 0) faults.push(`${key}: complex field is not closed`);
   if (b.template.pageNumbers.show && pageFields === 0) faults.push(`${key}: no PAGE field in the file`);
 
   // Page size is F.S. 8.5 by 14 inches and the shipped margins.
