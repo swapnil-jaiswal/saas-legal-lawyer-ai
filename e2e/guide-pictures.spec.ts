@@ -270,6 +270,7 @@ test('the invented case, one picture at each screen', async ({ page }) => {
   await expect(verdict).toContainText('Ready to download.');
   const beforeFile = page.getByRole('heading', { name: 'Before the file is written', exact: true });
   await expect(beforeFile).toBeVisible();
+  await showUnderHeader(beforeFile);
   await expectOnScreen(beforeFile);
   await shot(page, '18-check-and-download');
 
