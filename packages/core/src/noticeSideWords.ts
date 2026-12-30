@@ -74,7 +74,35 @@ const sentenceSpans = (text: string): Span[] => {
   return starts.map((start, at) => ({ start, end: starts[at + 1] ?? text.length }));
 };
 
-/** The stretch of a case title around a v./versus/बनाम marker: its own clause inside one sentence. */
+/** A court word allowed inside a case title, kept out of the change list. */
+const CASE_TITLE_WORDS = new Set([
+  'petitioner', 'petitioners', 'respondent', 'respondents',
+  'याची', 'याचीगण', 'याचियों', 'प्रतिवादी', 'प्रतिवादीगण', 'प्रतिवादियों', 'प्रतिवादिनी', 'प्रतिवादिनियों',
+  'प्रत्यर्थी', 'प्रत्यर्थीगण', 'प्रत्यर्थियों',
+]);
+/** Words that end a case title even when they stand capitalised at the start of a sentence. */
+const TITLE_STOP_WORDS = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'before', 'but', 'by', 'court', 'for', 'from', 'had', 'has',
+  'have', 'he', 'honble', 'honourable', 'i', 'if', 'in', 'into', 'is', 'it', 'no', 'not', 'of', 'on', 'or',
+  'over', 'said', 'she', 'that', 'the', 'these', 'they', 'this', 'those', 'to', 'under', 'upon', 'was',
+  'we', 'were', 'when', 'while', 'with',
+]);
+
+const titleTokens = (text: string, from: number, to: number): { text: string; start: number; end: number }[] => {
+  const out: { text: string; start: number; end: number }[] = [];
+  const slice = text.slice(from, to);
+  const pattern = /[\p{L}\p{M}][\p{L}\p{M}\p{N}]*/gu;
+  for (;;) {
+    const match = pattern.exec(slice);
+    if (match === null) return out;
+    out.push({ text: match[0], start: from + match.index, end: from + match.index + match[0].length });
+  }
+};
+
+const isTitleWord = (word: string): boolean => CASE_TITLE_WORDS.has(word.toLowerCase())
+  || (/^\p{Lu}/u.test(word) && !TITLE_STOP_WORDS.has(word.toLowerCase()));
+
+/** The stretch of a case title around a v./versus/बनाम marker: only the words that belong to the title itself. */
 const caseTitleSpans = (text: string, sentences: readonly Span[]): Span[] => {
   const spans: Span[] = [];
   VERSUS.lastIndex = 0;
@@ -83,13 +111,35 @@ const caseTitleSpans = (text: string, sentences: readonly Span[]): Span[] => {
     if (match === null) return spans;
     const sentence = sentences.find((one) => match.index >= one.start && match.index < one.end);
     if (sentence === undefined) continue;
-    let start = sentence.start;
+    let leftBoundary = sentence.start;
     for (let at = match.index - 1; at >= sentence.start; at -= 1) {
-      if (TITLE_DELIMITER.test(text.charAt(at))) { start = at + 1; break; }
+      if (TITLE_DELIMITER.test(text.charAt(at))) { leftBoundary = at + 1; break; }
     }
-    let end = sentence.end;
+    const left = titleTokens(text, leftBoundary, match.index);
+    let start = match.index;
+    for (let at = left.length - 1; at >= 0; at -= 1) {
+      const token = left[at]!;
+      if (isTitleWord(token.text)) { start = token.start; continue; }
+      const next = left[at + 1];
+      if (/^(?:the|a|an)$/iu.test(token.text) && next !== undefined && isTitleWord(next.text)) {
+        start = token.start; continue;
+      }
+      break;
+    }
+    let rightBoundary = sentence.end;
     for (let at = match.index + match[0].length; at < sentence.end; at += 1) {
-      if (TITLE_DELIMITER.test(text.charAt(at))) { end = at; break; }
+      if (TITLE_DELIMITER.test(text.charAt(at))) { rightBoundary = at; break; }
+    }
+    const right = titleTokens(text, match.index + match[0].length, rightBoundary);
+    let end = match.index + match[0].length;
+    for (let at = 0; at < right.length; at += 1) {
+      const token = right[at]!;
+      if (isTitleWord(token.text)) { end = token.end; continue; }
+      const next = right[at + 1];
+      if (/^(?:the|a|an)$/iu.test(token.text) && next !== undefined && isTitleWord(next.text)) {
+        end = token.end; continue;
+      }
+      break;
     }
     spans.push({ start, end });
   }
