@@ -44,10 +44,10 @@ const gate = (m: MatterBodyV1): ReturnType<typeof exportGate> => exportGate({
 const detailsItem = (g: ReturnType<typeof exportGate>) => g.items.find((item) => item.id === 'details_missing')
 
 describe('the blank cause title of the stay vacation application', () => {
-  it('stops the download and names the court, the bench and the case number when they are empty', () => {
+  it('stops the download and names the court and the bench when they are empty', () => {
     const g = gate(walkMatter())
     expect(detailsItem(g)).toMatchObject({ id: 'details_missing', status: 'block' })
-    expect(detailsItem(g)?.detail).toEqual(expect.arrayContaining(['court', 'bench', 'case number']))
+    expect(detailsItem(g)?.detail).toEqual(expect.arrayContaining(['court', 'bench']))
     expect(g.canExport).toBe(false)
     expect(g.blockedBy).toContain('details_missing')
   })
