@@ -63,6 +63,25 @@ describe('checks added for new drafts block only there', () => {
     expect(statusOf(gateOf(drop(complete('injunction_application', undefined))), 'sections_missing')).toBe('warn')
   })
 
+  it('an old cheque notice does not warn the new demand-missing item, as 50aecd18 did not', () => {
+    const matter = complete('notice_ni_138', undefined)
+    ;(matter.docAnswers as Record<string, string | boolean>).cheque_amount = '50,000'
+    const gate = gateOf(matter)
+    expect(statusOf(gate, 'cheque_demand_missing')).toBeUndefined()
+    expect(statusOf(gate, 'cheque_demand_unclear')).toBeUndefined()
+    expect(statusOf(gate, 'cheque_demand_amount')).toBeDefined()
+  })
+
+  it('an old cheque notice still warns for a scale-word amount, as 50aecd18 did', () => {
+    const matter = complete('notice_ni_138', undefined)
+    ;(matter.docAnswers as Record<string, string | boolean>).cheque_amount = '5 lakh'
+    const body = matter.sections.notice_body
+    if (body !== undefined) body.revisions[0]!.paragraphs[0]!.text = 'Pay Rs. 5,00,000 within fifteen days.'
+    const item = gateOf(matter).items.find((one) => one.id === 'cheque_demand_amount')
+    expect(item?.status).toBe('warn')
+    expect(item?.detail).toEqual(['Check the amount in the demand yourself'])
+  })
+
   it('a section that blocked on 50aecd18 still blocks an old draft', () => {
     const drop = (matter: MatterBodyV1): MatterBodyV1 => {
       const sections = { ...matter.sections }

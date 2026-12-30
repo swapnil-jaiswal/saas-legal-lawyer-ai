@@ -163,8 +163,13 @@ const wordText = (xml: string): string =>
   [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1] ?? '').join('');
 const clickDownload = async () => {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+    const button = screen.queryByRole('button', { name: 'Download Word file' })
+      ?? screen.getByRole('button', { name: 'Download anyway' });
+    fireEvent.click(button);
   });
+  // Open points on the shorter screen ask once: confirm the deliberate download.
+  const yes = screen.queryByRole('button', { name: 'Yes, download anyway' });
+  if (yes !== null) await act(async () => { fireEvent.click(yes); });
   await settle();
 };
 const flushEdits = async () => {
@@ -274,7 +279,8 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(screen.getByRole('button', { name: /^Show \d+ passed checks$/ })).toBeTruthy();
     // The layout note is the one the version 1 panel draws, in the same words.
     expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeTruthy();
-    const download = screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
+    const download = (screen.queryByRole('button', { name: 'Download Word file' })
+      ?? screen.getByRole('button', { name: 'Download anyway' })) as HTMLButtonElement;
     expect(download.disabled).toBe(false);
     await clickDownload();
 

@@ -128,7 +128,7 @@ export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = 
 // A row the advocate added and left empty — no date chosen, no date written and no event — prints nothing: it is no
 // blank row on the page and it is not counted as a row waiting for confirmation. A row with a date or with text
 // behaves as the rule above says.
-const chronologyHoldsSomething = (entry: ChronologyEntry): boolean =>
+export const chronologyHoldsSomething = (entry: ChronologyEntry): boolean =>
   (typeof entry.date === 'string' && isIsoDate(entry.date)) || hasVisibleText(entry.dateText)
   || hasVisibleText(entry.event);
 

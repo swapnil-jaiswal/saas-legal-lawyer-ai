@@ -204,6 +204,22 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: "The body has its own date line and salutation, so the app leaves out both of its own and uses the body's lines.",
     hi: 'पाठ में ही अपनी दिनांक पंक्ति और संबोधन है, इसलिए ऐप अपनी दोनों पंक्तियाँ नहीं छापता और पाठ की पंक्तियाँ प्रयोग होती हैं।', // translator: check
   },
+  'notes_before_download.kind.notice_opening_printed.salutation_greeting': {
+    en: "The body has its own salutation, so the app uses it. The greeting you typed stays in the body after it, so two greetings print. Remove one of them.",
+    hi: 'पाठ में ही अपना संबोधन है, इसलिए ऐप उसी को प्रयोग करता है। आपने जो संबोधन लिखा है वह उसके बाद पाठ में रहता है, इसलिए दो संबोधन छपते हैं। इनमें से एक हटा दें।', // translator: check
+  },
+  'notes_before_download.kind.notice_opening_printed.date_salutation_greeting': {
+    en: "The body has its own date line and salutation, so the app uses them. The greeting you typed stays in the body after them, so two greetings print. Remove one of them.",
+    hi: 'पाठ में ही अपनी दिनांक पंक्ति और संबोधन है, इसलिए ऐप उन्हीं को प्रयोग करता है। आपने जो संबोधन लिखा है वह उनके बाद पाठ में रहता है, इसलिए दो संबोधन छपते हैं। इनमें से एक हटा दें।', // translator: check
+  },
+  'notes_before_download.kind.notice_opening_printed.greeting': {
+    en: 'The greeting you typed stays in the body after the printed salutation, so two greetings print. Remove one of them.',
+    hi: 'आपने जो संबोधन लिखा है वह छपे हुए संबोधन के बाद पाठ में रहता है, इसलिए दो संबोधन छपते हैं। इनमें से एक हटा दें।',
+  },
+  'notes_before_download.kind.notice_opening_printed.date_greeting': {
+    en: 'The body has its own date line, so the app uses it. The greeting you typed stays in the body after the printed salutation, so two greetings print. Remove one of them.',
+    hi: 'पाठ में ही अपनी दिनांक पंक्ति है, इसलिए ऐप उसी को प्रयोग करता है। आपने जो संबोधन लिखा है वह छपे हुए संबोधन के बाद पाठ में रहता है, इसलिए दो संबोधन छपते हैं। इनमें से एक हटा दें।',
+  },
   'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
   'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
   // The two places the screen names in the words of the stage it opens.

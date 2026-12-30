@@ -63,11 +63,11 @@ const controlStyle: CSSProperties = {
   wordBreak: 'break-word',
 };
 
-// The row is the target, not the box alone: a 24 px box on a row at least 32 px tall, and the label covers the row, so
-// a thumb that lands beside the word still ticks it.
-const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'stretch', gap: 8, marginTop: 8, minHeight: 32 };
+// The row is the target, not the box alone: a 24 px box on a row at least 32 px tall (48 px on a phone, --tap-row),
+// and the label covers the row, so a thumb that lands beside the word still ticks it.
+const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'stretch', gap: 8, marginTop: 8, minHeight: 'var(--tap-row, 32px)' };
 const checkBoxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
-const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 24,
+const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 'var(--tap-row, 24px)',
   marginBottom: 0, padding: '4px 0', cursor: 'pointer' };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 };

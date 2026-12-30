@@ -1,6 +1,8 @@
 // Paragraph numbering and cross-reference resolution. Numbers are computed here, never by the model, and paragraph
 // text stays the unnumbered, unresolved source text ({{para:<id>}} references kept) until display or export.
 // Ids never change when sections are reordered or renumbered, so a confirmation never lapses from numbering alone.
+import { BLANK_DETAIL } from './parts'
+
 export interface ParagraphInput { id: string; text: string }
 export interface SectionInput { sectionId: string; paragraphs: ParagraphInput[] }
 // text stays the unnumbered, unresolved source text ({{para:<id>}} references kept); paragraph numbers and resolved
@@ -131,17 +133,18 @@ export const numberGroups = (groups: NumberingGroup[]): LabelledParagraph[] => {
 
 /**
  * Puts display labels into source text, reporting references it could not resolve. A missing label shows as [?] so
- * the advocate sees the hole in the draft instead of a wrong number, and the caller can list what is missing.
+ * the advocate sees the hole in the draft instead of a wrong number, and the caller can list what is missing. An id
+ * in `blankIds` is a paragraph the paper prints without a number (the unnumbered verification clause): it prints the
+ * blank the paper and the hearing sheet print, never [?], so the screen shows what the paper will show.
  */
-export const resolveCrossRefLabels = (text: string, labels: ReadonlyMap<string, string>): { text: string; missing: string[] } => {
+export const resolveCrossRefLabels = (text: string, labels: ReadonlyMap<string, string>,
+  blankIds: ReadonlySet<string> = new Set<string>()): { text: string; missing: string[] } => {
   const missing: string[] = []
   const replaced = replaceParaRefs(text, (id) => {
     const label = labels.get(id)
-    if (label === undefined) {
-      if (!missing.includes(id)) missing.push(id)
-      return '[?]'
-    }
-    return label
+    if (label !== undefined) return label
+    if (!missing.includes(id)) missing.push(id)
+    return blankIds.has(id) ? BLANK_DETAIL : '[?]'
   })
   return { text: replaced.text, missing }
 }

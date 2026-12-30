@@ -356,6 +356,17 @@ describe('ledger state logic', () => {
     expect(l.totalSpend(JAN)).toBe(0)
   })
 
+  it('release of a summaryReview claim never lowers the stored count below zero', () => {
+    const l = memoryLedger()
+    const res = okReservation(l.claim(A, JAN, { kind: 'summaryReview', maxCostMicroUsd: 1_000 }))
+    // A stored count already at zero (a damaged or older write) must not be driven to -1 by the give back.
+    l.data.set(`usage:${JAN}:${A}`, JSON.stringify({ month: JAN, draftMatterIds: [], summaryReview: 0,
+      ikSpendMicroUsd: 0 }))
+    const before = l.snapshot()
+    expect(() => l.release(res)).toThrow()
+    expect(l.snapshot()).toBe(before)
+  })
+
   it('release after settle changes nothing; settle after release changes nothing; release twice changes nothing', () => {
     const l = memoryLedger()
     const settled = okReservation(l.claim(A, JAN, draft(M1, 100_000)))

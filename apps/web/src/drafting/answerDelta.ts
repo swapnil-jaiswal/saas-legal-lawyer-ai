@@ -155,6 +155,18 @@ const sameParagraphs = (a: SectionDraft['revisions'][number], b: SectionDraft['r
     return factIds.size === otherIds.size && [...otherIds].every((factId) => factIds.has(factId));
   });
 
+// Every stored field of a paragraph compared: a basis or hand-edit mark set while the call ran is a change too.
+const sameParagraphRecords = (a: SectionDraft['revisions'][number], b: SectionDraft['revisions'][number]): boolean =>
+  a.paragraphs.length === b.paragraphs.length
+  && a.paragraphs.every((p, i) => {
+    const other = b.paragraphs[i];
+    if (other === undefined || p.id !== other.id || p.text !== other.text || p.basis !== other.basis
+      || p.editedBy !== other.editedBy || p.editedAt !== other.editedAt) return false;
+    const factIds = new Set(p.factIds);
+    const otherIds = new Set(other.factIds);
+    return factIds.size === otherIds.size && [...otherIds].every((factId) => factIds.has(factId));
+  });
+
 /** Facts that differ, by id or text, between the snapshot the call used and the newest body. */
 const changedFactIds = (sent: MatterBodyV1, current: MatterBodyV1): string[] => {
   const before = new Map(sent.facts.map((fact) => [fact.id, fact.text] as [string, string]));
@@ -246,11 +258,21 @@ const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocType
  */
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
   sectionId: ModelSectionId, reason: string, docType?: DocTypeId, passageText?: PassageText,
-  opened: readonly Party[] = []): MatterBodyV1 | null => {
+  opened: readonly Party[] = [], reviseVersion?: 2): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
   const incoming = adding !== null && adding.kind === 'section'
     ? adding.draft.revisions[adding.draft.revisions.length - 1]
     : undefined;
+  // Piece C2: a change-only answer carries the whole merged section, so if the section in force moved while the call
+  // ran its untouched paragraphs would be put back to older words. Refuse the write on any mismatch.
+  if (reviseVersion === 2) {
+    const was = revisionInForce(sent.sections[sectionId]);
+    const now = revisionInForce(current.sections[sectionId]);
+    // Called again on the body this same answer already made: the idempotent return below handles it and writes
+    // only questions the body does not hold yet.
+    const already = incoming !== undefined && now !== null && sameParagraphRecords(now, incoming);
+    if (!already && (was === null ? now !== null : now === null || !sameParagraphRecords(was, now))) return null;
+  }
   // The answer brought no revision at all, or one with no word left in it after the citation clean-up. An empty
   // revision must never become the one in force: the section stays exactly as it is, and the questions that say why
   // are still worth keeping, once each.

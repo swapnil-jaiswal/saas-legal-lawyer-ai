@@ -57,6 +57,21 @@ describe('toolFor', () => {
     expect(Object.keys(props(s, 'questions', '[]').properties as S).sort()).toEqual(['factKey', 'text'])
   })
 
+  it('revise_section version 2 asks for changed, added and removed, not the whole section', () => {
+    const v2 = toolFor('revise_section', 'd', 2).inputSchema
+    expect(Object.keys(v2.properties as S).sort()).toEqual(['added', 'changed', 'questions', 'removed'])
+    for (const list of ['changed', 'added'] as const) {
+      const para = props(v2, list, '[]')
+      expect(para.additionalProperties).toBe(false)
+      expect(Object.keys(para.properties as S).sort()).toEqual(['factIds', 'id', 'text'])
+    }
+    expect(props(v2, 'removed', '[]')).toMatchObject({ type: 'string' })
+    expect(Object.keys(props(v2, 'questions', '[]').properties as S).sort()).toEqual(['factKey', 'text'])
+    // Without the version, a revision keeps the version 1 paragraphs schema.
+    const v1 = toolFor('revise_section', 'd').inputSchema
+    expect(Object.keys(v1.properties as S).sort()).toEqual(['paragraphs', 'questions'])
+  })
+
   it('support_check allows only the three verdicts', () => {
     const s = toolFor('support_check', 'd').inputSchema
     expect(Object.keys(s.properties as S).sort()).toEqual(['reason', 'verdict'])

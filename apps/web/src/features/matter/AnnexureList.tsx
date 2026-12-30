@@ -434,7 +434,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
           {noteAt(annexures.length)}
         </ul>
       )}
-      <button type="button" style={buttonStyle} onClick={add}>
+      <button id="annexure-add" type="button" style={buttonStyle} onClick={add}>
         <Icon name="plus" size={16} />
         {t('annexures.list.add')}
       </button>

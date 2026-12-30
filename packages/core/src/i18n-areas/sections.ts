@@ -208,6 +208,11 @@ export const sectionsWords: UiCatalogue = {
     en: 'case register: the words this section rests on were changed',
     hi: 'केस रजिस्टर: जिन शब्दों पर यह खंड टिका है वे बदल दिए गए', // translator: check
   },
+  // A rule-written verification whose facts, affidavit or basis changed after it was written: check it and draft again.
+  'sections.stale_verification_source': {
+    en: 'the facts, the affidavit or their basis changed after this verification was written: check it and draft it again',
+    hi: 'यह सत्यापन लिखे जाने के बाद तथ्य, शपथपत्र या उनका आधार बदल गया: इसे जाँचें और दोबारा तैयार करें', // to confirm
+  },
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },
   // The number is the record's own and is written as it is.
   'sections.revision_number': { en: 'Revision {rev}', hi: 'संस्करण {rev}' },
@@ -240,6 +245,12 @@ export const sectionsWords: UiCatalogue = {
 
   // The send preview. The masked body, the reason a send waits and the omitted passages come from elsewhere.
   'sections.preview.heading': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },
+  // translator: check
+  // Facts the advocate has not confirmed are left out of the request, on What will be sent and on the Draft stage.
+  'sections.facts_left_one': { en: '1 fact is not confirmed and is left out', hi: '1 तथ्य पुष्ट नहीं है और छोड़ दिया गया है' },
+  'sections.facts_left_many': { en: '{count} facts are not confirmed and are left out', hi: '{count} तथ्य पुष्ट नहीं हैं और छोड़ दिए गए हैं' },
+  'sections.facts_left_link_one': { en: 'Review the fact', hi: 'वह तथ्य देखें' },
+  'sections.facts_left_link_many': { en: 'Review the {count} facts', hi: 'वे {count} तथ्य देखें' },
   'sections.preview.masked_note': {
     en: 'Party names from the register are masked. Nothing is sent until you press Confirm and send.',
     // translator: check

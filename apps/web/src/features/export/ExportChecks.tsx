@@ -2,7 +2,7 @@
 // layout nobody has confirmed and the one Download with its reason. Both the version 1 panel and the panel of a
 // document type draw these, so the two screens can never say different words about the same file.
 // Nothing here knows a court, a paper size or a format value: every action is a prop and every word is a catalogue key.
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
@@ -21,6 +21,7 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
 import { useS2T } from '../authorities/s2Words';
+import type { OpenPoint } from './notReady';
 import './checkDownload.css';
 
 /**
@@ -43,6 +44,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   required_answer_missing: 'export_panel.places.required_answer_missing',
   verification_numbers: 'export_panel.places.verification_numbers',
   cheque_demand_amount: 'export_panel.places.cheque_demand_amount',
+  notice_side_words: 'export_panel.check.notice_side_words',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -74,6 +76,14 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   applicant: 'doctype.side.criminal_application.applicant',
   'opposite party': 'doctype.side.criminal_application.opposite_party',
   'stay application number': 'parties.case.application_number',
+  sender: 'parties.shown.sender',
+  addressee: 'parties.shown.addressee',
+  plaintiff: 'parties.side.plaintiff',
+  defendant: 'parties.side.defendant',
+  'sender address': 'export_panel.detail.sender_address',
+  'addressee address': 'export_panel.detail.addressee_address',
+  'Filed under': 'doctype.question.filed_under',
+  'Impugned order or decree': 'export_panel.check.impugned_order_missing',
   'deponent age': 'parties.register.age',
   'deponent parentage': 'parties.register.parentage',
   'deponent address': 'parties.register.address',
@@ -92,6 +102,17 @@ const DETAIL_WORD: ReadonlyMap<string, string> = new Map([
 const DATE_WORD_KEY: ReadonlyMap<string, string> = new Map(
   ALL_DEFINITIONS.flatMap((definition) =>
     definition.dateFields.map((field) => [field.label, `doctype.date.${field.key}`] as const)),
+);
+
+/** The catalogue key of each typed particular of a paper (an appeal's court fee), by its definition label. */
+const FIELD_WORD_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) => {
+    const fields = (definition as { fields?: readonly { key: string; label: string }[] }).fields ?? [];
+    return fields.flatMap((field) => {
+      const key = `doctype.field.${field.key}`;
+      return Object.hasOwn(UI_CATALOGUE, key) ? [[field.label, key] as const] : [];
+    });
+  }),
 );
 
 /** The catalogue key of each document-type question, by its definition label, so a Hindi check reads it in Hindi. */
@@ -238,6 +259,8 @@ const detailWords = (t: T, label: string): string => {
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const fieldKey = FIELD_WORD_KEY.get(label);
+  if (fieldKey !== undefined) return t(fieldKey);
   const questionKey = QUESTION_WORD_KEY.get(label);
   if (questionKey !== undefined) return t(questionKey);
   return label;
@@ -310,6 +333,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const fieldKey = FIELD_WORD_KEY.get(label);
+  if (fieldKey !== undefined) return t(fieldKey);
   const questionKey = QUESTION_WORD_KEY.get(label);
   if (questionKey !== undefined) return t(questionKey);
   const placed = shownPlace(lang, t, label);
@@ -324,6 +349,7 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
   pass: 'export_panel.status.pass',
   warn: 'export_panel.status.warn',
   block: 'export_panel.status.block',
+  empty: 'export_panel.status.empty',
   not_checked: 'export_panel.status.not_checked',
 };
 
@@ -464,6 +490,32 @@ const blockingDetail = (detail: string): boolean =>
   || detail === 'sender address' || detail === 'addressee address'
   || detail === 'deponent' || detail.startsWith('deponent ');
 
+/** The party box a party detail of the case-details check names: a deponent box, a side's address box, or the side to
+ *  add (the same party-add token the missing-side buttons use). */
+const partyDetailField = (detail: string): string | undefined => {
+  if (detail === 'deponent') return 'party-detail:deponent:name';
+  if (detail === 'deponent age' || detail === 'deponent parentage' || detail === 'deponent address') {
+    return `party-detail:deponent:${detail.slice('deponent '.length)}`;
+  }
+  if (detail === 'sender address') return 'party-detail:petitioner:address';
+  if (detail === 'addressee address') return 'party-detail:respondent:address';
+  if (/^\d+ part(?:y|ies) whose role is not printed$/.test(detail)) return 'party-detail:unprinted:role';
+  if (PARTY_NAME_WORDS.has(detail)) {
+    const side = sideOfDetail(`No ${detail} is named yet`);
+    return side === null ? undefined : `party-add:${side.role}`;
+  }
+  return undefined;
+};
+
+/** The party box the parties repair of a case-details check names: the first blocking party detail, or the first party
+ *  detail when none blocks (as repairsOf chooses the fold). */
+const partyDetailOf = (item: ExportGateItem, repair: Repair): string | undefined => {
+  if (item.id !== 'details_missing' || repair.fold !== 'parties') return undefined;
+  const blocking = item.detail.filter((line) => blockingDetail(line) && partyDetail(line));
+  const pick = blocking[0] ?? item.detail.find((line) => partyDetail(line));
+  return pick === undefined ? undefined : partyDetailField(pick);
+};
+
 const repairOfOther = ({ id, detail }: Pick<ExportGateItem, 'id' | 'detail'>): Repair | undefined => {
   if (id === 'placeholder_left' || id === 'token_unknown') {
     const place = detail[0] ?? '';
@@ -552,11 +604,27 @@ const filedUnderField = (pane: HTMLElement): HTMLElement | null =>
   fieldOfLabel(pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]'))
   ?? pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
 
+/** The annexure box an appeal's missing impugned order needs: the Attached tick of a ticked impugned order not yet
+ *  attached, else the first impugned tick, else the add-annexure button when the list has no annexure row. */
+const impugnedBox = (pane: HTMLElement): HTMLElement | null => {
+  const first = pane.querySelector<HTMLElement>('[id$="-impugned"]');
+  if (first === null) return pane.querySelector<HTMLElement>('#annexure-add');
+  const ticked = pane.querySelector<HTMLElement>('[id$="-impugned"]:checked');
+  if (ticked !== null && ticked.id !== '') {
+    const attached = pane.querySelector<HTMLElement>(`[id="${ticked.id.slice(0, -'-impugned'.length)}-attached"]`);
+    if (attached instanceof HTMLInputElement && !attached.checked) return attached;
+  }
+  return first;
+};
+
 /** The first of the named required answers (or dates) whose box is still empty. */
 const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = false): HTMLElement | null => {
   const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
   for (const word of words) {
-    const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
+    const field = fieldOfLabel(labels.find((one) => {
+      const text = (one.textContent ?? '').trim();
+      return text === word || text.startsWith(`${word} `);
+    }));
     // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
     const hidden = field?.closest('[hidden]') ?? null;
     if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
@@ -571,23 +639,39 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = fa
 const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallback,
   t: T, lang: UiLang): void => {
   const isDate = item.id === 'required_date_missing';
+  const wordsWithShown = (labels: readonly string[]): string[] => labels.flatMap((label) => {
+    const shown = shownLabel(lang, t, label);
+    return shown === label ? [label] : [label, shown];
+  });
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
     : item.id === 'required_answer_missing' || isDate
-      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.flatMap((label) => {
-        const shown = shownLabel(lang, t, label);
-        return shown === label ? [label] : [label, shown];
-      }), isDate)
-      // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
-      // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
-      : item.id === 'cheque_demand_amount'
-        ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
-          ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
-        : null;
-  // A date field lives on the Court step of Brief, the answers of a document type on the Questions step.
-  const pane = find === null ? null : globalThis.document.getElementById(isDate ? 'step-court' : 'step-questions');
+      ? (pane: HTMLElement) => firstEmptyAnswer(pane, wordsWithShown(item.detail), isDate)
+      : item.id === 'appeal_particulars'
+        ? (pane: HTMLElement) => firstEmptyAnswer(pane, wordsWithShown(item.detail), false)
+        : item.id === 'details_missing' && repair.fold === 'case'
+          ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.filter((label) => !partyDetail(label))
+            .flatMap((label) => {
+              const words = detailWords(t, label);
+              return words === label ? [label] : [label, words];
+            }), false)
+          : item.id === 'impugned_order_missing'
+            ? impugnedBox
+            // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
+            // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
+            : item.id === 'cheque_demand_amount'
+              ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
+                ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
+              : null;
+  // A date field and an appeal's particulars live on the Court step of Brief, the answers of a document type and an
+  // annexure tick on the Questions and Annexures steps.
+  const courtPane = isDate || item.id === 'appeal_particulars'
+    || (item.id === 'details_missing' && repair.fold === 'case');
+  const paneId = courtPane ? 'step-court' : item.id === 'impugned_order_missing' ? 'step-annexures' : 'step-questions';
+  const pane = find === null ? null : globalThis.document.getElementById(paneId);
   const field = pane === null || find === null ? null : find(pane);
-  const fieldId = field !== null && field.id !== '' ? field.id : undefined;
+  // A party box named by a party detail of the case details check: the workspace opens that party's sheet.
+  const fieldId = field !== null && field.id !== '' ? field.id : partyDetailOf(item, repair);
   const anchor = repairAnchorOf(item);
   const fold = repair.fold ?? (isDate ? 'case' : undefined);
   if (fieldId !== undefined) {
@@ -667,7 +751,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert'
     : item.status === 'not_checked' ? 'info' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)'
-    : item.status === 'not_checked' ? 'var(--muted)' : 'var(--ok)';
+    : item.status === 'empty' ? 'var(--ink-soft)' : item.status === 'not_checked' ? 'var(--muted)' : 'var(--ok)';
   const repairs = item.status === 'block' || (item.status === 'warn' && item.id === 'citations')
     || item.id === 'cheque_demand_unclear' ? repairsOf(item) : [];
   const repair = repairs[0];
@@ -851,78 +935,278 @@ const repairButtonStyle: CSSProperties = { ...buttonStyle, minHeight: 48 };
  * The red panel names each blocker with its repair button on every screen, laptop and phone alike (final design check,
  * item 3), so the laptop panel never counts a blocker it does not name.
  */
-export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId?: string;
-  onRepair?: RepairCallback; onAddDemand?(): void }> = ({ gate, notesCount = 0, checksId, onRepair, onAddDemand }) => {
+/**
+ * The sentences the open points say, in order, each one link: shared by the verdict that names them and the deliberate
+ * button that asks once with the same words.
+ */
+const joinedWords = (t: T, items: readonly string[]): string =>
+  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} ${t('export_panel.verdict.and')} ${items[items.length - 1]}`;
+
+export const openPointSentences = (t: T, points: readonly OpenPoint[]): { key: string; text: string }[] =>
+  points.map((point) => {
+    if (point.kind === 'cheque') {
+      const cheque = point.cheque;
+      if (cheque === undefined) return { key: point.key, text: '' };
+      if (cheque.issue === 'late') {
+        return { key: point.key, text: t('export_panel.verdict.cheque_late',
+          { date: cheque.noticeDate, last_day: cheque.lastDay }) };
+      }
+      const problem = t(`cheque.problem.${cheque.problem.problem}`, {
+        field: t(`cheque.field.${cheque.problem.key}`),
+        than: cheque.problem.than === undefined ? '' : t(`cheque.field.${cheque.problem.than}`),
+      });
+      return { key: point.key, text: t('export_panel.verdict.cheque_dates', { problem }) };
+    }
+    if (point.kind === 'facts') {
+      const facts = point.facts ?? 0;
+      const dates = point.dates ?? 0;
+      const factWords = facts > 0 ? t(facts === 1 ? 'export_panel.verdict.fact_one' : 'export_panel.verdict.fact_many',
+        { count: String(facts) }) : '';
+      const dateWords = dates > 0 ? t(dates === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many',
+        { count: String(dates) }) : '';
+      const what = factWords !== '' && dateWords !== ''
+        ? `${factWords} ${t('export_panel.verdict.and')} ${dateWords}` : factWords || dateWords;
+      const text = t(facts + dates === 1 ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many',
+        { what });
+      return { key: point.key, text };
+    }
+    const sections = joinedWords(t, point.sectionIds.map((id) => sectionKeyWords(t, id)));
+    if (point.kind === 'renamed') {
+      const side = point.side ?? 'party';
+      const one = point.sectionIds.length === 1;
+      return { key: point.key, text: t(`export_panel.verdict.renamed_${side}_${one ? 'one' : 'many'}`, { sections }) };
+    }
+    const why = t(point.why === 'fact' ? 'export_panel.verdict.stale_fact' : 'export_panel.verdict.stale_case');
+    const text = t(point.sectionIds.length === 1 ? 'export_panel.verdict.stale_one' : 'export_panel.verdict.stale_many',
+      { sections, why });
+    return { key: point.key, text };
+  });
+
+/** The empty required parts or no party at all, named in plain words, or null when neither. */
+export const lackingSentence = (t: T, gate: ExportGate): string | null => {
+  const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
+    .map((key) => sectionKeyWords(t, key)).join(', ');
+  const noParty = (gate as ExportGateSaid).noParty === true;
+  if (noParty) return parts === '' ? t('export_panel.verdict.no_party') : t('export_panel.verdict.no_party_empty', { parts });
+  return parts === '' ? null : t('export_panel.verdict.empty_parts', { parts });
+};
+
+/** The one line over the drafted sections nobody approved yet, in plain words. */
+export const unapprovedSentence = (t: T, ids: readonly string[]): string =>
+  `${t(ids.length === 1 ? 'export_panel.unapproved_one' : 'export_panel.unapproved_many', { count: String(ids.length) })} ${ids.map((id) => sectionKeyWords(t, id)).join(', ')}`;
+
+/** The facts and dates not confirmed and left out of the draft, in plain words, or '' when none. */
+export const unconfirmedSentence = (t: T, factsCount: number, datesCount: number): string => {
+  const facts = factsCount > 0
+    ? t(factsCount === 1 ? 'export_panel.verdict.fact_one' : 'export_panel.verdict.fact_many', { count: String(factsCount) }) : '';
+  const dates = datesCount > 0
+    ? t(datesCount === 1 ? 'export_panel.verdict.date_one' : 'export_panel.verdict.date_many', { count: String(datesCount) }) : '';
+  if (facts === '' && dates === '') return '';
+  const what = facts !== '' && dates !== '' ? `${facts} ${t('export_panel.verdict.and')} ${dates}` : facts || dates;
+  return t(factsCount + datesCount === 1 ? 'export_panel.verdict.left_out_one' : 'export_panel.verdict.left_out_many', { what });
+};
+
+export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks?: () => void;
+  gateText?(id: ExportGateItemId): string;
+  onRepair?(target: string, fold?: string, fieldId?: string): void;
+  /** Drafted sections nobody has approved yet, by key: one warning under the verdict, never a stop. */
+  unapproved?: readonly string[];
+  onOpenSection?(sectionId: string): void;
+  /** Facts and dates the advocate has not confirmed: the draft leaves them out, said in the verdict, never a stop. */
+  unconfirmedFacts?: number;
+  unconfirmedDates?: number;
+  /** What still stands open: the verdict begins "Not ready" and names each point first, each a link. */
+  openPoints?: readonly OpenPoint[]
+  /** The notice time could not be checked: a warning under the verdict, never a stop. */
+  noticeTimeWarning?: boolean
+  /** The section 138 notice has no demand paragraph: the workspace adds it to the body. */
+  onAddDemand?(): void }> = ({ gate, notesCount = 0, onChecks, gateText, onRepair,
+  unapproved = [], onOpenSection, unconfirmedFacts = 0, unconfirmedDates = 0, openPoints = [],
+  noticeTimeWarning = false, onAddDemand }) => {
   const t = useT();
   const lang = useUiLang();
   const blocked = gate.items.filter((item) => item.status === 'block');
   const ready = blocked.length === 0;
-  // "Ready" must be true: a paper with an empty required section or no party at all may still be downloaded, and the
-  // verdict says what is missing from it.
-  const parts = (gate.items.find((item) => item.id === 'sections_missing' && item.status === 'warn')?.detail ?? [])
-    .map((key) => sectionKeyWords(t, key)).join(', ');
-  const noParty = (gate as ExportGateSaid).noParty === true;
-  const lacking = noParty
-    ? parts === '' ? t('polish_q2.verdict.no_party') : t('polish_q2.verdict.no_party_empty', { parts })
-    : parts === '' ? null : t('polish_q2.verdict.empty_parts', { parts });
+  // Blanks to fill by hand: a case detail left empty prints as a line to fill in by hand. They fold under Ready and
+  // never make the paper Not ready.
+  const blanks: { text: string; fold: string }[] = [];
+  const details = gate.items.find((item) => item.id === 'details_missing')?.detail ?? [];
+  const sideLabel = (label: string): boolean => !DETAIL_LABELS.some((entry) => entry.label === label)
+    && label !== 'stay application number' && !ROLE_NOT_PRINTED.test(label) && !/^\d+ part/.test(label);
+  for (const label of details) {
+    if (sideLabel(label)) {
+      const word = detailWords(t, label).trim() || label;
+      const side = lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
+      const text = t('export_panel.verdict.no_side', { side });
+      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'parties' });
+    } else {
+      const text = t('export_panel.verdict.blank_detail', { detail: detailWords(t, label).trim() || label });
+      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'case' });
+    }
+  }
+  const blanksFold = blanks.length === 0 ? null : (
+    <Fold title={t(blanks.length === 1 ? 'export_panel.verdict.blanks_one' : 'export_panel.verdict.blanks_many',
+      { count: String(blanks.length) })} defaultOpen={false}>
+      <ul style={{ ...listStyle, marginTop: 0 }} aria-label={t('export_panel.verdict.missing_label')}>
+        {blanks.map((one) => (
+          <li key={one.text} style={lineStyle}>
+            {onRepair === undefined ? one.text : (
+              <button type="button" style={verdictLinkStyle} onClick={() => { onRepair('entry', one.fold); }}>
+                {one.text}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Fold>
+  );
+  // What still stands open, named first in plain words: a section out of date, a party renamed after a section was
+  // drafted, the facts and dates not confirmed. Each a link to its own place.
+  const openList = openPointSentences(t, openPoints);
+  const openRows: { key: string; text: string; act?: () => void }[] = openPoints.map((point, index) => ({
+    key: openList[index]?.key ?? point.key,
+    text: openList[index]?.text ?? '',
+    act: point.kind === 'facts'
+      ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); }
+      : point.kind === 'cheque'
+        ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'case'); }
+        : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); },
+  }));
+  const unconfirmed = openPoints.length === 0 ? unconfirmedSentence(t, unconfirmedFacts, unconfirmedDates) : '';
+  if (unconfirmed !== '') {
+    openRows.push({ key: 'facts', text: unconfirmed,
+      act: onRepair === undefined ? undefined : (): void => { onRepair('entry', 'facts'); } });
+  }
+  // The empty parts stand in the verdict on a blocked paper too: the folded checks no longer draw that row again.
+  const lacking = lackingSentence(t, gate);
+  if (lacking !== null) openRows.push({ key: 'lacking', text: lacking });
+  const openWarning = openRows.length === 0 ? null : (
+    <ul className="check-verdict__open" style={{ ...listStyle, marginTop: 6 }} aria-label={t('export_panel.verdict.open_label')}>
+      {openRows.map((one) => (
+        <li key={one.key} style={lineStyle}>
+          {one.act === undefined ? one.text
+            : <button type="button" style={verdictLinkStyle} onClick={one.act}>{one.text}</button>}
+        </li>
+      ))}
+    </ul>
+  );
+  const notReady = openRows.length > 0 || unapproved.length > 0;
   const verdict = ready
-    ? lacking !== null ? [lacking, ...(notesCount === 1 ? [t('polish_q2.verdict.also_one')]
-      : notesCount > 1 ? [t('polish_q2.verdict.also_many', { count: String(notesCount) })] : [])].join(' ')
-    : notesCount === 1
-      ? t('polish_q2.verdict.things_one')
-      : notesCount > 1
-        ? t('polish_q2.verdict.things_many', { count: String(notesCount) })
-        : t('polish_q2.verdict.ready')
+    ? notReady ? t('export_panel.verdict.not_ready')
+      : notesCount === 1
+        ? t('polish_q2.verdict.things_one')
+        : notesCount > 1
+          ? t('polish_q2.verdict.things_many', { count: String(notesCount) })
+          : t('polish_q2.verdict.ready')
     : blocked.length === 1
       ? t('stagesix_check.verdict.fix_one')
       : t('stagesix_check.verdict.fix_many', { count: String(blocked.length) });
-  // A blocked verdict takes the reader to the checks card that names the things to fix. It is a button that looks like
-  // a link: a fragment link would overwrite the draft's own address (#/draft/<id>/check) and add a history entry, so
-  // a reload or Back would lose the draft. The button scrolls to the checks heading and focuses it; the address stays.
-  const link = !ready && checksId !== undefined;
-  const goToChecks = (): void => {
-    if (checksId === undefined) return;
-    const target = document.getElementById(`${checksId}-heading`) ?? document.getElementById(checksId);
-    if (target === null) return;
-    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
-    if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
-    target.focus({ preventScroll: true });
-  };
+  // A blocked verdict takes the reader to the checks under their own heading. It is a button that looks like a link:
+  // a fragment link would overwrite the draft's own address (#/draft/<id>/check) and add a history entry, so a reload
+  // or Back would lose the draft. The panel hands in `onChecks`, which opens the fold and puts the keyboard on its
+  // button; the address stays.
+  // One warning over every drafted section not approved yet: each name is a link to its own section, and the line
+  // never holds the download back.
+  const unapprovedWarning = unapproved.length === 0 ? null : (
+    <p className="check-verdict__unapproved callout callout--warn" style={lineStyle}>
+      {t(unapproved.length === 1 ? 'export_panel.unapproved_one' : 'export_panel.unapproved_many',
+        { count: String(unapproved.length) })}{' '}
+      {unapproved.map((sectionId, index) => (
+        <Fragment key={sectionId}>
+          {index > 0 ? ', ' : null}
+          {onOpenSection === undefined ? sectionKeyWords(t, sectionId) : (
+            <button
+              type="button"
+              style={verdictLinkStyle}
+              onClick={() => { onOpenSection(sectionId); }}
+            >
+              {sectionKeyWords(t, sectionId)}
+            </button>
+          )}
+        </Fragment>
+      ))}
+    </p>
+  );
+  const noticeWarning = noticeTimeWarning ? (
+    <p className="check-verdict__notice-time callout callout--warn" style={lineStyle}>
+      {t('export_panel.verdict.cheque_unchecked')}
+    </p>
+  ) : null;
   if (ready) {
-    return <p className={`check-verdict callout callout--${lacking === null ? 'ok' : 'warn'}`}>{verdict}</p>;
+    return <>
+      <p className={`check-verdict callout callout--${notReady ? 'warn' : 'ok'}`}>{verdict}</p>
+      {noticeWarning}
+      {openWarning}
+      {unapprovedWarning}
+      {blanksFold}
+    </>
   }
+  const link = !ready && onChecks !== undefined;
   const countLine = link ? (
-    <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={goToChecks}>
+    <button type="button" className="check-verdict__link" style={verdictLinkStyle} onClick={onChecks}>
       {verdict}
     </button>
   ) : verdict;
   return (
     <div className="check-verdict check-verdict--blocked callout callout--danger">
       <p className="check-verdict__count" style={countStyle}>{countLine}</p>
+      {noticeWarning}
+      {/* A blocked paper still names what stands open and the blanks to fill by hand: a block never hides them. */}
+      {openWarning}
+      {blanksFold}
+      {unapprovedWarning}
       <ul className="check-verdict__blockers" style={blockerListStyle} aria-label={t('design_m.blockers_label')}>
         {blocked.map((item) => {
           const repairs = repairsOf(item);
-          return (
-            <li key={item.id} style={blockerItemStyle}>
-              <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
-              {item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
-                <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
-                  {t('export_panel.action.add_demand')}
+          const rich = onChecks !== undefined;
+          const sentence = rich && gateText !== undefined ? gateText(item.id) : '';
+          const placesKey = PLACES[item.id];
+          const repairButtons = item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
+            <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
+              {t('export_panel.action.add_demand')}
+            </button>
+          ) : repairs.length === 0 || onRepair === undefined ? null : (
+            <>
+              {repairs.map((one) => (
+                <button
+                  key={`${one.target}:${one.fold ?? ''}`}
+                  type="button"
+                  style={repairButtonStyle}
+                  onClick={() => { runRepair(item, one, onRepair, t, lang); }}
+                >
+                  {t('design_m.repair_in', { tab: repairTab(one, repairs.length > 1, t) })}
                 </button>
-              ) : repairs.length === 0 || onRepair === undefined ? null : (
-                <>
-                  {repairs.map((one) => (
-                    <button
-                      key={`${one.target}:${one.fold ?? ''}`}
-                      type="button"
-                      style={repairButtonStyle}
-                      onClick={() => { runRepair(item, one, onRepair, t, lang); }}
-                    >
-                      {t('design_m.repair_in', { tab: repairTab(one, repairs.length > 1, t) })}
-                    </button>
+              ))}
+            </>
+          );
+          if (!rich) {
+            return (
+              <li key={item.id} style={blockerItemStyle}>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                {repairButtons}
+              </li>
+            );
+          }
+          return (
+            <li key={item.id} className="callout callout--danger" style={blockerItemStyle}>
+              <div style={headStyle}>
+                <span style={{ display: 'inline-flex', color: 'var(--danger)' }}>
+                  <Icon name="circle-x" size={18} />
+                </span>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                <span className="export-check-status" style={{ ...statusStyle, color: 'var(--danger)' }}>
+                  {t(STATUS_KEY.block)}
+                </span>
+              </div>
+              {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
+              {placesKey === undefined || item.detail.length === 0 ? null : (
+                <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
+                  {item.detail.map((label) => (
+                    <li style={pathStyle} key={label}>{shownLabel(lang, t, label)}</li>
                   ))}
-                </>
+                </ul>
               )}
+              {repairButtons}
             </li>
           );
         })}
@@ -930,6 +1214,15 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; checksId
     </div>
   );
 };
+
+/**
+ * The warnings the verdict above and the layout note already name once: a list of checks never draws them again.
+ * Blanks to fill by hand, the unconfirmed layout, the sections still to write and the dates not confirmed each stand
+ * in one wording with one link there.
+ */
+export const SAID_IN_VERDICT: readonly ExportGateItemId[] = [
+  'details_missing', 'format_unconfirmed', 'sections_missing', 'dates_unconfirmed',
+];
 
 /**
  * The checks of one export, shared by both panels: the blocked rows first, then the warnings, in the order the gate
@@ -951,10 +1244,26 @@ export const ExportChecks: FC<{
   onAddDemand?(): void;
   onOpenDemandParagraph?(): void;
   hideVerdict?: boolean;
+  /** Leave the blocked rows out of the list, where the screen above already names each of them once. */
+  hideBlocked?: boolean;
   notesCount?: number;
+  /** Drafted sections nobody has approved yet, by key: one warning under the verdict, never a stop. */
+  unapproved?: readonly string[];
+  onOpenSection?(sectionId: string): void;
+  /** Facts and dates the advocate has not confirmed: named under the verdict, never a stop. */
+  unconfirmedFacts?: number;
+  unconfirmedDates?: number;
+  /** What still stands open: named first under the verdict, each a link. */
+  openPoints?: readonly OpenPoint[];
+  /** The notice time could not be checked: a warning under the verdict, never a stop. */
+  noticeTimeWarning?: boolean;
   /** The open question a citation taken out left behind, and the link that opens it in the Questions panel. */
   openQuestionId?: string;
   onOpenQuestion?(questionId: string): void;
+  /** True on the Check and download page: a check that passed is not listed there. */
+  hidePassed?: boolean;
+  /** Warning rows the screen above already names once, in its verdict or its layout note: never drawn twice. */
+  alreadySaid?: readonly ExportGateItemId[];
 }> = ({
   gate,
   gateText,
@@ -964,19 +1273,29 @@ export const ExportChecks: FC<{
   onAddDemand,
   onOpenDemandParagraph,
   hideVerdict,
+  hideBlocked,
   notesCount,
+  unapproved,
+  onOpenSection,
+  unconfirmedFacts,
+  unconfirmedDates,
+  openPoints,
+  noticeTimeWarning,
   openQuestionId,
   onOpenQuestion,
+  hidePassed,
+  alreadySaid,
 }) => {
   const t = useT();
   const t2 = useS2T();
   const of = (status: ExportGateItem['status']): readonly ExportGateItem[] =>
     gate.items.filter((item) => item.status === status);
   const blocked = of('block');
-  const warnings = of('warn');
+  const warnings = of('warn').filter((item) => alreadySaid === undefined || !alreadySaid.includes(item.id));
+  const empties = of('empty');
   const passed = of('pass');
   const notChecked = of('not_checked');
-  const needing = [...blocked, ...warnings];
+  const needing = [...(hideBlocked === true ? [] : blocked), ...warnings, ...empties];
   // The line belongs to a warning on the citations: a blocked row already says what holds the file back.
   const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
   const selfCheckNote = selfChecked === true && citationsWarns ? t2('s2cite.export.self_checked') : undefined;
@@ -984,7 +1303,11 @@ export const ExportChecks: FC<{
   return (
     <>
       {/* The verdict first: what the screen says before any row is read. Colour never carries it alone. */}
-      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} onRepair={onRepair} onAddDemand={onAddDemand} />}
+      {hideVerdict === true ? null : <ExportVerdict gate={gate} notesCount={notesCount} gateText={gateText} onRepair={onRepair}
+        onAddDemand={onAddDemand}
+        unapproved={unapproved} onOpenSection={onOpenSection}
+        unconfirmedFacts={unconfirmedFacts} unconfirmedDates={unconfirmedDates} openPoints={openPoints}
+        noticeTimeWarning={noticeTimeWarning} />}
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
@@ -1001,7 +1324,7 @@ export const ExportChecks: FC<{
           ))}
         </ul>
       )}
-      {passed.length === 0 ? null : (
+      {passed.length === 0 || hidePassed === true ? null : (
         <Fold
           title={t(passed.length === 1 ? 'stagesix_check.passed_fold_one' : 'stagesix_check.passed_fold_many',
             { count: String(passed.length) })}
@@ -1198,22 +1521,15 @@ const layoutNoteHeadingStyle: CSSProperties = {
   color: 'var(--warn)', fontWeight: 600, overflowWrap: 'anywhere',
 };
 
-// The link stands on the callout's text edge (no negative margin) while its target keeps the phone's height.
-const layoutNoteButtonStyle: CSSProperties = { ...buttonStyle, paddingInline: 0, minHeight: 'var(--tap-target, 44px)' };
-
 /**
- * The layout the file prints with when nobody has confirmed it: one sentence naming the layout and its revision, and
- * one quiet button that unfolds the settings it came with. Folded at first, so no internal setting name is in sight
- * until the advocate asks for it.
+ * The layout the file prints with when nobody has confirmed it: one sentence naming the layout and its revision. The
+ * list of its settings stays in Settings, never on the check and download page.
  */
 export const ExportLayoutNote: FC<{
-  unconfirmed: readonly string[];
   templateName: string;
   templateRevision: number;
-}> = ({ unconfirmed, templateName, templateRevision }) => {
+}> = ({ templateName, templateRevision }) => {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const listId = useId();
   return (
     <div className="callout callout--warn" style={layoutNoteStyle}>
       <p style={layoutNoteHeadingStyle}>
@@ -1227,27 +1543,6 @@ export const ExportLayoutNote: FC<{
           })}
         </span>
       </p>
-      <button
-        type="button"
-        className="btn-quiet"
-        style={layoutNoteButtonStyle}
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        onClick={() => { setOpen(!open); }}
-      >
-        {open
-          ? t('export_panel.hide_layout_settings')
-          : t('export_panel.show_layout_settings', { count: String(unconfirmed.length) })}
-      </button>
-      {open ? (
-        <ul id={listId} style={{ ...listStyle, marginTop: 4 }} aria-label={t('export_panel.unconfirmed_label')}>
-          {unconfirmed.map((path) => (
-            <li style={pathStyle} key={path}>
-              {path}
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 };
@@ -1256,47 +1551,113 @@ export const ExportLayoutNote: FC<{
  * The one next step of the panel, and the reason it is off in a line directly under it that the button points at, so a
  * reader who lands on the button hears why it cannot be pressed yet.
  */
-export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport(): void; fileName?: string }> = ({
-  canExport, busy, onExport, fileName,
+export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport(): void; fileName?: string;
+  /** What still stands open on the paper, in the verdict's own words: the button then asks once before downloading. */
+  points?: readonly string[] }> = ({
+  canExport, busy, onExport, fileName, points = [],
 }) => {
   const t = useT();
   const reasonId = useId();
+  const askId = useId();
+  const [asked, setAsked] = useState(false);
   // The button is off while the file is made, and a browser then drops the keyboard focus to the page. It comes back
-  // when the file is done, so the next Enter works; a focus the advocate has moved elsewhere is left alone.
+  // when the file is done only when it was lost because the button went off: the button itself had the keyboard, the
+  // Check stage stayed in front the whole time and the advocate did not focus anything else in between.
   const button = useRef<HTMLButtonElement>(null);
-  const hadFocus = useRef(false);
+  const restore = useRef(false);
   useEffect(() => {
-    if (busy || !hadFocus.current) return;
-    hadFocus.current = false;
+    if (busy) {
+      if (!restore.current) return;
+      const el = button.current;
+      if (el === null || el.closest('[hidden]') !== null) { restore.current = false; return; }
+      const cancel = (): void => { restore.current = false; };
+      // Focusing any other control, even one left again before the file is done, gives up the keyboard for good.
+      const onFocusIn = (event: FocusEvent): void => {
+        if (event.target !== button.current) cancel();
+      };
+      document.addEventListener('focusin', onFocusIn, true);
+      // The stage must stay in front: leaving it hidden, even for a moment, cancels the return.
+      const watcher = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+        const now = button.current;
+        if (now === null || now.closest('[hidden]') !== null) cancel();
+      });
+      watcher?.observe(document.documentElement, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+      return () => {
+        document.removeEventListener('focusin', onFocusIn, true);
+        watcher?.disconnect();
+      };
+    }
+    if (!restore.current) return;
+    restore.current = false;
+    const el = button.current;
+    if (el === null || el.disabled || el.closest('[hidden]') !== null) return;
     const active = document.activeElement;
-    if (active === null || active === document.body) button.current?.focus({ preventScroll: true });
+    if (active === null || active === document.body) el.focus({ preventScroll: true });
   }, [busy]);
   const reason = busy
     ? t('export_panel.download_off_busy')
     : canExport ? null : t('export_panel.download_off_blocked');
+  // A hard block stays a hard block: the button is off, and nothing here offers a way past it.
+  const deliberate = canExport && points.length > 0;
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        className="btn-primary"
-        style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-        disabled={!canExport || busy}
-        aria-busy={busy ? true : undefined}
-        aria-describedby={reason === null ? undefined : reasonId}
-        // One press, one file. The file is made before the second click of a double press arrives, so `busy` cannot
-        // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
-        onClick={(event) => {
-          if (event.detail > 1) return;
-          hadFocus.current = document.activeElement === event.currentTarget;
-          onExport();
-        }}
-        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
-      >
-        <Icon name="file-down" size={18} />
-        {t('stagesix_check.download_button')}
-      </button>
+      {deliberate ? (
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          disabled={busy}
+          aria-busy={busy ? true : undefined}
+          aria-expanded={asked}
+          aria-controls={askId}
+          onClick={() => { setAsked(true); }}
+        >
+          <Icon name="file-down" size={18} />
+          {t('export_panel.download_anyway')}
+        </button>
+      ) : (
+        <button
+          ref={button}
+          type="button"
+          className="btn-primary"
+          style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          disabled={!canExport || busy}
+          aria-busy={busy ? true : undefined}
+          aria-describedby={reason === null ? undefined : reasonId}
+          // One press, one file. The file is made before the second click of a double press arrives, so `busy` cannot
+          // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
+          onClick={(event) => {
+            if (event.detail > 1) return;
+            restore.current = document.activeElement === event.currentTarget;
+            onExport();
+          }}
+          onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+        >
+          <Icon name="file-down" size={18} />
+          {t('stagesix_check.download_button')}
+        </button>
+      )}
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}
+      {deliberate && asked ? (
+        <div id={askId} role="region" aria-label={t('export_panel.download_anyway_ask')}
+          className="callout callout--warn" style={{ ...pageStyle, marginTop: 8, padding: 12 }}>
+          <p style={{ ...lineStyle, fontWeight: 600 }}>{t('export_panel.download_anyway_points')}</p>
+          <ul style={{ ...listStyle, marginBottom: 8 }}>
+            {points.map((point) => <li key={point} style={lineStyle}>{point}</li>)}
+          </ul>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button type="button" className="btn-primary" style={buttonStyle} disabled={busy}
+              // One press, one file here too: the second click of a double press carries detail 2 and is dropped.
+              onClick={(event) => { if (event.detail <= 1) { setAsked(false); onExport(); } }}>
+              {t('export_panel.download_anyway_yes')}
+            </button>
+            <button type="button" className="btn-quiet" style={buttonStyle} disabled={busy}
+              onClick={() => { setAsked(false); }}>
+              {t('export_panel.download_anyway_no')}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {/* The file name goes with the button: 13 px, grey, quiet (Fable 2). */}
       {fileName === undefined || fileName === ''
         ? null

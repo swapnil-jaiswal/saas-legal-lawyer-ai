@@ -152,8 +152,12 @@ interface OpenPartyDetail {
 }
 
 export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicationSides, openDetail = null,
-  addRoleRequest, suggestedNames, foundText, onAddNameRole }:
+  addRoleRequest, suggestedNames, foundText, onAddNameRole, newDraft = false, printsDeponentParticulars = false }:
   PartyRegisterProps & { paper?: string; applicationSides?: boolean; openDetail?: OpenPartyDetail | null;
+  /** True for a new draft (paperLayout 2), where a deponent's blank particulars stop the download. */
+  newDraft?: boolean;
+  /** True when the paper prints the deponent's age, parentage and address in its affidavit opening line. */
+  printsDeponentParticulars?: boolean;
   /** A role chosen from the download checks: adds a party with that role chosen, or re-roles the named Other person. */
   addRoleRequest?: { role: PartyRole; name?: string; nonce: number };
   /** Names a reading found in the text that the register does not hold yet: each with its role buttons, one tap each. */
@@ -389,6 +393,8 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicat
       <PartySheet
         paper={paper}
         newNames={newNames}
+        newDraft={newDraft}
+        printsDeponentParticulars={printsDeponentParticulars}
         open={editing !== null}
         party={editing}
         focusField={openDetail !== null && editing !== null && openDetail.partyId === editing.id

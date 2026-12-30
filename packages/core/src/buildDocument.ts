@@ -11,6 +11,7 @@ import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
 import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
+import type { VerificationClausePart } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
@@ -177,6 +178,82 @@ export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDe
     return revision === null ? [] : [{ paragraphs: revision.paragraphs, labelOf }];
   });
   return parts.length === 0 ? null : affidavitVerificationClauseOf(parts);
+};
+
+// C1: the petition's verification built by rule, not by a model call. The sections it swears to are the ones the
+// verification's own definition names in contextFrom and whose card asks for a basis (the facts and the affidavit
+// of a petition), in definition order; both start their numbering at 1, so every paragraph number is qualified by
+// its section and a run of one basis never crosses from one section into another. Every printed paragraph keeps its
+// confirmed basis, so the clause names each one exactly once; a paragraph with no basis stops the build and is
+// named by its section title and the paragraph number the advocate sees. The labels must be present and distinct,
+// as for any closing clause.
+export interface VerificationRuleResult { clause: string | null; missing: string[] }
+
+export const verificationRuleScope = (definition: DocTypeDefinition): SectionKey[] => {
+  const verification = definition.sections.find((section) => section.key === 'verification');
+  if (verification === undefined) return [];
+  return verification.contextFrom.filter((key) => !BASIS_EXEMPT_SECTIONS.includes(key)
+    && definition.sections.some((section) => section.key === key && section.source === 'model'));
+};
+
+const RULE_VERIFICATION_TAG = 'rule-verification:v1:';
+
+// What the rule clause was written from: the printed paragraphs of its scope and the basis each one carried. Stored
+// with the rule revision (on promptVersion) so a later change of a source paragraph or basis can be noticed without
+// ever rewriting the advocate's text.
+export const verificationRuleStamp = (m: MatterBodyV1, definition: DocTypeDefinition): string =>
+  verificationRuleScope(definition).map((key) => {
+    const revision = revisionInForce(m.sections[key]);
+    const printed = revision === null ? [] : revision.paragraphs.filter(paragraphPrints)
+      .map((p) => `${p.id}=${p.basis ?? '-'}`);
+    return `${key}:${printed.join(',')}`;
+  }).join('|');
+
+export const verificationRulePromptVersion = (m: MatterBodyV1, definition: DocTypeDefinition): string =>
+  `${RULE_VERIFICATION_TAG}${verificationRuleStamp(m, definition)}`;
+
+// True when the verification in force was written by the rule from a source state that no longer stands: one of
+// its source paragraphs was added, removed or edited, or its basis changed since. The stored words are left alone;
+// the section is flagged for the advocate to check and draft again.
+export const VERIFICATION_SOURCE_CHANGED_REASON =
+  'the facts, the affidavit or their basis changed after this verification was written';
+export const verificationRuleNeedsReview = (m: MatterBodyV1, definition: DocTypeDefinition): boolean => {
+  const revision = revisionInForce(m.sections.verification);
+  if (revision === null || revision.promptVersion === null
+    || !revision.promptVersion.startsWith(RULE_VERIFICATION_TAG)) return false;
+  return revision.promptVersion !== verificationRulePromptVersion(m, definition);
+};
+
+export const verificationClauseByRule = (m: MatterBodyV1, definition: DocTypeDefinition,
+  labelOf: (key: SectionKey, paragraph: Paragraph, position: number) => string | null): VerificationRuleResult => {
+  const scope = verificationRuleScope(definition);
+  const missing: string[] = [];
+  const parts: VerificationClausePart[] = [];
+  const seen = new Set<string>();
+  let labelsOk = true;
+  scope.forEach((key, group) => {
+    const revision = revisionInForce(m.sections[key]);
+    if (revision === null) return;
+    const title = definition.sections.find((section) => section.key === key)?.title ?? key;
+    revision.paragraphs.forEach((paragraph, position) => {
+      if (!paragraphPrints(paragraph)) return;
+      const label = labelOf(key, paragraph, position);
+      if (paragraph.basis === null) {
+        missing.push(`${title} paragraph ${label ?? String(position + 1)}`);
+        return;
+      }
+      if (label === null || seen.has(`${title}|${label}`)) {
+        labelsOk = false;
+        return;
+      }
+      seen.add(`${title}|${label}`);
+    });
+    parts.push({ paragraphs: revision.paragraphs, group, qualifier: ` of the ${title.toLowerCase()}`,
+      labelOf: (paragraph, position) => labelOf(key, paragraph, position) });
+  });
+  if (missing.length > 0) return { clause: null, missing };
+  if (!labelsOk || parts.length === 0) return { clause: null, missing: [] };
+  return { clause: affidavitVerificationClauseOf(parts), missing: [] };
 };
 
 export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,

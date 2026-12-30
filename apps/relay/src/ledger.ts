@@ -627,7 +627,10 @@ function release(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
     // was never billed cannot have answered, so no draft is ever uncounted here.
     freePlace(after, stored.matterId)
   } else if (stored.countedUnit) {
-    // A model claim without a matter is a summary or review: it counted one unit of its own.
+    // A model claim without a matter is a summary or review: it counted one unit of its own, and the give back
+    // never lowers the stored count below zero. A unit that is not there to give back is a corrupted counter, not a
+    // caller mistake (the same rule as the document ledger's releaseDoc): it throws, never writes -1.
+    if (record.summaryReview < 1) throw unreadable(usageKey(stored.account, stored.month))
     after.summaryReview -= 1
   }
 

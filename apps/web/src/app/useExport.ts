@@ -286,7 +286,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   // check that passed, so a passing list says "Pass" and not a warning it does not have.
   const gateText = useCallback((id: E.ExportGateItemId): string => {
     const item = gate.items.find((entry) => entry.id === id);
-    if (item === undefined || item.status === 'pass' || item.status === 'not_checked') return '';
+    if (item === undefined || item.status === 'pass' || item.status === 'empty' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
     if (id === 'citations' && item.status === 'warn') {

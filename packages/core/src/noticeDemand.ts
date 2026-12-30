@@ -309,10 +309,10 @@ export const demandAmountText = (raw: unknown, language?: 'en' | 'hi'): string =
 // One reader for typed amounts: a scale word after the figures (lakh, lac, thousand, crore, हजार, लाख, करोड़, and a
 // lone k with no letter after it). Whole paise or rupees as integers, never floating point. Number words and
 // percentages are left to the shared reader in amountWords.
-const SCALE_FACTOR: Readonly<Record<string, number>> = {
-  thousand: 1000, thousands: 1000, k: 1000, हजार: 1000, हज़ार: 1000,
-  lakh: 100000, lakhs: 100000, lac: 100000, lacs: 100000, लाख: 100000,
-  crore: 10000000, crores: 10000000, करोड़: 10000000, करोड: 10000000,
+const SCALE_ZEROS: Readonly<Record<string, number>> = {
+  thousand: 3, thousands: 3, k: 3, हजार: 3, हज़ार: 3,
+  lakh: 5, lakhs: 5, lac: 5, lacs: 5, लाख: 5,
+  crore: 7, crores: 7, करोड़: 7, करोड: 7,
 }
 // A whole figure in Indian or plain grouping: lengths of its digit groups.
 const isValidDigitGroups = (lengths: readonly number[]): boolean => {
@@ -322,8 +322,10 @@ const isValidDigitGroups = (lengths: readonly number[]): boolean => {
   if (last !== 3 || first === undefined || first < 1 || first > 3) return false
   return lengths.slice(1, -1).every((length) => length === 2 || length === 3)
 }
-// Reads one figure (digits in any grouping, with an optional decimal part) as whole paise, and where it ends.
-const readFigurePaise = (text: string, start: number): { paise: number; end: number } | null => {
+// Reads one figure (digits in any grouping, with an optional decimal part) as its whole rupees and the fraction
+// digits after the point, and where it ends. It never converts the fraction to paise here: the scale word, read
+// after the figure, decides where the decimal point falls.
+const readFigureRupees = (text: string, start: number): { whole: number; fraction: string; end: number } | null => {
   const head = /^[0-9][0-9,\s]*(?:\.[0-9]+)?/.exec(text.slice(start))
   if (head === null) return null
   const candidate = head[0]
@@ -343,14 +345,20 @@ const readFigurePaise = (text: string, start: number): { paise: number; end: num
   const whole = Number(kept.map((match) => match[0]).join(''))
   if (!Number.isSafeInteger(whole)) return null
   const fraction = best === groups.length && dot !== -1 ? candidate.slice(dot + 1) : ''
-  const paise = whole * 100 + (fraction === '' ? 0 : Number((fraction + '00').slice(0, 2)))
-  if (!Number.isSafeInteger(paise)) return null
-  let end = fraction !== ''
+  const end = fraction !== ''
     ? start + candidate.length
     : start + (last.index ?? 0) + last[0].length
-  const slash = /^\s*\/-/.exec(text.slice(end))
-  if (slash !== null) end += slash[0].length
-  return { paise, end }
+  return { whole, fraction, end }
+}
+// Whole paise of one figure at a scale of ten's powers: exact integer arithmetic on the digits, never floating
+// point. A value finer than one paisa is not read: null, so the phrase is left alone rather than read wrong.
+const toPaise = (whole: number, fraction: string, zeros: number): number | null => {
+  const decimals = zeros + 2
+  if (fraction.length > decimals && /[1-9]/.test(fraction.slice(decimals))) return null
+  const wholePaise = whole * 10 ** decimals
+  const fractionPaise = Number(fraction.slice(0, decimals).padEnd(decimals, '0'))
+  const paise = wholePaise + fractionPaise
+  return Number.isSafeInteger(paise) ? paise : null
 }
 const CONNECT = /^(?:and(?![\p{L}])|और|\+)\s*/iu
 const CURRENCY_NEXT = /^(?:rs\.?|inr|₹|rupees?|रुपये|रुपए|रु\.?)\s*/iu
@@ -371,17 +379,27 @@ const parseAmountPaise = (raw: string): number | null => {
       const currency = CURRENCY_NEXT.exec(value.slice(cursor))
       if (currency !== null) cursor += currency[0].length
     }
-    const figure = readFigurePaise(value, cursor)
+    const figure = readFigureRupees(value, cursor)
     if (figure === null) return connector ? null : (read ? total : null)
     const scaleMatch = SCALE_WORD.exec(value.slice(figure.end))
     const scaleKey = scaleMatch === null ? '' : (scaleMatch[1] ?? '').toLowerCase()
-    const scale = SCALE_FACTOR[scaleKey] === undefined ? '' : scaleKey
+    const scaleZeros = SCALE_ZEROS[scaleKey]
+    const scale = scaleZeros === undefined ? '' : scaleKey
     // A later figure without a scale belongs in the sum only when and, + or और joins it.
     if (part > 0 && !connector && scale === '') break
-    total += figure.paise * (scale === '' ? 1 : SCALE_FACTOR[scale] ?? 1)
+    const paise = toPaise(figure.whole, figure.fraction, scale === '' ? 0 : scaleZeros ?? 0)
+    if (paise === null) return null
+    total += paise
     if (!Number.isSafeInteger(total)) return null
     read = true
-    cursor = scaleMatch === null || scale === '' ? figure.end : figure.end + scaleMatch[0].length
+    const slash = /^\s*\/-/.exec(value.slice(figure.end))
+    if (scale === '') {
+      cursor = figure.end + (slash?.[0].length ?? 0)
+    } else {
+      cursor = figure.end + scaleMatch![0].length
+      const slashAfter = /^\s*\/-/.exec(value.slice(cursor))
+      if (slashAfter !== null) cursor += slashAfter[0].length
+    }
     if (cursor >= value.length) break
   }
   return read ? total : null

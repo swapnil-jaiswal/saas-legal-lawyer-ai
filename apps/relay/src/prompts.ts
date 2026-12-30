@@ -56,7 +56,7 @@ export const promptNameFor: PromptNameFor = (req) => {
     case 'support_check':
       return 'support_check'
     case 'revise_section':
-      return 'revise'
+      return req.reviseVersion === 2 ? 'revise.changes' : 'revise'
     case 'draft_section':
       return `section.${req.sectionId}`
   }

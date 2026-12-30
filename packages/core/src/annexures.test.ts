@@ -362,14 +362,64 @@ describe('annexuresToRead: the screen and the file show the stored numbers', () 
   })
 })
 
-// STOP: making one label of these spellings would renumber a begun draft.
+// STOP: making one label of these spellings would renumber a begun draft (a2 1 -> 2, and the sentence would move
+// from a2 to a1). So the stored labels stay and the check reads the row as named by its number, in a new draft only.
 // Exact input: labelOf(n) = `Annexure No. ${n}`; annexures = [row('a1', 'Annexure 1'), row('a2', 'Annexure No. 1')];
 // sections.facts paragraph f1 = 'See Annexure No. 1.'.
-// Today annexuresToRead and numberAnnexures keep ['Annexure 1', 'Annexure No. 1'], and checkAnnexures gives two items
-// ('Annexure 1' listed_not_referenced, 'Annexure No. 1' attached). With one identity they give
-// ['Annexure 1', 'Annexure No. 2'] and one item ('Annexure 1' attached): a2's printed number changes 1 -> 2 and the
-// number in the sentence moves from a2 to a1.
-it.todo('a begun draft keeps its printed numbers: [Annexure 1, Annexure No. 1] with "See Annexure No. 1."')
+it('a begun draft keeps its printed numbers: [Annexure 1, Annexure No. 1] with "See Annexure No. 1."', () => {
+  const digits = (n: number): string => `Annexure No. ${String(n)}`
+  const row = (id: string, label: string) => ({ id, label, description: id, date: null, attached: true, scanned: false })
+  const rows = [row('a1', 'Annexure 1'), row('a2', 'Annexure No. 1')]
+  const sections = { facts: sec('facts', [['f1', 'See Annexure No. 1.']]) }
+  const begun = matter(rows, sections, { paperLayout: 2 })
+  const refs = annexureReferences(begun, digits)
+  expect(annexuresToRead(rows, refs, digits).map((one) => one.label)).toEqual(['Annexure 1', 'Annexure No. 1'])
+  expect(numberAnnexures(rows, refs, digits).annexures.map((one) => one.label))
+    .toEqual(['Annexure 1', 'Annexure No. 1'])
+  const real = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+  real.annexures = { ...real.annexures, labelPattern: 'Annexure No. {n}', style: 'arabic' }
+  const check = checkAnnexures(begun, real, formatNumber)
+  expect(check.items.map((one) => [one.label, one.status])).toEqual([
+    ['Annexure 1', 'attached'],
+    ['Annexure No. 1', 'attached'],
+  ])
+  expect(check.items[0]?.referencedIn).toEqual([{ sectionId: 'facts', paragraphId: 'f1' }])
+  expect(check.complete).toBe(true)
+  // An old draft keeps its report at the start commit: the row printed without "No." is not read as named.
+  const old = matter(rows, sections)
+  expect(checkAnnexures(old, real, formatNumber).items.map((one) => [one.label, one.status])).toEqual([
+    ['Annexure 1', 'listed_not_referenced'],
+    ['Annexure No. 1', 'attached'],
+  ])
+})
+
+// A new draft whose rows keep the older spelling only: the sentence naming the number is the row's own sentence, so
+// the check reports the row once and no second item as a reference to a name that is not on the list.
+it('a begun draft with older-spelling rows reports no reference to a name not on the list', () => {
+  const row = (id: string, label: string) => ({ id, label, description: id, date: null, attached: true, scanned: false })
+  const real = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+  real.annexures = { ...real.annexures, labelPattern: 'Annexure No. {n}', style: 'arabic' }
+  const one = matter([row('f1', 'Annexure 1')], { facts: sec('facts', [['f1', 'See Annexure No. 1.']]) }, { paperLayout: 2 })
+  const checkOne = checkAnnexures(one, real, formatNumber)
+  expect(checkOne.items.map((x) => [x.label, x.status])).toEqual([['Annexure 1', 'attached']])
+  expect(checkOne.items[0]?.referencedIn).toEqual([{ sectionId: 'facts', paragraphId: 'f1' }])
+  expect(checkOne.complete).toBe(true)
+  const two = matter([row('f1', 'Annexure 1'), row('f2', 'Annexure 2')],
+    { facts: sec('facts', [['f1', 'See Annexure No. 1 and Annexure No. 2.']]) }, { paperLayout: 2 })
+  const checkTwo = checkAnnexures(two, real, formatNumber)
+  expect(checkTwo.items.map((x) => [x.label, x.status])).toEqual([['Annexure 1', 'attached'], ['Annexure 2', 'attached']])
+  expect(checkTwo.items[1]?.referencedIn).toEqual([{ sectionId: 'facts', paragraphId: 'f1' }])
+  expect(checkTwo.complete).toBe(true)
+  // A number no row carries is still reported as referenced but not listed.
+  const missing = matter([row('f1', 'Annexure 1')],
+    { facts: sec('facts', [['f1', 'See Annexure 1 and Annexure No. 2.']]) }, { paperLayout: 2 })
+  const checkMissing = checkAnnexures(missing, real, formatNumber)
+  expect(checkMissing.items.map((x) => [x.label, x.status])).toEqual([
+    ['Annexure 1', 'attached'],
+    ['Annexure No. 2', 'referenced_not_listed'],
+  ])
+  expect(checkMissing.complete).toBe(false)
+})
 
 // The reviewers' finding, from both reports: the only text that named a number was a row of the list of dates, so a
 // move changed the annexure behind that number and the same row printed one number in its sentence and another in its

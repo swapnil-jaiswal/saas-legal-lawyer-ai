@@ -2,6 +2,14 @@
 
 The "Check and download" stage turns the matter into a Word file. This page is about the file and about the two minutes of work it needs in Microsoft Word before you file it.
 
+## The notes before the download
+
+Above the checks, the stage may show a card headed "1 item to review · You can still download" when there is one note, or with the count when there are more. Each note is one sentence about something odd in the paper. Among the things it names are a part that is empty, a date written two ways, a party with no address and a blank in an affidavit's opening line. It also names an opening already in a notice body and an answer you typed that is not in the paper. In this list nothing holds the download back. The file can still be downloaded and the notes change no word of the text.
+
+Each note has an "Edit" button that opens the place it names, such as Edit the Brief, and puts you there, and a "Leave blank" button. A note you leave goes out of the list and is remembered on the draft. A quiet button then reads "Show the notes you left" with the count. Press it to see the notes you left; each note there has "Show it again". A note you leave is kept in a list a screen reader names "Notes you left". When a note about list of dates says a row is out of order, it also has a button to move that row up to its place.
+
+When anything blocks the download, the notes stay in sight on a phone too and are headed as optional items. A screen reader names that list "Notes". A note about a section that is out of date is settled by approving or redrafting it, so it has no "Leave blank" button.
+
 ## Before the file is written
 
 The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted and a press on that count lists them. Among the lines are "Chosen version of each section", "Entered dates found in the text", "Check for leftover name codes" and "Leftover codes and removed citations".

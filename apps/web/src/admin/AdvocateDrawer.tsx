@@ -5,13 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FC } from 'reac
 import type {
   AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow, BonusKind,
 } from '@arzi/core/apiAdmin';
-import type { AdminRefusalsResponse } from '@arzi/core/apiAdminLater';
+import type { AdminRefusalsResponse, LimitOverride, OverrideField } from '@arzi/core/apiAdminLater';
 import type { AdvocatePeriod, PeriodPlan, PeriodView } from '@arzi/core/period';
 import { PERIOD_DEFAULTS } from '@arzi/core/period';
 import { RESET_COUNTERS } from '@arzi/core/limits';
 import type { PeriodHistoryResponse, PlanChange, ResetCounter as ResetCounterKind } from '@arzi/core/limits';
 import { noteText } from '@arzi/core/adminNote';
 import { translate } from '@arzi/core/i18n';
+import { useUiLang } from '../i18n/language';
 import type { AdminCall, AdminClient } from '../contractAdmin';
 import type { AdvocateDrawerLaterProps, AdminLaterClient } from '../contractAdminLater';
 import {
@@ -21,13 +22,13 @@ import {
 import {
   actFailure, amountHint, formatCount, formatIst, kindLabel, newIdempotencyId, refusalLabel, unitSuffix,
 } from './adminAct';
-import { OverrideForm } from './OverrideForm';
+import { OverrideForm, useOverrideSender } from './OverrideForm';
 import { NoteField } from './NoteField';
 import { PapersSwitch } from './PapersSwitch';
 import { RefusalHistory } from './RefusalHistory';
 import { PeriodCard, type PeriodEnded, type PeriodInfo, type PeriodPlan as CardPlan } from './PeriodCard';
 import { PeriodHistory, type PeriodEndReason, type PeriodHistoryRow } from './PeriodHistory';
-import { CapsForm, type CapsKey, type CapsValues } from './CapsForm';
+import { CapsForm, type CapsKey, type CapsValues, type RaiseOutcome } from './CapsForm';
 import { ResetCounter, type ResetCounterItem } from './ResetCounter';
 import { advocatePeriodOf, capsDefaultsOf, capsOwnPlanOf, largestCallOf } from './spendRows';
 import { outsideText, periodDaysText, windowText } from './spendText';
@@ -322,6 +323,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   row, client, onClose, onChanged, newId = newIdempotencyId, pending: givenPending, laterClient,
 }) => {
   const email = row?.email ?? '';
+  const uiLang = useUiLang();
   const pending = usePendingStore(givenPending);
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -336,6 +338,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // without the spend path answers 404: the block is simply not shown, with no alert.
   const [spend, setSpend] = useState<{
     email: string; entry: AdvocatePeriod | null; defaults: CapsValues | null; largestCall: number | null;
+    ruleOn?: boolean;
   } | null>(null);
   const [spendError, setSpendError] = useState<{ email: string; text: string } | null>(null);
   const [spendUnavailable, setSpendUnavailable] = useState(false);
@@ -345,6 +348,31 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
   // M4: the advocate's own plan values from the last set-advocate-plan answer (its `after`), overlaid on the running
   // period's snapshot until another advocate is shown.
   const [ownCaps, setOwnCaps] = useState<{ email: string; values: Partial<PeriodPlan> } | null>(null);
+  // The monthly limit just raised from CapsForm's button (set-override's `after`), overlaid on the refusals view
+  // until the reload answers, so N and the button are right at once. One sender is shared by OverrideForm and
+  // CapsForm: one busy lock and one kept idempotency id, so two whole replacements can never cross.
+  const [overrideSnap, setOverrideSnap] = useState<{ email: string; override: LimitOverride } | null>(null);
+  const overrideSnapRef = useRef<{ email: string; override: LimitOverride } | null>(null);
+  const putOverrideSnap = useCallback((next: { email: string; override: LimitOverride } | null): void => {
+    overrideSnapRef.current = next;
+    setOverrideSnap(next);
+  }, []);
+  const overrideWriteSeq = useRef(0);
+  // Drawer-owned modal state: while a question in one form is open, the other form in the drawer is inert.
+  const [capsModal, setCapsModal] = useState(false);
+  const [overrideModal, setOverrideModal] = useState(false);
+  const shownEmail = useRef(email);
+  shownEmail.current = email;
+  const onFencedRef = useRef<(target: string) => void>(() => {});
+  const overrideSender = useOverrideSender({
+    email,
+    scope: email,
+    onSave: (req) => (laterClient === undefined
+      ? Promise.resolve({ ok: false as const, kind: 'gone' as const })
+      : laterClient.setOverride(req)),
+    newId,
+    onFenced: (target) => onFencedRef.current(target),
+  });
 
   // Give extra
   const [kind, setKind] = useState<BonusKind>('drafts');
@@ -428,21 +456,30 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     setRemoveFailure(null);
     setRemoveResult(null);
     setOwnCaps(null);
+    putOverrideSnap(null);
+    overrideWriteSeq.current += 1;
+    overrideSender.reset();
+    setCapsModal(false);
+    setOverrideModal(false);
     pendingGrantRef.current = null;
     pendingRemoveRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset is stable; only a change of advocate resets
   }, [email]);
 
-  const shownEmail = useRef(email);
-  shownEmail.current = email;
   const loadLater = useCallback(async (target: string): Promise<void> => {
     // An answer that comes after another advocate was opened must not reload the first one's part here.
     if (laterClient === undefined || target !== shownEmail.current) return;
     laterSeq.current += 1;
     const seq = laterSeq.current;
+    const writesAtStart = overrideWriteSeq.current;
     setLaterError(null);
     const answer = await laterClient.refusals({ email: target });
     if (seq !== laterSeq.current || target !== shownEmail.current) return;
     if (answer.ok) {
+      // A read that started after the latest completed write is authoritative: it replaces the optimistic
+      // snapshot even when the stored override disagrees, so the next whole replacement is built from the read.
+      // A read that started before a write never replaces the write's `after`.
+      if (writesAtStart === overrideWriteSeq.current && overrideSnapRef.current !== null) putOverrideSnap(null);
       setLater({ email: target, view: answer.value });
       return;
     }
@@ -455,7 +492,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
       email: target,
       text: answer.kind === 'refused' ? actFailure(answer).text : 'Could not reach the relay. Try again.',
     });
-  }, [laterClient]);
+  }, [laterClient, putOverrideSnap]);
+  // A write whose opening was closed while it ran settles here: refresh the opening shown now for that account.
+  onFencedRef.current = (target: string): void => {
+    if (target !== '' && target === shownEmail.current) void loadLater(target);
+  };
 
   useEffect(() => {
     if (email === '' || laterClient === undefined) {
@@ -485,7 +526,7 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (answer.ok) {
       setSpend({
         email: target, entry: advocatePeriodOf(answer.value, target), defaults: capsDefaultsOf(answer.value),
-        largestCall: largestCallOf(answer.value),
+        largestCall: largestCallOf(answer.value), ruleOn: answer.value.ruleOn,
       });
       return true;
     }
@@ -518,6 +559,32 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     if (email !== '') void loadLater(email);
     onChanged();
   }, [email, loadLater, onChanged]);
+
+  /** One set-override from CapsForm's "Raise the monthly limit" button: the stored fields that have a base, plus
+   *  draftsPerMonth = d. A stored dictation value whose field has no base (dictation off) is left out: the relay
+   *  keeps it by itself and answers 400 if it is resent. The daily box is never saved here. */
+  const raiseMonthly = useCallback(async (d: number, retry = false): Promise<RaiseOutcome> => {
+    if (laterClient === undefined || later === null || later.email !== email) return null;
+    const target = email;
+    const gen = openSeq.current;
+    const stored = overrideSnap !== null && overrideSnap.email === target ? overrideSnap.override : later.view.override;
+    const full: { [K in OverrideField]?: number } = {};
+    for (const field of Object.keys(later.view.base) as OverrideField[]) {
+      const value = stored[field];
+      if (value !== undefined) full[field] = value;
+    }
+    full.draftsPerMonth = d;
+    const outcome = await overrideSender.send(full, { retry });
+    // A late answer for an earlier opening never touches the state shown now.
+    if (gen !== openSeq.current || target !== shownEmail.current) return { ok: true };
+    if (outcome === null || !outcome.ok) return outcome;
+    overrideWriteSeq.current += 1;
+    putOverrideSnap({ email: target, override: outcome.value.after });
+    // Text typed but not saved in "Drafts a month" must not later undo the raise; other typed fields are kept.
+    overrideSender.forgetEdited('draftsPerMonth');
+    reloadLater();
+    return { ok: true };
+  }, [email, later, laterClient, openSeq, overrideSnap, overrideSender, reloadLater, putOverrideSnap]);
 
   // PLAN3 3a: the period card, past allowances, safety limits and counter reset. Each part shows only while the
   // later client has its method; a 404 hides that part and never closes the drawer or ends the session.
@@ -1425,6 +1492,22 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
     days: cardBase?.days ?? PERIOD_DEFAULTS.days,
   };
   const spendReady = spend !== null && spend.email === email;
+  // ruleOn from the Spending answer: undefined while that read is not loaded, failed or absent (older relay).
+  const spendRuleOn = spendReady ? spend.ruleOn : undefined;
+  // The monthly limit facts for CapsForm's honest line and raise button: only when both reads are on screen.
+  const laterHere = later !== null && later.email === email;
+  const shownOverride: LimitOverride | undefined = overrideSnap !== null && overrideSnap.email === email
+    ? overrideSnap.override
+    : laterHere ? later.view.override : undefined;
+  const monthlyBase = laterHere ? later.view.base.draftsPerMonth : undefined;
+  const monthlyFactor = laterHere ? later.view.overrideMaxFactor : undefined;
+  const monthly = spendReady && typeof monthlyBase === 'number' && typeof monthlyFactor === 'number'
+    ? {
+      base: monthlyBase, factor: monthlyFactor,
+      ...(shownOverride?.draftsPerMonth !== undefined ? { override: shownOverride.draftsPerMonth } : {}),
+      bonus: row?.counts?.drafts?.bonus ?? 0, bound: row?.bound === true,
+    }
+    : null;
   const retryHistory = (): void => { if (email !== '') void loadHistory(email); };
   const hint = amountHint(kind);
   const refusedAfter = previewCurrent === null ? null : previewCurrent.refusedByAfter;
@@ -1568,6 +1651,11 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
               defaults={capsDefaults}
               own={capsOwn}
               largestCallMicroUsd={largestCall}
+              ruleOn={spendRuleOn}
+              monthly={monthly}
+              onRaiseMonthly={raiseMonthly}
+              locked={overrideModal}
+              onModalChange={setCapsModal}
               busy={capsBusy}
               error={capsFailure !== null && !capsFailure.retry ? capsFailure.text : null}
               onSave={saveCaps}
@@ -1730,19 +1818,28 @@ export const AdvocateDrawer: FC<AdvocateDrawerAllProps> = ({
                   />
                 ) : null}
                 <section aria-labelledby="admin-override-title">
-                  <h3 id="admin-override-title">Extra for this month</h3>
+                  <h3 id="admin-override-title">{translate(uiLang, 'admin.override.heading')}</h3>
                   <p className="admin-quiet">
-                    {translate('en', 'admin.override.limits_line', {
+                    {translate(uiLang, 'admin.override.limits_line', {
                       factor: later.view.overrideMaxFactor, max: later.view.overrideAccountsMax,
                     })}
                   </p>
                   <OverrideForm
                     email={email}
-                    current={later.view.override}
+                    current={shownOverride ?? later.view.override}
                     base={later.view.base}
                     onSave={(req) => laterClient.setOverride(req)}
                     onSaved={reloadLater}
+                    onWrote={(after) => {
+                      if (email !== shownEmail.current) return;
+                      overrideWriteSeq.current += 1;
+                      putOverrideSnap({ email, override: after });
+                    }}
                     newId={newId}
+                    sender={overrideSender}
+                    ruleOn={spendRuleOn}
+                    locked={capsModal}
+                    onModalChange={setOverrideModal}
                   />
                 </section>
               </>

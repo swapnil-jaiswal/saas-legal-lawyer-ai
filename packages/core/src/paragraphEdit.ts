@@ -19,7 +19,8 @@
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter';
 import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
-import { namesParty, PARTY_NAME_REASON } from './staleReasons';
+import { namesParty, PARTY_NAME_REASON, withReason } from './staleReasons';
+import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRuleNeedsReview } from './buildDocument';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
@@ -229,6 +230,8 @@ export const afterSnapshotOf = (m: MatterBodyV1, sectionId: SectionId): NonNulla
 /**
  * Sets the basis of one paragraph, or of every paragraph with no basis yet when `paragraphId` is null, in the
  * revision in force only. An older stored revision that shares the current number is left as it was stored.
+ * A verification written by rule whose source paragraphs or bases no longer match its stamp is marked for review
+ * (never rewritten), so the card says so at once.
  */
 export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragraphId: string | null,
   basis: Basis | null): MatterBodyV1 => {
@@ -237,7 +240,7 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
   let target = -1;
   draft.revisions.forEach((revision, index) => { if (revision.rev === draft.currentRev) target = index; });
   if (target < 0) return m;
-  return {
+  return withRuleVerificationReview({
     ...m,
     sections: {
       ...m.sections,
@@ -251,7 +254,18 @@ export const setParagraphBasis = (m: MatterBodyV1, sectionId: SectionId, paragra
         }),
       },
     },
-  };
+  });
+};
+
+// A verification written by the petition rule is flagged for review when the facts, the affidavit or their basis
+// no longer match what it was written from. Its stored words are never replaced here.
+const withRuleVerificationReview = (m: MatterBodyV1): MatterBodyV1 => {
+  const draft = m.sections.verification;
+  if (draft === undefined) return m;
+  const definition = definitionFor('petition');
+  if (definition === null || !verificationRuleNeedsReview(m, definition)) return m;
+  const marked = withReason(draft, VERIFICATION_SOURCE_CHANGED_REASON);
+  return marked === draft ? m : { ...m, sections: { ...m.sections, verification: marked } };
 };
 
 /**
@@ -286,8 +300,8 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
       basis: wordsChanged(paragraph.text, text) ? null : paragraph.basis,
       editedBy: 'advocate', editedAt: input.at,
     };
-    const next = withParagraphs(m, draft, revision,
-      (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate));
+    const next = withRuleVerificationReview(withParagraphs(m, draft, revision,
+      (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate)));
     return {
       ok: true,
       matter: next,
@@ -305,8 +319,8 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
     basis: normalisedForBasis(paragraph.text) === normalisedForBasis(together) ? paragraph.basis : null,
     editedBy: 'advocate', editedAt: input.at,
   };
-  const next = withParagraphs(m, draft, revision,
-    (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate]));
+  const next = withRuleVerificationReview(withParagraphs(m, draft, revision,
+    (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate])));
   const before: ParagraphSnapshot = {
     ...snapshotOf(paragraph, draft),
     added: later.map((part) => ({ id: part.id, text: part.text })),

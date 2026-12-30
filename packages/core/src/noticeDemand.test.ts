@@ -267,6 +267,15 @@ describe('amounts are read as whole paise or rupees, never floating point', () =
     expect(amountValue('9 lakh')).toBe(amountValue('9,00,000'))
     expect(amountValue('a sum of 9,00,000/-')).toBe(amountValue('9,00,000'))
   })
+  it('reads a decimal scale amount exactly and leaves a sub-paise one unread', () => {
+    expect(amountValue('1.5 lakh')).toBe(amountValue('1,50,000'))
+    expect(amountValue('1.5 लाख रुपये')).toBe(amountValue('1,50,000'))
+    expect(amountValue('2.25 crore')).toBe(amountValue('2,25,00,000'))
+    expect(amountValue('1.125 lakh')).toBe(amountValue('1,12,500'))
+    expect(amountValue('1.5 thousand')).toBe(amountValue('1,500'))
+    expect(amountValue('1.23456789 lakh')).toBeNull()
+    expect(amountValue('1.555')).toBeNull()
+  })
 })
 
 describe('demandParagraph', () => {

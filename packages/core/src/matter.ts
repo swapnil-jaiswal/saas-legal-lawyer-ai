@@ -169,7 +169,7 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   paperLayout?: number;
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
-export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];
+export interface PromptMatter { parties: { name: string; role: PartyRole | 'sender' | 'addressee'; description: string }[];
   facts: { id: string; text: string }[]; chronology: { id: string; dateText: string; event: string; annexure: string | null }[];
   annexures: { id: string; label: string; description: string }[]; interview: { key: InterviewKey; answer: string }[];
   impugnedOrder: { dateText: string; authority: string; text: string } | null; reliefSought: string;

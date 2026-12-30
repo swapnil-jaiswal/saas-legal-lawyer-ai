@@ -22,6 +22,12 @@ describe('a valid day/month/four-digit year is always a date', () => {
     });
   }
 
+  it('reads a date before a trailing slash as a date, not a list', () => {
+    const text = 'The order is dated 15/03/2031/ and stamped.';
+    expect(run(text, fact).dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }]);
+    expect(run(text.replace('2031', '2030'), fact).dropped).toEqual([]);
+  });
+
   it('still keeps a section list with no valid day and month', () => {
     for (const text of ['Sections 65/66/67 apply.', 'Section 65/66/67 applies.',
       'Articles 65/66/67 are cited.', 'धारा 65/66/67 लागू है।']) {

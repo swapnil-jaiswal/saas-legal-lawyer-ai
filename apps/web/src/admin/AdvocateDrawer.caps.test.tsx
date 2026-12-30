@@ -110,11 +110,11 @@ describe('AdvocateDrawer: allowance wiring', () => {
     await waitFor(() => expect(later.periodHistory).toHaveBeenCalledWith({ email: EMAIL }));
   });
 
-  it('heads the monthly-extra part "Extra for this month", never "Limits", apart from "Safety limits"', async () => {
+  it('heads the monthly-extra part "This advocate\'s own limits", apart from "Safety limits"', async () => {
     const { later } = makeLater();
     renderDrawer(later);
     expect(await screen.findByRole('heading', { name: 'Safety limits' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Extra for this month' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: "This advocate's own limits" })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Limits' })).toBeNull();
   });
 
