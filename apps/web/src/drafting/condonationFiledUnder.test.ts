@@ -9,10 +9,11 @@ import { outgoingNamesNotInRegister, withOutgoingHidden, withRequestHidden } fro
 
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }]
 const ANSWER = 'Invented section 5 of the Invented Limitation Act'
-const matterOf = (answers: Record<string, string>): MatterBodyV1 => ({
+const matterOf = (answers: Record<string, string>, interview: { key: string; answer: string }[] = []): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
   stay: { sought: false, interimRelief: '' }, parties: PARTIES, facts: [], chronology: [], annexures: [],
-  interview: [], sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+  interview: interview.map((entry) => ({ ...entry, notApplicable: false, answeredAt: '2026-12-21T10:00:00.000Z' })) as MatterBodyV1['interview'],
+  sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
   docAnswers: answers,
 })
 
@@ -37,5 +38,16 @@ describe('the Filed under answer of a condonation application', () => {
     const map = withRequestHidden(buildMaskMapFromParties(PARTIES), definition, matterOf({ filed_under: ANSWER }), request)
     expect((maskDeep({ text: ANSWER }, map) as { text: string }).text).toBe(ANSWER)
     expect(map.entries.some((entry) => entry.original.includes('Limitation'))).toBe(false)
+  })
+
+  it('keeps an older draft filed under answer in the interview out of the name offer and mask', () => {
+    const definition = definitionFor('condonation_application')
+    if (definition === null) throw new Error('missing condonation definition')
+    const matter = matterOf({}, [{ key: 'filed_under', answer: ANSWER }])
+    expect(outgoingNamesNotInRegister(definition, matter, ['Zorvan Quillfeather'])).toEqual([])
+    const request = { task: 'section', docType: 'condonation_application',
+      matter: { interview: [{ key: 'filed_under', answer: ANSWER }] } }
+    const map = withRequestHidden(buildMaskMapFromParties(PARTIES), definition, matter, request)
+    expect((maskDeep({ text: ANSWER }, map) as { text: string }).text).toBe(ANSWER)
   })
 })
