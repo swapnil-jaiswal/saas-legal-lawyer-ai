@@ -277,14 +277,24 @@ const validate = (b: Built): string[] => {
   const allXml = [documentXml, ...['word/header1.xml', 'word/header2.xml', 'word/footer1.xml', 'word/footer2.xml']
     .map((name) => parts.get(name) ?? '')].join('\n');
 
-  // Numbering: every numPr names a definition that exists.
+  // Numbering: every numPr names a definition that exists and points at an abstract numbering definition.
   const numPrs = blocksOf(allXml, 'w:numPr');
   if (numPrs.length > 0) {
     const numbering = parts.get('word/numbering.xml') ?? '';
     for (const block of numPrs) {
       const numId = /<w:numId[^>]*w:val="([^"]*)"/.exec(block)?.[1] ?? '';
-      if (numId === '' || !new RegExp(`<w:num\\b[^>]*w:numId="${numId}"`).test(numbering)) {
+      const numTag = tagsOf(numbering, 'w:num').find((tag) => attrsOf(tag)['w:numId'] === numId);
+      if (numId === '' || numbering === '' || numTag === undefined) {
         faults.push(`${key}: numPr ${numId} has no numbering definition`);
+        continue;
+      }
+      const numBlock = blocksOf(numbering, 'w:num').find((one) => attrsOf(/^<w:num[^>]*>/.exec(one)?.[0] ?? '')
+        ['w:numId'] === numId) ?? '';
+      const abstractId = attrsOf(/<w:abstractNumId[^>]*\/?>/.exec(numBlock)?.[0] ?? '')['w:val'] ?? '';
+      const hasAbstract = abstractId !== ''
+        && tagsOf(numbering, 'w:abstractNum').some((tag) => attrsOf(tag)['w:abstractNumId'] === abstractId);
+      if (!hasAbstract) {
+        faults.push(`${key}: numPr ${numId} abstract numbering ${abstractId} is missing`);
       }
     }
   }
