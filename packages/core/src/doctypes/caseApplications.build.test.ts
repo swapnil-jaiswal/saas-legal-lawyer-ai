@@ -118,6 +118,19 @@ describe('the two applications build from their own definitions', () => {
     const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
     expect(text).toContain('I, Zorvan Quillfeather, aged about')
   })
+
+  it.each([
+    ['en', 'Date of the interim order: 2 November 2026'],
+    ['hi', 'अंतरिम आदेश की तिथि: 2 नवंबर 2026'],
+  ] as const)('prints the interim order date in the %s draft and the gate sees it', (lang, line) => {
+    const m = filled(def('interim_order_application'), {
+      draftLanguage: lang, dateValues: { interim_order_date: '2026-11-02' },
+    })
+    const text = allTexts(build({ m, document: 'interim_order_application' })).join('\n')
+    expect(text).toContain(line)
+    expect(gate('interim_order_application', m).items.find((item) => item.id === 'dates_not_printed')) 
+      .toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
+  })
 })
 
 const IMPLEADMENT_PROVISION = 'Order I Rule __ of the Code of Civil Procedure, 1908'
