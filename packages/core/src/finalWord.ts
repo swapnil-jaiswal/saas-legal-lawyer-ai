@@ -1164,7 +1164,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
       for (const e of near(one.line, editedLines.length)) {
         const d = linePairs.get(e)
         if (d === undefined) continue
-        if (draftTags.get(d)?.has(tag)) return true
+        if (draftTags.get(d)?.has(tag) && tagCount(draftAt, d) > tagCount(editedAt, e)) return true
       }
       return false
     }
@@ -1172,7 +1172,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
     if (d0 === undefined) return false
     for (const d of near(d0, draftLines.length)) {
       if (!unpairedDraft.has(d)) continue
-      if (draftTags.get(d)?.has(tag)) return true
+      if (draftTags.get(d)?.has(tag) && tagCount(editedAt, one.line) > tagCount(draftAt, d0)) return true
     }
     return false
   }
