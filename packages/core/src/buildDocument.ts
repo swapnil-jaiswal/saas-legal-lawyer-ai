@@ -22,7 +22,7 @@ import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
-import { catalogueHindi, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiDateLabel, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
 import { hasVisibleText } from './visibleText';
 import { applyNoticeOpening } from './noticeParties';
@@ -1044,7 +1044,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     for (const row of dateRows) {
       const written = formatPaperDate(row.date, dateStyle, lang, draftNumerals(m))
       const fallback = row.label
-      const label = hindiDraft ? (catalogueHindi(`doctype.date.${row.key}`) ?? fallback) : fallback
+      const label = hindiDraft ? (hindiDateLabel(row.key) ?? fallback) : fallback
       blocks.push({
         kind: 'paragraph',
         id: i.newId(),

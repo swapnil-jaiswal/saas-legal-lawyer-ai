@@ -82,6 +82,6 @@ describe('an order appeal prints its entered dates under the memo of parties', (
 
   it('prints the date line in Hindi in a Hindi draft', () => {
     const lines = docLines(build(matter({ draftLanguage: 'hi' })))
-    expect(lines).toContain('Date of the order: 10 नवंबर 2026')
+    expect(lines).toContain('आदेश की तिथि: 10 नवंबर 2026')
   })
 })

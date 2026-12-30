@@ -28,7 +28,7 @@ import { hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
 import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
-import { catalogueHindi, hindiHeading, printLanguageOf } from './hindiPrint';
+import { catalogueHindi, hindiDateLabel, hindiHeading, printLanguageOf } from './hindiPrint';
 import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames';
 import { noticePrintedTexts } from './noticeParties';
 
@@ -347,7 +347,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     for (const row of appealDateRows(document, m.dateValues)) {
       const written = formatPaperDate(row.date, paperChoicesOf(m).dateStyle ?? 'dmy_words',
         m.draftLanguage ?? 'en', draftNumerals(m));
-      out.push({ place: `Appeal dates, ${row.key}`, section: 'Appeal dates', text: `${row.label}: ${written}`,
+      const label = printLanguageOf(m) === 'hi' ? (hindiDateLabel(row.key) ?? row.label) : row.label;
+      out.push({ place: `Appeal dates, ${row.key}`, section: 'Appeal dates', text: `${label}: ${written}`,
         sectionId: 'memo_of_parties', itemId: `date_${row.key}`, checked: false });
     }
   }
