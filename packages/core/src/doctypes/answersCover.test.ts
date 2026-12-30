@@ -111,6 +111,17 @@ describe('the cover of answers: every question asked and where its answer goes',
     }
   })
 
+  it('lists main_case as fixed text on the applications that print it as the case number', () => {
+    for (const id of ['other_party_application', 'interim_order_application', 'interim_relief_application']) {
+      const d = ALL_DEFINITIONS.find((one) => one.id === id)!
+      const base = newPaper(d)
+      const m = { ...base, docAnswers: { ...base.docAnswers, main_case: '45 of 2026' },
+        caseDetails: { ...base.caseDetails, caseNumber: '' } } as MatterBodyV1
+      expect(placeText(m, id, 'Case details, case number'), id).toContain('45 of 2026')
+      expect(FIXED[id], id).toContain('main_case')
+    }
+  })
+
   it('carries every question of every paper type in its section request, in order, Yes or No and court words', () => {
     for (const d of ALL_DEFINITIONS) {
       const answers: Record<string, string | boolean> = {}
