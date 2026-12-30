@@ -28,6 +28,7 @@ import { useDefectSettings } from '../lib/defectSettingsStore';
 import { deponentOnRegisterFor } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
+import { appealSuggestsDecree } from '@arzi/core/doctypes/appeals';
 import { useMessage, useT } from '../i18n/language';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
 import { PAPER_OPTIONS } from '@arzi/core/template';
@@ -301,6 +302,8 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (item === undefined || item.status === 'pass' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    // The sentence names the annexure this paper suggests: its impugned decree for the two decree appeals, else the order.
+    if (id === 'impugned_order_missing' && appealSuggestsDecree(documentId)) return message('impugned_decree_missing');
     if (id === 'citations' && item.status === 'warn') {
       // A citation standing on the advocate's word whose support check did not pass: the warning names every kind
       // the core list holds, each with its own count, in the language of the screen.
@@ -328,7 +331,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       return t('export_panel.detail.amount_check_demand');
     }
     return message(id);
-  }, [gate, message, t, importWaiting, matter.questions, citationGate]);
+  }, [gate, message, t, importWaiting, matter.questions, citationGate, documentId]);
 
   // A page field is printed only where this file really carries an index with a page column, and only a field index
   // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to

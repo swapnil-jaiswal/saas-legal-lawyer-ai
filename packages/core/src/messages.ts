@@ -63,6 +63,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
   impugned_order_missing: 'Add an annexure first if the list is empty: the suggested one is "Impugned order". Tick it as the impugned order or decree with Attached, then export again.',
+  impugned_decree_missing: 'Add an annexure first if the list is empty: the suggested one is "Impugned decree". Tick it as the impugned order or decree with Attached, then export again.',
   appeal_particulars: 'The court fee on the memo of appeal is not stated. Enter it before the export.',
   format_unconfirmed: 'The format has not been confirmed by an advocate yet. Check the printed file carefully before you file it.',
   import_pending: 'An import is still being read. Wait for it to finish, then export again.',
