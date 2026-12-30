@@ -1039,3 +1039,38 @@ describe('another paper\'s annexure in range or plural wording', () => {
     expect(checked(text)).toEqual([])
   })
 })
+
+describe('an ordinary word after the word Annexure is not read as an annexure number', () => {
+  const upper = annexureLabelMaker('Annexure {n}', formatNumber, 'upper_alpha')
+  const prefixed = annexureLabelMaker('Annexure P-{n}', formatNumber, 'upper_alpha')
+  const row = (id: string, label: string): Annexure =>
+    ({ id, label, description: 'Invented paper', date: null, attached: true, scanned: false })
+  const withText = (annexures: Annexure[], text: string): MatterBodyV1 =>
+    matter(annexures, { facts: sec('facts', [['f1', text]]) })
+  const template = (labelPattern: string, style: string): CourtTemplateV1 => {
+    const t = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+    t.annexures = { ...t.annexures, labelPattern, style }
+    return t
+  }
+  it('a sentence with no number leaves the next label at AA', () => {
+    const rows = Array.from({ length: 26 }, (_, i) => row(`a${i + 1}`, upper(i + 1)))
+    const m = withText(rows, 'The Annexure is filed with this petition.')
+    const refs = annexureReferences(m, upper)
+    expect(refs.filter((r) => r.label !== '')).toEqual([])
+    expect(numberAnnexures([...rows, row('a27', '')], refs, upper, 26).annexures[26]?.label).toBe('Annexure AA')
+    const check = checkAnnexures(m, template('Annexure {n}', 'upper_alpha'), formatNumber)
+    expect(check.items.filter((i) => i.label === 'Annexure IS' || i.status === 'referenced_not_listed')).toEqual([])
+  })
+  it('prefixed letter labels are not read from the word is', () => {
+    const m = withText([row('a1', 'Annexure P-A')], 'The Annexure is filed.')
+    expect(annexureReferences(m, prefixed).filter((r) => r.label !== '')).toEqual([])
+    const check = checkAnnexures(m, template('Annexure P-{n}', 'upper_alpha'), formatNumber)
+    expect(check.items.map((i) => [i.label, i.status])).toEqual([['Annexure P-A', 'listed_not_referenced']])
+  })
+  it('a single letter annexure is not read from the word is', () => {
+    const m = withText([row('a1', 'Annexure A')], 'The Annexure is filed.')
+    expect(annexureReferences(m, upper).filter((r) => r.label !== '')).toEqual([])
+    const check = checkAnnexures(m, template('Annexure {n}', 'upper_alpha'), formatNumber)
+    expect(check.items.map((i) => [i.label, i.status])).toEqual([['Annexure A', 'listed_not_referenced']])
+  })
+})
