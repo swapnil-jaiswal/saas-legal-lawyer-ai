@@ -80,6 +80,7 @@ import type { RelayFault } from '@arzi/core/relayFaults';
 import { parseLimitStop } from '@arzi/core/limits';
 import type { LimitStop } from '@arzi/core/limits';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
+import { publishPetitionJudgments, setReviseGroundsHandler } from '../features/authorities/petitionJudgmentsStore';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
 // runSection reports an answer cut at the output limit as invalid_output with its own sentence: the screen tells it
@@ -652,6 +653,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // Read through a ref: a store made anew by a caller on every render never restarts an effect.
   const keptStoreRef = useRef(keptStore);
   keptStoreRef.current = keptStore;
+  // What the Grounds hold and which marked passages are outside them is shared with the Authorities screens and the
+  // Grounds card, so the whole workspace reads one answer.
+  useEffect(() => {
+    publishPetitionJudgments(matterId, matter);
+  }, [matterId, matter]);
 
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -946,6 +952,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const setInstruction = useCallback((sectionId: ModelSectionId, text: string): void => {
     setInstructions((held) => (held[sectionId] === text ? held : { ...held, [sectionId]: text }));
   }, []);
+
+  // "Revise Grounds using this passage": the instruction is written into the box and the usual preview opens; nothing
+  // goes out until the advocate confirms it.
+  useEffect(() => {
+    return setReviseGroundsHandler((title) => {
+      const instruction = t('authorities.petition.revise_instruction', { title });
+      setInstruction('grounds', instruction);
+      revise('grounds', instruction);
+    });
+  }, [revise, setInstruction, t]);
 
   // A revision preview is made from the words in the box; once they are changed, that preview asks for the old ones.
   const instructionMoved = useCallback((sectionId: ModelSectionId, instruction: string | null): boolean =>
