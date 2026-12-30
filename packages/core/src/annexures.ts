@@ -126,7 +126,21 @@ const buildLabelScan = (labelOf: (n: number) => string): LabelScan | null => {
 interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, number>; bare: ReadonlyMap<string, number>;
   /** Writes every spelling of the letters before a number ("P 1", "P1") the way the template writes them. */
   prefixed: (read: string) => string;
+  /** The same write on text that keeps its case, so a letter label can be compared with the letters the template prints. */
+  prefixedRaw: (raw: string) => string;
   labelOf: (n: number) => string }
+
+// The letters a number is written in, in the case the text shows them.
+const LETTER_OR_MARK = /[\p{L}\p{M}]/u
+const lettersOf = (text: string): string => [...text].filter((ch) => LETTER_OR_MARK.test(ch)).join('')
+// The letters of the number in a label as the template prints it: its last word, without its marks of case.
+const printedNumberLetters = (label: string): string => lettersOf(label.trim().split(/\s+/u).at(-1) ?? '')
+// Writes a matched prefix of a label in the case the match was written, keeping the shape of the template's prefix.
+const recasePrefix = (matched: string, shape: string): string => {
+  const letters = [...matched].filter((ch) => LETTER_OR_MARK.test(ch))
+  let at = 0
+  return [...shape].map((ch) => (LETTER_OR_MARK.test(ch) ? letters[at++] ?? ch : ch)).join('')
+}
 
 // How far one list of numbers is followed, in characters.
 const LIST_REACH = 4000
@@ -167,27 +181,50 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
   const prefix = first.slice(0, shared)
   const letters = prefix.replace(/[^\p{L}]+$/u, '')
   const spelled = numbered && /^\p{L}+$/u.test(letters) ? new RegExp(`${BEFORE_LABEL}${letters}${BETWEEN}*(?=\\d)`, 'gu') : null
+  const spelledRaw = spelled === null ? null : new RegExp(spelled.source, 'giu')
   return { prefixed: (read) => (spelled === null ? read : read.replace(spelled, prefix)),
+    prefixedRaw: (raw) => (spelledRaw === null ? raw : raw.replace(spelledRaw, (matched) => recasePrefix(matched, prefix))),
     // Global and shared with every read of this template: used only through matchAll after lastIndex = 0.
     head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
     item: new RegExp(`^[(\\[${QUOTES}]*${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)[)\\]${QUOTES}]*`, 'u'), full, bare, labelOf }
 }
 
-const listedLabels = (text: string, scan: ListScan): string[] => {
+// A number written in letters must keep the case the template prints for it: the word "is" of a sentence is no label IS.
+const tokenCaseKept = (rawToken: string, label: string): boolean => {
+  const letters = lettersOf(rawToken)
+  if (letters.length === 0) return true
+  const printed = printedNumberLetters(label)
+  return printed.slice(-letters.length) === letters
+}
+// The same for a whole label read from a text: the fixed words before the number may be written in any case, the
+// letters of the number must be the ones the template prints.
+const matchCaseKept = (rawMatch: string, label: string): boolean => {
+  const letters = lettersOf(rawMatch)
+  const fixed = lettersOf(labelWords(label).slice(0, -1).join(''))
+  if (letters.length < fixed.length) return false
+  if (letters.slice(0, fixed.length).toLowerCase() !== fixed) return false
+  return letters.slice(fixed.length) === printedNumberLetters(label)
+}
+
+const listedLabels = (text: string, raw: string, scan: ListScan): string[] => {
   const out: string[] = []
   const read = scan.prefixed(text)
+  const rawText = scan.prefixedRaw(raw)
   scan.head.lastIndex = 0
   for (const match of read.matchAll(scan.head)) {
     const plural = match.slice(1).some((ending) => ending === 's')
     const from0 = match.index + match[0].length
     let rest = read.slice(from0, from0 + LIST_REACH)
+    let rawRest = rawText.slice(from0, from0 + LIST_REACH)
     let previous: number | null = null
     let range = false
     let opening = true
     for (;;) {
       const item = scan.item.exec(rest)
       if (item === null) break
-      const token = (item[1] ?? '').replace(/[.'"\u2019\u201D\]]+$/u, '')
+      const captured = item[1] ?? ''
+      const token = captured.replace(/[.'"\u2019\u201D\]]+$/u, '')
+      const rawToken = rawRest.slice(item[0].indexOf(captured), item[0].indexOf(captured) + captured.length)
       // "1-3" is one token: a range of two numbers, unless the whole token is a number of this template.
       const pair = /^(.*?\d)-(.+)$/.exec(token) ?? /^(.+?)-([^-]+)$/.exec(token)
       const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural || opening || range ? scan.bare.get(text) : undefined)
@@ -195,15 +232,24 @@ const listedLabels = (text: string, scan: ListScan): string[] => {
       const from = whole ?? (pair === null ? undefined : numberOf(pair[1] ?? ''))
       const to = whole ?? (pair === null ? undefined : numberOf(pair[2] ?? '') ?? scan.bare.get(pair[2] ?? ''))
       if (from === undefined || to === undefined) break
+      if (whole !== undefined) {
+        if (!tokenCaseKept(rawToken, scan.labelOf(whole))) break
+      } else if (pair !== null) {
+        const rawPair = /^(.*?\d)-(.+)$/.exec(rawToken) ?? /^(.+?)-([^-]+)$/.exec(rawToken)
+        if (rawPair === null || !tokenCaseKept(rawPair[1] ?? '', scan.labelOf(from))
+          || !tokenCaseKept(rawPair[2] ?? '', scan.labelOf(to))) break
+      }
       const start: number = range && previous !== null && previous < from ? previous : from
       for (let n = start; n <= Math.max(from, to); n += 1) out.push(scan.labelOf(n))
       previous = to
       opening = false
       rest = rest.slice(item[0].length)
+      rawRest = rawRest.slice(item[0].length)
       const join = LIST_JOIN.exec(rest)
       if (join === null) break
       range = /^(?:to|-|\u2013|\u2014)$/u.test((join[1] ?? '').trim())
       rest = rest.slice(join[0].length)
+      rawRest = rawRest.slice(join[0].length)
     }
   }
   return out
@@ -232,13 +278,16 @@ const buildAnnexureWord = (labelOf: (n: number) => string): RegExp => {
 const labelsIn = (text: string, scan: LabelScan): string[] => {
   const found = new Set<string>()
   for (const reading of readings(text)) {
-    const read = latinDigits(reading.toLowerCase().replace(/[\u2010\u2011]/g, '-'))
+    const raw = latinDigits(reading.replace(/[\u2010\u2011]/g, '-'))
+    const read = raw.toLowerCase()
     scan.matcher.lastIndex = 0
     for (const match of read.matchAll(scan.matcher)) {
       const label = scan.labelOfText.get(labelKey(match[0]))
-      if (label !== undefined) found.add(label)
+      if (label === undefined) continue
+      const rawMatch = raw.length === read.length ? raw.slice(match.index, match.index + match[0].length) : match[0]
+      if (matchCaseKept(rawMatch, label)) found.add(label)
     }
-    if (scan.lists !== null) for (const label of listedLabels(read, scan.lists)) found.add(label)
+    if (scan.lists !== null) for (const label of listedLabels(read, raw, scan.lists)) found.add(label)
   }
   return [...found]
 }
