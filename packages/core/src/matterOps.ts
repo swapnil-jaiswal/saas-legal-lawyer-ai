@@ -698,12 +698,11 @@ export const answerQuestion: AnswerQuestionFn = (m, questionId, answer, now, new
   if (question === undefined) throw new Error(`unknown question: ${questionId}`)
 
   const fact: Fact = { id: newId(), text: answer, source: 'answer', status: 'confirmed', quote: null, createdAt: now }
-  const answerText = answer.trim()
   const withAnswer: MatterBodyV1 = {
     ...m,
     facts: [...m.facts, fact],
     questions: m.questions.map((candidate) => candidate.id === questionId
-      ? { ...candidate, status: 'answered', answer: answerText, answeredAt: now }
+      ? { ...candidate, status: 'answered', answer, answeredAt: now }
       : candidate),
   }
   // The answer is a new confirmed fact, so the section that asked and every section that leans on the fact go stale.
