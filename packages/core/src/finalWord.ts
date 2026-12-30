@@ -709,9 +709,10 @@ const listedAmounts = (work: string, from: number): { start: number; end: number
 const BARE_COUNT_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|'
   + 'sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
 // A count word is read as a count only right before a plain plural noun that names what is counted: "Rs. 500 and
-// two books". A word beside a sum word, or before any other word ("fifty towards rent"), is a sum and is kept.
+// two books". A word beside a sum word, or before any other word ("fifty towards rent", "fifty is due"), is a sum
+// and is kept. Words that end in "s" without being a plural noun ("is", "was", "has", "as", "this") are no count.
 const COUNT_AFTER_SUM = new RegExp(`(\\d(?:[\\d,]*(?:\\.\\d+)?))(\\s+(?:and|&|or)\\s+)(${BARE_COUNT_WORDS})`
-  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa)\\b)[\\p{L}]+s(?![\\p{L}]))', 'giu')
+  + '(?=\\s+(?!(?:towards|afterwards|always|perhaps|besides|across|along|among|against|beside|within|without|through|during|since|unless|whereas|hundred|thousand|lakh|lacs?|crore|crores?|million|billion|rupees?|paise|paisa|is|was|has|as|us|its|his|this|yes|plus|thus|does|goes|says|sees|gets|puts|lets|adds|pays|owes|uses|makes|takes|gives|comes|runs|owns|asks|buys|sells|dies|lies)\\b)[\\p{L}]{2,}s(?![\\p{L}]))', 'giu')
 const blankCountsAfterSum = (text: string): string => text.replace(COUNT_AFTER_SUM, (whole, before: string, join: string, word: string, offset: number, source: string) =>
   source.slice(offset, offset + before.length + join.length) + ' '.repeat(word.length))
 
@@ -1112,15 +1113,37 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
   for (let d = 0; d < draftLines.length; d += 1) if (!settled.draft.has(d) && !draftToEdited.has(d)) unpairedDraft.add(d)
   const unpairedEdited = new Set<number>()
   for (let e = 0; e < editedLines.length; e += 1) if (!settled.edited.has(e) && !linePairs.has(e)) unpairedEdited.add(e)
+  // A paired line that gained a value of this kind, or a draft line that lost one, has its own values changed: a
+  // value gone beside it is a difference to show. Only a plain split or join move (one side's values all standing
+  // on the other) is hidden.
+  const kindCountsOf = (at: Map<number, Occurrence[]>, line: number | undefined, kind: string): Map<string, number> => {
+    const counts = new Map<string, number>()
+    for (const other of line === undefined ? [] : at.get(line) ?? []) {
+      if (other.kind !== kind) continue
+      const key = tagOf(other)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return counts
+  }
+  const within = (part: Map<string, number>, whole: Map<string, number>): boolean => {
+    for (const [key, count] of part) if ((whole.get(key) ?? 0) < count) return false
+    return true
+  }
   const movedInSplitOrJoin = (one: Occurrence, change: 'gone' | 'added'): boolean => {
     const tag = tagOf(one)
     const near = (at: number, size: number): number[] => [at - 1, at + 1].filter((n) => n >= 0 && n < size)
+    const pairPure = (draftLine: number | undefined, editedLine: number | undefined, fromEdited: boolean): boolean => {
+      if (draftLine === undefined || editedLine === undefined) return false
+      const draftKinds = kindCountsOf(draftAt, draftLine, one.kind)
+      const editedKinds = kindCountsOf(editedAt, editedLine, one.kind)
+      return fromEdited ? within(editedKinds, draftKinds) : within(draftKinds, editedKinds)
+    }
     if (change === 'gone') {
       if (unpairedDraft.has(one.line)) {
         for (let e = 0; e < editedLines.length; e += 1) {
           const d = linePairs.get(e)
           if (d === undefined || Math.abs(d - one.line) > 1) continue
-          if (editedTags.get(e)?.has(tag)) return true
+          if (editedTags.get(e)?.has(tag) && pairPure(d, e, false)) return true
         }
         return false
       }
@@ -1128,7 +1151,7 @@ const valueFindings = (draft: Occurrence[], edited: Occurrence[], draftNorms: Se
       if (e0 === undefined) return false
       for (const e of near(e0, editedLines.length)) {
         if (!unpairedEdited.has(e)) continue
-        if (editedTags.get(e)?.has(tag)) return true
+        if (editedTags.get(e)?.has(tag) && pairPure(one.line, e0, true)) return true
       }
       return false
     }
