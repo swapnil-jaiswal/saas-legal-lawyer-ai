@@ -544,7 +544,11 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const group = (parties: readonly Party[], role: SideRole): void => {
         const named = partyCount(parties);
         const chosen = givenLabel(role) !== undefined && !hindiDraft ? givenLabel(role) as string : sideLabel(role);
-        const label = byCount ? partyLabel(chosen, named) : chosen;
+        // A template side word written without a plural bracket ("Respondent") still follows the count: the
+        // bracket is the template's own plural mark, and where it is absent the regular plural is used.
+        const label = byCount
+          ? (PLURAL_MARK.test(chosen) || named <= 1 ? partyLabel(chosen, named) : partyLabel(`${chosen}(s)`, named))
+          : chosen;
         for (const p of parties) {
           if (p.name.trim() === '') continue;
           blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
