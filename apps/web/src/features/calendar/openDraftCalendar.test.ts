@@ -6,6 +6,7 @@ import type { DraftMeta } from '@arzi/core/types'
 import { emptyMatter } from '@arzi/core/matterOps'
 import type { MatterBodyV1 } from '@arzi/core/matter'
 import { calendarCasesOfOpenDraft, calendarItemsOfOpenDraft, mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
+import { buildCalendar } from '@arzi/core/calendarFile'
 import { translate } from '@arzi/core/i18n'
 
 const hiT = (key: string): string => translate('hi', key)
@@ -183,6 +184,32 @@ describe('calendarCasesOfOpenDraft signing name', () => {
     const [item] = calendarCasesOfOpenDraft(meta({ title: 'Invented signing title' }), matter)
     expect(item?.court).toBe('Delhi High Court')
     expect(item?.reference ?? '').not.toContain('West')
+  })
+})
+
+describe('calendarCasesOfOpenDraft hidden names', () => {
+  const partiesOf = (name: string) => [{ id: 'p1', role: 'respondent' as const, order: 1, name, aliases: [], description: '' }]
+
+  it('never writes a hidden-name mark or token from a party name into the calendar file', () => {
+    const matter = { ...emptyMatter(), docTypeId: 'petition', parties: partiesOf('[[RESPONDENT_2]]') } as MatterBodyV1
+    const [item] = calendarCasesOfOpenDraft(meta({ docType: 'petition', title: '', court: '' }), matter)
+    expect(item?.reference).toBe('Writ petition, case number not entered')
+    expect(item?.parties).toEqual([])
+    const ics = buildCalendar(
+      [{ id: 'd1', reference: item?.namedReference ?? '', court: item?.court ?? null, parties: item?.parties ?? [] }],
+      [{ caseId: 'd1', date: '2026-12-24', kind: 'hearing' }], 'parties', '2026-12-01T10:00:00.000Z')
+    expect(ics).toContain('Writ petition')
+    expect(ics).not.toContain('[[')
+    expect(ics).not.toContain('RESPONDENT_')
+  })
+
+  it('puts back a hidden name in the draft title and leaves a title out that cannot be put back', () => {
+    const matter = { ...emptyMatter(), docTypeId: 'petition', parties: partiesOf('Asha Verma') } as MatterBodyV1
+    const [restored] = calendarCasesOfOpenDraft(meta({ docType: 'petition', title: 'Petition of [[PARTY_1]]', court: '' }), matter)
+    expect(restored?.namedReference).toBe('Petition of Asha Verma')
+    const [leftOut] = calendarCasesOfOpenDraft(meta({ docType: 'petition', title: 'Petition of [[PARTY_9]]', court: '' }), matter)
+    expect(leftOut?.namedReference ?? '').not.toContain('[[')
+    expect(leftOut?.namedReference ?? '').not.toContain('PARTY_')
   })
 })
 
