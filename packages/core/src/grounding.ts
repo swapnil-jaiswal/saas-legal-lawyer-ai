@@ -231,10 +231,15 @@ export const plainForReading = (text: string): string => foldPastedPunctuation(t
 // The same reading as plainForReading, with a map back to the text it came from, so a date quoted back to the
 // advocate can keep the digits and spelling they typed.
 // Only the reading copy plainForReading is never shown; the typed date words cut from original may be quoted back.
+const isPlainAscii = (text: string): boolean => {
+  for (let index = 0; index < text.length; index += 1) if (text.charCodeAt(index) > 0x7F) return false
+  return true
+}
+
 const plainForReadingWithMap = (raw: string): { text: string; originalOf: (start: number, end: number) => string } => {
   const text = plainForReading(raw)
   // Plain ASCII has the same text and the same indices; no map is built for it.
-  if (/^[\x00-\x7F]*$/.test(raw)) return { text, originalOf: (start, end) => raw.slice(start, end) }
+  if (isPlainAscii(raw)) return { text, originalOf: (start, end) => raw.slice(start, end) }
   let starts: number[] | null = null
   let ends: number[] = []
   const build = (): void => {
