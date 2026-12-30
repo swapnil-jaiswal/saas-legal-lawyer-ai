@@ -39,9 +39,12 @@ export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
 // The roles one document's cause title prints. A document type that names an other_person side (the impleadment
 // application) prints the person to be added in its cause title (parts.ts), so that party is printed text of that
 // file; every other document keeps the standard roles and never prints that role.
-export const printedRolesFor = (document: DocumentId): readonly MatterBodyV1['parties'][number]['role'][] =>
-  definitionFor(document)?.parties.some((side) => side.role === 'other_person') === true
-    ? [...PRINTED_ROLES, 'other_person'] : PRINTED_ROLES;
+export const printedRolesFor = (document: DocumentId): readonly MatterBodyV1['parties'][number]['role'][] => {
+  const definition = definitionFor(document);
+  if (definition?.parties.some((side) => side.role === 'other_person') !== true) return PRINTED_ROLES;
+  return definition.id === 'other_party_application'
+    ? [...PRINTED_ROLES, 'other_person', 'deponent'] : [...PRINTED_ROLES, 'other_person'];
+};
 
 // The sections of one document kind, in definition order: what this file may print and what its pointers must
 // resolve. A type this build does not know has no sections, and the gate refuses it before that empty answer matters.
