@@ -47,7 +47,7 @@ const shapes: Array<[string, unknown]> = [
     schemaVersion: 1,
     exportedAt: NOW,
     drafts: [draft('d130', { restoredAt: '2026-12-19T08:00:00.000Z' } as Partial<DraftRecord['meta']>)],
-    defectChecks: { own: [], off: [] },
+    defectChecks: OLD_DEFECT_CHECKS,
     settings: { reportOrder: ['Invented Reporter'] },
   }],
   ['1.47', {
@@ -57,7 +57,7 @@ const shapes: Array<[string, unknown]> = [
       restoredAt: '2026-12-19T08:00:00.000Z',
       diaryBy: { nextDate: 'dev-old', diary: { h1: 'dev-old' } },
     } as unknown as Partial<DraftRecord['meta']>, { diary: [] })],
-    defectChecks: { own: [], off: [] },
+    defectChecks: OLD_DEFECT_CHECKS,
     settings: { reportOrder: ['Invented Reporter'] },
   }],
 ];

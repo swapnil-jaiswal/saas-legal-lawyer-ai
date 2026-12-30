@@ -52,14 +52,14 @@ const shapes: Array<[string, Record<string, unknown>]> = [
     schemaVersion: 1,
     exportedAt: NOW,
     drafts: [draft('d130', { restoredAt: '2026-12-19T08:00:00.000Z' })],
-    defectChecks: { own: [], off: [] },
+    defectChecks: OLD_DEFECT_CHECKS,
     settings: { reportOrder: ['Invented Reporter'] },
   }],
   ['1.47', {
     schemaVersion: 1,
     exportedAt: NOW,
     drafts: [draft('d147', { restoredAt: '2026-12-19T08:00:00.000Z', diaryBy: { nextDate: 'dev-old' } }, { diary: [] })],
-    defectChecks: { own: [], off: [] },
+    defectChecks: OLD_DEFECT_CHECKS,
     settings: { reportOrder: ['Invented Reporter'] },
   }],
 ];
