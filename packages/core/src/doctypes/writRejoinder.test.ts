@@ -26,10 +26,14 @@ describe('the rejoinder affidavit in a writ petition', () => {
     ])
     expect(d().layout).toEqual([
       { kind: 'part', part: 'cause_title', sectionId: null },
+      { kind: 'answers_table' },
       { kind: 'model', section: 'rejoinder_preliminary' },
       { kind: 'model', section: 'rejoinder_para_wise' },
       { kind: 'part', part: 'verification_block', sectionId: 'verification' },
       { kind: 'part', part: 'advocate_block', sectionId: null },
+    ])
+    expect(d().answersTable?.rows.map((row) => (row.kind === 'answer' ? row.question : 'heading'))).toEqual([
+      'reply_being_answered', 'deponent_authority', 'delay', 'new_facts',
     ])
     expect(d().numbering).toEqual({
       rejoinder_preliminary: { group: 'writ_rejoinder', style: 'arabic' },
