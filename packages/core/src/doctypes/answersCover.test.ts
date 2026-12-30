@@ -1,0 +1,177 @@
+// Every question of every paper type and where its answer goes: the section request, the fixed text printed on the
+// paper, or neither. Invented data only. The table below is the cover: no question is left without a destination,
+// and the count per paper type pins each question list so none is removed.
+import { describe, expect, it } from 'vitest'
+import { ALL_DEFINITIONS } from './index'
+import { docAnswerLines } from '../docAnswers'
+import { printedTexts } from '../printedTexts'
+import { documentTitleHeadingFor } from '../buildDocument'
+import { demandParagraph } from '../noticeDemand'
+import { formatSuitCourtAnswer } from '../civilCourts'
+import { COURT_TEMPLATE_DATA } from '../templateData'
+import { emptyMatter } from '../matterOps'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { DocTypeDefinition } from '../doctype'
+import type { MatterBodyV1, SectionDraft } from '../matter'
+
+const AT = '2099-01-01T00:00:00.000Z'
+const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+
+// The number of questions each paper type asks. A question removed from a definition fails this table.
+const QUESTION_COUNTS: Readonly<Record<string, number>> = {
+  petition: 7, stay: 1, misc_application: 1, condonation_application: 2, early_hearing_application: 2,
+  amendment_application: 2, substitution_application: 4, interim_relief_application: 4, injunction_application: 7,
+  notice_tpa_106: 4, notice_ni_138: 6, replication: 1, rejoinder: 1, evidence_affidavit: 3, first_appeal: 4,
+  second_appeal: 5, fafo: 4, special_appeal: 4, counter_affidavit: 2, other_party_application: 6,
+  interim_order_application: 7, criminal_application: 20, writ_rejoinder_affidavit: 3,
+}
+
+// Questions whose answer is printed as fixed text on a new draft (answers table, cause title, title variant, notice
+// opening or closing, the Filed under line, the written answers). Every other question goes to the section request.
+const FIXED: Readonly<Record<string, readonly string[]>> = {
+  petition: ['earlier_proceedings', 'maintainability_alternative_remedy'],
+  stay: ['filed_under'],
+  misc_application: ['filed_under'],
+  condonation_application: ['filed_under'],
+  early_hearing_application: ['filed_under'],
+  amendment_application: ['filed_under'],
+  substitution_application: ['filed_under', 'setting_aside_abatement'],
+  interim_relief_application: ['filed_under'],
+  injunction_application: ['court', 'suit_number', 'filed_under'],
+  notice_tpa_106: ['filed_under', 'sender_label', 'notice_mode', 'notice_address'],
+  notice_ni_138: ['filed_under', 'sender_label', 'notice_mode', 'cheque_amount'],
+  replication: [],
+  rejoinder: [],
+  evidence_affidavit: ['court', 'suit_number'],
+  first_appeal: ['filed_under'],
+  second_appeal: ['filed_under'],
+  fafo: ['filed_under'],
+  special_appeal: ['filed_under'],
+  counter_affidavit: [],
+  other_party_application: ['filed_under'],
+  interim_order_application: ['filed_under'],
+  criminal_application: ['filed_under', 'before_arrest', 'which_application', 'fir_number_date', 'police_station',
+    'offence_sections', 'maximum_punishment', 'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited',
+    'witnesses_examined', 'other_cases', 'earlier_bail', 'pending_bail', 'co_accused_bail', 'warrant_issued',
+    'proclaimed'],
+  writ_rejoinder_affidavit: [],
+}
+
+const ANSWER = (key: string): string => `Zq${key}zq`
+const answerOf = (q: DocTypeDefinition['questions'][number]): string | boolean => {
+  if (q.kind === 'yes_no') return true
+  if (q.kind === 'court') return formatSuitCourtAnswer('district_judge', '3')
+  return ANSWER(q.key)
+}
+
+const sec = (id: string, text: string): SectionDraft => ({
+  sectionId: id as never, status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, paragraphs: [{ id: `${id}-1`, text, factIds: [], basis: 'records' }],
+    instruction: null, model: null, promptVersion: null }],
+})
+
+const newPaper = (d: DocTypeDefinition): MatterBodyV1 => {
+  const docAnswers: Record<string, string | boolean> = {}
+  const interview: { key: string; answer: string; notApplicable: boolean; answeredAt: string }[] = []
+  for (const q of d.questions) {
+    if (q.interviewKey === null) docAnswers[q.key] = answerOf(q)
+    else interview.push({ key: q.interviewKey, answer: q.kind === 'yes_no' ? 'Yes' : ANSWER(q.key),
+      notApplicable: false, answeredAt: AT })
+  }
+  const sections: Record<string, SectionDraft> = {}
+  for (const s of d.sections) if (s.source === 'model') sections[s.key] = sec(s.key, 'Invented drafted words.')
+  const dateValues: Record<string, string> = {}
+  for (const field of d.dateFields) dateValues[field.key] = '2030-01-10'
+  return {
+    ...emptyMatter(), docTypeId: d.id, paperLayout: 2, draftLanguage: 'en', docAnswers, interview,
+    sections: sections as MatterBodyV1['sections'], dateValues,
+    parties: [
+      { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ],
+    caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1',
+      advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: '', earlierPetition: 'filed',
+      deponent: 'Zorvan Quillfeather', place: 'Invented Town', date: '2030-01-10' },
+  } as unknown as MatterBodyV1
+}
+
+const fixedTexts = (m: MatterBodyV1, id: string) => printedTexts(m, id, tpl())
+const placeText = (m: MatterBodyV1, id: string, place: string): string =>
+  fixedTexts(m, id).filter((p) => p.place === place).map((p) => p.text).join('\n')
+
+describe('the cover of answers: every question asked and where its answer goes', () => {
+  it('keeps every question of every paper type, and no paper type is left out of the table', () => {
+    expect(ALL_DEFINITIONS.map((d) => d.id).sort()).toEqual(Object.keys(QUESTION_COUNTS).sort())
+    expect(ALL_DEFINITIONS.map((d) => d.id).sort()).toEqual(Object.keys(FIXED).sort())
+    for (const d of ALL_DEFINITIONS) {
+      expect(d.questions.length, d.id).toBe(QUESTION_COUNTS[d.id])
+      for (const key of FIXED[d.id] ?? []) {
+        expect(d.questions.some((q) => q.key === key), `${d.id}/${key}`).toBe(true)
+      }
+    }
+  })
+
+  it('carries every question of every paper type in its section request, in order, Yes or No and court words', () => {
+    for (const d of ALL_DEFINITIONS) {
+      const answers: Record<string, string | boolean> = {}
+      for (const q of d.questions) answers[q.key] = answerOf(q)
+      const lines = docAnswerLines(d, answers)
+      expect(lines.map((l) => l.question), d.id).toEqual(d.questions.map((q) => q.label))
+      for (const q of d.questions) {
+        const line = lines.find((l) => l.question === q.label)
+        const expected = q.kind === 'yes_no' ? 'Yes' : q.kind === 'court' ? 'District Judge, Court No. 3' : ANSWER(q.key)
+        expect(line?.answer, `${d.id}/${q.key}`).toBe(expected)
+      }
+    }
+  })
+
+  it('prints each fixed answer on the new paper, and every other answer goes to the section request alone', () => {
+    for (const d of ALL_DEFINITIONS) {
+      const m = newPaper(d)
+      const texts = fixedTexts(m, d.id)
+      const allText = texts.map((p) => p.text).join('\n')
+      const fixed = new Set(FIXED[d.id] ?? [])
+      for (const q of d.questions) {
+        const value = q.kind === 'court' ? 'District Judge, Court No. 3'
+          : q.kind === 'yes_no' ? 'Yes' : ANSWER(q.key)
+        const variantTitle = d.titleVariants?.find((v) => v.question === q.key && v.answer === true)?.title
+        const printed = fixed.has(q.key)
+        if (!printed) {
+          // Not fixed text: it is carried by the section request (proved above), not printed raw on the paper.
+          if (typeof value === 'string' && q.kind !== 'court') {
+            expect(allText, `${d.id}/${q.key} prints no fixed text`).not.toContain(ANSWER(q.key))
+          }
+          continue
+        }
+        if (q.key === 'filed_under') {
+          expect(placeText(m, d.id, 'Filed under, provision'), `${d.id}/${q.key}`).toContain(ANSWER(q.key))
+        } else if (q.key === 'notice_mode') {
+          expect(placeText(m, d.id, 'Notice opening, mode'), `${d.id}/${q.key}`).toContain(ANSWER(q.key))
+        } else if (q.key === 'notice_address') {
+          expect(placeText(m, d.id, 'Notice opening, addressee 1 address'), `${d.id}/${q.key}`)
+            .toContain(ANSWER(q.key))
+        } else if (q.key === 'sender_label') {
+          expect(placeText(m, d.id, 'Notice closing, signature'), `${d.id}/${q.key}`).toContain(ANSWER(q.key))
+        } else if (q.key === 'cheque_amount') {
+          expect(demandParagraph({ docAnswers: { cheque_amount: ANSWER(q.key) } }), `${d.id}/${q.key}`)
+            .toContain(ANSWER(q.key))
+        } else if (variantTitle !== undefined) {
+          expect(documentTitleHeadingFor(d, m), `${d.id}/${q.key}`).toBe(variantTitle)
+        } else if (d.causeTitleQuestions?.court === q.key) {
+          expect(placeText(m, d.id, 'Cause title, court line'), `${d.id}/${q.key}`).toContain(value)
+        } else if (d.causeTitleQuestions?.suitNumber === q.key) {
+          expect(placeText(m, d.id, 'Cause title, suit number'), `${d.id}/${q.key}`).toContain(value)
+        } else if (d.answersTable?.rows.some((r) => r.kind === 'answer' && r.question === q.key)) {
+          expect(placeText(m, d.id, 'Table of particulars'), `${d.id}/${q.key}`).toContain(value)
+        } else if (q.key === 'earlier_proceedings') {
+          expect(placeText(m, d.id, 'Earlier proceedings, written answer'), `${d.id}/${q.key}`).toContain(ANSWER(q.key))
+        } else if (q.key === 'maintainability_alternative_remedy') {
+          expect(placeText(m, d.id, 'Alternative remedy, written answer'), `${d.id}/${q.key}`)
+            .toContain(ANSWER(q.key))
+        } else {
+          expect(allText, `${d.id}/${q.key}`).toContain(value)
+        }
+      }
+    }
+  })
+})
