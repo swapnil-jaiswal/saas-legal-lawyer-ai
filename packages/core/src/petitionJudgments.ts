@@ -36,13 +36,26 @@ export const groundsDrafted = (matter: MatterBodyV1): boolean => petitionGrounds
 export const hasMarkedPassage = (matter: MatterBodyV1): boolean =>
   matter.authorities.some((entry) => entry.passages.length > 0)
 
+/** Text of every petition section in force. */
+const allSectionsText = (matter: MatterBodyV1): string => {
+  const sections = matter.sections as Record<string, MatterBodyV1['sections'][keyof MatterBodyV1['sections']] | undefined>
+  const texts: string[] = []
+  for (const draft of Object.values(sections)) {
+    const revision = revisionInForce(draft)
+    if (revision === null) continue
+    const text = revision.paragraphs.map((paragraph) => paragraph.text).join('\n')
+    if (text.trim() !== '') texts.push(text)
+  }
+  return texts.join('\n')
+}
+
 /**
- * Marked passages that are not cited in the Grounds in force yet. Empty while the Grounds do not exist: before they
- * are drafted the offer to add judgments is the thing the screen shows.
+ * Marked passages that are not cited anywhere in the petition in force yet. Empty while the Grounds do not exist:
+ * before they are drafted the offer to add judgments is the thing the screen shows.
  */
 export const marksOutsidePetition = (matter: MatterBodyV1): MarkedOutsidePetition[] => {
-  const text = petitionGroundsText(matter)
-  if (text === null) return []
+  if (petitionGroundsText(matter) === null) return []
+  const text = allSectionsText(matter)
   const out: MarkedOutsidePetition[] = []
   for (const entry of matter.authorities) {
     for (const passage of entry.passages) {
