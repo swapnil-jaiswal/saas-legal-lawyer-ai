@@ -2,6 +2,32 @@
 
 **L2 workers running: 0, waiting: 0 (at 31 Dec 06:11 AM IST).** 
 
+## 31 Dec 6:00 PM IST: TOUCHES L1 FILES (1.59.0)
+L1 now owns buildDocument.ts, exportGate.ts, notesBeforeDownload.ts, noticeParties.ts, causeLabels.ts, annexures.ts, parts.ts, filingChoices.ts, paragraphLabels.ts and doctypes/ for its nine 1.59.0 repairs. These clean heads (not in 1580b) touch them; join them only after L1's pieces are in, or leave them to L1:
+- l2/ready-a2-answers-cover 0f24ccb1: touches L1 files: doctypes/answersCover.test.ts
+- l2/ready-a4-number-run 8a26d40a: touches L1 files: annexures.ts
+- l2/ready-a6-empty-start 63b1d2f7: touches L1 files: exportGate.ts
+- l2/ready-amt-tiny 5933f021: touches L1 files: doctypes/notices.cheque.test.ts
+- l2/ready-b2-walk-1570-writ 96aac6eb: touches L1 files: notesBeforeDownload.ts
+- l2/ready-batch-more d7655a0b: touches L1 files: annexures.ts, buildDocument.ts, causeLabels.ts, doctypes/appeals.ts, doctypes/applications.ts, doctypes/caseApplications.build.test.ts, doctypes/injunctionApplication.test.ts, doctypes/notices.cheque.test.ts, doctypes/pleadings.ts, exportGate.ts, parts.ts
+- l2/ready-d1-hindi-earlier-petition 2af4ed72: touches L1 files: filingChoices.ts
+- l2/ready-e4-note-court-marker 509cba90: touches L1 files: notesBeforeDownload.ts
+- l2/ready-e9-english-no-earlier daf5ec1d: touches L1 files: filingChoices.ts
+- l2/ready-empty-answers 6f8d326b: touches L1 files: buildDocument.ts, exportGate.ts
+- l2/ready-long-inputs 5dbc00d9: touches L1 files: parts.ts
+- l2/ready-n-notice-parties 8ff489db: touches L1 files: noticeParties.ts
+- l2/ready-n-notice-q 52107352: touches L1 files: doctypes/injunctionApplication.test.ts, doctypes/noticeFiledUnder.test.ts, doctypes/noticeQuestions.test.ts, doctypes/notices.cheque.test.ts, doctypes/notices.ts
+- l2/ready-notice-words eb671802: touches L1 files: exportGate.ts
+- l2/ready-rejoinder-questions 592bed9e: touches L1 files: doctypes/injunctionApplication.test.ts, doctypes/noticesPleadings.test.ts, doctypes/pleadings.ts, doctypes/writRejoinder.test.ts, doctypes/writRejoinder.ts
+- l2/ready-req-dates d98bbd5c: touches L1 files: buildDocument.ts, doctypes/caseApplications.build.test.ts, doctypes/index.ts, doctypes/notices.cheque.test.ts, exportGate.ts
+- l2/ready-rp-fv-counter e0b02de4: touches L1 files: buildDocument.ts, doctypes/counterAffidavit.deponent.test.ts, doctypes/counterAffidavit.test.ts, doctypes/counterAffidavit.ts, doctypes/injunctionApplication.test.ts, exportGate.ts, filingChoices.ts, notesBeforeDownload.ts, parts.ts
+- l2/ready-rp-fv-injunction 06328259: touches L1 files: buildDocument.ts, doctypes/applications.test.ts, doctypes/applications.ts, doctypes/injunctionApplication.test.ts, exportGate.ts, filingChoices.ts, notesBeforeDownload.ts, parts.ts
+- l2/ready-rp-fv-n106 3baeeb09: touches L1 files: buildDocument.ts, doctypes/injunctionApplication.test.ts, doctypes/notices.test.ts, doctypes/notices.ts
+- l2/ready-rp-fv-plaint 6162f35a: touches L1 files: buildDocument.ts, exportGate.ts, parts.ts
+- l2/ready-rp-fv-writ 57eb49b2: touches L1 files: buildDocument.ts, exportGate.ts, filingChoices.ts, parts.ts
+- l2/ready-rp-fv-ws aa935e44: touches L1 files: buildDocument.ts, causeLabels.ts, doctypes/injunctionApplication.test.ts, doctypes/pleadings.ts
+- l2/ready-rp-fv3-up1471hia-n1570b 712701a6: touches L1 files: exportGate.ts
+
 ## 31 Dec 5:00 PM IST: FOR 1.58.0 USE l2/ready-next-1580b 0b44b78c (1580a + l1/next-1570 6e17f297 + main 1.57.0 8bb921a8 recorded)
 - Contains: l2/ready-next-1580a 76e8f9d6; l1/next-1570 6e17f297 (final 1.57.0; main 8bb921a8 has the same files, recorded with merge -s ours so main is an ancestor); DocTypeLabels answers={answers} at the Export document-details list.
 - Join repairs in the merge: amountWords large-figure reading (two figures that differ by one stay different); pageText broken-Hindi expectation (L1's rule).
