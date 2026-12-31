@@ -131,6 +131,21 @@ describe('runReleaseCheck', () => {
     expect(r.samples[0]?.missing).toBe(true)
   })
 
+  it('imports an unchanged build module once across two checks', async () => {
+    const log = join(dir, 'loads.log')
+    const build = join(dir, 'counted.mjs')
+    const counted = (extra = '') => `import { appendFileSync } from 'node:fs'\n`
+      + `appendFileSync(${JSON.stringify(log)}, 'loaded\\n')\n${FAKE_BUILD}\n${extra}`
+    write(build, counted())
+    const o = { ...opts, build }
+    expect((await runReleaseCheck({ ...o, update: true })).ok).toBe(true)
+    expect((await runReleaseCheck(o)).ok).toBe(true)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1)
+    write(build, counted('export const revised = true\n'))
+    expect((await runReleaseCheck(o)).ok).toBe(true)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2)
+  })
+
   it('a build that differs between two runs fails as not deterministic', async () => {
     const o = { ...opts, build: join(dir, 'random.mjs') }
     await runReleaseCheck({ ...o, update: true })
