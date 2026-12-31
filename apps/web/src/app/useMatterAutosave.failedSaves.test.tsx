@@ -2,14 +2,17 @@
 // connection, and sign-in ending while words wait. In every row the typed words are still on screen or kept for the
 // next save, and the advocate is told. A second table runs a failed save on each paper type, and a third checks the
 // lines a failed save shows in Hindi. Invented words only.
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { translate } from '@arzi/core/i18n';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { DraftRecord } from '@arzi/core/types';
 import { openDraftStore } from '../storage/draftStore';
 import { showInLang } from '../i18n/language';
+import { MatterWorkspace } from './MatterWorkspace';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import {
   AUTOSAVE_COPY_FAILED, AUTOSAVE_FAILED, AUTOSAVE_UNREADABLE, subscribeAutosaveLost, useMatterAutosave,
@@ -20,6 +23,8 @@ const body = (bareFacts: string, docTypeId = 'petition'): Record<string, unknown
   ({ ...emptyMatter(), docTypeId, bareFacts });
 const matter = (bareFacts: string, docTypeId = 'petition'): MatterBodyV1 =>
   ({ ...emptyMatter(), docTypeId, bareFacts });
+const oldBody = (bareFacts: string): Record<string, unknown> =>
+  ({ ...emptyMatter(), bareFacts });
 
 const mount = (store: Parameters<typeof useMatterAutosave>[0]['store'], opening: DraftRecord,
   retryMs = 100_000) => {
@@ -60,11 +65,17 @@ describe('a table of failed saves keeps every typed word and tells the advocate'
         expect(stored).toBe(true);
 
         const rows = await fake.store.all();
-        const typedCopy = rows.find((row) => String(row.body.bareFacts) === 'typed first and more');
-        expect(typedCopy, 'the newest typed words are kept in a live record').toBeTruthy();
+        const live = rows.filter((row) => row.meta.deleted === false);
+        const typedCopies = live.filter((row) => row.meta.id !== 'd1'
+          && String(row.body.bareFacts) === 'typed first and more');
+        expect(typedCopies, 'the newest typed words are kept in one live conflict copy').toHaveLength(1);
+        const copy = typedCopies[0];
+        expect(copy?.meta.deleted).toBe(false);
         expect(String((fake.rows.get('d1') as DraftRecord).body.bareFacts)).toBe('the other tab words');
-        // The advocate is told: the conflict copy is named, or a notice is shown.
-        expect(h.result.current.conflictCopyId !== null || h.result.current.notice !== null).toBe(true);
+        // The advocate is told: the conflict copy id names that live record, and the notice is a copy-kept line.
+        expect(h.result.current.conflictCopyId).toBe(copy?.meta.id);
+        expect(h.result.current.conflictCopyId).not.toBe('d1');
+        expect([null, AUTOSAVE_FAILED]).toContain(h.result.current.notice);
       },
     },
     {
@@ -152,6 +163,62 @@ describe('a table of failed saves keeps every typed word and tells the advocate'
       },
     },
     {
+      name: 'Hindi typed words: a quota error keeps the Devanagari words on screen and stores them on the next try',
+      run: async () => {
+        const typed = 'नमूना शब्द सुरक्षित';
+        const opening = record({ id: 'd1', versions: { [DEVICE]: 1 } }, oldBody('आरंभ शब्द'));
+        const fake = fakeStore([opening]);
+        const h = mount(fake.store, opening);
+        fake.store.replaceIf.mockRejectedValueOnce(
+          new DOMException('invented quota error', 'QuotaExceededError'));
+        act(() => h.result.current.edit({ ...matter(typed), draftLanguage: 'hi' } as MatterBodyV1));
+
+        let first: boolean | undefined;
+        await act(async () => { first = await h.result.current.flush(); });
+        expect(first).toBe(false);
+        expect(h.result.current.notice).toBe(AUTOSAVE_FAILED);
+        expect(h.result.current.matter.bareFacts).toBe(typed);
+        expect(h.result.current.pending).toBe(true);
+
+        let second: boolean | undefined;
+        await act(async () => { second = await h.result.current.flush(); });
+        expect(second).toBe(true);
+        expect(String((fake.rows.get('d1') as DraftRecord).body.bareFacts)).toBe(typed);
+        expect(h.result.current.matter.bareFacts).toBe(typed);
+        expect(h.result.current.notice).toBeNull();
+      },
+    },
+    {
+      name: 'old draft without a paper type: a quota error keeps its body shape and the retry adds no field',
+      run: async () => {
+        const typed = 'typed over an old draft';
+        const opening = record({ id: 'd1', versions: { [DEVICE]: 1 } }, oldBody('old stored words'));
+        expect('docTypeId' in opening.body).toBe(false);
+        const fake = fakeStore([opening]);
+        const h = mount(fake.store, opening);
+        fake.store.replaceIf.mockRejectedValueOnce(
+          new DOMException('invented quota error', 'QuotaExceededError'));
+        act(() => h.result.current.edit({ ...oldBody(typed) } as unknown as MatterBodyV1));
+
+        let first: boolean | undefined;
+        await act(async () => { first = await h.result.current.flush(); });
+        expect(first).toBe(false);
+        expect(h.result.current.notice).toBe(AUTOSAVE_FAILED);
+        expect(h.result.current.matter.bareFacts).toBe(typed);
+        expect(h.result.current.pending).toBe(true);
+
+        let second: boolean | undefined;
+        await act(async () => { second = await h.result.current.flush(); });
+        expect(second).toBe(true);
+        const stored = fake.rows.get('d1') as DraftRecord;
+        expect(stored.body).toEqual({ ...opening.body, bareFacts: typed });
+        expect(Object.keys(stored.body).sort()).toEqual(Object.keys(opening.body).sort());
+        expect('docTypeId' in stored.body).toBe(false);
+        expect(h.result.current.matter.bareFacts).toBe(typed);
+        expect(h.result.current.notice).toBeNull();
+      },
+    },
+    {
       name: 'sign-in ended: words that no try could store are kept in every try and the app is told once',
       run: async () => {
         const opening = record({ id: 'd1', title: 'Invented sign-in ended draft', versions: { [DEVICE]: 1 } },
@@ -187,9 +254,14 @@ describe('a table of failed saves keeps every typed word and tells the advocate'
   });
 });
 
-describe('a failed save on every paper type keeps the words and tells the advocate', () => {
-  const paperTypes = ['petition', 'first_appeal', 'notice_ni_138', 'counter_affidavit', 'misc_application'];
-  it.each(paperTypes)('%s: a full storage keeps the typed words and stores them on the next try',
+describe('a failed save on every paper type keeps the words, the paper type and tells the advocate', () => {
+  const shipped = ALL_DEFINITIONS.map((definition) => definition.id);
+
+  it('covers every shipped paper type', () => {
+    expect(shipped).toHaveLength(23);
+  });
+
+  it.each(shipped)('%s: a full storage keeps the typed words and paper type and stores them on the next try',
     async (docTypeId) => {
       const opening = record({ id: 'd1', versions: { [DEVICE]: 1 } }, body('stored start', docTypeId));
       const fake = fakeStore([opening]);
@@ -204,24 +276,39 @@ describe('a failed save on every paper type keeps the words and tells the advoca
       expect(first).toBe(false);
       expect(h.result.current.notice).toBe(AUTOSAVE_FAILED);
       expect(h.result.current.matter.bareFacts).toBe(typed);
+      expect(h.result.current.matter.docTypeId).toBe(docTypeId);
       expect(h.result.current.pending).toBe(true);
 
       let second: boolean | undefined;
       await act(async () => { second = await h.result.current.flush(); });
       expect(second).toBe(true);
-      expect((fake.rows.get('d1') as DraftRecord).body.bareFacts).toBe(typed);
+      const stored = fake.rows.get('d1') as DraftRecord;
+      expect(stored.body.bareFacts).toBe(typed);
+      expect(stored.body.docTypeId).toBe(docTypeId);
+      expect(h.result.current.matter.docTypeId).toBe(docTypeId);
       expect(h.result.current.notice).toBeNull();
     });
 });
 
-describe('the lines a failed save shows read in Hindi', () => {
+describe('the lines a failed save shows read in Hindi on the screen', () => {
+  const now = (): string => NOW;
+  const nextId = (): string => 'id-1';
+  const oneToken = (): string => 'fake-id-token';
+  const noRequest = (() => { throw new Error('no request in this test'); }) as unknown as typeof fetch;
+  const nothing = (): undefined => undefined;
+  const view = (store: ReturnType<typeof fakeStore>['store'], storedVersions: string) => (
+    <MatterWorkspace draftId="d1" store={store} storedVersions={storedVersions} deviceId={DEVICE}
+      templates={[DEFAULT_TEMPLATE]} relayBaseUrl="https://relay.example.com" getIdToken={oneToken}
+      accountKey="sub-0001" fetchImpl={noRequest}
+      now={now} newId={nextId} onRelayCall={nothing} onClose={nothing} uiLang="hi" />
+  );
   const lines = [
     ['workspace.msg.autosave_failed', AUTOSAVE_FAILED],
     ['workspace.msg.autosave_copy_failed', AUTOSAVE_COPY_FAILED],
     ['workspace.msg.autosave_unreadable', AUTOSAVE_UNREADABLE],
   ] as const;
 
-  it.each(lines)('%s is the hook line in English and plain Hindi on the screen', (key, englishLine) => {
+  it.each(lines)('%s is the hook line in English and plain Hindi', (key, englishLine) => {
     const en = translate('en', key);
     const hi = translate('hi', key);
     expect(en).toBe(englishLine);
@@ -231,4 +318,53 @@ describe('the lines a failed save shows read in Hindi', () => {
     const t = (k: string): string => translate('hi', k);
     expect(showInLang(t, englishLine)).toBe(hi);
   });
+
+  it('shows the failed-save line in Hindi, not the English constant', async () => {
+    const opening = record({ id: 'd1', versions: { [DEVICE]: 1 }, revision: 1 }, body('start words'));
+    const fake = fakeStore([opening]);
+    fake.store.replaceIf.mockRejectedValue(
+      new DOMException('invented quota error', 'QuotaExceededError'));
+    render(view(fake.store, JSON.stringify({ [DEVICE]: 1 })));
+    const box = (await screen.findAllByRole('textbox') as HTMLTextAreaElement[])
+      .find((one) => one.value === 'start words');
+    expect(box, 'the bare facts box is on the Entry tab').toBeTruthy();
+    fireEvent.change(box as HTMLTextAreaElement, { target: { value: 'typed words in Hindi screen' } });
+    const line = await screen.findByText(translate('hi', 'workspace.msg.autosave_failed'), {}, { timeout: 5000 });
+    expect(line.textContent).toBe(translate('hi', 'workspace.msg.autosave_failed'));
+    expect(screen.queryByText(AUTOSAVE_FAILED)).toBeNull();
+  }, 30_000);
+
+  it('shows the conflict-copy-failed line in Hindi, not the English constant', async () => {
+    const opening = record({ id: 'd1', versions: { [DEVICE]: 1 }, revision: 1 }, body('start words'));
+    const fake = fakeStore([opening]);
+    render(view(fake.store, JSON.stringify({ [DEVICE]: 1 })));
+    const box = (await screen.findAllByRole('textbox') as HTMLTextAreaElement[])
+      .find((one) => one.value === 'start words');
+    expect(box, 'the bare facts box is on the Entry tab').toBeTruthy();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 30));
+    });
+    fireEvent.change(box as HTMLTextAreaElement, { target: { value: 'typed words for a copy' } });
+    const cur = fake.rows.get('d1') as DraftRecord;
+    fake.rows.set('d1', {
+      ...cur,
+      meta: { ...cur.meta, versions: { ...cur.meta.versions, other: 1 }, revision: cur.meta.revision + 1 },
+      body: body('other editor words'),
+    });
+    fake.store.put.mockRejectedValue(
+      new DOMException('invented quota error', 'QuotaExceededError'));
+    const line = await screen.findByText(translate('hi', 'workspace.msg.autosave_copy_failed'), {}, { timeout: 5000 });
+    expect(line.textContent).toBe(translate('hi', 'workspace.msg.autosave_copy_failed'));
+    expect(screen.queryByText(AUTOSAVE_COPY_FAILED)).toBeNull();
+  }, 30_000);
+
+  it('shows the unreadable-draft line in Hindi, not the English constant', async () => {
+    const opening = record({ id: 'd1', versions: { [DEVICE]: 1 }, revision: 1 }, { kind: 'matter', version: 2 });
+    const fake = fakeStore([opening]);
+    render(view(fake.store, JSON.stringify({ [DEVICE]: 1 })));
+    const line = await screen.findByText(translate('hi', 'workspace.unreadable'));
+    expect(line.textContent).toBe(translate('hi', 'workspace.unreadable'));
+    expect(screen.queryByText(translate('en', 'workspace.unreadable'))).toBeNull();
+    expect(screen.queryByText(AUTOSAVE_UNREADABLE)).toBeNull();
+  }, 30_000);
 });
