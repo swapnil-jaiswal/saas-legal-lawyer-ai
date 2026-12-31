@@ -164,7 +164,7 @@ describe('notesBeforeDownload: a typed answer missing from the paper', () => {
         injunction_prayer: section('injunction_prayer', 'The invented relief is sought.'),
         application_affidavit: section('application_affidavit', 'The invented oath is stated.'),
       },
-      docAnswers: { court: formatSuitCourtAnswer('family_court') },
+      docAnswers: { court: formatSuitCourtAnswer('family_court', '') },
     })
     const notes = notesBeforeDownload({ matter: m, document: 'injunction_application',
       template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, left: [] })

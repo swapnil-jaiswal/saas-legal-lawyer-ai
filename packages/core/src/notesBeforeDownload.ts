@@ -41,6 +41,7 @@ import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
 import { docAnswerOf, docQuestionScreenLabel } from './docAnswers'
+import { suitCourtAnswerText } from './civilCourts'
 import type { DocQuestion } from './doctype'
 
 import { verificationRefIdsFor } from './buildDocument'
@@ -865,7 +866,10 @@ const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readon
   const text = printed.filter((one) => one.section !== 'Headings').map((one) => one.text).join('\n')
   const out: Draft[] = []
   for (const question of definition.questions) {
-    const answer = typedAnswerFor(m, question)
+    const kind = question.kind ?? 'text'
+    if (kind !== 'text' && kind !== 'court') continue
+    const typed = typedAnswerFor(m, question)
+    const answer = kind === 'court' ? suitCourtAnswerText(typed) : typed
     if (answer === '') continue
     if (answerAppears(answer, text)) continue
     const section = definition.sections.find((one) => one.key === question.key) ?? definition.sections[0]
