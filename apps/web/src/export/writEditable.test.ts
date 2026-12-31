@@ -193,9 +193,13 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     const heading = els(doc, 'w:p').find((p) => textOf(p).trim() === 'FACTS');
     expect(heading, 'the FACTS heading prints').toBeDefined();
     const styleId = val(els(heading as Element, 'w:pStyle')[0], 'w:val');
+    expect(styleId, 'the heading uses the built-in heading 1 style').toBe('Heading1');
     expect(defined.has(styleId), `heading style ${styleId} is defined`).toBe(true);
     const style = defined.get(styleId) as Element;
-    expect(val(els(style, 'w:name')[0], 'w:val'), 'the style names itself').not.toBe('');
+    expect(val(els(style, 'w:name')[0], 'w:val'), 'the style names itself as heading 1').toBe('heading 1');
+    const outline = els(style, 'w:outlineLvl');
+    expect(outline.length, 'the heading style states its outline level').toBe(1);
+    expect(val(outline[0], 'w:val'), 'the heading is level 0').toBe('0');
   });
 
   it('keeps page breaks structural when the text grows', async () => {
