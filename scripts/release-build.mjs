@@ -216,7 +216,7 @@ export async function buildParts(matter, templateRaw, fixtures) {
 }
 `
 
-let bundleUrl = null
+let bundleModule = null
 
 /**
  * The passage text each sample's confirmation was made against, kept here because the release check has no network
@@ -231,7 +231,7 @@ export const PASSAGE_FIXTURES = {
 
 /** Bundle the entry once and return the imported module. */
 async function loadBundle() {
-  if (bundleUrl !== null) return import(bundleUrl)
+  if (bundleModule !== null) return bundleModule
   const esbuild = await import('esbuild')
   const corePrefix = '@arzi/core/'
   const result = await esbuild.build({
@@ -260,7 +260,11 @@ async function loadBundle() {
   const file = join(dir, 'release-build.bundle.mjs')
   writeFileSync(file, code)
   try {
-    return await import(pathToFileURL(file).href)
+    bundleModule = import(pathToFileURL(file).href)
+    return await bundleModule
+  } catch (error) {
+    bundleModule = null
+    throw error
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

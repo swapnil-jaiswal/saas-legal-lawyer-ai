@@ -655,16 +655,30 @@ function diffParts(stored, current, storedDigests = {}, currentDigests = {}) {
 }
 
 /**
- * Import the injected build module without the module cache, so a test that rewrites the module on disk sees the new
+ * Import the injected build module once for the same contents, so repeated checks reuse the module and its own
+ * caches. A module rewritten on disk has new contents and is imported again, so a test that rewrites it sees the new
  * functions.
  *
  * @param {string} path
  */
 let importCount = 0
+const buildImports = new Map()
 async function importBuild(path) {
+  const absolute = resolve(path)
+  const digest = createHash('sha256').update(readFileSync(absolute)).digest('hex')
+  const cached = buildImports.get(absolute)
+  if (cached !== undefined && cached.digest === digest) return cached.module
   importCount += 1
-  const url = `${pathToFileURL(resolve(path)).href}?release-check=${importCount}`
-  return import(url)
+  const url = `${pathToFileURL(absolute).href}?release-check=${importCount}`
+  const module = import(url)
+  const entry = { digest, module }
+  buildImports.set(absolute, entry)
+  try {
+    return await module
+  } catch (error) {
+    if (buildImports.get(absolute) === entry) buildImports.delete(absolute)
+    throw error
+  }
 }
 
 /**
