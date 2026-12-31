@@ -20,8 +20,8 @@ let clock = '2026-01-02T03:04:05.000Z'
 // Three pages, more than one part.
 const doc: ReadDocument = {
   name: 'long-document.pdf', source: 'pdf',
-  pages: Array.from({ length: 60 }, (_, i) => i + 1).map((n) => ({ ref: { kind: 'page' as const, n }, status: 'read' as const,
-    text: `Page ${n}. ${SENTENCE.repeat(60)}` })),
+  pages: Array.from({ length: 51 }, (_, i) => i + 1).map((n) => ({ ref: { kind: 'page' as const, n }, status: 'read' as const,
+    text: `Page ${n}. ${SENTENCE.repeat(55)}` })),
 }
 
 const me: MeResponse = {
