@@ -90,3 +90,49 @@ describe('compareFinalWord: no draft text', () => {
     expect(compareFinalWord('   \n\t ', one.word, one.facts)).toEqual({ noDraft: true })
   })
 })
+
+
+describe('compareFinalWord: short numeric lines are content, not page numbers', () => {
+  it('lists a changed amount alone on a line', () => {
+    const report = compareFinalWord('The fee\n100\nwas paid', 'The fee\n200\nwas paid', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'changed', group: 'check', reason: 'amount', gone: '100', added: '200', line: '200',
+    })
+  })
+
+  it('lists a changed number in its own table cell', () => {
+    const report = compareFinalWord('Fees\n100\nCosts\n200', 'Fees\n150\nCosts\n200', { facts: ['100'] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'changed', group: 'check', reason: 'amount', gone: '100', added: '150', line: '150', notInFacts: true,
+    })
+  })
+
+  it('lists changed short lines and roman numerals', () => {
+    const twelve = compareFinalWord('The fee\n12\nwas paid', 'The fee\n13\nwas paid', { facts: [] })
+    if ('noDraft' in twelve) throw new Error('unexpected noDraft')
+    expect(twelve.differences).toHaveLength(1)
+    expect(twelve.differences[0]).toMatchObject({ change: 'changed', gone: '12', added: '13' })
+    const roman = compareFinalWord('A\nIV\nB', 'A\nV\nB', { facts: [] })
+    if ('noDraft' in roman) throw new Error('unexpected noDraft')
+    expect(roman.differences).toHaveLength(1)
+    expect(roman.differences[0]).toMatchObject({ change: 'changed', gone: 'IV', added: 'V' })
+  })
+
+  it('keeps a lone short line as a draft instead of noDraft', () => {
+    const report = compareFinalWord('100', '200', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', gone: '100', added: '200', group: 'check' })
+  })
+
+  it('still ignores explicit page lines and the bare number beside them', () => {
+    const words = ['A', 'Page 2', '- 3 -', '4', 'पृष्ठ 5', 'B']
+    const report = compareFinalWord('A\nB', words.join('\n'), { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toEqual([])
+  })
+})
