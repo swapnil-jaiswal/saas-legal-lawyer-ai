@@ -192,6 +192,35 @@ describe('notesBeforeDownload: a typed answer missing from the paper', () => {
     for (const note of notes) expect(note.detail).not.toContain('suit-court:')
   })
 
+  it('stays quiet on a Hindi draft whose cause title prints the court heading in Hindi', () => {
+    const sections = {
+      brief_facts: section('brief_facts', 'काल्पनिक तथ्य कहे गए हैं।'),
+      prima_facie_case: section('prima_facie_case', 'काल्पनिक प्रथम दृष्टया केस कहा गया है।'),
+      balance_of_convenience: section('balance_of_convenience', 'काल्पनिक सुविधा संतुलन कहा गया है।'),
+      irreparable_injury: section('irreparable_injury', 'काल्पनिक अपूरणीय क्षति कही गई है।'),
+      injunction_prayer: section('injunction_prayer', 'काल्पनिक राहत मांगी गई है।'),
+      application_affidavit: section('application_affidavit', 'काल्पनिक शपथ कही गई है।'),
+    }
+    const chosen = paper({
+      draftLanguage: 'hi',
+      docTypeId: 'injunction_application',
+      sections,
+      docAnswers: { court: formatSuitCourtAnswer('district_judge', '', 'Invented Town') },
+    })
+    expect(notesBeforeDownload({ matter: chosen, document: 'injunction_application',
+      template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, left: [] })
+      .filter((note) => note.kind === 'typed_answer_unprinted')).toEqual([])
+    const legacy = paper({
+      draftLanguage: 'hi',
+      docTypeId: 'injunction_application',
+      sections,
+      docAnswers: { court: 'Family Court' },
+    })
+    expect(notesBeforeDownload({ matter: legacy, document: 'injunction_application',
+      template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, left: [] })
+      .filter((note) => note.kind === 'typed_answer_unprinted')).toEqual([])
+  })
+
   it('leaves out a yes or no answer the paper need not print', () => {
     const m = paper({ docAnswers: { appeal_late: 'Yes' } })
     expect(typedNotes(m)).toEqual([])
