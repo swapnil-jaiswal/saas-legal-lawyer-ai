@@ -44,7 +44,7 @@ Then open the step "Check facts and dates". Read each fact against your papers, 
 
 Open the stage "Draft". It opens as "Reading view", the petition on paper; press "Edit sections" for the cards. Each section that the drafting step writes has a "Draft this section" button. The parts the app builds itself, such as the cause title, have none.
 
-The affidavit and the verification are sworn. Every paragraph they swear to, the facts among them, needs a "Basis of verification". Choose it on the cards before you draft the "Verification". [The basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md) explains the three choices.
+The affidavit and the verification are sworn. Every paragraph they swear to, the facts among them, needs a "Basis of verification". After drafting a section, choose a basis for each paragraph on its card. [The basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md) explains the three choices.
 
 For a stay application with the writ, press "Stay application" at the top of the "Draft" stage. Draft its sections and choose their bases in the same way.
 
