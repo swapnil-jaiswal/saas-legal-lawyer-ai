@@ -62,7 +62,7 @@ describe('the vitest projects for speed tests', () => {
     }
   })
 
-  it('keeps the timed caseNameForms tests in the core project, out of core-speed', () => {
+  it('keeps the timed caseNameForms tests in core-speed, out of core', () => {
     const titles = [
       'finds 200 people in 200,000 characters under 300 ms',
       'finds 20,000 hits in 200,000 characters without a full stop under 1 s',
@@ -71,9 +71,19 @@ describe('the vitest projects for speed tests', () => {
     ]
     for (const title of titles) {
       const file = fileWith(title)
-      expect(inProject('core', file), title).toBe(true)
-      expect(inProject('core-speed', file), title).toBe(false)
+      expect(inProject('core-speed', file), title).toBe(true)
+      expect(inProject('core', file), title).toBe(false)
     }
+  })
+
+  it('runs every *.speed.test.ts file under packages/core/src in core-speed, out of core', () => {
+    const speedFiles = testFiles.filter((file) => file.endsWith('.speed.test.ts'))
+    expect(speedFiles.length, 'core speed files').toBeGreaterThan(0)
+    const wrong: string[] = []
+    for (const file of speedFiles) {
+      if (!inProject('core-speed', file) || inProject('core', file)) wrong.push(file)
+    }
+    expect(wrong).toEqual([])
   })
 
   it('routes a new *.speed.test.ts file to core-speed with the same glob', () => {
