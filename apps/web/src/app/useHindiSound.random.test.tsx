@@ -4,7 +4,7 @@
 // through hindiSoundCommit. Sequences type in two fields and in two places of a field, Backspace, forward delete,
 // click, select, and insert a whole word in one event. Every string here is invented.
 import { describe, it } from 'vitest'
-import { act, fireEvent, renderHook } from '@testing-library/react'
+import { act, cleanup, fireEvent, renderHook } from '@testing-library/react'
 import { createHindiSoundStore } from '../lib/hindiSoundStore'
 import { useHindiSound } from './useHindiSound'
 
@@ -252,10 +252,10 @@ const runBatch = (seed: number, runs: number): void => {
     try {
       runOne(random(seed + run * 7919))
     } catch (error) {
-      hook.unmount()
+      cleanup()
       throw new Error(`seed ${seed} run ${run}: ${(error as Error).message}`, { cause: error })
     }
-    hook.unmount()
+    cleanup()
   }
 }
 
