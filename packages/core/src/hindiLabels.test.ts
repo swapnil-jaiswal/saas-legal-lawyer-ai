@@ -403,10 +403,11 @@ describe('Hindi buildDocument', () => {
     // digest was the old one.
     // Retaken for the paper layout mark a new draft's document now carries (paperLayout 2): nothing printed changed,
     // only the document object holds the mark the Word file reads to keep its old text rule for an old draft.
+    // Retaken at the 1580b join: both the join's paper and L1's pasted-text rule are in the merged build.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: '297534a345ea37a5f1932c59841bd5115525dd186ada7548e7930dec685b5ff4',
-      stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
+      petition: 'ad04005f4cd6d46fbbd9d7b5c979f1493152ad8ad18ae35f54eb559caaa0af76',
+      stay: 'e04423de5fccf3f5035229aaf8505900b88f7159c30eb0e9e0447e9d3dc8f119',
+      misc_application: '1fb3f263bcd9cdc790561dbbcc4f6361315e423b2dd249259cf2524a8c29ba6c',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their
       // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
       condonation_application: '6bf1a7b3c4a91432742af6fd4119395a46d7fa0f956f9dbed5b65eddaefde036',
@@ -421,7 +422,7 @@ describe('Hindi buildDocument', () => {
       // bench line, as the English draft of the injunction application.
       // Retaken at the join: the paragraph numbering full stop from the next line (definition numbering) now prints
       // on the new-layout English draft; the court heading stays the stripped typed court.
-      injunction_application: 'e974b16aa92507afb57990097c051b00db3074a298576e7930aba31f2bebd858',
+      injunction_application: 'eec11aea2f6acf6a731f5909de5e24d4c5db095228f58534a7fac9f5b71d495d',
       // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
       // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
       // Retaken for a new draft (paperLayout 2): the notice prints its opening blocks and one date line (bf67d9c5).
@@ -431,19 +432,19 @@ describe('Hindi buildDocument', () => {
       // verification paragraph prints the blank and blocks the download (verification references).
       // Retaken at the join: next's side label counts (…Plaintiff(s)), numbered paragraph full stop and deponent
       // opening print in the new-layout replication as well as release's court heading.
-      replication: '494cad5d9e1cfbced17ba441301de295a95e4e128061da26faadc74d56df4278',
-      rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
-      evidence_affidavit: 'c51e2662ff064c8a5c6f539b866b9487adae645e1be84f2611dcb14661b88963',
+      replication: '7f51e3e40ca18c3f24fd68f4b85447cfec803043a43624f62f8c308efed02462',
+      rejoinder: 'f871b8ddb7f5c184c1dd5cec5be8c3f4f04daa5b9a84ab5ff9c220da2af0b9cb',
+      evidence_affidavit: '8d9e348c951a2ca7e126bd3803bd3bf7f5fe8708f75bb99847eee0b2bd4264ee',
       // Retaken at the join: next's appeal grounds heading and letter numbering and release's copy dates combine.
-      first_appeal: '96720971ad5ee2f6bc78fe0d285ea16bae46302016a7565c199227d3d9d14655',
-      second_appeal: 'be5c1af0db7532a94280721624963ff473e8779365b251e428f6d30fca679331',
+      first_appeal: '5295ca1b8e0c9c177e3b956a369cd6ac270061e51adc7c93203a8e5ddeb7fb9d',
+      second_appeal: 'e7fcfca2b7001d4351a89ae15a6d4181fe485c39d6f5550678341dffc386373b',
       // Retaken at the join: next's appeal grounds heading and letter numbering and release's copy dates combine.
-      fafo: 'cdd9a27e0e69b8bc4fc7f879a08504cb59d1d36ec3f1fa2c8b800a2d82ce49cf',
-      special_appeal: 'eec25ca1dfe4676100317279ac79522348aaa5acae129549aaf15c4bbf31114f',
+      fafo: 'd57bf21abbe2ed5317d50134a446738d9925c6ccf7425542617fff3a256e80c1',
+      special_appeal: '2dd1b2172611686679f16599fe8c05c8801450d9e05665a4c11d1907837e7b36',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does. Retaken at the join: next's full stop on reply numbering with release's unnumbered
       // verification clause.
-      counter_affidavit: '7df04c187471084c870344b75403fd12459728f9b858d03a8f66987a73a77e04',
+      counter_affidavit: '7802cf3218b41a3d989053746f1a1397ec4f68554f0074beda81e519a3748490',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
       writ_rejoinder_affidavit: '351cea89e885584f2f2b573d1d1a4f3ae7956b7b34a37e6a898fda412b89a2e4',
     }
