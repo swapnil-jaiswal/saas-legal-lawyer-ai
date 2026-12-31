@@ -43,6 +43,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   required_answer_missing: 'export_panel.places.required_answer_missing',
   verification_numbers: 'export_panel.places.verification_numbers',
   cheque_demand_amount: 'export_panel.places.cheque_demand_amount',
+  notice_side_words: 'export_panel.check.notice_side_words',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -74,6 +75,14 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   applicant: 'doctype.side.criminal_application.applicant',
   'opposite party': 'doctype.side.criminal_application.opposite_party',
   'stay application number': 'parties.case.application_number',
+  sender: 'parties.shown.sender',
+  addressee: 'parties.shown.addressee',
+  plaintiff: 'parties.side.plaintiff',
+  defendant: 'parties.side.defendant',
+  'sender address': 'export_panel.detail.sender_address',
+  'addressee address': 'export_panel.detail.addressee_address',
+  'Filed under': 'doctype.question.filed_under',
+  'Impugned order or decree': 'export_panel.check.impugned_order_missing',
   'deponent age': 'parties.register.age',
   'deponent parentage': 'parties.register.parentage',
   'deponent address': 'parties.register.address',
@@ -92,6 +101,17 @@ const DETAIL_WORD: ReadonlyMap<string, string> = new Map([
 const DATE_WORD_KEY: ReadonlyMap<string, string> = new Map(
   ALL_DEFINITIONS.flatMap((definition) =>
     definition.dateFields.map((field) => [field.label, `doctype.date.${field.key}`] as const)),
+);
+
+/** The catalogue key of each typed particular of a paper (an appeal's court fee), by its definition label. */
+const FIELD_WORD_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) => {
+    const fields = (definition as { fields?: readonly { key: string; label: string }[] }).fields ?? [];
+    return fields.flatMap((field) => {
+      const key = `doctype.field.${field.key}`;
+      return Object.hasOwn(UI_CATALOGUE, key) ? [[field.label, key] as const] : [];
+    });
+  }),
 );
 
 /** The catalogue key of each document-type question, by its definition label, so a Hindi check reads it in Hindi. */
@@ -238,6 +258,8 @@ const detailWords = (t: T, label: string): string => {
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const fieldKey = FIELD_WORD_KEY.get(label);
+  if (fieldKey !== undefined) return t(fieldKey);
   const questionKey = QUESTION_WORD_KEY.get(label);
   if (questionKey !== undefined) return t(questionKey);
   return label;
@@ -310,6 +332,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   if (key !== undefined) return t(key);
   const dateKey = DATE_WORD_KEY.get(label);
   if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
+  const fieldKey = FIELD_WORD_KEY.get(label);
+  if (fieldKey !== undefined) return t(fieldKey);
   const questionKey = QUESTION_WORD_KEY.get(label);
   if (questionKey !== undefined) return t(questionKey);
   const placed = shownPlace(lang, t, label);
@@ -464,6 +488,32 @@ const blockingDetail = (detail: string): boolean =>
   || detail === 'sender address' || detail === 'addressee address'
   || detail === 'deponent' || detail.startsWith('deponent ');
 
+/** The party box a party detail of the case-details check names: a deponent box, a side's address box, or the side to
+ *  add (the same party-add token the missing-side buttons use). */
+const partyDetailField = (detail: string): string | undefined => {
+  if (detail === 'deponent') return 'party-detail:deponent:name';
+  if (detail === 'deponent age' || detail === 'deponent parentage' || detail === 'deponent address') {
+    return `party-detail:deponent:${detail.slice('deponent '.length)}`;
+  }
+  if (detail === 'sender address') return 'party-detail:petitioner:address';
+  if (detail === 'addressee address') return 'party-detail:respondent:address';
+  if (/^\d+ part(?:y|ies) whose role is not printed$/.test(detail)) return 'party-detail:unprinted:role';
+  if (PARTY_NAME_WORDS.has(detail)) {
+    const side = sideOfDetail(`No ${detail} is named yet`);
+    return side === null ? undefined : `party-add:${side.role}`;
+  }
+  return undefined;
+};
+
+/** The party box the parties repair of a case-details check names: the first blocking party detail, or the first party
+ *  detail when none blocks (as repairsOf chooses the fold). */
+const partyDetailOf = (item: ExportGateItem, repair: Repair): string | undefined => {
+  if (item.id !== 'details_missing' || repair.fold !== 'parties') return undefined;
+  const blocking = item.detail.filter((line) => blockingDetail(line) && partyDetail(line));
+  const pick = blocking[0] ?? item.detail.find((line) => partyDetail(line));
+  return pick === undefined ? undefined : partyDetailField(pick);
+};
+
 const repairOfOther = ({ id, detail }: Pick<ExportGateItem, 'id' | 'detail'>): Repair | undefined => {
   if (id === 'placeholder_left' || id === 'token_unknown') {
     const place = detail[0] ?? '';
@@ -552,11 +602,27 @@ const filedUnderField = (pane: HTMLElement): HTMLElement | null =>
   fieldOfLabel(pane.querySelector<HTMLLabelElement>('label[for$="-filed_under"]'))
   ?? pane.querySelector<HTMLElement>('textarea[id$="-filed_under"], input[id$="-filed_under"]');
 
+/** The annexure box an appeal's missing impugned order needs: the Attached tick of a ticked impugned order not yet
+ *  attached, else the first impugned tick, else the add-annexure button when the list has no annexure row. */
+const impugnedBox = (pane: HTMLElement): HTMLElement | null => {
+  const first = pane.querySelector<HTMLElement>('[id$="-impugned"]');
+  if (first === null) return pane.querySelector<HTMLElement>('#annexure-add');
+  const ticked = pane.querySelector<HTMLElement>('[id$="-impugned"]:checked');
+  if (ticked !== null && ticked.id !== '') {
+    const attached = pane.querySelector<HTMLElement>(`[id="${ticked.id.slice(0, -'-impugned'.length)}-attached"]`);
+    if (attached instanceof HTMLInputElement && !attached.checked) return attached;
+  }
+  return first;
+};
+
 /** The first of the named required answers (or dates) whose box is still empty. */
 const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = false): HTMLElement | null => {
   const labels = Array.from(pane.querySelectorAll<HTMLLabelElement>('label[for]'));
   for (const word of words) {
-    const field = fieldOfLabel(labels.find((one) => (one.textContent ?? '').trim() === word));
+    const field = fieldOfLabel(labels.find((one) => {
+      const text = (one.textContent ?? '').trim();
+      return text === word || text.startsWith(`${word} `);
+    }));
     // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
     const hidden = field?.closest('[hidden]') ?? null;
     if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
@@ -571,23 +637,39 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = fa
 const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallback,
   t: T, lang: UiLang): void => {
   const isDate = item.id === 'required_date_missing';
+  const wordsWithShown = (labels: readonly string[]): string[] => labels.flatMap((label) => {
+    const shown = shownLabel(lang, t, label);
+    return shown === label ? [label] : [label, shown];
+  });
   const find = item.id === 'filed_under_missing'
     ? filedUnderField
     : item.id === 'required_answer_missing' || isDate
-      ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.flatMap((label) => {
-        const shown = shownLabel(lang, t, label);
-        return shown === label ? [label] : [label, shown];
-      }), isDate)
-      // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
-      // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
-      : item.id === 'cheque_demand_amount'
-        ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
-          ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
-        : null;
-  // A date field lives on the Court step of Brief, the answers of a document type on the Questions step.
-  const pane = find === null ? null : globalThis.document.getElementById(isDate ? 'step-court' : 'step-questions');
+      ? (pane: HTMLElement) => firstEmptyAnswer(pane, wordsWithShown(item.detail), isDate)
+      : item.id === 'appeal_particulars'
+        ? (pane: HTMLElement) => firstEmptyAnswer(pane, wordsWithShown(item.detail), false)
+        : item.id === 'details_missing' && repair.fold === 'case'
+          ? (pane: HTMLElement) => firstEmptyAnswer(pane, item.detail.filter((label) => !partyDetail(label))
+            .flatMap((label) => {
+              const words = detailWords(t, label);
+              return words === label ? [label] : [label, words];
+            }), false)
+          : item.id === 'impugned_order_missing'
+            ? impugnedBox
+            // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
+            // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
+            : item.id === 'cheque_demand_amount'
+              ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
+                ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
+              : null;
+  // A date field and an appeal's particulars live on the Court step of Brief, the answers of a document type and an
+  // annexure tick on the Questions and Annexures steps.
+  const courtPane = isDate || item.id === 'appeal_particulars'
+    || (item.id === 'details_missing' && repair.fold === 'case');
+  const paneId = courtPane ? 'step-court' : item.id === 'impugned_order_missing' ? 'step-annexures' : 'step-questions';
+  const pane = find === null ? null : globalThis.document.getElementById(paneId);
   const field = pane === null || find === null ? null : find(pane);
-  const fieldId = field !== null && field.id !== '' ? field.id : undefined;
+  // A party box named by a party detail of the case details check: the workspace opens that party's sheet.
+  const fieldId = field !== null && field.id !== '' ? field.id : partyDetailOf(item, repair);
   const anchor = repairAnchorOf(item);
   const fold = repair.fold ?? (isDate ? 'case' : undefined);
   if (fieldId !== undefined) {
@@ -1262,14 +1344,38 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
   const t = useT();
   const reasonId = useId();
   // The button is off while the file is made, and a browser then drops the keyboard focus to the page. It comes back
-  // when the file is done, so the next Enter works; a focus the advocate has moved elsewhere is left alone.
+  // when the file is done only when it was lost because the button went off: the button itself had the keyboard, the
+  // Check stage stayed in front the whole time and the advocate did not focus anything else in between.
   const button = useRef<HTMLButtonElement>(null);
-  const hadFocus = useRef(false);
+  const restore = useRef(false);
   useEffect(() => {
-    if (busy || !hadFocus.current) return;
-    hadFocus.current = false;
+    if (busy) {
+      if (!restore.current) return;
+      const el = button.current;
+      if (el === null || el.closest('[hidden]') !== null) { restore.current = false; return; }
+      const cancel = (): void => { restore.current = false; };
+      // Focusing any other control, even one left again before the file is done, gives up the keyboard for good.
+      const onFocusIn = (event: FocusEvent): void => {
+        if (event.target !== button.current) cancel();
+      };
+      document.addEventListener('focusin', onFocusIn, true);
+      // The stage must stay in front: leaving it hidden, even for a moment, cancels the return.
+      const watcher = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+        const now = button.current;
+        if (now === null || now.closest('[hidden]') !== null) cancel();
+      });
+      watcher?.observe(document.documentElement, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+      return () => {
+        document.removeEventListener('focusin', onFocusIn, true);
+        watcher?.disconnect();
+      };
+    }
+    if (!restore.current) return;
+    restore.current = false;
+    const el = button.current;
+    if (el === null || el.disabled || el.closest('[hidden]') !== null) return;
     const active = document.activeElement;
-    if (active === null || active === document.body) button.current?.focus({ preventScroll: true });
+    if (active === null || active === document.body) el.focus({ preventScroll: true });
   }, [busy]);
   const reason = busy
     ? t('export_panel.download_off_busy')
@@ -1288,7 +1394,7 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
         // stop it: that click carries a count of 2 or more. A held Enter is dropped the same way; a new press works.
         onClick={(event) => {
           if (event.detail > 1) return;
-          hadFocus.current = document.activeElement === event.currentTarget;
+          restore.current = document.activeElement === event.currentTarget;
           onExport();
         }}
         onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}

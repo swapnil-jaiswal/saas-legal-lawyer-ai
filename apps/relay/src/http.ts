@@ -47,6 +47,13 @@ export function allowedOrigin(req: Request, allowedOrigins: string): string | nu
   return corsHeaders(origin, allowedOrigins)['Access-Control-Allow-Origin'] === undefined ? null : origin
 }
 
+/** A JSON body is sent as application/json, with or without parameters such as charset. */
+export function isJsonContentType(req: Request): boolean {
+  const contentType = req.headers.get('content-type')
+  if (contentType === null) return false
+  return (contentType.split(';')[0] ?? '').trim().toLowerCase() === 'application/json'
+}
+
 /** The outcome of reading a request body with a byte cap: the text, a body past the cap, or a stream that failed. */
 export type LimitedText =
   | { kind: 'ok'; text: string }

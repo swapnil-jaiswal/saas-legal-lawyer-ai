@@ -193,17 +193,21 @@ export function parseRequest(value: unknown): AnyModelRequest | null {
       if (!isPromptMatter(value.matter)) return null
       if (!Array.isArray(value.context) || !isAuthorityList(value.authorities)) return null
       if (!isText(value.instruction)) return null
+      // Piece C2: a change-only revision is version 2. Only 2 exists; a missing field is version 1, so an old tab
+      // keeps its old rule and its old prompt. Any other value is a bad request.
+      if (value.reviseVersion !== undefined && value.reviseVersion !== 2) return null
+      const reviseVersion = value.reviseVersion === 2 ? { reviseVersion: 2 as const } : {}
       if (isVersionOneDoc(value.docType)) {
         if (!isSectionId(value.sectionId) || !isPromptSection(value.current)) return null
         return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
           context: value.context as PromptSection[], authorities: value.authorities, current: value.current,
-          instruction: value.instruction, ...language, ...today }
+          instruction: value.instruction, ...reviseVersion, ...language, ...today }
       }
       if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSection(value.current)) return null
       if (!isDocSectionList(value.context)) return null
       return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
         context: value.context, authorities: value.authorities, current: value.current,
-        instruction: value.instruction, ...language, ...today }
+        instruction: value.instruction, ...reviseVersion, ...language, ...today }
     }
     case 'support_check':
       return isText(value.proposition) && isText(value.passage)
@@ -410,7 +414,9 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
     system: [common.text, task.text, ...(language === null ? [] : [language.text])].join('\n\n'),
     user: userText(request),
-    tool: deps.toolFor(request.task, task.toolDescription),
+    tool: request.task === 'revise_section' && request.reviseVersion === 2
+      ? deps.toolFor(request.task, task.toolDescription, 2)
+      : deps.toolFor(request.task, task.toolDescription),
     maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this

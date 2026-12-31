@@ -28,7 +28,21 @@ describe('amount reading', () => {
     expect(readAmount('5,00,000 (पाँच लाख)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 (a) (b)')).toEqual({ value: null, complete: false })
     expect(readAmount('5,00,000 15 days')).toEqual({ value: null, complete: false })
-    expect(readAmount('5 lakh')).toEqual({ value: null, complete: false })
+  })
+
+  it('reads a figure with a scale word as its exact value in rupees, or leaves it unread when unclear', () => {
+    expect(readAmount('1.5 lakh')).toEqual({ value: 150000, complete: true })
+    expect(readAmount('1.5 लाख रुपये')).toEqual({ value: 150000, complete: true })
+    expect(readAmount('2.25 crore')).toEqual({ value: 22500000, complete: true })
+    expect(readAmount('5 lakh')).toEqual({ value: 500000, complete: true })
+    expect(readAmount('Rs. 1.5 lakh only')).toEqual({ value: 150000, complete: true })
+    expect(readAmount('Rupees 2.25 crore/-')).toEqual({ value: 22500000, complete: true })
+    expect(readAmount('1.125 lakh')).toEqual({ value: 112500, complete: true })
+    expect(readAmount('1.5 thousand')).toEqual({ value: 1500, complete: true })
+    expect(readAmount('2.5 करोड़')).toEqual({ value: 25000000, complete: true })
+    expect(readAmount('1.23456789 lakh')).toEqual({ value: null, complete: false })
+    expect(readAmount('1.5 lakhs 2')).toEqual({ value: null, complete: false })
+    expect(readAmount('1.5 kind')).toEqual({ value: null, complete: false })
   })
 
   it('has the amount check words in English and Hindi through the catalogue', () => {

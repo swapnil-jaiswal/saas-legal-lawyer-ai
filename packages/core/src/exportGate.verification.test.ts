@@ -2,6 +2,8 @@
 // gate asks the builder's own verification rule (buildDocument.verificationPrints), so Word and the gate cannot disagree.
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
+import { definitionFor, verificationRulePromptVersion } from './buildDocument'
+import { setParagraphBasis } from './paragraphEdit'
 import { ALL_DEFINITIONS } from './doctypes'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { ExportGateInput } from './export'
@@ -137,5 +139,30 @@ describe('interim relief keeps passing when its affidavit and verification both 
   it('passes when only the application is drafted: an empty affidavit swears to nothing', () => {
     const interim = 'interim_relief_application'
     expect(item(gate(interim, { application: draft('application', 'The application is made.') }))?.status).toBe('pass')
+  })
+})
+
+describe('a rule-written petition verification whose source basis changed is flagged for review', () => {
+  it('blocks the download until the verification is checked, leaving the stored words as they were', () => {
+    const definition = definitionFor('petition')!
+    const clause = 'I, the deponent above named, do hereby verify that the contents of paragraph 1 of the facts and '
+      + 'paragraph 1 of the affidavit are true as per records.'
+    const facts = draft('facts', 'Invented fact one.')
+    const affidavit = draft('affidavit', 'Invented paragraph one.')
+    const base = matter({ facts, affidavit })
+    const verification = draft('verification', clause)
+    const stamped: Record<string, SectionDraft> = {
+      facts, affidavit,
+      verification: { ...verification,
+        revisions: [{ ...verification.revisions[0]!, promptVersion: verificationRulePromptVersion(base, definition) }] },
+    }
+    const before = gate('petition', stamped)
+    expect(item(before)?.detail.includes('Verification is empty')).toBe(false)
+    expect(item(before)?.detail.some((line) => line.includes('written by rule'))).toBe(false)
+    const changed = setParagraphBasis({ ...base, sections: stamped }, 'affidavit', 'affidavit-p', 'personal_knowledge')
+    const after = gate('petition', changed.sections as Record<string, SectionDraft>)
+    expect(item(after)?.status).toBe('block')
+    expect(item(after)?.detail.some((line) => line.includes('written by rule'))).toBe(true)
+    expect(after.canExport).toBe(false)
   })
 })

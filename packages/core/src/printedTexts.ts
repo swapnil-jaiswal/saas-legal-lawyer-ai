@@ -26,7 +26,7 @@ import { readStayTitleOverride, stayTitleHasBody } from './stayTitle';
 import { dropsBenchLine } from './benchLine';
 import { BLANK_DETAIL } from './parts';
 import { realParties } from './hiddenWords';
-import { hasVisibleText } from './visibleText';
+import { hasDraftText, hasVisibleText } from './visibleText';
 import { caseNumberFor } from './caseNumber';
 import { paragraphPrints } from './paragraphPrints';
 import { paragraphLabels } from './paragraphLabels';
@@ -376,7 +376,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const roles: readonly string[] = which === 'petitioners' ? ['petitioner']
       : which === 'respondents' ? ['respondent', 'proforma_respondent']
         : [...printedRoles];
-    return register.some((party) => roles.includes(party.role) && party.name.trim() !== '');
+    return register.some((party) => roles.includes(party.role) && hasDraftText(m, party.name));
   };
   const sideCovers = (which: 'parties' | 'petitioners' | 'respondents', role: string): boolean =>
     which === 'parties' ? printedRoles.includes(role as Party['role'])
@@ -695,7 +695,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     if (here && hasVisibleText(party.name)) {
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
     }
-    if (memoPrintsParticulars && printedRoles.includes(party.role) && party.name.trim() !== ''
+    if (memoPrintsParticulars && printedRoles.includes(party.role) && hasDraftText(m, party.name)
       && memoListCovers(party.role)) {
       for (const [field, label] of [['address', 'address'], ['description', 'description']] as const) {
         const raw = party[field];

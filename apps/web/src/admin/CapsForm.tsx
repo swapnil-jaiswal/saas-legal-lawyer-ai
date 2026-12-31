@@ -8,7 +8,7 @@
 // undefined while the Spending answer is not loaded or failed (nothing is shown; the Spending section shows its own
 // load error), null when a loaded Spending answer carries no largest-call figure (the relay omits it when it cannot
 // work it out, and a plain note says the low-limit check could not be made), and a number otherwise.
-import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FC, type ReactNode } from 'react';
 import './CapsForm.css';
 import { focusIsFree } from './focusIsFree';
 import { useT } from '../i18n/language';
@@ -22,6 +22,18 @@ export interface CapsValues {
 }
 
 export type CapsKey = keyof CapsValues;
+
+/** The monthly limit facts the honest line and raise button need; null/absent when the later read is missing. */
+export interface MonthlyLimit {
+  base: number;
+  factor: number;
+  override?: number;
+  bonus: number;
+  bound: boolean;
+}
+
+/** The outcome of the one set-override raise: null when the shared sender was busy. */
+export type RaiseOutcome = { ok: true } | { ok: false; retry: boolean; text: string; stale?: boolean } | null;
 
 export interface CapsFormProps {
   /** null = the defaults for all advocates; otherwise the advocate whose limits these are. */
@@ -43,6 +55,17 @@ export interface CapsFormProps {
   /** Returns false when the parent answered at once without sending anything (it did not go busy). */
   onSave(changed: Partial<CapsValues>): boolean | void;
   onBackToDefault(keys: CapsKey[]): boolean | void;
+  /** ruleOn from the Spending answer: undefined when that read is not loaded, failed or absent (older relay). */
+  ruleOn?: boolean;
+  /** The monthly limit facts, or null when the refusals read is not loaded or failed. */
+  monthly?: MonthlyLimit | null;
+  /** Sends ONE set-override with draftsPerMonth = d; never saves the daily box. retry repeats the exact failed
+   *  attempt and is refused when the stored limits changed since it failed. */
+  onRaiseMonthly?(d: number, retry?: boolean): Promise<RaiseOutcome>;
+  /** True while another question in the drawer is open: this form is inert until it closes. */
+  locked?: boolean;
+  /** Tells the drawer while one of this form's confirmations is open. */
+  onModalChange?(open: boolean): void;
 }
 
 const MICRO_PER_DOLLAR = 1_000_000n;
@@ -149,12 +172,21 @@ interface Change {
 
 export const CapsForm: FC<CapsFormProps> = ({
   who, values, defaults, own, largestCallMicroUsd, busy, error, onSave, onBackToDefault,
+  ruleOn, monthly = null, onRaiseMonthly, locked = false, onModalChange,
 }) => {
   const formId = useId();
   const t = useT();
   const [texts, setTexts] = useState<Record<FieldText, string>>(() => textsFrom(values));
   const [renew, setRenew] = useState<boolean>(values.autoRenew);
   const [asking, setAsking] = useState<Change[] | null>(null);
+  // The open raise confirm: the daily value and the monthly limit N at the moment it opened. Any change to either
+  // closes it, so a confirmation can never outlive the facts it showed.
+  const [raiseAsk, setRaiseAsk] = useState<{ d: number; n: number } | null>(null);
+  const [raisePending, setRaisePending] = useState(false);
+  const [raiseFailure, setRaiseFailure] = useState<{ d: number; retry: boolean; text: string } | null>(null);
+  const raiseConfirmRef = useRef<HTMLButtonElement>(null);
+  const hadRaiseRef = useRef(false);
+  const formLocked = raiseAsk !== null || locked;
   // Keys just set back to the default: their real default shows at once, before the relay's answer comes back.
   const [reverted, setReverted] = useState<CapsKey[]>([]);
   const busyRef = useRef(busy);
@@ -198,6 +230,8 @@ export const CapsForm: FC<CapsFormProps> = ({
       if (!edited.has('autoRenew')) setRenew(fresh.autoRenew);
     }
     setAsking(null);
+    setRaiseAsk(null);
+    setRaiseFailure(null);
     setReverted([]);
     sendingRef.current = false;
     revertPendingRef.current = false;
@@ -286,7 +320,95 @@ export const CapsForm: FC<CapsFormProps> = ({
   const largestCall = typeof largestCallMicroUsd === 'number' && Number.isFinite(largestCallMicroUsd)
     && largestCallMicroUsd > 0 ? largestCallMicroUsd : null;
 
-  const canSave = !busy && allValid && changes.length > 0;
+  const canSave = !busy && !locked && allValid && changes.length > 0;
+
+  // The monthly limit in force N and the most it can be raised to M = base x factor. The line and the raise button
+  // show only while ruleOn is false and the monthly facts are present (both reads loaded); ruleOn true, missing or
+  // an unread monthly read shows neither.
+  const mf: MonthlyLimit | null = ruleOn === false && monthly !== null
+    && Number.isFinite(monthly.base) && monthly.base >= 0 && Number.isFinite(monthly.factor)
+    && Number.isFinite(monthly.bonus) && monthly.bonus >= 0 ? monthly : null;
+  const M = mf === null ? 0 : mf.base * mf.factor;
+  const N = mf === null ? 0 : Math.min(mf.override ?? mf.base, M) + mf.bonus;
+  const D = typed.draftsPerDay;
+  const raiseOverMax = mf !== null && D !== null && D > M;
+  const canRaise = mf !== null && D !== null && D > 0 && D > N && D <= M && mf.bound
+    && !busy && !raisePending && !locked;
+
+  const openRaise = (): void => {
+    if (!canRaise || D === null) return;
+    setAsking(null);
+    setRaiseFailure(null);
+    setRaiseAsk({ d: D, n: N });
+  };
+
+  const stillRaiseable = (d: number): boolean => mf !== null && mf.bound && D === d && d > 0 && d > N && d <= M;
+
+  const sendRaise = async (d: number, retry = false): Promise<void> => {
+    if (raisePending || busyRef.current || locked || onRaiseMonthly === undefined) return;
+    // Recheck against the facts shown now: a stored limit or typed value that moved invalidates the confirmation.
+    if (!retry && (raiseAsk === null || raiseAsk.d !== d || raiseAsk.n !== N || !stillRaiseable(d))) {
+      setRaiseAsk(null);
+      return;
+    }
+    if (retry && !stillRaiseable(d)) {
+      setRaiseFailure(null);
+      return;
+    }
+    setRaisePending(true);
+    setRaiseFailure(null);
+    let outcome: RaiseOutcome;
+    try {
+      outcome = retry ? await onRaiseMonthly(d, true) : await onRaiseMonthly(d);
+    } catch {
+      outcome = { ok: false, retry: true, text: 'The connection failed. Retry is safe; the change is not applied twice.' };
+    }
+    setRaisePending(false);
+    setRaiseAsk(null);
+    if (outcome === null || outcome.ok) return;
+    if (outcome.stale === true) {
+      // The failed request was replaced by another change: a fresh confirmation is needed before anything is sent.
+      setRaiseFailure(null);
+      if (stillRaiseable(D ?? -1)) setRaiseAsk({ d: D as number, n: N });
+      return;
+    }
+    setRaiseFailure({ d, retry: outcome.retry, text: outcome.text });
+  };
+
+  // Any change to the monthly facts or the daily value closes an open raise confirmation.
+  useEffect(() => {
+    if (raiseAsk === null) return;
+    if (mf === null || !mf.bound || D === null || D !== raiseAsk.d || N !== raiseAsk.n || D <= N || D > M) {
+      setRaiseAsk(null);
+    }
+  }, [raiseAsk, mf, D, N, M]);
+
+  // Focus follows the raise confirm: into Confirm when it opens, back to the Raise button when it closes (or the
+  // next safe control if Raise has gone, as after a successful raise).
+  useEffect(() => {
+    if (raiseAsk !== null) {
+      hadRaiseRef.current = true;
+      raiseConfirmRef.current?.focus();
+      return;
+    }
+    if (!hadRaiseRef.current || raisePending || busy) return;
+    hadRaiseRef.current = false;
+    const raiseBtn = formRef.current?.querySelector<HTMLButtonElement>('button[data-raise]');
+    if (raiseBtn !== null && raiseBtn !== undefined && !raiseBtn.disabled) {
+      raiseBtn.focus();
+      return;
+    }
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled):not([data-raise])');
+    if (next !== null && next !== undefined) next.focus();
+    else titleRef.current?.focus();
+  }, [raiseAsk, raisePending, busy]);
+
+  // Tell the drawer while a question of this form is open, so the other form in it is inert. Layout effect so the
+  // drawer unlocks in the same commit that closes the question.
+  useLayoutEffect(() => {
+    onModalChange?.(raiseAsk !== null || asking !== null);
+    return () => { onModalChange?.(false); };
+  }, [raiseAsk, asking, onModalChange]);
 
   // Focus follows the question: into the confirm button when it opens, and back to Save (or the next enabled
   // button, then the heading) once it closes and the busy save has settled.
@@ -307,7 +429,7 @@ export const CapsForm: FC<CapsFormProps> = ({
       saveRef.current.focus();
       return;
     }
-    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const next = formRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled):not([data-raise])');
     if (next !== null && next !== undefined) next.focus();
     else titleRef.current?.focus();
   }, [asking, busy, canSave]);
@@ -319,7 +441,7 @@ export const CapsForm: FC<CapsFormProps> = ({
   };
 
   const confirmSave = (): void => {
-    if (sendingRef.current || busyRef.current || asking === null) return;
+    if (sendingRef.current || busyRef.current || asking === null || locked) return;
     sendingRef.current = true;
     savedRef.current = true;
     const toSend = changed;
@@ -364,9 +486,9 @@ export const CapsForm: FC<CapsFormProps> = ({
           <button
             type="button"
             className="admin-btn caps-default-btn"
-            disabled={busy}
+            disabled={busy || formLocked}
             onClick={() => {
-              if (busyRef.current) return;
+              if (busyRef.current || locked) return;
               if (defaults !== null) {
                 const nextTexts: Partial<Record<FieldText, string>> = {};
                 for (const back of [key]) {
@@ -408,8 +530,9 @@ export const CapsForm: FC<CapsFormProps> = ({
                     id={inputId}
                     type="checkbox"
                     checked={renew}
-                    disabled={busy}
+                    disabled={busy || formLocked}
                     onChange={(event) => {
+                      if (locked) return;
                       sendingRef.current = false;
                       hadDialog.current = false;
                       editedRef.current.add('autoRenew');
@@ -439,10 +562,11 @@ export const CapsForm: FC<CapsFormProps> = ({
                 inputMode={field.kind === 'money' ? 'decimal' : 'numeric'}
                 autoComplete="off"
                 value={texts[textKey]}
-                disabled={busy}
+                disabled={busy || formLocked}
                 aria-invalid={fieldError !== null}
                 aria-describedby={fieldError !== null ? `${inputId}-error` : undefined}
                 onChange={(event) => {
+                  if (locked) return;
                   sendingRef.current = false;
                   hadDialog.current = false;
                   const next = event.target.value;
@@ -457,6 +581,41 @@ export const CapsForm: FC<CapsFormProps> = ({
               {typed[textKey] === 0 ? <p className="caps-nolimit">{NO_LIMIT}</p> : null}
               {sourceBlock(field.name)}
               {belowLargestCall ? <p className="caps-warn" role="status">{WARN_BELOW_LARGEST_CALL}</p> : null}
+              {textKey === 'draftsPerDay' && mf !== null ? (
+                <div className="caps-monthly">
+                  <p className="caps-note">{t('admin.caps.rule_off', { n: N })}</p>
+                  {mf.bonus > 0 ? <p className="caps-note">{t('admin.caps.rule_off_bonus', { b: mf.bonus })}</p> : null}
+                  {raiseOverMax ? (
+                    <p className="caps-warn" role="status">{t('admin.caps.raise_max', { m: M })}</p>
+                  ) : null}
+                  {canRaise ? (
+                    <button
+                      type="button"
+                      className="admin-btn"
+                      data-raise="monthly"
+                      disabled={busy || raisePending || formLocked}
+                      onClick={openRaise}
+                    >
+                      {t('admin.caps.raise_button', { d: D ?? 0 })}
+                    </button>
+                  ) : null}
+                  {raiseFailure !== null ? (
+                    <div className="admin-failure" role="alert">
+                      <p className="admin-failure__text">{raiseFailure.text}</p>
+                      {raiseFailure.retry ? (
+                        <button
+                          type="button"
+                          className="admin-btn"
+                          disabled={raisePending || formLocked}
+                          onClick={() => { void sendRaise(raiseFailure.d, true); }}
+                        >
+                          Retry
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           );
         })}
@@ -471,7 +630,7 @@ export const CapsForm: FC<CapsFormProps> = ({
           ref={saveRef}
           type="button"
           className="admin-btn admin-btn--primary"
-          disabled={!canSave}
+          disabled={!canSave || formLocked}
           onClick={openAsk}
         >
           Save
@@ -506,6 +665,37 @@ export const CapsForm: FC<CapsFormProps> = ({
               onClick={confirmSave}
             >
               Yes, save these changes
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {raiseAsk !== null && mf !== null ? (
+        <div className="admin-confirm" role="dialog" aria-modal="true" aria-label={t('admin.caps.raise_dialog')}>
+          <p className="admin-confirm__text">{t('admin.caps.raise_confirm_line', { n: raiseAsk.n, d: raiseAsk.d })}</p>
+          <p className="admin-confirm__text">{t('admin.caps.raise_confirm_stays', { d: raiseAsk.d })}</p>
+          {mf.bonus > 0 ? (
+            <p className="admin-confirm__text">
+              {t('admin.caps.raise_confirm_bonus', { total: raiseAsk.d + mf.bonus, b: mf.bonus })}
+            </p>
+          ) : null}
+          <div className="admin-confirm__actions">
+            <button
+              type="button"
+              className="admin-btn"
+              data-role="cancel"
+              disabled={raisePending}
+              onClick={() => { setRaiseAsk(null); }}
+            >
+              Cancel
+            </button>
+            <button
+              ref={raiseConfirmRef}
+              type="button"
+              className="admin-btn admin-btn--primary"
+              disabled={raisePending}
+              onClick={() => { void sendRaise(raiseAsk.d); }}
+            >
+              {t('admin.caps.raise_yes')}
             </button>
           </div>
         </div>

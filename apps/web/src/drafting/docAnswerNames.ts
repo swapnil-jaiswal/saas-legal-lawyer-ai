@@ -2,6 +2,7 @@
 // offers the names of the facts: the same two suggestion functions, read over the answers that are sent.
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { docAnswerFreeTexts, docAnswerOf } from '@arzi/core/docAnswers';
+import { isNoticeWordingWord } from '@arzi/core/noticeSideWords';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
@@ -679,6 +680,10 @@ const hiddenMapWith = (map: MaskMap, sentTexts: readonly string[], suitNumber?: 
   };
   for (const text of texts) {
     for (const name of personNameRuns(text)) {
+      // The notice's own side words (my client, I, you, the drawer, the addressee, मेरे मुवक्किल, आप, प्राप्तकर्ता …)
+      // go to the model as they are, never hidden as a person name. Only an exact wording word is skipped: a longer
+      // name that contains one, and a hidden name already in the map, stay hidden.
+      if (isNoticeWordingWord(name)) continue;
       remember(name);
       // Every casing of the name in the same text keeps its own spelling, so unmask restores each exactly.
       const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '\\s+');

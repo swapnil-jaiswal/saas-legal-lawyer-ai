@@ -85,6 +85,7 @@ interface FakeState {
   plan: PeriodPlan;
   period: PeriodView;
   ownPlan: Partial<PeriodPlan>;
+  override: Record<string, number>;
   requests: Array<{ email: string; askedMs: number; limit: null; note: string }>;
 }
 
@@ -99,6 +100,7 @@ const openAdmin = async (page: Page): Promise<Fake> => {
     plan: { ...PLAN },
     period: { ...PERIOD },
     ownPlan: {},
+    override: {},
     requests: [{ email: ASKER, askedMs: NOW - 60_000, limit: null, note: 'Need more drafts this month' }],
   };
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
@@ -133,14 +135,20 @@ const openAdmin = async (page: Page): Promise<Fake> => {
     if (path === 'errors') return answer(200, { days: [], announcement: null });
     if (path === 'refusals') {
       return answer(200, {
-        email: String(body['email'] ?? ADVOCATE), days: [], override: {}, base: {},
-        overrideMaxFactor: 4, overrideAccountsMax: 25,
+        email: String(body['email'] ?? ADVOCATE), days: [], override: { ...state.override },
+        base: { draftsPerMonth: 10 }, overrideMaxFactor: 4, overrideAccountsMax: 25,
       });
+    }
+    if (path === 'set-override') {
+      const incoming = (body['override'] ?? {}) as Record<string, number>;
+      const before = { ...state.override };
+      state.override = { ...incoming };
+      return answer(200, { result: 'applied', before, after: { ...state.override } });
     }
     if (path === 'spend') {
       return answer(200, {
         month: '2030-01', fromMs: null, byAdvocate: [], byPaper: [],
-        unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [], defaults: PLAN,
+        unreadable: { emails: [], split: false }, notSplitMicroUsd: 0, days: [], defaults: PLAN, ruleOn: false,
         periods: [{
           email: ADVOCATE, period: state.period, outsideMicroUsd: 0, averagePerDraftMicroUsd: 450_000,
           draftsPer25: { tooEarly: true, drafts: 2 }, daysSince: 7, papers: [], ownPlan: { ...state.ownPlan },
@@ -350,6 +358,26 @@ test.describe('admin page: drafting allowance wiring', () => {
     });
     await expect(page.getByRole('heading', { name: /Requests for more/ })).toHaveCount(0);
   });
+
+  test('shows the honest monthly line and one raise button, confirms and raises the monthly limit', async ({ page }) => {
+    const fake = await openAdmin(page);
+    await openDrawer(page);
+    await expect(page.getByText('Only counted for now. This limit stops nobody. New drafts stop at the monthly limit, which is 10.'))
+      .toBeVisible();
+    await page.getByLabel('Drafts in one day (India time)').fill('40');
+    await page.getByRole('button', { name: 'Raise the monthly limit to 40' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Confirm monthly limit' });
+    await expect(dialog).toContainText('Drafts a month: 10 → 40');
+    await expect(dialog).toContainText('The monthly limit stays at 40 every month until you change it.');
+    await dialog.getByRole('button', { name: 'Yes, raise it' }).click();
+    await expect.poll(() => fake.callsOf('set-override').length).toBe(1);
+    expect(fake.callsOf('set-override')[0]).toEqual({
+      email: ADVOCATE, override: { draftsPerMonth: 40 }, idempotencyId: expect.stringMatching(UUID),
+    });
+    await expect(page.getByText('Only counted for now. This limit stops nobody. New drafts stop at the monthly limit, which is 40.'))
+      .toBeVisible();
+    await expect(page.getByRole('button', { name: 'Raise the monthly limit to 40' })).toHaveCount(0);
+  });
 });
 
 for (const width of [360, 390]) {
@@ -359,6 +387,8 @@ for (const width of [360, 390]) {
     test('nothing scrolls sideways', async ({ page }) => {
       await openAdmin(page);
       await openDrawer(page);
+      await page.getByLabel('Drafts in one day (India time)').fill('40');
+      await expect(page.getByRole('button', { name: 'Raise the monthly limit to 40' })).toBeVisible();
       expect(await sidewaysProblems(page)).toEqual([]);
     });
   });

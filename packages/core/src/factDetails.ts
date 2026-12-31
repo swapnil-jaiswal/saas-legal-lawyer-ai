@@ -27,6 +27,7 @@ import { compareForm, isCommonWord, suggestNames } from './masking';
 import { suggestPlaces } from './hiddenWords';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES } from './publicBodies';
 import { sha256Hex } from './hash';
+import { foldPastedPunctuation } from './pastedText';
 import type { Fact } from './matter';
 
 /** What a detail is, as the panel groups it. The value is never translated; the words of the screen are. */
@@ -101,6 +102,10 @@ const plainTextOf = (text: string): PlainText => {
   let plain = '';
   const starts: number[] = [];
   const ends: number[] = [];
+  // Smart quotes and non-breaking spaces of a paste read as plain signs, one character for one, so every place in
+  // the reading copy still points at the same character of the advocate's text.
+  const folded = foldPastedPunctuation(text).replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ');
+  text = folded;
   let index = 0;
   for (const char of text) {
     const width = char.length;

@@ -44,12 +44,16 @@ import { editParagraph, setParagraphBasis, undoEdit } from '@arzi/core/paragraph
 import { demandDayParagraphIndex, insertDemandParagraph, needsAppDemand } from '@arzi/core/noticeDemand';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { byRegisterOrder, printedChronology, sectionsOf } from '@arzi/core/printedTexts';
+import { byRegisterOrder, printedChronology, printedRolesFor, sectionsOf } from '@arzi/core/printedTexts';
+import { isNewPaperLayout } from '@arzi/core/paperLayout';
+import { printsDeponentParticulars } from '@arzi/core/deponentParticulars';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
-import { definitionFor } from '@arzi/core/buildDocument';
+import { definitionFor, verificationRefIdsFor } from '@arzi/core/buildDocument';
+import { deponentEntry, deponentOnRegister } from '@arzi/core/filingChoices';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { indiaDay } from '@arzi/core/indiaTime';
@@ -1760,6 +1764,29 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const kind = anchor === undefined ? null : anchor.slice(0, anchor.indexOf(':'));
     const value = anchor === undefined ? '' : anchor.slice(anchor.indexOf(':') + 1);
     const cleanPlace = value.split(':')[0] ?? '';
+    // The party whose sheet holds a party detail named by the case details check, if the register has one already.
+    const partyOfDetail = (which: string, field: string): Party | undefined => {
+      const parties = realParties(matter.parties);
+      if (which === 'unprinted') {
+        const printed = printedRolesFor(document);
+        return parties.find((one) => one.roleChosen !== false && !printed.includes(one.role));
+      }
+      if (which === 'deponent') {
+        const deponent = deponentOnRegister(matter) ?? undefined;
+        if (field === 'name') return deponent;
+        const typed = matter.caseDetails?.deponent;
+        const typedDeponent = typeof typed === 'string' && hasVisibleText(typed) ? typed : '';
+        const printed = typedDeponent !== '' ? typedDeponent : deponent?.name ?? null;
+        return deponentEntry(matter, printed) ?? deponent;
+      }
+      if (field === 'address' && (which === 'petitioner' || which === 'respondent')) {
+        return parties
+          .filter((one) => one.role === which && one.roleChosen !== false && one.name.trim() !== '')
+          .sort(byRegisterOrder)
+          .find((one) => !hasVisibleText(one.address ?? ''));
+      }
+      return undefined;
+    };
     guard(() => {
       setStage(next);
       setRepairFrom(next !== 'check');
@@ -1795,6 +1822,26 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         }
         else if (fold === 'import') setStep('order');
         else if (fold === 'parties') {
+          // A party detail of the case details check: open that party's sheet at the box it names, or add a deponent
+          // when the register has none yet.
+          const detail = fieldId === undefined ? null : /^party-detail:([a-z]+):([a-z_]+)$/.exec(fieldId);
+          if (detail !== null) {
+            const field = detail[2] ?? '';
+            const party = partyOfDetail(detail[1] ?? '', field);
+            if (party !== undefined) {
+              requestPartyDetail(party.id, field);
+              setStep('parties');
+              requestReveal('target', `party-edit-${party.id}`);
+              return;
+            }
+            if (detail[1] === 'deponent') {
+              partyAddNonce.current += 1;
+              setPartyAddRequest({ role: 'deponent', nonce: partyAddNonce.current });
+              setStep('parties');
+              requestReveal();
+              return;
+            }
+          }
           const add = fieldId === undefined ? null : /^party-add:([a-z_]+)$/.exec(fieldId);
           const set = fieldId === undefined ? null : /^party-set:([a-z_]+):(.*)$/.exec(fieldId);
           if (add !== null) {
@@ -2461,6 +2508,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
 
   const labels = useMemo(() => paragraphLabels(matter, document, template.numbering), [matter, document, template]);
+  // A link to a verification paragraph prints as the blank on the paper and the hearing sheet: the screen shows the
+  // same blank, old and new drafts alike, never the unresolved mark. The set is the one the note before the download
+  // and the export check read.
+  const screenBlankIds = useMemo(() => verificationRefIdsFor(matter, document, labels), [matter, document, labels]);
   // The labels a paragraph of any section prints in this document type, for the send preview's context text.
   // Only read while a preview is open: typing in a draft with no preview open numbers no other document.
   const contextLabels = useMemo(() => (drafting.preview === null ? new Map<string, string>() : docLabels(matter, docType)),
@@ -2882,9 +2933,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // numbering moves when parties change — it is shown as the app's words for a hidden name, never raw code.
   const hiddenName = useCallback((number: string): string => t('workspace.hidden_name', { n: number }), [t]);
   const renderText = useCallback((text: string): string =>
-    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities,
+    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, labels, screenBlankIds).text, matter.authorities,
       t('workspace.citation_unknown')), hiddenName),
-    [labels, matter.authorities, hiddenName, t]);
+    [labels, screenBlankIds, matter.authorities, hiddenName, t]);
   // The reading view numbers as the file does: a Hindi draft that chose Devanagari numerals shows them on the paper
   // and in its references to paragraphs (buildCaseDocument applies the same rule to the same labels).
   const paperLabels = useMemo(() => {
@@ -2893,9 +2944,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       : new Map([...labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
   }, [labels, matter]);
   const paperText = useCallback((text: string): string =>
-    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, paperLabels).text, matter.authorities,
+    hiddenPartyMarks(citesForScreen(resolveCrossRefLabels(text, paperLabels, screenBlankIds).text, matter.authorities,
       t('workspace.citation_unknown')), hiddenName),
-    [paperLabels, matter.authorities, hiddenName, t]);
+    [paperLabels, screenBlankIds, matter.authorities, hiddenName, t]);
   // The hearing sheet prints the words the paper prints: resolveExportRefs settles the marks and sweeps the rest,
   // and a party mark still in double brackets is shown as a hidden name there too.
   const sheetRenderText = useCallback((text: string): string =>
@@ -3820,6 +3871,8 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       id: 'parties' as const,
       status: stepStatusOf('parties', matter, extraStatus),
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
+        newDraft={isNewPaperLayout(matter)}
+        printsDeponentParticulars={printsDeponentParticulars(matter, docType, exporter.template)}
         addRoleRequest={partyAddRequest}
         suggestedNames={suggestedNotInRegister} foundText={`${orderText}\n${matter.bareFacts}`} onAddNameRole={onAddName}
         onSheetClose={partyMarks.close} openDetail={partyDetail} />,

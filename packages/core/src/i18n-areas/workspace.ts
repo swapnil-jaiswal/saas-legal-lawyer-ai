@@ -92,6 +92,10 @@ export const workspaceWords: UiCatalogue = {
     en: 'A sworn paragraph has no basis yet. Choose a basis for each paragraph of this section and, for the verification, of the facts and the affidavit. Then try again.',
     hi: 'शपथ वाले किसी अनुच्छेद का आधार अभी नहीं चुना गया है। इस खंड के हर अनुच्छेद का और सत्यापन के लिए तथ्यों तथा शपथपत्र के हर अनुच्छेद का आधार चुनें। फिर दोबारा कोशिश करें।',
   },
+  'workspace.msg.verification_basis_missing': {
+    en: '{paragraph} has no basis yet. Choose a basis for every paragraph of the facts and the affidavit, then try again.',
+    hi: '{paragraph} का आधार अभी नहीं चुना गया है। तथ्यों और शपथपत्र के हर अनुच्छेद का आधार चुनें, फिर दोबारा कोशिश करें।', // to confirm
+  },
   'workspace.msg.facts_not_read': {
     en: 'The facts could not be read out of the order and facts you entered. Try again.',
     hi: 'जो आदेश और तथ्य आपने लिखे थे, उनसे तथ्य पढ़े नहीं जा सके। फिर से कोशिश करें।',

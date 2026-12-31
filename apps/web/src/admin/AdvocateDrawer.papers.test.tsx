@@ -45,7 +45,7 @@ const pressSwitch = async (w: 'on' | 'off') => {
 describe('the reference papers switch in the drawer', () => {
   it('an older relay does not send it, so there is no switch', async () => {
     open(undefined);
-    await screen.findByRole('heading', { name: 'Extra for this month' });
+    await screen.findByRole('heading', { name: "This advocate's own limits" });
     expect(screen.queryByText(/Reference papers are/)).toBeNull();
   });
 
@@ -69,7 +69,7 @@ describe('the reference papers switch in the drawer', () => {
     open(false, async () => ({ ok: false, kind: 'gone' }));
     await turnOn();
     expect(await screen.findByText('This page is not available. Nothing was changed.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Extra for this month' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "This advocate's own limits" })).toBeInTheDocument();
   });
 
   it('another advocate opened while an answer is on its way does not show the first switch', async () => {

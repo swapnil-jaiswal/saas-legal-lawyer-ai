@@ -37,7 +37,7 @@ const IK_OPS: readonly IkOperation[] = ['search', 'meta', 'doc', 'fragment'];
 const MODEL_KEYS: Readonly<Record<ModelTask, readonly string[]>> = {
   extract: ['matterId', 'requestId', 'task', 'maskedText', 'today'],
   draft_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'docType', 'language', 'today'],
-  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction', 'docType', 'language', 'today'],
+  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction', 'docType', 'language', 'today', 'reviseVersion'],
   support_check: ['matterId', 'requestId', 'task', 'proposition', 'passage'],
 };
 

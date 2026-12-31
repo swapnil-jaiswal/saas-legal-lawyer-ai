@@ -137,17 +137,28 @@ const clearedDateRecords = new WeakSet<object>()
 // already read it from this module.
 export { badStoredDate }
 
+/** A stored schema version the store reads as version 1: the number 1, or its text form "1" (draftRepair.ts). */
+const isVersionOne = (value: unknown): boolean =>
+  value === 1 || (typeof value === 'string' && value.trim() === '1')
+
 /**
  * A copy of a draft with the workspace's A4 default when its meta has no paperSize key at all, and with a dueDate or
  * nextDate that is not a real calendar date cleared to null. A paperSize that is present but wrong is left as it is
- * for validateMeta to refuse, as is every other field. The input is never changed.
+ * for validateMeta to refuse, as is every other field. The input is never changed. A schema version written as the
+ * text "1" is the store's version 1 and is handed back as the number 1; any other version is left as it is.
  */
 export function normalizeDraftForRestore(draft: DraftRecord): DraftRecord {
-  const meta = draft.meta as unknown as Record<string, unknown>
+  // An earlier build wrote the version as the text "1": the store repairs it to 1 on every read, so restore reads
+  // the same record as version 1 and hands it back that way. No other version is changed here.
+  const version = draft.schemaVersion as unknown
+  const versioned = typeof version === 'string' && version.trim() === '1'
+    ? ({ ...draft, schemaVersion: 1 } as DraftRecord)
+    : draft
+  const meta = versioned.meta as unknown as Record<string, unknown>
   const hasPaper = Object.prototype.hasOwnProperty.call(meta, 'paperSize')
-  const cleared = clearBadDraftDates(draft)
-  const datesCleared = cleared !== draft
-  if (hasPaper && !datesCleared) return draft
+  const cleared = clearBadDraftDates(versioned)
+  const datesCleared = cleared !== versioned
+  if (hasPaper && !datesCleared && versioned === draft) return draft
   const normalized = (hasPaper
     ? cleared
     : { ...cleared, meta: { ...cleared.meta, paperSize: DEFAULT_RESTORE_PAPER_SIZE } }) as DraftRecord
@@ -175,7 +186,7 @@ function checkPayload(payload: unknown): BackupPayload {
   if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable, DAMAGED_FILE)
   const drafts: DraftRecord[] = []
   for (const draft of payload.drafts) {
-    if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable, DAMAGED_FILE)
+    if (!isPlainObject(draft) || !isVersionOne(draft.schemaVersion)) fail('bad_format', unreadable, DAMAGED_FILE)
     if (!isPlainObject(draft.meta)) fail('bad_format', unreadable, DAMAGED_FILE)
     // Normalise a draft saved before paperSize was kept before validating it; validateMeta itself stays strict for
     // saving and sync, and the parsed input objects are never changed.

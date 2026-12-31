@@ -80,7 +80,7 @@ That note is not the badge. The badge is about the arrangement of the document t
 
 An application, an appeal and a notice ask one question more than a petition. They ask for the provision they are filed under: the section, order or rule and the Act. The question sits in the "Brief" step "Questions about the case".
 
-The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word UNDER and then your answer and the app never supplies a provision itself.
+The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word UNDER and then your answer. Apart from the starting provision of the application for temporary injunction and the application for impleadment, the app supplies no provision itself.
 
 The stay application asks for it too, but its box can stay empty. An empty box prints no line and does not hold the download back.
 
@@ -110,7 +110,15 @@ Choose "Delhi High Court" to make the draft with the Delhi High Court format. Th
 
 Some types ask for dates. They appear on the "Brief" stage in the step "Court and counsel" under the heading "Dates this document type asks for".
 
-A date is typed as a year, a month and a day, into a field with a calendar. The app stores the date and the drafting request carries it. The Word file does not print these dates by itself. A date appears only where a paragraph of the draft states it, so read the draft and write the date in where the paper needs it.
+A date is typed as a year, a month and a day, into a field with a calendar. The app stores the date and the drafting request carries it. The Word file does not print these dates by itself, except the date of a new notice, which prints in its date line in words. A date appears only where a paragraph of the draft states it, so read the draft and write the date in where the paper needs it.
+
+Some of these dates are required. A required date left empty holds the download back in a new draft. The check is called "Required dates" and its line reads "A required date for this document type is empty. Fill in the dates named here. A date of the paper itself prints as a line to fill in by hand.". The blocked line has a repair button that opens the step with the named date box and puts the keyboard on it. In an old draft a missing required date only warns and never holds the file back. In a new draft, a date of the paper itself that is left empty prints as a line to fill in by hand.
+
+## The opening a notice prints
+
+A new notice of either type prints its own opening before the body. This is the mode line if you typed one, then the date line, then "To," and each addressee with the relation and address from the party register, then "Sir/Madam," and the opening sentence. The subject line prints between the addressees and "Sir/Madam,". If the body already begins with "To,", the app prints no "To," block of its own. The date line reads "Dated:" and the date of the notice in words, or a blank line to fill in by hand. Under it the provision prints under the opening heading.
+
+If the body you paste already holds its own date line or salutation near the top, the app uses that line and leaves out its own. The notes before the download say so, and say that any other opening in the body prints twice. An old draft keeps the paper it had and prints no opening of its own.
 
 The app turns no date into a period. It does not work out a last day, a count of days, or a limitation period. The types that raise limitation say so on the screen, in these words: "The app does not work out limitation. Check the limitation period and any delay yourself before you file."
 

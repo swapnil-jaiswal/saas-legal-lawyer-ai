@@ -679,3 +679,94 @@ describe('restoring an old draft record with no paper size', () => {
     expect(await store.all()).toHaveLength(1);
   });
 });
+
+describe('a backup file whose draft has the schema version written as text', () => {
+  vi.setConfig({ testTimeout: 20000 });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+  const PASSWORD = 'correct ' + 'horse 1';
+  const stableFetch = vi.fn(async () => new Response('{}', { status: 500 })) as unknown as typeof fetch;
+  let copies = 0;
+  const deps = (store: Awaited<ReturnType<typeof openDraftStore>>) => ({
+    store, merge: mergeDrafts, now: () => NOW, newId: () => `copy-${(copies += 1)}`,
+    deviceId: 'device-restore', isCurrent: () => true,
+  });
+  const openInWorkspace = async (store: Awaited<ReturnType<typeof openDraftStore>>, id: string) => {
+    render(
+      <MatterWorkspace
+        draftId={id}
+        store={store}
+        deviceId="device-test"
+        templates={[DEFAULT_TEMPLATE]}
+        relayBaseUrl="https://relay.example.com"
+        getIdToken={() => 'fake-id-token'}
+        accountKey="sub-old-text"
+        fetchImpl={stableFetch}
+        now={() => NOW}
+        newId={() => 'id-next'}
+        onRelayCall={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  };
+
+  it('restores, opens, edits, saves, reopens, backs up and restores again with its words kept', async () => {
+    const source = byId('old-petition');
+    const asText = { ...source, schemaVersion: '1' } as unknown as DraftRecord;
+    const store = await openDraftStore(freshKey());
+
+    const file = await encryptBackup({ schemaVersion: 1, exportedAt: NOW, drafts: [asText] }, PASSWORD, { iterations: 1000 });
+    const payload = await decryptBackup(file, PASSWORD);
+    expect(payload.drafts[0]?.schemaVersion).toBe(1);
+    const outcome = await restoreBackup(payload.drafts, deps(store));
+    expect(outcome).toMatchObject({ imported: 1, conflictCopies: 0, failed: 0 });
+
+    const stored = await store.get('old-petition');
+    expect(stored?.schemaVersion).toBe(1);
+    expect(stored?.body).toEqual(source.body);
+
+    // Open in the workspace, type a change and save it through the workspace's own path.
+    await openInWorkspace(store, 'old-petition');
+    expect(screen.queryByText('This draft could not be read. Try again.')).toBeNull();
+    const typed = 'Invented facts typed after restoring the old file.';
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: typed } });
+    fireEvent.blur(screen.getAllByRole('tab')[0]!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    const edited = await store.get('old-petition');
+    expect(edited?.schemaVersion).toBe(1);
+    const editedBody = readMatter(edited?.body);
+    expect(editedBody.ok).toBe(true);
+    if (!editedBody.ok) return;
+    expect(editedBody.matter.bareFacts).toBe(typed);
+
+    // Close and reopen the workspace: the saved words come back.
+    cleanup();
+    await openInWorkspace(store, 'old-petition');
+    expect((screen.getByLabelText('Bare facts') as HTMLTextAreaElement).value).toBe(typed);
+    cleanup();
+
+    // Back up the saved draft and restore it into an empty store: version 1 and the same words.
+    const backupAgain = await encryptBackup(
+      { schemaVersion: 1, exportedAt: NOW, drafts: [edited!] }, PASSWORD, { iterations: 1000 },
+    );
+    const second = await decryptBackup(backupAgain, PASSWORD);
+    const fresh = await openDraftStore(freshKey());
+    expect(await restoreBackup(second.drafts, deps(fresh))).toMatchObject({ imported: 1, conflictCopies: 0, failed: 0 });
+    const final = await fresh.get('old-petition');
+    expect(final?.schemaVersion).toBe(1);
+    expect(final?.body).toEqual(edited?.body);
+    const finalBody = readMatter(final?.body);
+    expect(finalBody.ok).toBe(true);
+    if (!finalBody.ok) return;
+    expect(finalBody.matter.bareFacts).toBe(typed);
+    // The earlier words that were not edited are still there.
+    const original = readMatter(source.body);
+    expect(original.ok).toBe(true);
+    if (!original.ok) return;
+    expect(finalBody.matter.caseDetails).toEqual(original.matter.caseDetails);
+  });
+});

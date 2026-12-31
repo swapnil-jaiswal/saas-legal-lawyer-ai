@@ -41,6 +41,9 @@ export interface CaseDocument { kind: 'case-document'; version: 1; document: Doc
   // The per-document margin override in mm, present only when the advocate set one. Absent: the template's margins,
   // so a file without an override is shaped and written exactly as before.
   margins?: MarginMm;
+  // The matter's paper layout mark, carried into the document: present (2) only for a new draft, so the file and its
+  // readers can tell a new draft from an old one. Absent for an old draft, so its document has the shape it had.
+  paperLayout?: number;
   // Nonprinting metadata, one entry per citation this file prints that carries a standing confirmation, in the order
   // the file prints them: the citation exactly as printed, and the stored time the advocate confirmed it. Absent when
   // nothing is confirmed, so a plain file gains no part and no byte changes.

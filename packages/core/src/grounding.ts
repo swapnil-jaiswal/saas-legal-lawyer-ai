@@ -5,6 +5,7 @@ import { MONTH_NAMES, MONTH_NAMES_HI } from './monthNames'
 import { indiaDayOf } from './indiaTime'
 import { shortYearOf } from './shortYear'
 import { splitSentences } from './sentences'
+import { foldPastedPunctuation } from './pastedText'
 import type {
   ChronologyEntry, ExtractOutput, Fact, GroundingResult, Paragraph, Question, SectionOutput, SupportOutput,
 } from './matter'
@@ -203,7 +204,7 @@ const isSlashList = (text: string, from: number, to: number): boolean => {
   let end = to
   while (start > 0 && /[\d/]/.test(text[start - 1] ?? '')) start -= 1
   while (end < text.length && /[\d/]/.test(text[end] ?? '')) end += 1
-  return text.slice(start, end).split('/').length > 3
+  return text.slice(start, end).replace(/^\/+|\/+$/g, '').split('/').length > 3
 }
 
 const MONTH = `(${MONTH_PATTERN})`
@@ -218,7 +219,7 @@ const MONTH = `(${MONTH_PATTERN})`
 // hyphen or zero-width space pasted from Word or a PDF prints nothing, and a number or a date broken by one is one
 // number and one date), Devanagari digits as Arabic digits. Only the reading uses this copy; the text that came in
 // is never rewritten, and no place in it is ever quoted back.
-export const plainForReading = (text: string): string => text.normalize('NFD')
+export const plainForReading = (text: string): string => foldPastedPunctuation(text).normalize('NFD')
   .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 

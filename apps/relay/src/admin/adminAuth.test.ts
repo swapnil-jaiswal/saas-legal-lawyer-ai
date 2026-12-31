@@ -126,7 +126,9 @@ function req(o: { method?: string; origin?: string | null; contentType?: string 
   if (contentType !== null) headers['Content-Type'] = contentType
   if (o.token !== undefined && o.token !== null) headers['Authorization'] = 'Bearer ' + o.token
   const method = o.method ?? 'POST'
-  const body = method === 'GET' ? undefined : (o.body ?? '{}')
+  const text = o.body ?? '{}'
+  // A string body adds text/plain;charset=UTF-8, so with no content type the body is sent as bytes.
+  const body = method === 'GET' ? undefined : (contentType === null ? new TextEncoder().encode(text) : text)
   return new Request(BASE + '/v1/admin/overview', { method, headers, body })
 }
 
@@ -306,6 +308,7 @@ describe('checkAdmin', () => {
     const form = req({ contentType: 'application/x-www-form-urlencoded', body: 'a=1' })
     await expectNotFound(await refused(await checkAdmin(form, envWith(), deps, 'overview')))
     const noContentType = req({ contentType: null })
+    expect(noContentType.headers.get('content-type')).toBeNull()
     await expectNotFound(await refused(await checkAdmin(noContentType, envWith(), deps, 'overview')))
     const badJson = req({ body: '{not json' })
     await expectNotFound(await refused(await checkAdmin(badJson, envWith(), deps, 'overview')))

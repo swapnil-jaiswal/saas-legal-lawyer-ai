@@ -7,6 +7,7 @@ import type * as M from './matter'
 import type { CheckAnnexuresFn } from './signatures45'
 import { SECTION_CATALOGUE } from './sections'
 import { asRead, printedTexts, readings } from './printedTexts'
+import { isNewPaperLayout } from './paperLayout'
 
 // The one placeholder a label pattern may hold.
 const SLOT = '{n}'
@@ -749,12 +750,45 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
     if (!listedByLabel.has(identity)) listedByLabel.set(identity, annexure)
   }
 
+  // A new draft may hold a row under an older spelling of the same number (a label written
+  // before the template's pattern changed). Its stored label is never changed here; for the check alone, a sentence that names
+  // the number names this row too. An old draft keeps its report as it was.
+  const numbers = numbersByLabel(labelOf)
+  const namedByNumber = new Map<number, AnnexureReference[]>()
+  if (isNewPaperLayout(m)) {
+    for (const named of places.values()) {
+      const refLabel = named[0]?.label ?? ''
+      const n = refLabel === '' ? undefined : numberOfLabel(numbers, refLabel)
+      if (n === undefined) continue
+      const list = namedByNumber.get(n) ?? []
+      for (const reference of named) {
+        if (!list.some((one) => one.sectionId === reference.sectionId && one.paragraphId === reference.paragraphId
+          && one.place === reference.place)) list.push(reference)
+      }
+      namedByNumber.set(n, list)
+    }
+  }
+  const namedNew = (label: string): readonly AnnexureReference[] => {
+    if (namedByNumber.size === 0) return []
+    const n = numberOfLabel(numbers, label)
+    return n === undefined ? [] : namedByNumber.get(n) ?? []
+  }
+  // A new draft: a place that names a number a listed row carries is that row's own sentence, not a missing annexure,
+  // also when the row keeps the older spelling of the number. An old draft keeps the report it had.
+  const listedNumbers = new Set<number>()
+  if (isNewPaperLayout(m)) {
+    for (const annexure of listed) {
+      const n = numberOfLabel(numbers, rowLabel(annexure))
+      if (n !== undefined) listedNumbers.add(n)
+    }
+  }
+
   const items: E.AnnexureReportItem[] = []
   for (const annexure of listed) {
     const label = rowLabel(annexure)
     const identity = labelIdentity(label)
     if (listedByLabel.get(identity) !== annexure) continue
-    const named = places.get(identity) ?? []
+    const named = places.get(identity) ?? namedNew(label)
     const status: E.AnnexureStatus = !annexure.attached
       ? 'not_attached'
       : annexure.scanned
@@ -768,6 +802,8 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   for (const [identity, named] of places) {
     if (listedByLabel.has(identity)) continue
     const label = named[0]?.label ?? ''
+    const n = listedNumbers.size === 0 ? undefined : numberOfLabel(numbers, label)
+    if (n !== undefined && listedNumbers.has(n)) continue
     items.push({ annexureId: null, label, status: 'referenced_not_listed', referencedIn: pointers(named),
       query: queryFor('referenced_not_listed', label) })
   }

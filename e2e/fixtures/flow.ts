@@ -251,13 +251,10 @@ export const openStep = async (page: Page, name: string): Promise<void> => {
   await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
-export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party';
+export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party'
+  | 'Person to be added';
 
-export type PartyParticulars = {
-  age: string;
-  parentage: string;
-  address: string;
-};
+export interface PartyParticulars { age?: string; parentage?: string; address?: string }
 
 export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 'Petitioner',
   particulars?: PartyParticulars): Promise<void> => {
@@ -270,13 +267,18 @@ export const addParty = async (page: Page, name: string, role: PartyRoleLabel = 
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   // exact: true, so the Case details box "Advocate name" is never the match for "Name".
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  // Age, parentage and address live in the sheet's fold "Address and other details", which starts closed.
   if (particulars !== undefined) {
-    const more = dialog.getByRole('button', { name: 'Address and other details' });
-    if (await more.getAttribute('aria-expanded') === 'false') await more.click();
-    await dialog.getByLabel('Age', { exact: true }).fill(particulars.age);
-    await dialog.getByLabel('Parentage (for example son of ...)', { exact: true }).fill(particulars.parentage);
-    await dialog.getByLabel('Address', { exact: true }).fill(particulars.address);
+    const fold = dialog.getByRole('button', { name: 'Address and other details' });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
   }
+  // The deponent's affidavit opening line prints the register entry's age, parentage and address.
+  if (particulars?.age !== undefined) await page.getByLabel('Age', { exact: true }).last().fill(particulars.age);
+  if (particulars?.parentage !== undefined) {
+    await page.getByLabel('Parentage (for example son of ...)', { exact: true }).last().fill(particulars.parentage);
+  }
+  if (particulars?.address !== undefined) await page.getByLabel('Address', { exact: true }).last().fill(particulars.address);
   // The sheet stays open after Add; close it with its own Close button and wait until it is gone.
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();

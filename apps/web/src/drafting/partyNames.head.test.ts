@@ -28,6 +28,17 @@ describe('a bare old name and another party with a place added', () => {
   });
 });
 
+describe('an old name that stands only as a relative of another person', () => {
+  it('still marks a text that holds the old name as parentage, so the old name is never left unmarked', () => {
+    expect(reported([party('a', 'Mohan Lal')], [party('a', 'Mirel Tand')], 'Sohan Lal s/o Mohan Lal came.')).toBe(true);
+  });
+
+  it('still reports the old name when the person is named apart from parentage', () => {
+    expect(reported([party('a', 'Mohan Lal')], [party('a', 'Mirel Tand')], 'Mohan Lal came.')).toBe(true);
+    expect(reported([party('a', 'Mohan Lal')], [party('a', 'Mirel Tand')], 'Mohan Lal s/o Ram Lal came.')).toBe(true);
+  });
+});
+
 describe('what stays reported', () => {
   it('a corrected title', () => {
     expect(reported([party('a', 'Kumari Devi, Zorland')], [party('a', 'Mirel Tand')], 'Kumari Devi came.'))

@@ -189,13 +189,13 @@ export interface AnthropicDeps { apiKey: string; version: string; timeoutMs: num
   messagesUrl: string; outputMode: ModelConfig['outputMode'] }
 export type CallAnthropic = (call: AnthropicCall, deps: AnthropicDeps) => Promise<AnthropicOutcome>;   // upstream/anthropic.ts: callAnthropic
 // `doc.<docType>.<sectionKey>`: a section of a document type after version 1 (see signaturesNext.ts).
-export type PromptName = 'system.common' | 'system.language.hi' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check'
+export type PromptName = 'system.common' | 'system.language.hi' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'revise.changes' | 'support_check'
   | `doc.${string}.${string}` | `reading.${'summary' | 'review' | 'followup' | 'join'}`;  // reading.*: stream S1
 export interface PromptRecord { version: string; text: string; tier: 'drafting' | 'light'; maxOutputTokens: number; toolDescription: string }
 export interface PromptStore { get(name: PromptName): Promise<PromptRecord | null> }               // invalid JSON → null
 export type CreatePromptStore = (kv: KVNamespace | undefined) => PromptStore;                    // prompts.ts
 export type PromptNameFor = (req: ModelRequest) => PromptName;                                   // prompts.ts
-export type ToolFor = (task: ModelTask, description: string) => AnthropicTool;                   // upstream/toolSchemas.ts
+export type ToolFor = (task: ModelTask, description: string, version?: 2) => AnthropicTool;   // upstream/toolSchemas.ts
 // Only ARZI_PROMPTS prompt:<name> JSON. Prepend system.common to the selected task record. No fallback text.
 // POST only. Check bytes and shape first. authorize(req, env, deps) WITHOUT need signs in and reads usage;
 // return its refusal unchanged. Load config, prompts and prices after sign-in. Missing/unsafe → 503 not_configured.

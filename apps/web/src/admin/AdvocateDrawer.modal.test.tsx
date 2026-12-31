@@ -133,7 +133,7 @@ describe('AdvocateDrawer: modal dialog', () => {
       <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED}
         laterClient={laterWithOverride()} />,
     );
-    expect(await screen.findByRole('heading', { name: 'Extra for this month' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: "This advocate's own limits" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const question = screen.getByRole('dialog', { name: 'Confirm override' });
@@ -215,7 +215,7 @@ describe('AdvocateDrawer: modal dialog', () => {
       <AdvocateDrawer row={ROW} client={CLIENT} onClose={ON_CLOSE} onChanged={ON_CHANGED}
         laterClient={laterWithOverride()} />,
     );
-    expect(await screen.findByRole('heading', { name: 'Extra for this month' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: "This advocate's own limits" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Drafts a month'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const question = screen.getByRole('dialog', { name: 'Confirm override' });

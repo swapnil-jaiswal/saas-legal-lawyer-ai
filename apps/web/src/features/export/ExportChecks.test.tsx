@@ -270,6 +270,7 @@ describe('the repair link of a blocked check', () => {
 
   it('maps the required dates check to its detail label and to the Court step of Brief', () => {
     expect(PLACES.required_date_missing).toBe('export_panel.places.required_date_missing')
+    expect(PLACES.notice_side_words).toBe('export_panel.check.notice_side_words')
     expect(repairOf(item('required_date_missing', 'block', ['Date of filing']))).toEqual({ target: 'entry', fold: 'case' })
   })
 
@@ -666,7 +667,7 @@ describe('the case details check opens the step that holds the missing detail', 
     expect(parties).not.toBe(court)
     await userEvent.click(parties)
     await userEvent.click(court)
-    expect(onRepair.mock.calls).toEqual([['entry', 'parties'], ['entry', 'case']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties', 'party-detail:petitioner:address'], ['entry', 'case']])
   })
 
   it('names the step in each repair button of the red panel when blockers lie in two steps', async () => {
@@ -679,7 +680,7 @@ describe('the case details check opens the step that holds the missing detail', 
     expect(court).not.toBe(parties)
     await userEvent.click(court)
     await userEvent.click(parties)
-    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['entry', 'parties']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['entry', 'parties', 'party-detail:deponent:age']])
   })
 
   it('names the step of each repair button in Hindi when blockers lie in two steps', () => {
@@ -706,6 +707,6 @@ describe('the case details check opens the step that holds the missing detail', 
     const buttons = within(rowOf('details_missing')).getAllByRole('button', { name: 'Fix this in Brief' })
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0]!)
-    expect(onRepair.mock.calls).toEqual([['entry', 'parties']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties', 'party-detail:deponent:age']])
   })
 })

@@ -237,6 +237,13 @@ describe('the memo of parties', () => {
     expect(memoParticularsMissing(m)).toBe(true);
     expect(lines.join(' ')).not.toMatch(/not (entered|given)|no particulars/i);
   });
+
+  it('reads a party name of only invisible marks as no named party', () => {
+    const parties = [party('p1', 'petitioner', 1, '\u200B')];
+    expect(memoParticularsMissing(matter({ parties, paperLayout: 2 }))).toBe(false);
+    // A draft from before the new paper layout keeps the note it always had.
+    expect(memoParticularsMissing(matter({ parties }))).toBe(true);
+  });
 });
 
 // -- g) the opening words are a lead-in line above paragraph 1 ------------------------------------------------------

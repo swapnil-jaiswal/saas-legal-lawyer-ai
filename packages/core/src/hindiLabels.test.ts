@@ -381,42 +381,44 @@ describe('Hindi buildDocument', () => {
   it('keeps every English draft byte for byte as before for every document type', () => {
     // Re-taken for the wider annexure columns of the index and the list of dates: with the old widths put back every
     // digest was the old one.
+    // Retaken for the paper layout mark a new draft's document now carries (paperLayout 2): nothing printed changed,
+    // only the document object holds the mark the Word file reads to keep its old text rule for an old draft.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: 'c154a5e659e00ceb942e467e2c9b92dc5f3eb8b2b14434c47a739f234e18d86d',
-      stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
-      misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
+      petition: '7121a9ececfaf34d9225aaff22f1349bdaaf15d22a6fa8b90f948d4c6fde82f7',
+      stay: 'e04423de5fccf3f5035229aaf8505900b88f7159c30eb0e9e0447e9d3dc8f119',
+      misc_application: '1fb3f263bcd9cdc790561dbbcc4f6361315e423b2dd249259cf2524a8c29ba6c',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their
       // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
-      condonation_application: 'bea06c31c2942df4fe7a85442878f4700becb9ffd3b905121346bfc39095d8a1',
-      early_hearing_application: 'ef1de96b6afc5d9846db65f34d218ad87d2f1ab7e2ef93a413f52a5252fde569',
-      amendment_application: '4f1f6aff5cb83dee7c55e1394cf89cdb1b93f2d16a5f3ef3f34e591b8649a389',
-      substitution_application: '37773f3737f3d6856c01278a29707556694869ec5ae48f903bacc9b0ee8767ac',
-      interim_relief_application: 'dbca149457111a030589e0f1da2e56ba2270f80fac340bd885b0e121ff197a46',
-      other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
-      interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
-      criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
+      condonation_application: '6bf1a7b3c4a91432742af6fd4119395a46d7fa0f956f9dbed5b65eddaefde036',
+      early_hearing_application: 'c465f9a254fc95cff6bc2bf65cf7d6f48f0f5b69632f85d7660d8459e7468979',
+      amendment_application: 'af0cb0d6284051a5421c285919bf63c98a916b28bc1eaf4806466e0b7d383c7a',
+      substitution_application: '4e15517dead9057c71c264bc68c8d84b73c3dc98c46d8afdb0e971c69085fbdc',
+      interim_relief_application: '2e7b351b753e7687bb44a235db8951f330de7f400664f52696e5dd9a9da011bb',
+      other_party_application: '29397f5970fc1482006da6a6194ad0855920924e3b38bb7e3768497f02d3decb',
+      interim_order_application: 'faca3516338b0f1725a3c9ea393d36544137ff920e5507a921e120e8a923fe3f',
+      criminal_application: '50d87336ac5c928de02c8afdf918783ba9c570aebf3a3cd557c4306dea912ada',
       // Retaken after the bench-line rule for a new draft (5cbcefb0, aad33e01): a district-court paper prints no
       // bench line, as the English draft of the injunction application.
-      injunction_application: '669a2a4b5634d74a06ee53850fd757cec5a54edf5e81396e61a9078c6b537695',
+      injunction_application: '677d931b359e0c94debf693542bbe93d104f19607005a41c8b87a09777e81b7b',
       // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
       // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
       // Retaken for a new draft (paperLayout 2): the notice prints its opening blocks and one date line (bf67d9c5).
-      notice_tpa_106: '227a8f3edc0345108dc86b5047cf36dca50f38575097459e449e93e7c97194a5',
-      notice_ni_138: 'abcbb2efde31b9e9d3bb18c36a944af5bf5aa9892f82685f369fbf914e4507eb',
+      notice_tpa_106: 'a2cdcbc83a4cc7fb159decac54b61f9b9e33243fd03c12d0db57705af3e6b3ff',
+      notice_ni_138: '789ffe2e1b51ae918ceab2e85338c3cc17f125d7fa13a697b05c07690240f4cd',
       // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
-      replication: 'b9859bd907dfdbf336ebe8966be00b420b16510aafb515fc4f882263a7764dc1',
-      rejoinder: '22ef07046a342c4019b799904b3755b4c6ae3a054e51f91bb56d825ab98d83e4',
-      evidence_affidavit: 'c51e2662ff064c8a5c6f539b866b9487adae645e1be84f2611dcb14661b88963',
-      first_appeal: 'b4de3489984d33c3dde79eb8d04b88d251c7abf1786a523dd96ee88e489c9c2f',
-      second_appeal: '718d24132127c0a27aa1f7ee6aeb9dd98fd1040d26a3f27ba1508d683fa79f3d',
-      fafo: 'dd7ec6242c1651274e4deaae8ce6e88951f8454a1ec82cb5338bc9b41fb9937c',
-      special_appeal: 'd70d7942ab16aa85dff6fb112b6954152a238661c55a8edc7e0e367fa872d2ef',
+      replication: 'cee79180ef5137de96f081947d5461a82300502d549235f8e4ce245797c368ba',
+      rejoinder: 'f871b8ddb7f5c184c1dd5cec5be8c3f4f04daa5b9a84ab5ff9c220da2af0b9cb',
+      evidence_affidavit: '8d9e348c951a2ca7e126bd3803bd3bf7f5fe8708f75bb99847eee0b2bd4264ee',
+      first_appeal: '8fbfbc483652bde0b63ffa6da82b470746422527803aac16f6c1c3181c11bca4',
+      second_appeal: '1554484c2d359d0e255df2e7c0fe646095bf62f241f31ccdc3cf27db73bb15aa',
+      fafo: 'ea63176e4613a0a12cb55c0dcf24ca288dd14f50cc1bce93f129efaad57b453d',
+      special_appeal: '8a72fad8088ba0b30cecc2285942cb769b37683f18716229560cae6641803be1',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does.
-      counter_affidavit: 'a383bccb1b2e17b3b3ddf1e38650bd50af2a864ad8634b0cb41bba422207674d',
+      counter_affidavit: '5e11ebd438e2ff6b61b2eb7355759b6fb304f774a8ad7a9361c6f77c31c57afa',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
-      writ_rejoinder_affidavit: '5c53d8c4757997d44d5d33462bc6e5ae223d0aac916d529faea39315d7a46168',
+      writ_rejoinder_affidavit: '351cea89e885584f2f2b573d1d1a4f3ae7956b7b34a37e6a898fda412b89a2e4',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

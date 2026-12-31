@@ -14,7 +14,7 @@ import { MARK_SPAN, markDigits, normaliseMarks } from './markText';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, noticeSubjectTextFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor,
-  sectionAsksBasis, sectionHasText, verificationPrints, verificationRefIdsFor } from './buildDocument';
+  sectionAsksBasis, sectionHasText, verificationPrints, verificationRefIdsFor, verificationRuleNeedsReview } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
@@ -30,19 +30,20 @@ import { docAnswerOf } from './docAnswers';
 import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
-import { hasVisibleText } from './visibleText';
+import { hasDraftText, hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentEntry, deponentOnRegister } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
-import { readAmount } from './amountWords';
+import { readAmount, readAmountLegacy } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
 import { partySideReport } from './partySides';
 import { unansweredCounterParas } from './rejoinderCoverage';
 import { isNewPaperLayout } from './paperLayout';
 import { NOTICE_FILL, noticeBodyTypedOpening, noticeDateLine, noticeOpening } from './noticeParties';
 import { printLanguageOf } from './hindiPrint';
+import { findNoticeSideWords, noticeSideWordsFor } from './noticeSideWords';
 
 // The sections that stopped a download on 50aecd18 (their definitions marked blocksWhenEmpty then). A section that
 // only the later text rule (withRequiredSectionsHoldingText) marked blocks in a new draft; in an old draft it warns.
@@ -66,6 +67,7 @@ const OLD_BLOCKING_ITEM_IDS: ReadonlySet<ExportGateItemId> = new Set([
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'counter_paragraphs_unanswered', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount',
+  'notice_side_words',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -85,7 +87,7 @@ const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' |
   const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? [];
   if (paragraphs.some((text) => isBlankAppDemand(text))) return { status: 'block', detail: [DEMAND_AMOUNT_BLANK] };
   const figures = markedFigures(paragraphs);
-  const enter = readAmount(docAnswerOf(m.docAnswers, 'cheque_amount'));
+  const enter = (isNewPaperLayout(m) ? readAmount : readAmountLegacy)(docAnswerOf(m.docAnswers, 'cheque_amount'));
   if (figures.length === 1 && figures[0] !== undefined && figures[0].value !== null
       && enter.complete && enter.value !== null) {
     if (Math.round(enter.value * 100) === figures[0].value) return { status: 'pass', detail: [] };
@@ -452,6 +454,8 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
     const line = `${title}: Verification is empty`;
     if (!gaps.includes(line)) gaps.push(line);
   }
+  if (verificationRuleNeedsReview(m, definition)) gaps.push(`${definition.title}: Verification was written by rule `
+    + 'before a source paragraph or its basis changed; check it and draft it again');
   return gaps;
 }
 
@@ -779,7 +783,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
     && !hasVisibleText(asRead(typed.applicationNumber ?? ''))) detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
-    real.some((party) => party.role === role && party.name.trim() !== '');
+    real.some((party) => party.role === role && hasDraftText(m, party.name));
   // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
   // names it, or the check speaks of another paper's party.
   const sideWord = (role: 'petitioner' | 'respondent'): string => {
@@ -808,7 +812,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
 // is the register's own business. Hidden words are no party and never have the flag.
 function partyRoleRepairs(m: MatterBodyV1): string[] {
   return realParties(m.parties)
-    .filter((party) => party.roleChosen === false && party.name.trim() !== '')
+    .filter((party) => party.roleChosen === false && hasDraftText(m, party.name))
     .slice()
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((party) => `Choose a role for ${party.name.trim()}`);
@@ -897,6 +901,15 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>
     question.origin === 'citation' && question.status === 'open').length;
+  // A notice body that still calls its sides the petitioner and the respondent: the words can be changed to my client
+  // or I and you, never inside a quotation or a case title. The warning only says so; it never changes the text.
+  const noticeBody = definition?.family === 'notice'
+    ? (revisionInForce(input.matter.sections.notice_body)?.paragraphs ?? []).map((p) => ({ id: p.id, text: p.text }))
+    : [];
+  const noticeWords = definition?.family === 'notice' ? noticeSideWordsFor(input.matter, document) : null;
+  const noticeSidesFound = [...new Set(noticeBody.flatMap((p) => findNoticeSideWords(p.text)
+    .map((hit) => (noticeWords?.hindi ? hit.text
+      : (hit.side === 'sender' ? 'the petitioner' : 'the respondent')))))];
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
@@ -966,6 +979,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     cheque_demand_missing: { status: document === 'notice_ni_138' && bodyDemand === 'none' ? 'warn' : 'pass', detail: [] },
     cheque_demand_unclear: { status: document === 'notice_ni_138' && bodyDemand === 'unclear' ? 'warn' : 'pass', detail: [] },
     cheque_demand_amount: { status: demandAmount.status, detail: demandAmount.detail },
+    // A found word still warns even when its case form is not sure and no change is suggested.
+    notice_side_words: { status: noticeSidesFound.length > 0 ? 'warn' : 'pass',
+      detail: noticeSidesFound },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the
@@ -991,6 +1007,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   };
   const reported = ITEM_ORDER.filter((id) => !(document !== 'notice_ni_138'
     && (id === 'cheque_demand_amount' || id === 'cheque_demand_missing' || id === 'cheque_demand_unclear'))
+    // Only a new notice is told of its court words: an old draft keeps the list of checks it had.
+    && !(id === 'notice_side_words' && (definition?.family !== 'notice' || !isNewPaperLayout(input.matter)))
     && !(input.matter.docTypeId !== 'writ_rejoinder_affidavit' && id === 'counter_paragraphs_unanswered')
     && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
@@ -1001,6 +1019,6 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)
-    && !realParties(input.matter.parties).some((party) => party.name.trim() !== '');
+    && !realParties(input.matter.parties).some((party) => hasDraftText(input.matter, party.name));
   return { canExport: blockedBy.length === 0, items, blockedBy, ...(noParty ? { noParty } : {}) };
 };

@@ -208,6 +208,11 @@ export const sectionsWords: UiCatalogue = {
     en: 'case register: the words this section rests on were changed',
     hi: 'केस रजिस्टर: जिन शब्दों पर यह खंड टिका है वे बदल दिए गए', // translator: check
   },
+  // A rule-written verification whose facts, affidavit or basis changed after it was written: check it and draft again.
+  'sections.stale_verification_source': {
+    en: 'the facts, the affidavit or their basis changed after this verification was written: check it and draft it again',
+    hi: 'यह सत्यापन लिखे जाने के बाद तथ्य, शपथपत्र या उनका आधार बदल गया: इसे जाँचें और दोबारा तैयार करें', // to confirm
+  },
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },
   // The number is the record's own and is written as it is.
   'sections.revision_number': { en: 'Revision {rev}', hi: 'संस्करण {rev}' },

@@ -18,7 +18,7 @@
 // and a damaged record is dropped: it never blocks opening a draft and never blocks a download.
 import { sha256Hex } from './hash'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
+import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph } from './matter'
 import { revisionInForce } from './sections'
 import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
 import { resolveSlots } from './doctypeRegistry'
@@ -27,7 +27,7 @@ import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDat
 import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegister } from './filingChoices'
 import { unplacedSigningCapacities } from './parts'
-import { hasVisibleText } from './visibleText'
+import { hasDraftText, hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
 import { PLACE_NAMES } from './placeNames'
 import { MONTH_NAMES_HI } from './monthNames'
@@ -753,7 +753,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
   const sides = sidesOf(document).map((side) => ({
     ...side,
-    count: register.filter((party) => party.role === side.role && party.name.trim() !== '').length,
+    count: register.filter((party) => party.role === side.role && hasDraftText(m, party.name)).length,
   }))
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
@@ -767,7 +767,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (definitionFor(document)?.family === 'notice') {
     for (const party of register) {
       if ((party.role === 'petitioner' || party.role === 'respondent') && party.roleChosen !== false
-        && party.name.trim() !== '') printedNames.add(party.id)
+        && hasDraftText(m, party.name)) printedNames.add(party.id)
     }
   }
   const places = placesOf(printed)
@@ -792,7 +792,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (!(definitionFor(document)?.family === 'notice' && isNewPaperLayout(m))
     && !printsPartyAddresses(document, template)) return out
   register.forEach((party, at) => {
-    const shown = printedRolesFor(document).includes(party.role) && party.name.trim() !== ''
+    const shown = printedRolesFor(document).includes(party.role) && hasDraftText(m, party.name)
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return
@@ -997,13 +997,37 @@ const verificationRefNotes = (m: MatterBodyV1, document: DocumentId, template: C
 // A new draft's notice prints its own opening (date line, addressee block, salutation and opening sentence) at the
 // head. A body with its own date line or salutation line near its top is used as it stands and the app leaves its
 // own line out; any other opening line already in the body prints twice. One soft note says which line was used.
+// A greeting typed anywhere in the body that the salutation rule did not take as the notice salutation: it
+// stays in the body and prints after the app's printed salutation. Read only for this soft note; the salutation
+// rule itself is not changed.
+const GREETING_START = /^(?:dear|respected|sir|madam|sirs|good\s+(?:day|morning|afternoon|evening)|greetings|hello|namaste|नमस्ते|नमस्कार|प्रणाम|आदरणीय|आदरणीया|प्रिय|महोदय|महोदया|श्री|श्रीमती|सुश्री|श्रीमान|माननीय|सम्माननीय)(?![\p{L}\p{M}])/iu
+const GREETING_READER_WORD = /(?<![\p{L}\p{M}])(?:please|kindly|you|your|must|shall|pay|within|days)(?![\p{L}\p{M}])|कृपया|आप|आपको|भुगतान|दिन/iu
+const GREETING_MAX_WORDS = 8
+const hasMissedGreeting = (paragraphs: readonly Paragraph[], typed: { dateLine: string | null; salutationLine: string | null }): boolean => {
+  // The two lines the app took as its opening are left out once each: a second line written the same way still prints.
+  let dateLeft = typed.dateLine !== null
+  let salutationLeft = typed.salutationLine !== null
+  return paragraphs.flatMap((paragraph) => paragraph.text.split(/\r?\n|\u2028/))
+    .map((line) => line.trim()).filter((line) => line !== '')
+    .some((line) => {
+      if (dateLeft && line === typed.dateLine) { dateLeft = false; return false }
+      if (salutationLeft && line === typed.salutationLine) { salutationLeft = false; return false }
+      return /\p{L}/u.test(line) && !/\d/.test(line) && GREETING_START.test(line) && !GREETING_READER_WORD.test(line)
+        && line.split(/\s+/u).length <= GREETING_MAX_WORDS
+    })
+}
+
 const noticeOpeningNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
   if (definitionFor(document)?.family !== 'notice' || !isNewPaperLayout(m)) return []
   const typed = noticeBodyTypedOpening(m)
-  if (!typed.openingLike) return []
   const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs ?? []
-  const detail = typed.dateLine !== null && typed.salutationLine !== null ? 'date_salutation'
-    : typed.dateLine !== null ? 'date' : typed.salutationLine !== null ? 'salutation' : ''
+  const missedGreeting = hasMissedGreeting(paragraphs, typed)
+  if (!typed.openingLike && !missedGreeting) return []
+  const detail = typed.dateLine !== null && typed.salutationLine !== null
+    ? (missedGreeting ? 'date_salutation_greeting' : 'date_salutation')
+    : typed.dateLine !== null ? (missedGreeting ? 'date_greeting' : 'date')
+      : typed.salutationLine !== null ? (missedGreeting ? 'salutation_greeting' : 'salutation')
+        : missedGreeting ? 'greeting' : ''
   return [noteOf(document, 'notice_opening_printed', 'Body of the notice', 'notice_body', null, detail,
     paragraphs.map((paragraph) => paragraph.text).join('\n'))]
 }
