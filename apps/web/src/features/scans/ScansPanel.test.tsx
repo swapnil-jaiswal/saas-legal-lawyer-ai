@@ -252,6 +252,25 @@ describe('closing', () => {
     press(en('scans.close'));
     expect(all.onClose).toHaveBeenCalledTimes(1);
   });
+  it('asks before leaving when a new file is still being read after the PDF was downloaded', async () => {
+    const late = new Promise<OpenedScan>(() => undefined);
+    const open: OpenScanFile = async (f) => (f.name === 'late.pdf' ? late
+      : { ok: true, pages: pagesOf(f.name, 2), close: () => undefined });
+    const all = await withPages({ open });
+    press(en('scans.make'));
+    fireEvent.click(await screen.findByRole('button', { name: en('scans.download') }));
+    choose(file('late.pdf'));
+    await waitFor(() => { expect(screen.getByText(en('scans.reading', { name: 'late.pdf' }))).toBeInTheDocument(); });
+    press(en('scans.close'));
+    expect(all.onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(en('scans.close_ask'))).toBeInTheDocument();
+    press(en('scans.close_no'));
+    expect(screen.queryByText(en('scans.close_ask'))).toBeNull();
+    press(en('scans.close'));
+    expect(screen.getByText(en('scans.close_ask'))).toBeInTheDocument();
+    press(en('scans.close_yes'));
+    expect(all.onClose).toHaveBeenCalledTimes(1);
+  });
   it('closes the files it opened when it goes away, also one that finished opening too late', async () => {
     let late: (r: OpenedScan) => void = () => undefined;
     const closed: string[] = [];
