@@ -12,6 +12,7 @@ import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 import { canonicalPartyMarks, settlePartyMarks } from '@arzi/core/partyMarks';
+import { wordsChanged } from '@arzi/core/paragraphEdit';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Check facts and dates, not an Entry tab.
@@ -189,8 +190,11 @@ export const runSection: RunSection = async (input, deps) => {
     .map((p) => {
       const text = settlePartyMarks(p.text, map);
       const held = previousById.get(p.id);
-      if (held === undefined || held.text !== text) return { ...p, text };
-      return { ...p, text, basis: held.basis,
+      if (held === undefined) return { ...p, text };
+      if (wordsChanged(held.text, text)) {
+        return { ...p, text, ...(held.basisNotSet === true ? { basisNotSet: true as const } : {}) };
+      }
+      return { ...p, text: held.text, basis: held.basis,
         ...(held.basisNotSet === true ? { basisNotSet: true as const } : {}),
         ...(held.editedBy === undefined ? {} : { editedBy: held.editedBy }),
         ...(held.editedAt === undefined ? {} : { editedAt: held.editedAt }) };

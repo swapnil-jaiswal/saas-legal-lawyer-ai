@@ -166,6 +166,6 @@ describe('a revision that returns only the revised paragraph, or changes only sp
     const { next, after: ps } = await after(out, 'Revise paragraph 4, please.', m)
     expect(ps[3]).toMatchObject({ id: 'p4', text: 'The fourth fact, revised.', basis: null, basisNotSet: true })
     expect(basisOf(next, ps[3]!)).toBeNull()
-    expect(basisOf(m, base[3]!)).toBeNull()
+    expect(basisOf(m, m.sections.facts!.revisions[0]!.paragraphs[3]!)).toBeNull()
   })
 })
