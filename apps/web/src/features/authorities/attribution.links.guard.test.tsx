@@ -7,7 +7,7 @@ import type { AuthoritiesPanelProps, JudgmentViewerProps } from '../../contract'
 import type { Authority, AuthorityEntry } from '@arzi/core/citations';
 import { JudgmentViewer } from './JudgmentViewer';
 import { AuthoritiesPanel } from './AuthoritiesPanel';
-import { safeHref } from './IkNotice';
+import { IkCredit, safeHref } from './IkNotice';
 
 const authority: Authority = { id: 'au1', ikDocId: '77', title: 'Quillfeather v. Tandakar', citation: 'Test citation',
   court: 'Test court', date: null, fetchedAt: '2026-01-01T00:00:00.000Z' };
@@ -108,6 +108,16 @@ describe('AuthoritiesPanel attribution link', () => {
       expect(await screen.findByText('Search source')).toBeInTheDocument();
       expect(screen.queryByRole('link')).toBeNull();
       expect(container.querySelector('a')).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe('IkCredit logo address', () => {
+  it('refuses a backslash path or a web address with no host', () => {
+    for (const logoUrl of ['/\\evil.example/x.png', 'https:///']) {
+      const { container, unmount } = render(<IkCredit attribution={null} logoUrl={logoUrl} />);
+      expect(container.querySelector('img')).toBeNull();
       unmount();
     }
   });
