@@ -326,12 +326,19 @@ const classify = (
   return { reason: 'other', group: 'other' }
 }
 
+const factToken = (token: string): string => {
+  const clean = cleanToken(token)
+  if (/^\d[\d,]*$/.test(clean)) return clean.replace(/,/g, '')
+  return clean
+}
+
 const factTokensOf = (facts: ConfirmedFacts): Set<string> => {
   const set = new Set<string>()
   const list = Array.isArray(facts?.facts) ? facts.facts : []
   for (const fact of list) {
+    if (typeof fact !== 'string') continue
     for (const token of normText(fact).split(' ')) {
-      const clean = cleanToken(token)
+      const clean = factToken(token)
       if (clean !== '') set.add(clean)
     }
   }
@@ -339,7 +346,7 @@ const factTokensOf = (facts: ConfirmedFacts): Set<string> => {
 }
 
 const factsHave = (factTokens: Set<string>, value: string): boolean => {
-  const parts = normText(value).split(' ').map(cleanToken).filter((part) => part !== '')
+  const parts = normText(value).split(' ').map(factToken).filter((part) => part !== '')
   if (parts.length === 0) return false
   return parts.every((part) => factTokens.has(part))
 }
