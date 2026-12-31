@@ -251,7 +251,7 @@ export const readGround = (plane: GreyPlane): Ground => {
  * are joined when they touch in the ground, so a seal in a shadow is one area.
  */
 const largeAreas = (ground: Ground): boolean => {
-  const { cols, rows, paper, under, width, height, block, small } = ground
+  const { cols, rows, paper, under, width, height, block, small, stroke } = ground
   // A thin band or stripe across the page, darker than SOLID_SHARE of its paper, is a mark on the page and not
   // writing: the closing erases it because it is thinner than a stroke. Keep the page grey. An evenly black band
   // along a whole page edge is a scanner's border and is cut off as before, so it is skipped.
@@ -298,6 +298,52 @@ const largeAreas = (ground: Ground): boolean => {
     return false
   }
   if (stripe(true) || stripe(false)) return true
+  // A pale stamp drawn as an outline is thinner than a stroke, so the closing erases it from the ground. Read its
+  // shape from the page itself: a compact pale mark larger than a stroke, solid or hollow, keeps the page grey.
+  const paleMask = new Uint8Array(cols * rows)
+  let hasPale = false
+  for (let at = 0; at < paleMask.length; at += 1) {
+    const bx = at % cols
+    const by = (at / cols) | 0
+    const v = small[Math.min(height - 1, by * block + (block >> 1)) * width + Math.min(width - 1, bx * block + (block >> 1))]!
+    const p = paper[at]!
+    if (v < p * EDGE_SHARE && v >= p * PALE_MARK_SHARE) {
+      paleMask[at] = 1
+      hasPale = true
+    }
+  }
+  if (hasPale) {
+    for (let start = 0; start < paleMask.length; start += 1) {
+      if (paleMask[start] !== 1) continue
+      const members = [start]
+      paleMask[start] = 2
+      for (let next = 0; next < members.length; next += 1) {
+        const at = members[next]!
+        const x = at % cols
+        const look = (to: number, ok: boolean): void => { if (ok && paleMask[to] === 1) { paleMask[to] = 2; members.push(to) } }
+        look(at - 1, x > 0)
+        look(at + 1, x < cols - 1)
+        look(at - cols, at >= cols)
+        look(at + cols, at < cols * (rows - 1))
+      }
+      let minX = cols
+      let maxX = -1
+      let minY = rows
+      let maxY = -1
+      for (const at of members) {
+        const x = at % cols
+        const y = (at / cols) | 0
+        minX = Math.min(minX, x)
+        maxX = Math.max(maxX, x)
+        minY = Math.min(minY, y)
+        maxY = Math.max(maxY, y)
+      }
+      const spanX = maxX - minX + 1
+      const spanY = maxY - minY + 1
+      const longer = Math.max(spanX, spanY) * block
+      if (longer >= stroke * 2 && members.length >= 0.25 * spanX * spanY && Math.max(spanX, spanY) <= 3.5 * Math.min(spanX, spanY)) return true
+    }
+  }
   const patch = new Uint8Array(cols * rows)
   const mid = new Uint8Array(cols * rows)
   for (let at = 0; at < patch.length; at += 1) {
@@ -355,11 +401,11 @@ const largeAreas = (ground: Ground): boolean => {
     const border = wholeEdge && black && high - low <= BORDER_SPREAD
     if (border) continue
     // A solid mark anywhere keeps the page grey; a pale one does too when it touches the page edge. A pale flat mark
-    // that is compact, like the round or rectangular stamp it is, also keeps it grey: it is a stamp, not a band or a
-    // wide shaded table row.
+    // that is compact, solid or just its outline, like the round or rectangular stamp it is, also keeps it grey: it is
+    // a stamp, not a band or a wide shaded table row.
     const spanX = maxX - minX + 1
     const spanY = maxY - minY + 1
-    const compact = pale && members.length >= 0.6 * spanX * spanY && Math.max(spanX, spanY) <= 1.8 * Math.min(spanX, spanY)
+    const compact = pale && members.length >= 0.25 * spanX * spanY && Math.max(spanX, spanY) <= 3.5 * Math.min(spanX, spanY)
     if (solid || compact || top > 0 || bottom > 0 || left > 0 || right > 0) return true
   }
   return false
