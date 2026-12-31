@@ -502,7 +502,7 @@ export function PaperSheet({
                   {t(busy === spec.id ? 'sections.drafting_named' : 'polish_paper.section_not_drafted', { section: title })}
                 </p>
                 <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  data-return={`${spec.id}:`} onClick={() => onOpenSection(spec.id)}>
+                  data-return={`${spec.id}:`} onClick={() => (onDraftSection === undefined ? onOpenSection(spec.id) : onDraftSection(spec.id))}>
                   {t('polish_paper.draft_named', { section: title })}
                 </button>
               </section>
