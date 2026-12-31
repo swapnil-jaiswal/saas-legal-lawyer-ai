@@ -367,6 +367,33 @@ describe('black and white', () => {
     expect(doubt.unsure).toBe(true)
   })
 
+  it('turns a page with a pale paragraph highlighter block inside it black and white with no warning', () => {
+    const W = 600
+    const H = 900
+    const block = (x: number, y: number): boolean => x >= 150 && x < 330 && y >= 400 && y < 500
+    const doubt = { unsure: false }
+    const out = toBlackWhite(made(W, H, (x, y) => (block(x, y) ? 200 : 245)), doubt)
+    expect(doubt.unsure).toBe(false)
+    expect(blackInside(out, block)).toBeLessThan(0.01)
+  })
+
+  it('keeps dense Hindi print black on a pale block with no warning', () => {
+    const W = 600
+    const H = 900
+    const block = (x: number, y: number): boolean => x >= 150 && x < 330 && y >= 400 && y < 500
+    const word = (x: number, y: number): boolean => {
+      if (!block(x, y)) return false
+      const lx = (x - 150) % 18
+      const ly = (y - 400) % 28
+      return (ly < 18 && lx < 4) || (ly < 12 && lx > 8 && lx < 14)
+    }
+    const doubt = { unsure: false }
+    const out = toBlackWhite(made(W, H, (x, y) => (word(x, y) ? 40 : block(x, y) ? 200 : 245)), doubt)
+    expect(doubt.unsure).toBe(false)
+    expect(blackInside(out, word)).toBeGreaterThan(0.9)
+    expect(blackInside(out, (x, y) => block(x, y) && !word(x, y))).toBeLessThan(0.05)
+  })
+
 })
 
 describe('black and white on real papers and marks', () => {
