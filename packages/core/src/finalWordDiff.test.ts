@@ -229,3 +229,30 @@ describe('compareFinalWord: Hindi name and ordinary word faults', () => {
     expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'other', reason: 'other' })
   })
 })
+
+
+describe('compareFinalWord: confirmed amounts with thousands separators', () => {
+  it('matches a confirmed amount when Word drops the comma', () => {
+    const report = compareFinalWord(
+      'The fee was Rs. 40,000/-.',
+      'The fee was Rs. 40000/-.',
+      { facts: ['The fee was Rs. 40,000/-.'] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'changed', group: 'check', reason: 'amount',
+      gone: '40,000/-.', added: '40000/-.', notInFacts: false,
+    })
+  })
+
+  it('matches an Indian grouped amount written without commas', () => {
+    const report = compareFinalWord(
+      'The sum was Rs. 1,20,000/-.',
+      'The sum was Rs. 120000/-.',
+      { facts: ['Rs. 1,20,000'] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences[0]!.notInFacts).toBe(false)
+  })
+})
