@@ -8,6 +8,7 @@ import * as K from '@arzi/core/masking'
 import type * as M from '@arzi/core/matter'
 import * as S from '@arzi/core/sections'
 import { paragraphLabels } from '@arzi/core/paragraphLabels'
+import { basisOf } from '@arzi/core/oneBasis'
 import { resolveExportRefs } from '@arzi/core/exportRefs'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract'
@@ -115,5 +116,56 @@ describe('a revision of one paragraph', () => {
     expect(refAfter.text).toBe(refBefore.text)
     expect(resolveExportRefs(after[0]!.text, labelsAfter, next.authorities).text)
       .toBe(resolveExportRefs(before[0]!.text, labelsBefore, m.authorities).text)
+  })
+})
+
+describe('a revision that returns only the revised paragraph, or changes only spacing', () => {
+  const after = async (output: unknown, instruction = 'Revise paragraph 4, please.', m = matter()) => {
+    const { result } = await run(m, output, instruction)
+    if (!result.ok) throw new Error(result.code)
+    return { next: result.matter, after: S.revisionInForce(result.matter.sections.facts)!.paragraphs,
+      before: S.revisionInForce(m.sections.facts)!.paragraphs }
+  }
+
+  it('keeps the other five paragraphs when the model returns only paragraph 4', async () => {
+    const output = { paragraphs: [{ id: 'p4', text: 'The fourth fact, revised.', factIds: ['f1'] }], questions: [] }
+    const { after: ps, before } = await after(output)
+    expect(ps.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6'])
+    expect(ps[3]).toMatchObject({ id: 'p4', text: 'The fourth fact, revised.' })
+    for (const i of [0, 1, 2, 4, 5]) expect(JSON.stringify(ps[i])).toBe(JSON.stringify(before[i]))
+  })
+
+  it('keeps paragraph 4 basis and wording on a spacing-only change', async () => {
+    const out = { paragraphs: revisedOutput.paragraphs.map((p) => p.id === 'p4'
+      ? { ...p, text: 'The fourth  fact.' } : p), questions: [] }
+    const { after: ps, before } = await after(out)
+    expect(JSON.stringify(ps[3])).toBe(JSON.stringify(before[3]))
+  })
+
+  it('keeps paragraph 5 basis and advocate mark on a spacing-only change', async () => {
+    const out = { paragraphs: revisedOutput.paragraphs.map((p) => p.id === 'p5'
+      ? { ...p, text: 'The fifth  fact. See {{para:p4}} above.' } : p), questions: [] }
+    const { after: ps, before } = await after(out)
+    expect(JSON.stringify(ps[4])).toBe(JSON.stringify(before[4]))
+  })
+
+  it('keeps paragraph 1 basis and wording on a trailing-space change', async () => {
+    const out = { paragraphs: revisedOutput.paragraphs.map((p) => p.id === 'p1'
+      ? { ...p, text: 'The first fact. See {{para:p5}} above. {{cite:a1#s1}} ' } : p), questions: [] }
+    const { after: ps, before } = await after(out)
+    expect(JSON.stringify(ps[0])).toBe(JSON.stringify(before[0]))
+  })
+
+  it('keeps an explicit not-set mark on a paragraph whose words changed', async () => {
+    const m = matter()
+    m.oneBasis = 'records'
+    const base = m.sections.facts!.revisions[0]!.paragraphs
+    m.sections.facts!.revisions[0]!.paragraphs = base.map((p) => p.id === 'p4'
+      ? { ...p, basis: null, basisNotSet: true as const } : p)
+    const out = { paragraphs: revisedOutput.paragraphs, questions: [] }
+    const { next, after: ps } = await after(out, 'Revise paragraph 4, please.', m)
+    expect(ps[3]).toMatchObject({ id: 'p4', text: 'The fourth fact, revised.', basis: null, basisNotSet: true })
+    expect(basisOf(next, ps[3]!)).toBeNull()
+    expect(basisOf(m, base[3]!)).toBeNull()
   })
 })
