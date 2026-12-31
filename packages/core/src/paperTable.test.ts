@@ -13,7 +13,7 @@ import { COURT_TEMPLATE_DATA } from './templateData';
 import { hindiPartyLabel, hindiSideLabel } from './hindiPrint';
 import { causeTitleContextFor } from './causeTitleContext';
 import { buildDocxParts } from '../../../apps/web/src/export/docxXml';
-import { validate, attrsOf } from './docxXmlCheck';
+import { validate, attrsOf } from '../test-support/docxXmlCheck';
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocTypeDefinition } from './doctype';
 import type { CaseDocument, DocBlock, DocParagraph } from './document';
@@ -269,25 +269,19 @@ const built: Built[] = [];
 const keyOf = (row: Row): string =>
   `${row.id} ${row.lang} ${row.advocate} ${row.answers} template${row.template}`;
 
-// Known faults found by this table, with a one-line reason. Stays green while they remain open; reported to L1/L2.
-const KNOWN: Readonly<Record<string, string>> = {};
-
-const isKnown = (key: string, rule: string): boolean => {
-  const reason = KNOWN[`${rule} :: ${key}`];
-  return reason !== undefined;
-};
-
 const faultsOf = (one: Built): string[] => {
   const faults: string[] = [];
   const key = keyOf(one.row);
   const add = (rule: string, detail: string): void => {
-    if (!isKnown(key, rule)) faults.push(`${rule} :: ${key}: ${detail}`);
+    faults.push(`${rule} :: ${key}: ${detail}`);
   };
 
   // The reused Word XML check: well-formed parts, resolved relationships, good bookmarks, fields, tables, fonts,
   // page and margins, no empty run and no empty paragraph.
   for (const fault of validate({ key, parts: one.parts, doc: one.doc, template: one.template, lang: one.row.lang })) {
-    add('xml', fault);
+    const detail = fault.startsWith(`${key}: `) ? fault.slice(key.length + 2)
+      : fault.startsWith(`${key} `) ? fault.slice(key.length + 1) : fault;
+    add('xml', detail);
   }
 
   // Document model: no empty paragraph, no empty heading, no blank label.

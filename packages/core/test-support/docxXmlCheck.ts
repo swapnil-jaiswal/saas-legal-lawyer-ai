@@ -1,7 +1,7 @@
 // Reused XML checks from the docx-valid test (origin/l2/ready-docx-valid): checks the packed Word parts without Word.
 // This file is a test helper only; it changes no app output.
-import type { CourtTemplateV1 } from './courtFormat';
-import type { CaseDocument } from './document';
+import type { CourtTemplateV1 } from '../src/courtFormat';
+import type { CaseDocument } from '../src/document';
 
 export interface DocxCheckInput {
   readonly key: string;
