@@ -375,6 +375,23 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(faults).toEqual([]);
   }, 120000);
 
+  it('flags an English side word printed on a Hindi paper', () => {
+    const one = built.find((item) => item.row.id === 'petition' && item.row.lang === 'hi'
+      && item.row.advocate === 'with_advocate' && item.row.answers === 'all_answers');
+    expect(one).toBeDefined();
+    const faults = faultsOf({ ...(one as Built), lines: [...(one as Built).lines, 'Respondent'] });
+    expect(faults.some((fault) => fault.startsWith('wrong_side_word'))).toBe(true);
+  });
+
+  it('checks the delhi-hc template margins against the delhi-hc template', () => {
+    const definition = ALL_DEFINITIONS.find((item) => item.id === 'petition');
+    expect(definition).toBeDefined();
+    const row: Row = { id: 'petition', lang: 'en', advocate: 'with_advocate', answers: 'all_answers' };
+    const delhi = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1;
+    const one = buildOne(definition as DocTypeDefinition, row, delhi);
+    expect(faultsOf(one).filter((fault) => fault.startsWith('xml'))).toEqual([]);
+  });
+
   it('flags a planted mistake for every general rule', () => {
     const base = built[0] as Built;
     const lineFaults = (lines: string[], styles = base.styles): string[] =>
