@@ -267,6 +267,19 @@ const largeAreas = (ground: Ground): boolean => {
       } else run = 0
     }
   }
+  for (let x = 0; x < width; x += 1) {
+    const bx = Math.min(cols - 1, (x / block) | 0)
+    let run = 0
+    for (let y = 0; y < height; y += 1) {
+      const by = Math.min(rows - 1, (y / block) | 0)
+      const p = paper[by * cols + bx]!
+      const v = small[y * width + x]!
+      if (v >= p * BORDER_SHARE && v < p * SOLID_SHARE) {
+        run += 1
+        if (run * 2 >= height) return true
+      } else run = 0
+    }
+  }
   const patch = new Uint8Array(cols * rows)
   const mid = new Uint8Array(cols * rows)
   for (let at = 0; at < patch.length; at += 1) {
