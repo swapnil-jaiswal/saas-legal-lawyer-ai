@@ -1176,6 +1176,15 @@ describe('the guide pages', () => {
   });
 });
 
+describe('the first petition page and the basis', () => {
+  const text = read('01-first-petition.md');
+
+  it('asks for the basis after drafting, not before the verification is drafted', () => {
+    expect(text).not.toContain('before you draft the "Verification"');
+    expect(text).toContain('After drafting a section, choose a basis for each paragraph on its card.');
+  });
+});
+
 describe('the dictate page', () => {
   const text = read('22-dictate.md');
   const hindiAt = text.indexOf('## हिंदी में');
