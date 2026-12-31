@@ -2,9 +2,10 @@ import { MAX_IK_QUERY_CHARS } from '@arzi/core/api';
 import type { IkOperation, ModelTask, OutgoingBodies } from '@arzi/core/api';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { DOC_KEY_PATTERN } from '@arzi/core/doctype';
-import { findUnmasked, maskDeep } from '@arzi/core/masking';
+import { findUnmasked, isAliasOnlyEntry, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
 import type { BuildOutgoing, OutgoingBody } from '../contract';
+import { isAppWrittenRow } from './docAnswerNames';
 
 /**
  * The one producer of a relay body. Nothing else may build one, so the order
@@ -183,6 +184,49 @@ const holdsRegisterName = (text: string, map: MaskMap): boolean => {
   });
 };
 
+// The row is left out only when nothing but an alias of the register meets its words. A party's own name, a hidden
+// word, a guard entry and every entry of unknown origin keep the row in, to be read like typed text.
+const meetsMoreThanAliases = (texts: readonly string[], map: MaskMap): boolean => {
+  if (!isRecord(map) || !Array.isArray(map.entries)) return true;
+  const entries = map.entries.filter((entry) => !isAliasOnlyEntry(entry));
+  return entries.length > 0 && texts.some((text) => findUnmasked(text, { entries }).length > 0);
+};
+
+interface AppRowRef { path: (string | number)[]; row: { readonly question: string; readonly answer: string } }
+
+// Copies the request with every app-written row's fixed text replaced by empty strings, remembering where each row
+// stands so it can be put back after the guard, exactly as it was built.
+const stripAppRows = (value: unknown, map: MaskMap, path: (string | number)[], rows: AppRowRef[]): unknown => {
+  if (Array.isArray(value)) return value.map((item, at) => stripAppRows(item, map, [...path, at], rows));
+  if (value !== null && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value) as unknown;
+    if (proto === Object.prototype || proto === null) {
+      if (isAppWrittenRow(value) && !meetsMoreThanAliases([value.question, value.answer], map)) {
+        rows.push({ path, row: value });
+        return { question: '', answer: '' };
+      }
+      const out: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value)) out[key] = stripAppRows(item, map, [...path, key], rows);
+      return out;
+    }
+  }
+  return value;
+};
+
+const restoreAppRows = (root: Record<string, unknown>, rows: readonly AppRowRef[]): void => {
+  for (const { path, row } of rows) {
+    if (path.length === 0) continue;
+    let at: unknown = root;
+    for (let i = 0; i < path.length - 1; i += 1) {
+      if (at === null || typeof at !== 'object') { at = null; break; }
+      at = (at as Record<string | number, unknown>)[path[i]!];
+    }
+    if (at !== null && typeof at === 'object') {
+      (at as Record<string | number, unknown>)[path[path.length - 1]!] = row;
+    }
+  }
+};
+
 const QUERY_NAME_MESSAGE = 'The search text holds a party name, so nothing was sent';
 
 export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
@@ -218,16 +262,25 @@ export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
   // and no alias can refuse the request through it.
   const hasToday = Object.hasOwn(raw, 'today');
   const withoutToday = Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'today'));
-  const maskedRest = maskDeep(withoutToday, map) as Record<string, unknown>;
+  // An app-written row's fixed text follows the same rule: left out of masking and of the guard, then written back
+  // just as it was built. A row whose words came from the advocate, or that meets a party's own
+  // name or a hidden word, is left in.
+  const appRows: AppRowRef[] = [];
+  const stripped = stripAppRows(withoutToday, map, [], appRows) as Record<string, unknown>;
+  const maskedRest = maskDeep(stripped, map) as Record<string, unknown>;
   const masked: Record<string, unknown> = hasToday ? { ...maskedRest, today: raw.today } : maskedRest;
-  const json = JSON.stringify(masked);
-  if (typeof json !== 'string') return badRequest();
 
   // The last guard reads the bytes that would be sent with the app's own day
-  // emptied: neither the guard nor masking ever reads or changes that value.
+  // emptied and the app's own rows left empty: neither the guard nor masking
+  // ever reads or changes those values.
   const guardJson = JSON.stringify(hasToday ? { ...masked, today: '' } : masked);
   if (findUnmasked(guardJson, map).length > 0) return refusedUnmasked();
 
-  // Nothing may be added after the guard: the branded body holds this string.
+  // Nothing may be added after the guard: the branded body holds this string. Putting the app's own row text back
+  // restores only what was built, never the advocate's words.
+  restoreAppRows(masked, appRows);
+  const json = JSON.stringify(masked);
+  if (typeof json !== 'string') return badRequest();
+
   return { ok: true, body: { op, json } as OutgoingBody<Op> };
 };

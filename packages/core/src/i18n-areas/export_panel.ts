@@ -75,6 +75,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
   // translator: check
   'export_panel.check.notice_side_words': { en: 'Words for the two sides of the notice', hi: 'नोटिस के दोनों पक्षों के शब्द' },
+  'export_panel.check.notice_court_words': { en: 'Words that speak to a court in a notice', hi: 'नोटिस में न्यायालय को संबोधित शब्द' },
   'export_panel.message.enter_cheque_amount': { en: 'Enter the cheque amount', hi: 'चेक की राशि भरें' }, // translator: check
   // translator: check
   'export_panel.message.cheque_demand_unclear': { en: 'Check that the notice demands the cheque amount within 15 days of its receipt', hi: 'जाँचें कि नोटिस में चेक की राशि की माँग उसकी प्राप्ति के 15 दिन के भीतर की गई है' }, // translator: check
@@ -83,6 +84,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.action.add_demand': { en: 'Add the demand', hi: 'माँग जोड़ें' }, // translator: check
   'export_panel.action.open_demand_days': { en: 'Go to the paragraph that names the 15 days', hi: '15 दिन वाले अनुच्छेद पर जाएँ' }, // translator: check
   'export_panel.action.open_notice_body': { en: 'Open the notice body', hi: 'नोटिस का मुख्य भाग खोलें' }, // translator: check
+  'export_panel.action.open_paragraph': { en: 'Go to the paragraph', hi: 'अनुच्छेद पर जाएँ' }, // translator: check
   'export_panel.message.cheque_demand_other': { en: 'The demand paragraph names Rs. {other} while the cheque amount is Rs. {cheque}.', hi: 'माँग वाले अनुच्छेद में रु. {other} लिखा है, जबकि चेक की राशि रु. {cheque} है।' }, // translator: check
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },

@@ -166,3 +166,41 @@ describe('a notice drafting request names the sides sender and addressee', () =>
     expect(built.body.json.split(hidden!.token).length - 1).toBe(1);
   });
 });
+
+describe('the wording line goes with a first draft and with a redraft', () => {
+  const bodyDraft = (text: string): SectionDraft => ({ sectionId: 'notice_body', status: 'drafted', currentRev: 1,
+    staleBecause: null, revisions: [{ rev: 1, createdAt: AT,
+      paragraphs: [{ id: 'b1', text, factIds: [], basis: null }], instruction: null, model: null, promptVersion: null }] });
+  for (const docType of ['notice_ni_138', 'notice_tpa_106']) {
+    for (const lang of NOTICE_LANGS) {
+      it(`is decisive in a first draft and a redraft of ${docType} in ${lang}`, () => {
+        const m = matter({ docTypeId: docType, draftLanguage: lang,
+          caseDetails: { advocateName: 'Invented Advocate' },
+          sections: { notice_body: bodyDraft('The drawer owes my client the cheque amount.') } });
+        const first = build(m, docType, 'notice_body');
+        const redraft = buildDocRequest({ matter: m, matterId: 'd1', docType, sectionId: 'notice_body',
+          instruction: 'Make it shorter.', requestId: 'r-2', passageText: () => null });
+        expect(redraft.task).toBe('revise_section');
+        for (const request of [first, redraft]) {
+          const line = request.matter.answers.find((entry) => entry.question === 'How this notice names the two sides');
+          expect(line).toBeDefined();
+          const answer = line?.answer ?? '';
+          if (lang === 'hi') {
+            expect(answer).toContain('पहले, जहाँ सामग्री इस मामले की बात करती है');
+            expect(answer).toContain('"याची" का अर्थ');
+            expect(answer).toContain('कभी न लिखें');
+            expect(answer).toContain('[[PARTY_n]] के साथ भी नहीं');
+          } else {
+            expect(answer).toContain('First, where the material speaks of this matter');
+            expect(answer).toContain('never write "petitioner" or "respondent"');
+            expect(answer).toContain('[[PARTY_n]]');
+            expect(answer).toContain('"my client"');
+          }
+          // The meaning comes first and the ban last.
+          expect(answer.search(lang === 'hi' ? /कभी न लिखें/u : /never write/u))
+            .toBeGreaterThan(answer.search(lang === 'hi' ? /"याची" का अर्थ/u : /"petitioner" means/u));
+        }
+      });
+    }
+  }
+});

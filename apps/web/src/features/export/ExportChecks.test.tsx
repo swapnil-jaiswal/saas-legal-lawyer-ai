@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
+import { exportGate } from '@arzi/core/exportGate'
+import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { PaperSize } from '@arzi/core/types'
 import { englishLeft, renderHindi } from '../../i18n/testing'
@@ -708,5 +710,71 @@ describe('the case details check opens the step that holds the missing detail', 
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0]!)
     expect(onRepair.mock.calls).toEqual([['entry', 'parties', 'party-detail:deponent:age']])
+  })
+})
+
+describe('the notice court words row on the checks screen links to its paragraph', () => {
+  // The real gate of a new notice, built from an invented matter, read on the export checks screen itself.
+  const noticeGate = (text: string, old = false) => {
+    const matter: Record<string, unknown> = {
+      kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, docTypeId: 'notice_ni_138', draftLanguage: 'en',
+      caseDetails: { advocateName: 'Invented Advocate' },
+      parties: [
+        { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'ra', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      facts: [], chronology: [], annexures: [], interview: [],
+      sections: {
+        notice_subject: { sectionId: 'notice_subject', status: 'approved', currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+            paragraphs: [{ id: 'ns-1', text: 'Invented subject.', factIds: [], basis: null }] }] },
+        notice_body: { sectionId: 'notice_body', status: 'approved', currentRev: 1, staleBecause: null,
+          revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null, promptVersion: null,
+            paragraphs: [{ id: 'nb-1', text, factIds: [], basis: null },
+              { id: 'nb-2', text: 'My client wrote twice.', factIds: [], basis: null }] }] },
+      },
+      questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+      docAnswers: { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' },
+      ...(old ? {} : { paperLayout: 2 }),
+    }
+    return exportGate({ matter: matter as never, template: structuredClone(COURT_TEMPLATE_DATA[0]) as never,
+      unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'notice_ni_138' })
+  }
+  const linkName = UI_CATALOGUE['export_panel.action.open_paragraph']?.en ?? ''
+  const warningName = UI_CATALOGUE['export_panel.check.notice_court_words']?.en ?? ''
+
+  for (const [label, text, word] of [
+    ['a straight apostrophe', "My client will approach this Hon'ble Court if you do not pay.", "this Hon'ble Court"],
+    ['a curly apostrophe', 'My client will approach this Hon\u2019ble Court if you do not pay.', 'this Hon\u2019ble Court'],
+  ] as const) {
+    it(`shows the row, names the words and leads to the paragraph with ${label}`, async () => {
+      const gate = noticeGate(text)
+      const onOpenParagraph = vi.fn()
+      render(<ExportChecks gate={gate} gateText={gateText} onOpenParagraph={onOpenParagraph} />)
+      const row = rowOf('notice_court_words')
+      expect(within(row).getByText(warningName)).toBeInTheDocument()
+      expect(within(row).getByText(word)).toBeInTheDocument()
+      expect(gate.blockedBy).not.toContain('notice_court_words')
+      expect(gate.items.find((one) => one.id === 'notice_court_words')?.status).toBe('warn')
+      await userEvent.click(within(row).getByRole('button', { name: linkName }))
+      expect(onOpenParagraph.mock.calls).toEqual([['notice_body', 'nb-1']])
+    })
+  }
+
+  it('shows no such row on an old draft', () => {
+    const gate = noticeGate("My client will approach this Hon'ble Court if you do not pay.", true)
+    expect(gate.items.find((one) => one.id === 'notice_court_words')).toBeUndefined()
+    render(<ExportChecks gate={gate} gateText={gateText} onOpenParagraph={vi.fn()} />)
+    expect(screen.queryByText(warningName)).not.toBeInTheDocument()
+  })
+
+  it('links the side words row to its paragraph the same way', async () => {
+    const gate = noticeGate('The petitioner issued this notice.', false)
+    const onOpenParagraph = vi.fn()
+    render(<ExportChecks gate={gate} gateText={gateText} onOpenParagraph={onOpenParagraph} />)
+    await userEvent.click(within(rowOf('notice_side_words')).getByRole('button', { name: linkName }))
+    expect(onOpenParagraph.mock.calls).toEqual([['notice_body', 'nb-1']])
   })
 })

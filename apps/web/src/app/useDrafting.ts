@@ -34,7 +34,9 @@ import { readVerificationRuleSetting } from '../features/sections/verificationRu
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
 import { noticeRequestParties, noticeSideWordAnswer, noticeSideWordsFor } from '@arzi/core/noticeSideWords';
-import { withRequestHidden } from '../drafting/docAnswerNames';
+import { paperSideWordAnswer } from '@arzi/core/paperSideWords';
+import { advocateRowsFor, rowWordsOwnedByApp } from '@arzi/core/appRowTitles';
+import { noteAppWrittenRow, withRequestHidden } from '../drafting/docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
 import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
@@ -483,15 +485,33 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
   const prompt = toPromptMatter(withDateFacts(i.matter, definition));
   // A notice leaves the sender and reaches the addressee: its request names the parties sender and addressee and
   // carries the one fixed line that says how the notice names the two sides. The advocate's own words and every
-  // document's text go to the model exactly as they stand. Every other paper keeps the version 1 request bytes.
+  // document's text go to the model exactly as they stand. A paper whose title prints its own side words adds one
+  // fixed row below; every paper without its own side words keeps the version 1 request bytes.
   const notice = definition.family === 'notice';
   const words = notice ? noticeSideWordsFor(i.matter, definition.id) : null;
   const matterPrompt = words === null ? prompt
     : { ...prompt, parties: noticeRequestParties(prompt.parties) as typeof prompt.parties };
   // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const answers = [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers),
-    ...(words === null ? [] : [noticeSideWordAnswer(words, definition.id)]),
-    ...(notice ? [{ question: 'Note for this section', answer: NOTICE_SECTION_NOTE }] : [])];
+  const newLayout = isNewPaperLayout(i.matter);
+  const appRow = <T extends { question: string; answer: string }>(row: T, owned = rowWordsOwnedByApp(row)): T =>
+    newLayout && owned ? noteAppWrittenRow(row) : row;
+  const printedRow = { question: newLayout ? 'What the app prints in this notice' : 'Note for this section',
+    answer: newLayout
+      ? 'The app itself prints the way of sending, the date, the addressee with the address, the salutation, '
+        + 'the opening sentence that says for whom this notice is sent, and the signature block. Do not write any of '
+        + 'these again in this section.'
+      : NOTICE_SECTION_NOTE };
+  const paperSideRow = notice ? null : paperSideWordAnswer(definition, i.matter);
+  const appRows: { question: string; answer: string }[] = [];
+  if (words !== null) appRows.push(appRow(noticeSideWordAnswer(words, definition.id, newLayout)));
+  if (paperSideRow !== null) appRows.push(appRow(paperSideRow));
+  if (notice) appRows.push(appRow(printedRow, true));
+  // An advocate row titled like one of the app's own rows goes out with the advocate prefix in a new draft only, and
+  // only when this very request inserts an app row of that title.
+  const advocateRows = advocateRowsFor(i.matter,
+    [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers)],
+    appRows.map((row) => row.question));
+  const answers = [...advocateRows, ...appRows];
   // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
   const labels = docLabels(i.matter, i.docType);
   const lang = contextLang(i.matter);

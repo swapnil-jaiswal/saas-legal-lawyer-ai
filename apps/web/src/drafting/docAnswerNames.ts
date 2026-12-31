@@ -6,7 +6,7 @@ import { isNoticeWordingWord } from '@arzi/core/noticeSideWords';
 import { promptMatterFreeTexts, toPromptMatter } from '@arzi/core/sections';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocAnswers } from '@arzi/core/docAnswers';
-import { compareForm, findUnmasked, hiddenPlaces, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
+import { compareForm, findUnmasked, keepAliasOnly, hiddenPlaces, mask, maskDeep, personalContactRuns, suggestLowercaseNames, suggestNames } from '@arzi/core/masking';
 import type { HiddenPlace, MaskEntry, MaskMap } from '@arzi/core/masking';
 import { colonNumberGroups, typedNumberEntries, withPrivateNumbersHidden } from '@arzi/core/privateNumbers';
 import { KNOWN_PUBLIC_PLACE_PHRASES, PUBLIC_PLACES, PUBLIC_BODY_ALSO_NAMES, isReadablePhrase, publicBodyWordAt, publicBodyAnchor, readablePhraseSpans } from '@arzi/core/publicBodies';
@@ -556,17 +556,31 @@ const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
 // of a reported case stay readable. A name of the register or one found elsewhere in the request is masked there too.
 const PUBLIC_TEXT_KEY = 'authorities';
 
-const collectStrings = (value: unknown, key: string | null, out: string[]): void => {
+// The request rows the app itself wrote, kept by identity and frozen: a copy or an edited row is typed text.
+const APP_WRITTEN_ROWS = new WeakSet<object>();
+
+/** Notes a request row as written by the app, where the builder adds it, and freezes it. */
+export const noteAppWrittenRow = <T extends { question: string; answer: string }>(row: T): T => {
+  APP_WRITTEN_ROWS.add(Object.freeze(row));
+  return row;
+};
+
+/** True only for the very row object the builder noted. The name scan and the last step before sending both ask here. */
+export const isAppWrittenRow = (value: unknown): value is { readonly question: string; readonly answer: string } =>
+  typeof value === 'object' && value !== null && APP_WRITTEN_ROWS.has(value);
+
+const collectStrings = (value: unknown, key: string | null, out: string[], skipAppRows = false): void => {
   if (typeof value === 'string') {
     if (key === null || !EXCLUDED_KEYS.has(key)) out.push(value);
     return;
   }
   if (Array.isArray(value)) {
-    for (const item of value) collectStrings(item, key, out);
+    for (const item of value) collectStrings(item, key, out, skipAppRows);
     return;
   }
   if (value !== null && typeof value === 'object') {
-    for (const [k, item] of Object.entries(value)) if (k !== PUBLIC_TEXT_KEY) collectStrings(item, k, out);
+    if (skipAppRows && isAppWrittenRow(value)) return;
+    for (const [k, item] of Object.entries(value)) if (k !== PUBLIC_TEXT_KEY) collectStrings(item, k, out, skipAppRows);
   }
 };
 
@@ -578,6 +592,14 @@ const collectStrings = (value: unknown, key: string | null, out: string[]): void
 export const requestFreeTexts = (request: unknown): string[] => {
   const out: string[] = [];
   collectStrings(request, null, out);
+  return out.filter((text) => text.trim() !== '');
+};
+
+/** The request's free texts as scanned for names: rows the app writes itself, as the builder noted them, are
+ *  skipped; every other string is read whatever its words are. */
+const requestNameTexts = (subject: unknown): string[] => {
+  const out: string[] = [];
+  collectStrings(subject, null, out, true);
   return out.filter((text) => text.trim() !== '');
 };
 
@@ -720,7 +742,7 @@ const suitNumberOf = (definition: DocTypeDefinition | null, answers: DocAnswers 
  */
 export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown): MaskMap => {
-  const texts = requestFreeTexts(request);
+  const texts = requestNameTexts(request);
   return hiddenMapWith(map, texts, suitNumberOf(definition, matter.docAnswers), ownCodeIds(texts, request, matter));
 };
 
@@ -732,9 +754,9 @@ export const withRequestHiddenBase = (map: MaskMap, definition: DocTypeDefinitio
  */
 export const withRequestHidden = (map: MaskMap, definition: DocTypeDefinition | null, matter: MatterBodyV1,
   request: unknown, asTyped?: unknown): MaskMap => {
-  const texts = requestFreeTexts(request);
+  const texts = requestNameTexts(request);
   const base = withRequestHiddenBase(map, definition, matter, request);
-  return withAddedEntries(base, texts, request, asTyped);
+  return keepAliasOnly(base, withAddedEntries(base, texts, request, asTyped));
 };
 
 /** The base map with the added passes, kept to the added entries that keep both conditions of withAddedEntriesKept. */
@@ -743,7 +765,7 @@ const withAddedEntries = (base: MaskMap, texts: readonly string[], subject: unkn
   // The last two steps only add to that map, and they look at every string the mask will touch that can hold a number.
   const reader = bodyReader(asTyped);
   if (reader.sent.length === 0) return kept;
-  return withNumbersAsTyped(withColonNumbers(kept, asTyped === subject ? texts : requestFreeTexts(asTyped), reader), reader);
+  return withNumbersAsTyped(withColonNumbers(kept, asTyped === subject ? texts : requestNameTexts(asTyped), reader), reader);
 };
 
 const everyString = (value: unknown): string[] => {

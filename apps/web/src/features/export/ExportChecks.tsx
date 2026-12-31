@@ -44,6 +44,7 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   verification_numbers: 'export_panel.places.verification_numbers',
   cheque_demand_amount: 'export_panel.places.cheque_demand_amount',
   notice_side_words: 'export_panel.check.notice_side_words',
+  notice_court_words: 'export_panel.check.notice_court_words',
 };
 
 /** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
@@ -731,6 +732,7 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-tex
  */
 const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; definition?: DocTypeDefinition | null;
   onRepair?: RepairCallback; onAddDemand?(): void; onOpenDemandParagraph?(): void;
+  onOpenParagraph?(sectionId: string, paragraphId: string): void;
   openQuestionId?: string; onOpenQuestion?(questionId: string): void }> = ({
   item,
   sentence,
@@ -739,6 +741,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   onRepair,
   onAddDemand,
   onOpenDemandParagraph,
+  onOpenParagraph,
   openQuestionId,
   onOpenQuestion,
 }) => {
@@ -830,6 +833,14 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
             {detailList}
           </Fold>
         ) : detailList}
+        {/* A warning about the wording of a notice points at the paragraph it found, and opens it in Draft. */}
+        {item.paragraph !== undefined && onOpenParagraph !== undefined && item.status === 'warn'
+          && (item.id === 'notice_court_words' || item.id === 'notice_side_words') ? (
+          <button type="button" style={linkButtonStyle}
+            onClick={() => { onOpenParagraph(item.paragraph!.sectionId, item.paragraph!.paragraphId); }}>
+            {t('export_panel.action.open_paragraph')}
+          </button>
+        ) : null}
         {(item.id === 'cheque_demand_missing' || item.id === 'cheque_demand_unclear') ? (
           <>
             {item.id === 'cheque_demand_unclear' ? (
@@ -1032,6 +1043,8 @@ export const ExportChecks: FC<{
   onRepair?: RepairCallback;
   onAddDemand?(): void;
   onOpenDemandParagraph?(): void;
+  /** Opens a paragraph a notice wording warning names, in Draft. */
+  onOpenParagraph?(sectionId: string, paragraphId: string): void;
   hideVerdict?: boolean;
   notesCount?: number;
   /** The open question a citation taken out left behind, and the link that opens it in the Questions panel. */
@@ -1045,6 +1058,7 @@ export const ExportChecks: FC<{
   onRepair,
   onAddDemand,
   onOpenDemandParagraph,
+  onOpenParagraph,
   hideVerdict,
   notesCount,
   openQuestionId,
@@ -1072,6 +1086,7 @@ export const ExportChecks: FC<{
           {needing.map((item) => (
             <CheckRow key={item.id} item={item} sentence={gateText(item.id)} definition={definition}
               note={item.id === 'citations' ? selfCheckNote : undefined} onRepair={onRepair} onAddDemand={onAddDemand}
+              onOpenParagraph={onOpenParagraph}
               onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId} onOpenQuestion={onOpenQuestion} />
           ))}
         </ul>

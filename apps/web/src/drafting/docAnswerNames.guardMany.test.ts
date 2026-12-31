@@ -86,7 +86,11 @@ const generateRequests = (r: () => number): Record<string, unknown>[] => {
 const runWith = async (useOld: boolean, requests: Record<string, unknown>[]): Promise<string[]> => {
   vi.resetModules();
   if (useOld) {
-    vi.doMock('@arzi/core/masking', async () => await import('../../../../packages/core/test-support/masking.oldGuard'));
+    // The earlier code knows no alias notes, so its two readers of them say "none".
+    vi.doMock('@arzi/core/masking', async () => ({
+      ...await import('../../../../packages/core/test-support/masking.oldGuard'),
+      isAliasOnlyEntry: () => false, keepAliasOnly: (_from: MaskMap, to: MaskMap) => to,
+    }));
   } else {
     vi.doUnmock('@arzi/core/masking');
   }

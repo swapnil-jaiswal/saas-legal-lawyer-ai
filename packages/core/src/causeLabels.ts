@@ -7,6 +7,7 @@
 // a draft holds one document type and no reliable record of the case it is filed in (the main-case answer is free
 // text). Choosing the main case explicitly is a later piece.
 import type { DocTypeDefinition } from './doctype';
+import { ALL_DEFINITIONS } from './doctypes';
 import { sameEnglishLabel } from './hindiPrint';
 import { isNewPaperLayout } from './paperLayout';
 
@@ -58,16 +59,27 @@ export const rememberPartiesApplicationSides = (parties: readonly object[], newS
 export const applicationSidesOfParty = (party: object | null | undefined): boolean | undefined =>
   party === null || party === undefined ? undefined : partyApplicationSides.get(party);
 
-/**
- * The labels this document type prints instead of the template's, or undefined when the template's own labels
- * stay. The five general applications print Applicant and Opposite party only when the draft carries the stored
- * side-words answer (a draft begun with this version, or one carrying that answer); before it their labels stay the
- * template's. Adding, editing or removing a party never changes the answer.
- */
-export const causeSideLabelsFor = (
+// True when the definition is one of the app's own shipped definitions with its own shipped side labels. Anything
+// else is a type whose labels the advocate typed or confirmed, so its words are text like any other advocate text.
+const shippedDefinition = (definition: DocTypeDefinition): boolean => {
+  const base = ALL_DEFINITIONS.find((entry) => entry.id === definition.id);
+  if (base === undefined || base.parties.length !== definition.parties.length) return false;
+  return definition.parties.every((side) =>
+    base.parties.some((one) => one.role === side.role && one.label === side.label));
+};
+
+export interface CauseSideLabelsWithOrigin {
+  labels: CauseSideLabels;
+  /** True only when every label word is the app's own, from a shipped definition or a fixed pair. */
+  appWords: boolean;
+}
+
+/** The labels and where they came from: a fixed app pair or a shipped definition's own labels are the app's own. */
+export const causeSideLabelsWithOrigin = (
   definition: DocTypeDefinition,
   matter?: { applicationSides?: 'applicant'; paperLayout?: unknown },
-): CauseSideLabels | undefined => {
+): CauseSideLabelsWithOrigin | undefined => {
+  const fromDefinition: CauseSideLabelsWithOrigin['appWords'] = shippedDefinition(definition);
   // The sides the definition itself names, when they differ from the court template's Petitioner and Respondent.
   // A revision's Revisionist and Opposite party and a suit's Plaintiff and Defendant print as the definition says.
   const own = (): CauseSideLabels | undefined => {
@@ -81,29 +93,44 @@ export const causeSideLabelsFor = (
   };
   if (definition.family === 'appeal') {
     const given = own();
-    if (given !== undefined && !sameEnglishLabel(given.petitioner, 'Appellant')) return { ...given };
-    return { ...APPELLANT_RESPONDENT };
+    if (given !== undefined && !sameEnglishLabel(given.petitioner, 'Appellant')) {
+      return { labels: { ...given }, appWords: fromDefinition };
+    }
+    return { labels: { ...APPELLANT_RESPONDENT }, appWords: true };
   }
-  if (definition.id === 'criminal_application') return { ...APPLICANT_OPPOSITE_PARTY };
+  if (definition.id === 'criminal_application') return { labels: { ...APPLICANT_OPPOSITE_PARTY }, appWords: true };
   const explicit = own();
-  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) return { ...explicit };
+  if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Revisionist')) {
+    return { labels: { ...explicit }, appWords: fromDefinition };
+  }
   // A suit paper's own Plaintiff and Defendant print as the definition declares, in both languages, and its
   // proforma side is called Proforma defendant as the role list calls it. An old draft (no paperLayout 2) keeps the
   // template's Petitioner and Respondent as 50aecd18 printed them.
   if (explicit !== undefined && sameEnglishLabel(explicit.petitioner, 'Plaintiff')
     && sameEnglishLabel(explicit.respondent, 'Defendant')) {
     if (matter !== undefined && !isNewPaperLayout(matter)) return undefined;
-    return { ...explicit, proforma: explicit.proforma ?? side('Proforma defendant') };
+    return { labels: { ...explicit, proforma: explicit.proforma ?? side('Proforma defendant') }, appWords: fromDefinition };
   }
   // An application in a pending case keeps the template's pair: the app does not know which side filed it (see the
   // comment at the head of this file). A notice and the writ petition keep their own labels as before.
   if (GENERAL_APPLICATIONS.has(definition.id)) {
     // A draft saved before this version carries no mark and keeps the template's Petitioner and Respondent.
     if (matter !== undefined && !hasApplicantSideLabels(matter)) return undefined;
-    return { ...GENERAL_APPLICATION_SIDES };
+    return { labels: { ...GENERAL_APPLICATION_SIDES }, appWords: true };
   }
   if (definition.family === 'application' || definition.family === 'petition' || definition.family === 'notice') {
     return undefined;
   }
-  return explicit;
+  return explicit === undefined ? undefined : { labels: explicit, appWords: fromDefinition };
 };
+
+/**
+ * The labels this document type prints instead of the template's, or undefined when the template's own labels
+ * stay. The five general applications print Applicant and Opposite party only when the draft carries the stored
+ * side-words answer (a draft begun with this version, or one carrying that answer); before it their labels stay the
+ * template's. Adding, editing or removing a party never changes the answer.
+ */
+export const causeSideLabelsFor = (
+  definition: DocTypeDefinition,
+  matter?: { applicationSides?: 'applicant'; paperLayout?: unknown },
+): CauseSideLabels | undefined => causeSideLabelsWithOrigin(definition, matter)?.labels;

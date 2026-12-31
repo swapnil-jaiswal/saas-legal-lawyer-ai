@@ -184,7 +184,7 @@ describe('the notice side words in block capitals and possessives', () => {
 });
 
 describe('a notice request keeps its own party roles, and Hindi titles keep every court word form', () => {
-  it('gives a proforma party a role of its own and never calls it the addressee', () => {
+  it('names every party sender or addressee in a notice request, and a proforma party keeps its own role', () => {
     const parties = noticeRequestParties([
       { role: 'petitioner', name: 'A' }, { role: 'respondent', name: 'B' }, { role: 'proforma_respondent', name: 'C' },
     ]);

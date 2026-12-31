@@ -3,6 +3,7 @@
 // A notice leaves the sender and reaches the addressee: its request and its body never say petitioner or respondent.
 // Pure: no I/O, no clock, no ids. Never replaces inside a quotation or a case title.
 import type { MatterBodyV1 } from './matter';
+import { markRowWordsOwned } from './appRowTitles';
 import { hasVisibleText } from './visibleText';
 import { sentenceBoundaries } from './sentences';
 
@@ -381,19 +382,37 @@ export const noticeRequestParties = <T extends { role: string }>(parties: readon
     : party.role === 'respondent' ? { ...party, role: 'addressee' }
       : { ...party }));
 
-/** The fixed line a notice request carries so the model names the sides as the notice does. */
-export const noticeSideWordAnswer = (words: NoticeSideWords, docTypeId: string): { question: string; answer: string } => {
+/** The fixed line a notice request carries so the model names the sides as the notice does: first which side each
+ *  word means where the material speaks of this matter, last the one plain ban for the two sides of this notice. */
+export const noticeSideWordAnswer = (
+  words: NoticeSideWords,
+  docTypeId: string,
+  newLayout = true,
+): { question: string; answer: string } => {
+  // An old draft (no paperLayout 2) keeps the wording it was written with, letter for letter.
+  if (!newLayout) {
+    if (words.hindi) {
+      const drawer = docTypeId === 'notice_ni_138' ? ' (प्राप्तकर्ता)' : '';
+      return markRowWordsOwned({ question: 'How this notice names the two sides',
+        answer: `इस नोटिस में भेजने वाले पक्ष को "${words.sender}" और पाने वाले पक्ष को "${words.addresseeSide}"${drawer} कहें। `
+          + 'जहाँ सामग्री इस मामले की बात करती है, वहाँ "याची" का अर्थ इस नोटिस को भेजने वाला पक्ष और "प्रतिवादी" का अर्थ इसे पाने वाला पक्ष है; किसी अन्य मामले की बात करती सामग्री में ये शब्द अपने ही अर्थ में रहेंगे।' }, true);
+    }
+    const drawer = docTypeId === 'notice_ni_138' ? ' (the addressee)' : '';
+    return markRowWordsOwned({ question: 'How this notice names the two sides',
+      answer: `In this notice call the side that sends it "${words.sender}" and the side that receives it "${words.addresseeSide}"${drawer}. `
+        + 'Where the material speaks of this matter, "petitioner" means the side that sends this notice and "respondent" '
+        + 'means the side that receives it; where the material speaks of any other matter, those words keep their own meaning.' }, true);
+  }
   if (words.hindi) {
     const drawer = docTypeId === 'notice_ni_138' ? ' (प्राप्तकर्ता)' : '';
-    return { question: 'How this notice names the two sides',
-      answer: `इस नोटिस में भेजने वाले पक्ष को "${words.sender}" और पाने वाले पक्ष को "${words.addresseeSide}"${drawer} कहें। `
-        + 'जहाँ सामग्री इस मामले की बात करती है, वहाँ "याची" का अर्थ इस नोटिस को भेजने वाला पक्ष और "प्रतिवादी" का अर्थ इसे पाने वाला पक्ष है; किसी अन्य मामले की बात करती सामग्री में ये शब्द अपने ही अर्थ में रहेंगे।' };
+    return markRowWordsOwned({ question: 'How this notice names the two sides',
+      answer: `पहले, जहाँ सामग्री इस मामले की बात करती है, वहाँ "याची" का अर्थ इस नोटिस को भेजने वाला पक्ष और "प्रतिवादी" का अर्थ इसे पाने वाला पक्ष है। `
+        + `अंत में, इस नोटिस के दोनों पक्षों के लिए "याची" और "प्रतिवादी" कभी न लिखें, [[PARTY_n]] के साथ भी नहीं: भेजने वाले पक्ष के लिए "${words.sender}" और पाने वाले पक्ष के लिए "${words.addresseeSide}"${drawer} लिखें।` }, true);
   }
   const drawer = docTypeId === 'notice_ni_138' ? ' (the addressee)' : '';
-  return { question: 'How this notice names the two sides',
-    answer: `In this notice call the side that sends it "${words.sender}" and the side that receives it "${words.addresseeSide}"${drawer}. `
-      + 'Where the material speaks of this matter, "petitioner" means the side that sends this notice and "respondent" '
-      + 'means the side that receives it; where the material speaks of any other matter, those words keep their own meaning.' };
+  return markRowWordsOwned({ question: 'How this notice names the two sides',
+    answer: 'First, where the material speaks of this matter, "petitioner" means the side that sends this notice and "respondent" means the side that receives it. '
+      + `Last, for the two sides of this notice never write "petitioner" or "respondent", not even beside a [[PARTY_n]] token: write "${words.sender}" for the side that sends it and "${words.addresseeSide}"${drawer} for the side that receives it.` }, true);
 };
 
 /**
@@ -409,4 +428,100 @@ export const NOTICE_SIDE_WORDING: readonly string[] = [
 export const isNoticeWordingWord = (text: string): boolean => {
   const key = text.trim().replace(/\s+/gu, ' ').toLowerCase();
   return NOTICE_SIDE_WORDING.some((word) => word.toLowerCase() === key);
+};
+/** How the fixed wording line of a notice request opens, in English and in Hindi. */
+export const NOTICE_WORDING_LEADS: readonly string[] = [
+  'First, where the material speaks of this matter',
+  'पहले, जहाँ सामग्री इस मामले की बात करती है',
+];
+/** The app's own wording line for a notice request, which the model must read exactly as written. */
+export const isNoticeWordingLine = (text: string): boolean =>
+  NOTICE_WORDING_LEADS.some((lead) => text.startsWith(lead));
+
+export interface NoticeCourtWordHit {
+  start: number;
+  end: number;
+  /** The words as they stand in the text, whitespace as written. */
+  text: string;
+}
+
+// The rule table: each row finds words a notice must not say to a court, and how the row is read.
+//  always   - warns wherever it stands outside a quotation and a case title.
+//  court    - the Hon'ble Court (any form of the word); warns unless the word stands beside a court spoken of
+//             (held, observed, ordered, its order, another matter by it, a complaint or proceeding before it, a
+//             place or rank that names it), or the word is "this Hon'ble Court", which always warns.
+//  courtesy - "may be pleased to"; warns beside a court in the sentence, passes a courtesy with no court in it.
+interface CourtWordRule {
+  pattern: RegExp;
+  read: 'always' | 'court' | 'courtesy';
+}
+const COURT_WORD_RULES: readonly CourtWordRule[] = [
+  { read: 'court', pattern: /(?<![\p{L}\p{M}])(?:(this|the)\s+)?hon(?:['’]?ble|ourable|\.)\.?\s+court(?![\p{L}\p{M}])/giu },
+  { read: 'court', pattern: /(?:(इस)\s+)?माननीय\s+(?:न्यायालय|अदालत)/gu },
+  { read: 'courtesy', pattern: /(?<![\p{L}\p{M}])may\s+be\s+pleased\s+to(?![\p{L}\p{M}])/giu },
+  { read: 'always', pattern: /(?<![\p{L}\p{M}])most\s+respectfully\s+(?:prayed|submitted)(?![\p{L}\p{M}])/giu },
+  { read: 'always', pattern: /(?<=we\s+respectfully\s+(?:ask|request)\s+)(?:this\s+|the\s+)?(?:hon(?:['’]?ble|ourable|\.)\.?\s+)?court(?:\s+(?:at|of)\s+(?:the\s+)?\p{Lu}[\p{L}\p{M}]*)?(?=\s+to\s+(?:grant|pass|order|direct)\b)/giu },
+  { read: 'always', pattern: /(?<=हम\s)न्यायालय(?=\s+से\s+[^।.;]{0,80}?(?:का\s+)?(?:अनुरोध|प्रार्थना)\s+करते\s+हैं)/gu },
+  { read: 'always', pattern: /(?<![\p{L}\p{M}])my\s+lord(?![\p{L}\p{M}])/giu },
+  { read: 'always', pattern: /सादर\s+प्रार्थना/gu },
+];
+
+// Words beside a court word that mark the court as spoken of, never prayed to.
+const SPOKEN_AFTER: readonly RegExp[] = [
+  /^\s*(?:(?:has|had|also)\s+)*(?:held|holds|observed|ruled|laid\s+down|noted|found|recorded|ordered|decided)\b/iu,
+  /^\s*['’]s\s+(?:order|orders|judgment|judgement|observation|observations|direction|directions|decree)/iu,
+  /^\s*ने\s+(?:कहा|माना|अभिनिर्धारित|विचार|टिप्पणी|अवलोकन|निर्णय)/u,
+  /^\s*(?:का|के)\s+(?:आदेश|निर्णय|फैसला|फैसले|आदेशों|टिप्पणी)/u,
+  /^\s*में\s+[^।.;]{0,40}?(?:दाखिल|दायर)/u,
+];
+const SPOKEN_BEFORE: readonly RegExp[] = [
+  /\b(?:held|holds|observed|ruled|laid\s+down|noted|found|recorded|ordered|decided|passed)\s+by\s+(?:the\s+)?$/iu,
+  /\b(?:order|orders|judgment|judgement|observations?|directions?|decree)\s+of\s+(?:the\s+)?$/iu,
+  /\b(?:move|moves|moving|approach|approaches|approaching|appear|appears|appearing|complain|complains|complaining|file|files|filing|institute|instituting|lodge|lodging|lodged)\b[^.;]{0,60}?\b(?:before|to|in|at|against)\s+(?:the\s+)?$/iu,
+  /\b(?:move|moves|approach|approaches|appear|appears|complain|complains|file|files|institute|lodge)\s+(?:the\s+)?$/iu,
+  /\b(?:proceedings?|complaint|case|suit|petition|application|matter)\b[^.;]{0,30}\b(?:in\s+or\s+before|before|in|pending\s+before|filed\s+before)\s+(?:the\s+)?$/iu,
+  /\banother\s+(?:matter|case|suit|proceedings?|complaint)\b[^.;]*\bby\s+(?:the\s+)?$/iu,
+];
+const SPOKEN_BY_PLACE_OR_RANK = /^\s+(?:at|of)\s+(?:the\s+)?\p{Lu}/u;
+const COURT_IN_SENTENCE = /\bcourt\b|न्यायालय|अदालत/iu;
+const COURTESY_AFTER = /^\s+(?:know|note|learn|hear)\b/iu;
+const FORCED_COURT = /^\s*(?:this|इस)(?:\s|$)/iu;
+
+const spokenOfCourt = (before: string, after: string): boolean =>
+  SPOKEN_AFTER.some((one) => one.test(after)) || SPOKEN_BEFORE.some((one) => one.test(before))
+  || SPOKEN_BY_PLACE_OR_RANK.test(after);
+
+/** Every word that speaks to a court in a notice body, outside a quotation and outside a case title. */
+export const findNoticeCourtWords = (text: string): NoticeCourtWordHit[] => {
+  if (typeof text !== 'string' || text.length === 0) return [];
+  const protectedRanges = protectedSpans(text);
+  const sentences = sentenceSpans(text);
+  const hits: NoticeCourtWordHit[] = [];
+  for (const rule of COURT_WORD_RULES) {
+    const pattern = rule.pattern;
+    pattern.lastIndex = 0;
+    for (;;) {
+      const match = pattern.exec(text);
+      if (match === null) break;
+      if (match[0].length === 0) { pattern.lastIndex += 1; continue; }
+      const start = match.index;
+      const end = start + match[0].length;
+      if (protectedRanges.some((range) => overlaps({ start, end }, range))) continue;
+      const sentence = sentences.find((one) => one.start <= start && start < one.end);
+      if (sentence !== undefined) {
+        const before = text.slice(sentence.start, start);
+        const after = text.slice(end, sentence.end);
+        const whole = text.slice(sentence.start, sentence.end);
+        if (rule.read === 'court' && !FORCED_COURT.test(match[0]) && spokenOfCourt(before, after)) continue;
+        if (rule.read === 'courtesy' && (COURTESY_AFTER.test(after) || !COURT_IN_SENTENCE.test(whole))) continue;
+      }
+      hits.push({ start, end, text: match[0].replace(/\s+/gu, ' ') });
+    }
+  }
+  // One word found by two rows (a direct request that names the Hon'ble Court) is one hit.
+  const kept: NoticeCourtWordHit[] = [];
+  for (const hit of hits.sort((a, b) => a.start - b.start)) {
+    if (!kept.some((one) => overlaps(hit, one))) kept.push(hit);
+  }
+  return kept;
 };

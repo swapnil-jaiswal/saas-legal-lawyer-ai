@@ -105,6 +105,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   onAddDemand?(): void
   /** The unclear wording: the workspace opens the paragraph that names the 15 days. */
   onOpenDemandParagraph?(): void
+  /** The notice wording rows: the workspace opens the paragraph the gate names. */
+  onOpenParagraph?(sectionId: string, paragraphId: string): void
   /** The open question a citation taken out left behind, and the link that opens it in the Questions panel. */
   openQuestionId?: string
   onOpenQuestion?(questionId: string): void
@@ -151,6 +153,7 @@ export const ExportPanel: FC<ExportPanelProps & {
   onRepair,
   onAddDemand,
   onOpenDemandParagraph,
+  onOpenParagraph,
   openQuestionId,
   onOpenQuestion,
   notesCount,
@@ -176,6 +179,8 @@ export const ExportPanel: FC<ExportPanelProps & {
   onAddDemand?(): void
   /** The unclear wording: the workspace opens the paragraph that names the 15 days. */
   onOpenDemandParagraph?(): void
+  /** The notice wording rows: the workspace opens the paragraph the gate names. */
+  onOpenParagraph?(sectionId: string, paragraphId: string): void
   openQuestionId?: string
   onOpenQuestion?(questionId: string): void
   /** The notes open before the download, counted in the verdict line. */
@@ -356,7 +361,8 @@ export const ExportPanel: FC<ExportPanelProps & {
           </h2>
           <ExportChecks gate={gate} gateText={gateText} definition={definitionFor(documentId)}
             selfChecked={selfChecked} onRepair={onRepair} onAddDemand={onAddDemand}
-            onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId}
+            onOpenDemandParagraph={onOpenDemandParagraph} onOpenParagraph={onOpenParagraph}
+            openQuestionId={openQuestionId}
             onOpenQuestion={onOpenQuestion} hideVerdict notesCount={notesCount} />
           {!gate.canExport ? (
             <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
