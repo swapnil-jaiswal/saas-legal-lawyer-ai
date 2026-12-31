@@ -78,8 +78,9 @@ test('Hindi headings use the serif Devanagari face on screen and the paper/print
   await openSettings(page);
   await page.getByRole('radiogroup', { name: 'Interface language' }).getByLabel('हिन्दी').check();
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
-  // Let the Devanagari face finish loading before checking the FontFace status and document.fonts.check.
-  await page.evaluate('document.fonts.ready.then(() => true)');
+  // The face is optional (font-display), so a browser may leave it out when it comes late. The page asks for it here,
+  // so the checks below read whether the face and its file are there and not how fast this computer is.
+  await page.evaluate(`document.fonts.load('16px "Arzi Serif Devanagari"', 'देय').then(() => document.fonts.ready).then(() => true)`);
 
   const heading = await styleOf(page, 'h1');
   expect(heading.fontFamily, 'the page heading names the serif heading stack').toContain('Arzi Serif');
