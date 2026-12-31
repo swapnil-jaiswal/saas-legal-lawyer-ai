@@ -8,7 +8,7 @@ import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
-import { IkCreditMark } from './IkNotice';
+import { IkCreditMark, safeHref } from './IkNotice';
 import { Icon } from '../../ui/Icon';
 import { announce } from '../../ui/announce';
 import { orderCitationText } from '@arzi/core/reportOrder';
@@ -228,6 +228,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   }, [authority.id, passages.length, t]);
   const spans = showsText ? markedSpans(text.length, passages) : [];
   const notice = statusKey(status);
+  const attributionHref = attribution === null ? null : safeHref(attribution.url);
 
   const handleMark = (): void => {
     // The limit holds whichever way a passage is marked: the button is disabled and the keyboard path must stop too.
@@ -306,10 +307,12 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
           ) : null}
           {attribution ? (
             <p className="muted" style={hintStyle}>
-              <a
-                  style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }} href={attribution.url} target="_blank" rel="noreferrer noopener">
-                {attribution.text}
-              </a>
+              {attributionHref === null ? <span>{attribution.text}</span> : (
+                <a
+                    style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }} href={attributionHref} target="_blank" rel="noreferrer noopener">
+                  {attribution.text}
+                </a>
+              )}
             </p>
           ) : null}
         </>

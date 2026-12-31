@@ -11,7 +11,7 @@ import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
 import { useTouchScreen } from '../dictation/dictationScreen';
 import { useWide } from '../../ui/useWide';
-import { IkCreditMark } from './IkNotice';
+import { IkCreditMark, safeHref } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
@@ -124,13 +124,18 @@ const noticeStyle: CSSProperties = { margin: '6px 0', color: 'var(--ok)', overfl
 const emptyStyle: CSSProperties = { margin: 0 };
 
 /** The Indian Kanoon attribution. Its wording and address come from the response or the prop, never from here. */
-const Attribution = ({ attribution }: { attribution: IkAttribution }) => (
-  <p style={attributionStyle}>
-    <a href={attribution.url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
-      {attribution.text}
-    </a>
-  </p>
-);
+const Attribution = ({ attribution }: { attribution: IkAttribution }) => {
+  const href = safeHref(attribution.url);
+  return (
+    <p style={attributionStyle}>
+      {href === null ? <span>{attribution.text}</span> : (
+        <a href={href} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
+          {attribution.text}
+        </a>
+      )}
+    </p>
+  );
+};
 
 const badgeTone = (identity: AuthorityEntry['identity']): string => {
   switch (identity) {

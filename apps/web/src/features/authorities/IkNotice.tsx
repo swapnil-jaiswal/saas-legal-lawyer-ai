@@ -142,7 +142,7 @@ export const IkNotConnected = () => {
 export interface IkCreditProps { attribution: IkAttribution | null; logoUrl?: string | null }
 
 /** Only a web address is linked: anything else (a script address, a file path the relay did not vet) stays text. */
-const safeHref = (url: string): string | null => {
+export const safeHref = (url: string): string | null => {
   const asked = url.trim();
   return /^https?:\/\/[^\s]+$/i.test(asked) ? asked : null;
 };
