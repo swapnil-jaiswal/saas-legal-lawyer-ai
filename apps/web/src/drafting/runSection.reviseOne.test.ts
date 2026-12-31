@@ -1,0 +1,119 @@
+// Revising one paragraph of a section leaves the other paragraphs, the other sections, the printed labels and
+// references, the citations and the stored confirmations exactly as they were. Invented text only.
+import { describe, expect, it, vi } from 'vitest'
+import type { ModelRequest, ModelResponse } from '@arzi/core/api'
+import * as C from '@arzi/core/citations'
+import * as G from '@arzi/core/grounding'
+import * as K from '@arzi/core/masking'
+import type * as M from '@arzi/core/matter'
+import * as S from '@arzi/core/sections'
+import { paragraphLabels } from '@arzi/core/paragraphLabels'
+import { resolveExportRefs } from '@arzi/core/exportRefs'
+import { DEFAULT_TEMPLATE } from '@arzi/core/template'
+import type { CallResult, DraftingCore, DraftingDeps, OutgoingBody } from '../contract'
+import { buildOutgoing } from './outgoing'
+import { runSection } from './runSection'
+
+const cite = (year: number, volume: number, reporter: string, page: number): string =>
+  `(${year}) ${volume} ${reporter} ${page}`
+
+const AT = '2026-12-13T10:00:00.000Z'
+const realCore: DraftingCore = {
+  buildMaskMapFromParties: K.buildMaskMapFromParties, maskDeep: K.maskDeep, unmaskDeep: K.unmaskDeep,
+  findUnmasked: K.findUnmasked, buildSectionRequest: S.buildSectionRequest, parseSectionOutput: G.parseSectionOutput,
+  parseExtractOutput: G.parseExtractOutput, enforceGrounding: G.enforceGrounding, groundExtraction: G.groundExtraction,
+  validateCiteMarkers: C.validateCiteMarkers, stripUnlisted: C.stripUnlisted, appendRevision: S.appendRevision,
+  catalogue: S.SECTION_CATALOGUE,
+}
+const party = (id: string, order: number, name: string, role: M.PartyRole): M.Party =>
+  ({ id, role, order, name, aliases: [], description: 'resident' })
+const para = (id: string, text: string, extra: Partial<M.Paragraph> = {}): M.Paragraph =>
+  ({ id, text, factIds: ['f1'], basis: null, ...extra })
+const draft = (sid: M.SectionId, ps: M.Paragraph[], status: M.SectionDraft['status'] = 'drafted'): M.SectionDraft => ({
+  sectionId: sid, status, currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, paragraphs: ps, instruction: null, model: 'm', promptVersion: 'v' }],
+})
+const matter = (): M.MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'bare',
+  reliefSought: 'Quash the order', stay: { sought: false, interimRelief: '' },
+  parties: [party('pa', 1, 'Zorvan Quillfeather', 'petitioner'), party('pb', 2, 'Mirel Tandakar', 'respondent')],
+  chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [],
+  authorities: [{ source: 'search', addedAt: AT, identity: 'found',
+    authority: { id: 'a1', ikDocId: '101', title: 'Zorvan v. Mirel', citation: cite(2031, 4, 'INV', 777), court: 'SC', date: null, fetchedAt: AT },
+    passages: [{ id: 's1', start: 0, end: 5, sha256: 'a'.repeat(64) }] }],
+  confirmations: [{ key: 'p1:a1#s1:0', passageId: 's1', paragraphId: 'p1', authorityId: 'a1', ikDocId: '101',
+    confirmedAt: AT, paragraphHash: 'h1', propositionHash: 'h2', passageHash: 'h3' }],
+  facts: [{ id: 'f1', text: 'Zorvan Quillfeather was told of the order.', source: 'advocate', status: 'confirmed',
+    quote: null, createdAt: AT }],
+  sections: {
+    facts: draft('facts', [
+      para('p1', 'The first fact. See {{para:p5}} above. {{cite:a1#s1}}', { basis: 'records' }),
+      para('p2', 'The second fact.', { basis: null, basisNotSet: true }),
+      para('p3', 'The third fact.', { basis: 'personal_knowledge' }),
+      para('p4', 'The fourth fact.', { basis: 'records' }),
+      para('p5', 'The fifth fact. See {{para:p4}} above.', { basis: 'legal_advice',
+        editedBy: 'advocate', editedAt: AT }),
+      para('p6', 'The sixth fact.', { basis: 'personal_knowledge' }),
+    ]),
+    grounds: draft('grounds', [para('g1', 'The ground holds. See {{para:p4}} above. {{cite:a1#s1}}', { basis: 'legal_advice' })], 'approved'),
+    verification: draft('verification', [para('v1', 'I verify the contents.', { basis: 'legal_advice' })], 'approved'),
+  },
+})
+const usage = { model: 'm', promptVersion: 'v', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }
+
+const run = async (m: M.MatterBodyV1, output: unknown, instruction: string) => {
+  const sent: string[] = []; let n = 0
+  const call = vi.fn(async (body: OutgoingBody<'model'>) => {
+    sent.push(body.json)
+    const req = JSON.parse(body.json) as ModelRequest
+    return { ok: true as const, data: { task: req.task, requestId: req.requestId, output, truncated: false,
+      usage, drafts: { used: 1, limit: 10, remaining: 9 } } } satisfies CallResult<ModelResponse>
+  })
+  const deps: DraftingDeps = { client: { call }, build: buildOutgoing, core: realCore, now: () => AT, newId: () => `id-${++n}` }
+  const result = await runSection({ matterId: 'm1', matter: m, sectionId: 'facts', instruction, template: DEFAULT_TEMPLATE,
+    passageText: (a, p) => (a === 'a1' && p === 's1' ? 'fetched passage' : null) }, deps)
+  return { result, sent }
+}
+
+const revisedOutput = { paragraphs: [
+  { id: 'p1', text: 'The first fact. See {{para:p5}} above. {{cite:a1#s1}}', factIds: ['f1'] },
+  { id: 'p2', text: 'The second fact.', factIds: ['f1'] },
+  { id: 'p3', text: 'The third fact.', factIds: ['f1'] },
+  { id: 'p4', text: 'The fourth fact, revised.', factIds: ['f1'] },
+  { id: 'p5', text: 'The fifth fact. See {{para:p4}} above.', factIds: ['f1'] },
+  { id: 'p6', text: 'The sixth fact.', factIds: ['f1'] },
+], questions: [] }
+
+describe('a revision of one paragraph', () => {
+  it('keeps every other paragraph, section, label, citation and confirmation byte for byte', async () => {
+    const m = matter()
+    const instruction = 'Revise paragraph 4, please.'
+    const { result, sent } = await run(m, revisedOutput, instruction)
+    if (!result.ok) throw new Error(result.code)
+    const req = JSON.parse(sent[0]!) as ModelRequest
+    expect(req.task).toBe('revise_section')
+    if (req.task === 'revise_section') expect(req.instruction).toBe(instruction)
+
+    const next = result.matter
+    expect(next.confirmations).toEqual(m.confirmations)
+    expect(next.sections.grounds).toEqual(m.sections.grounds)
+    expect(next.sections.verification).toEqual(m.sections.verification)
+
+    const before = S.revisionInForce(m.sections.facts)!.paragraphs
+    const after = S.revisionInForce(next.sections.facts)!.paragraphs
+    expect(after.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6'])
+    expect(after[3]).toMatchObject({ id: 'p4', text: 'The fourth fact, revised.' })
+    for (const i of [0, 1, 2, 4, 5]) expect(JSON.stringify(after[i])).toBe(JSON.stringify(before[i]))
+
+    const labelsBefore = paragraphLabels(m, 'petition', DEFAULT_TEMPLATE.numbering)
+    const labelsAfter = paragraphLabels(next, 'petition', DEFAULT_TEMPLATE.numbering)
+    for (const id of ['p1', 'p2', 'p3', 'p5', 'p6', 'g1', 'v1']) {
+      expect(labelsAfter.get(id)).toBe(labelsBefore.get(id))
+    }
+    const refBefore = resolveExportRefs(before[4]!.text, labelsBefore, m.authorities)
+    const refAfter = resolveExportRefs(after[4]!.text, labelsAfter, next.authorities)
+    expect(refAfter.text).toBe(refBefore.text)
+    expect(resolveExportRefs(after[0]!.text, labelsAfter, next.authorities).text)
+      .toBe(resolveExportRefs(before[0]!.text, labelsBefore, m.authorities).text)
+  })
+})
