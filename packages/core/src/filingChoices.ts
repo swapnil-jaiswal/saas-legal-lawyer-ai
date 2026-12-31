@@ -17,7 +17,13 @@ const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.
 // negative sentence with no further words added, in English or Hindi. Any answer with more words (a pending
 // earlier petition, a case number, another assertion) is not read as a declaration and stays for the advocate.
 const NEG_STEP = '(?:filed|instituted|challenged|moved|preferred|presented|appealed)';
+const NEG_STEPS = '(?:' + NEG_STEP + '(?:\\s+(?:or|and)\\s+' + NEG_STEP + ')*)';
 const NEG_SUBJECT = '(?:(?:(?:the|this|that)\\s+)?(?:earlier\\s+)?(?:proceeding|petition|case|application|order|matter)s?|it|they)';
+// A plain no joined to a second negation on the same step ("No earlier petition was not filed.") is not a
+// declaration that none was filed; it stays for the advocate.
+const DOUBLE_NEGATIVE = new RegExp(
+  '\\bno\\s+(?:such\\s+)?(?:earlier\\s+)?(?:proceeding|petition|case|application|order|matter)s?\\s+' +
+  '(?:(?:was|were|is|are|has|have|had)\\s+)?(?:ever\\s+)?(?:been\\s+)?(?:not|never)\\b', 'iu');
 const PLAIN_NO_ANSWER = new RegExp(
   '^\\s*(?:' +
     '(?:no|none|नहीं|नही)(?:[\\s,.;:।!]*(?:no|none|नहीं|नही))*' +
@@ -25,18 +31,19 @@ const PLAIN_NO_ANSWER = new RegExp(
     '(?:no[\\s,.;:।!—-]*)?(?:' +
       '(?:' + NEG_SUBJECT + '\\s+)?' +
       '(?:(?:has|have|had|is|are|was|were)\\s+)?' +
-      '(?:not|never)(?:\\s+ever)?(?:\\s+been)?\\s+' + NEG_STEP +
+      '(?:not|never)(?:\\s+ever)?(?:\\s+been)?\\s+' + NEG_STEPS +
       '(?:\\s+by\\s+(?:the\\s+)?(?:petitioner|applicant|appellant|respondent)s?)?' +
       '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
     '|' +
       '(?:none|nothing)(?:\\s+of\\s+(?:it|them|these|those))?\\s+' +
-      '(?:was|were|is|are|has\\s+been|have\\s+been|had\\s+been)\\s+' +
-      '(?:ever\\s+)?' + NEG_STEP +
+      '(?:(?:was|were|is|are|has\\s+been|have\\s+been|had\\s+been)\\s+)?' +
+      '(?:ever\\s+)?' + NEG_STEPS +
+      '(?:\\s+by\\s+(?:the\\s+)?(?:petitioner|applicant|appellant|respondent)s?)?' +
+      '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
     '|' +
-      'no\\s+earlier\\s+(?:proceeding|petition|case|application)s?' +
+      'no\\s+(?:such\\s+)?earlier\\s+(?:proceeding|petition|case|application)s?' +
       '(?:\\s+(?:was|were|is|are|has|have|had)\\s+(?:ever\\s+)?(?:been\\s+)?)?' +
-      '(?:not\\s+)?' +
-      '(?:' + NEG_STEP +
+      '(?:' + NEG_STEPS +
         '(?:\\s+by\\s+(?:the\\s+)?(?:petitioner|applicant|appellant|respondent)s?)?' +
         '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
       ')?' +
@@ -82,7 +89,7 @@ export const earlierPetitionChoiceFromInterview = (
     one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));
   if (given === undefined) return null;
   const text = given.answer.trim();
-  if (PLAIN_YES.test(text) || assertsAffirmative(text)) return null;
+  if (PLAIN_YES.test(text) || assertsAffirmative(text) || DOUBLE_NEGATIVE.test(text)) return null;
   return PLAIN_NO_ANSWER.test(text) ? 'none_filed' : null;
 };
 
