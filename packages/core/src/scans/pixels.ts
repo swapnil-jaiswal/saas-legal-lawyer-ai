@@ -126,6 +126,9 @@ export const SOLID_SHARE = 0.62
 /** A mark at the page edge cannot be told from a faded stamp or a shadow cut by the margin, so any area touching an
  * edge that is darker than its paper by more than grain (3%) keeps the page grey, however pale the mark is. */
 const EDGE_SHARE = 0.97
+/** A mark inside the page that is this share of its paper or lighter is a pale stamp; a darker flat area is a shaded
+ * table row or a highlighted paragraph and becomes white. */
+const PALE_MARK_SHARE = 0.88
 const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
 /** A border along a whole edge is evenly black: every block of it is at most this share of the paper, and its blocks
@@ -325,6 +328,7 @@ const largeAreas = (ground: Ground): boolean => {
     let high = 0
     let black = true
     let solid = false
+    let pale = true
     let minX = cols
     let maxX = -1
     let minY = rows
@@ -345,6 +349,7 @@ const largeAreas = (ground: Ground): boolean => {
       high = Math.max(high, tone)
       if (tone > paper[at]! * BORDER_SHARE) black = false
       if (tone < paper[at]! * SOLID_SHARE) solid = true
+      if (tone < paper[at]! * PALE_MARK_SHARE) pale = false
     }
     const wholeEdge = top === cols || bottom === cols || left === rows || right === rows
     const border = wholeEdge && black && high - low <= BORDER_SPREAD
@@ -354,7 +359,7 @@ const largeAreas = (ground: Ground): boolean => {
     // wide shaded table row.
     const spanX = maxX - minX + 1
     const spanY = maxY - minY + 1
-    const compact = members.length >= 0.6 * spanX * spanY && Math.max(spanX, spanY) <= 1.8 * Math.min(spanX, spanY)
+    const compact = pale && members.length >= 0.6 * spanX * spanY && Math.max(spanX, spanY) <= 1.8 * Math.min(spanX, spanY)
     if (solid || compact || top > 0 || bottom > 0 || left > 0 || right > 0) return true
   }
   return false
