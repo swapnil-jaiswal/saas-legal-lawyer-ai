@@ -7,6 +7,7 @@ import type { AuthoritiesPanelProps, JudgmentViewerProps } from '../../contract'
 import type { Authority, AuthorityEntry } from '@arzi/core/citations';
 import { JudgmentViewer } from './JudgmentViewer';
 import { AuthoritiesPanel } from './AuthoritiesPanel';
+import { safeHref } from './IkNotice';
 
 const authority: Authority = { id: 'au1', ikDocId: '77', title: 'Quillfeather v. Tandakar', citation: 'Test citation',
   court: 'Test court', date: null, fetchedAt: '2026-01-01T00:00:00.000Z' };
@@ -64,6 +65,15 @@ describe('JudgmentViewer attribution link', () => {
       expect(screen.getByText('Text from a test source')).toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('refuses an http address with no host', () => {
+    expect(safeHref('https:///')).toBeNull();
+    expect(safeHref('https://?x')).toBeNull();
+    const { container } = viewer({ attribution: { text: 'Text from a test source', url: 'https:///' } });
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.querySelector('a')).toBeNull();
+    expect(screen.getByText('Text from a test source')).toBeInTheDocument();
   });
 });
 
