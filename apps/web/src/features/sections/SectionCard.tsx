@@ -459,7 +459,8 @@ export const SectionCard = ({
             <Icon name="file-text" size={18} />
             <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
           </button>
-          {busy ? <span role="status" aria-live="polite" className="muted" style={emptyStyle}>{t('sections.drafting_now')}</span> : null}
+          {/* The status container stays mounted and is filled when the wait begins, so a screen reader announces it. */}
+          <span role="status" aria-live="polite" className="muted" style={emptyStyle}>{busy ? t('sections.drafting_now') : ''}</span>
           {busy && onStopWaiting !== undefined
             ? <button type="button" style={{ minHeight: 44 }} onClick={onStopWaiting}>{t('sections.stop_waiting')}</button>
             : null}
