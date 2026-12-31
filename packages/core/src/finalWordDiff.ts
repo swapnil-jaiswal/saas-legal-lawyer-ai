@@ -348,17 +348,21 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const key = lineKey(line)
     wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
   }
+  const headerKey = producedLines.length > 0 ? lineKey(producedLines[0]!) : ''
   const seen = new Map<string, number>()
   const wordLines: string[] = []
+  let lastKeptKey = ''
   for (const line of wordRaw) {
     const key = lineKey(line)
     const total = wordCounts.get(key) ?? 0
     const allowed = producedCounts.get(key) ?? 0
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
-    // A running header repeats a short line that the app printed once (or not at all): drop the repeats.
-    if (total >= 2 && total > allowed && already >= allowed) continue
+    // A running header repeats the first line the app printed: drop the non-adjacent repeats.
+    const headerRepeat = key !== '' && key === headerKey && lastKeptKey !== key
+    if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
     wordLines.push(line)
+    lastKeptKey = key
   }
   const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
   const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines))

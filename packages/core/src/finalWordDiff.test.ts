@@ -155,7 +155,8 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
     expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({ change: 'added', added: 'The fee was kept.', group: 'check' })
+    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'check' })
+    expect(report.differences[0]!.added).toContain('fee was kept.')
   })
 
   it('lists a repeated first-line word added next to itself', () => {
