@@ -115,6 +115,32 @@ describe('earlierPetitionStatement', () => {
     expect(earlierPetitionStatement(m)).toBe('none_filed')
   })
 
+  it.each([
+    'No, none was filed.',
+    'No, it was never challenged.',
+    'No, the earlier petition was not filed.',
+    'No, the order has never been challenged.',
+    'No earlier petition has ever been filed.',
+    'No, no earlier petition was filed.',
+    'No earlier petition was filed by the petitioner.',
+    'No, the order was not challenged.',
+    'No earlier proceedings.',
+  ])('reads a wholly negative English answer as none_filed: %j', (text) => {
+    const m = matter({ interview: [{ ...answer, answer: text }] })
+    expect(earlierPetitionChoice(m)).toBe('none_filed')
+    expect(earlierPetitionStatement(m)).toBe('none_filed')
+  })
+
+  it.each([
+    'Yes, an earlier petition was filed.',
+    'The order was challenged in Invented W.P. No. 9 of 2025.',
+    'An earlier petition was filed before the Invented High Court.',
+  ])('leaves an affirming English answer unanswered: %j', (text) => {
+    const m = matter({ interview: [{ ...answer, answer: text }] })
+    expect(earlierPetitionChoice(m)).toBeNull()
+    expect(earlierPetitionStatement(m)).toBe('unset')
+  })
+
   it('keeps a recorded earlier case and a written no answer as unset, not a conflict', () => {
     const m = matter({ interview: [answer], earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })
     expect(earlierPetitionChoice(m)).toBeNull()
