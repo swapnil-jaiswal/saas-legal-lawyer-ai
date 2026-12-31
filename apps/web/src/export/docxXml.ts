@@ -778,7 +778,7 @@ function settingsXml(): string {
 // label shape and one list instance per run that restarts, and each paragraph points at it with w:numPr. The label
 // text is then written by Word, not typed into the paragraph. An old draft has no numbering part and keeps its
 // labels as text, exactly as before.
-type NumFormat = 'decimal' | 'upperLetter' | 'lowerLetter' | 'lowerRoman';
+type NumFormat = 'decimal' | 'hindiNumbers' | 'upperLetter' | 'lowerLetter' | 'lowerRoman';
 interface NumLabel { readonly format: NumFormat; readonly value: number; readonly prefix: string; readonly suffix: string }
 interface NumberingPlan { readonly ids: ReadonlyMap<DocParagraph, number>; readonly xml: string }
 const EMPTY_NUMBERING: NumberingPlan = { ids: new Map(), xml: '' };
@@ -799,8 +799,16 @@ const alphaCount = (text: string, base: number): number => {
   for (const ch of text) total = total * 26 + (ch.charCodeAt(0) - base + 1);
   return total;
 };
+// A Devanagari draft rewrites its digits to U+0966..U+096F; Word's hindiNumbers format prints the same digits.
+const DEVANAGARI_DIGITS = /^[\u0966-\u096F]+$/u;
+const devanagariCount = (text: string): number => {
+  let total = 0;
+  for (const ch of text) total = total * 10 + (ch.charCodeAt(0) - 0x0966);
+  return total;
+};
 const labelCandidates = (core: string): NumLabel[] => {
   const shape = { prefix: '', suffix: '' };
+  if (DEVANAGARI_DIGITS.test(core)) return [{ ...shape, format: 'hindiNumbers', value: devanagariCount(core) }];
   if (/^\d+$/u.test(core)) return [{ ...shape, format: 'decimal', value: Number(core) }];
   if (/^[A-Z]+$/u.test(core)) return [{ ...shape, format: 'upperLetter', value: alphaCount(core, 65) }];
   if (!/^[a-z]+$/u.test(core)) return [];
@@ -811,7 +819,7 @@ const labelCandidates = (core: string): NumLabel[] => {
   return out;
 };
 const candidatesWithShape = (label: string): NumLabel[] => {
-  const m = /^([^0-9A-Za-z]*)([0-9A-Za-z]+)([^0-9A-Za-z]*)$/u.exec(label.trim());
+  const m = /^([^0-9A-Za-z\u0966-\u096F]*)([0-9A-Za-z\u0966-\u096F]+)([^0-9A-Za-z\u0966-\u096F]*)$/u.exec(label.trim());
   if (m === null) return [];
   const prefix = m[1] ?? '';
   const core = m[2] ?? '';
