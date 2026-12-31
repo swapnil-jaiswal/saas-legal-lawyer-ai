@@ -847,6 +847,32 @@ const numberingPlanOf = (doc: CaseDocument): NumberingPlan => {
       + '</w:abstractNum>');
     return id;
   };
+  // Word's upperLetter and lowerLetter repeat a letter after Z (AA, BB, CC..), while the app's labels are bijective
+  // (AA, AB, AC..). A label past Z therefore gets its own literal lvlText, which prints the app's label exactly.
+  const isLetter = (format: NumFormat): boolean => format === 'upperLetter' || format === 'lowerLetter';
+  const alphaText = (value: number, upper: boolean): string => {
+    let rest = value;
+    let text = '';
+    while (rest > 0) {
+      const digit = (rest - 1) % 26;
+      text = String.fromCharCode((upper ? 65 : 97) + digit) + text;
+      rest = Math.floor((rest - 1) / 26);
+    }
+    return text;
+  };
+  const literalFor = (label: NumLabel): number => {
+    const key = `literal|${label.format}|${label.prefix}|${label.suffix}|${label.value}`;
+    const found = abstractIds.get(key);
+    if (found !== undefined) return found;
+    const id = abstractIds.size;
+    abstractIds.set(key, id);
+    const lvlText = `${label.prefix}${alphaText(label.value, label.format === 'upperLetter')}${label.suffix}`;
+    abstractXml.push(`<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="singleLevel"/>`
+      + `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/>`
+      + `<w:suff w:val="space"/><w:lvlText w:val="${escapeXml(lvlText)}"/><w:lvlJc w:val="left"/></w:lvl>`
+      + '</w:abstractNum>');
+    return id;
+  };
   const addNum = (label: NumLabel, start: number): number => {
     numId += 1;
     const abstractId = abstractFor(label);
@@ -864,7 +890,7 @@ const numberingPlanOf = (doc: CaseDocument): NumberingPlan => {
       if (run !== null && run.last.prefix === shape.prefix && run.last.suffix === shape.suffix) {
         chosen = candidates.find((c) => c.format === run?.last.format && c.value === (run?.last.value ?? 0) + 1);
       }
-      if (chosen !== undefined && run !== null) {
+      if (chosen !== undefined && run !== null && !(isLetter(chosen.format) && chosen.value > 26)) {
         ids.set(block, run.numId);
         run = { last: chosen, numId: run.numId };
         continue;
@@ -875,7 +901,20 @@ const numberingPlanOf = (doc: CaseDocument): NumberingPlan => {
         ? undefined : candidates.find((c) => c.format === previous);
       const restarted: NumLabel | undefined = candidates.find((c) => c.value === 1
         && (previous === undefined || c.format === previous));
-      const pick: NumLabel = restarted ?? sameFormat ?? candidates.find((c) => c.value === 1) ?? shape;
+      const pick: NumLabel = (chosen !== undefined && run !== null ? chosen : undefined)
+        ?? restarted ?? sameFormat ?? candidates.find((c) => c.value === 1) ?? shape;
+      if (isLetter(pick.format) && pick.value > 26) {
+        const literalNum = (() => {
+          numId += 1;
+          const abstractId = literalFor(pick);
+          numXml.push(`<w:num w:numId=\"${numId}\"><w:abstractNumId w:val=\"${abstractId}\"/>`
+            + `<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>`);
+          return numId;
+        })();
+        ids.set(block, literalNum);
+        run = null;
+        continue;
+      }
       const id = addNum(pick, pick.value);
       ids.set(block, id);
       run = { last: pick, numId: id };
