@@ -111,73 +111,115 @@ interface WordToken {
   token: Token
 }
 
-// Myers token diff; prefix and suffix are trimmed first so a clean text costs one scan.
+// Linear-space diff (Hirschberg LCS): memory stays linear in the text length.
 const diffMiddle = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
   const n = a.length
   const m = b.length
   if (n === 0) return b.map((token) => ({ type: 'insert', token }))
   if (m === 0) return a.map((token) => ({ type: 'delete', token }))
-  const v = new Map<number, number>()
-  v.set(1, 0)
-  const trace: Map<number, number>[] = []
-  let found = -1
-  for (let d = 0; d <= n + m; d += 1) {
-    trace.push(new Map(v))
-    for (let k = -d; k <= d; k += 2) {
-      let x: number
-      if (k === -d || (k !== d && (v.get(k - 1) ?? 0) < (v.get(k + 1) ?? 0))) x = v.get(k + 1) ?? 0
-      else x = (v.get(k - 1) ?? 0) + 1
-      let y = x - k
-      while (x < n && y < m && a[x]!.text === b[y]!.text) {
-        x += 1
-        y += 1
+  const small = n <= m ? a : b
+  const large = n <= m ? b : a
+  const smallTexts = new Set(small.map((token) => token.text))
+  let shares = false
+  for (const token of large) {
+    if (smallTexts.has(token.text)) { shares = true; break }
+  }
+  if (!shares) {
+    const out: WordToken[] = []
+    for (const token of a) out.push({ type: 'delete', token })
+    for (const token of b) out.push({ type: 'insert', token })
+    return out
+  }
+  const ids = new Map<string, number>()
+  const idOf = (text: string): number => {
+    const found = ids.get(text)
+    if (found !== undefined) return found
+    const next = ids.size
+    ids.set(text, next)
+    return next
+  }
+  const aIds = new Int32Array(n)
+  for (let i = 0; i < n; i += 1) aIds[i] = idOf(a[i]!.text)
+  const bIds = new Int32Array(m)
+  for (let j = 0; j < m; j += 1) bIds[j] = idOf(b[j]!.text)
+  const out: WordToken[] = []
+  const rowForward = (a0: number, a1: number, b0: number, b1: number): Int32Array => {
+    const width = b1 - b0
+    let prev = new Int32Array(width + 1)
+    let curr = new Int32Array(width + 1)
+    for (let i = a0; i < a1; i += 1) {
+      const id = aIds[i]!
+      curr[0] = 0
+      for (let j = 0; j < width; j += 1) {
+        if (id === bIds[b0 + j]!) curr[j + 1] = prev[j]! + 1
+        else curr[j + 1] = curr[j]! >= prev[j + 1]! ? curr[j]! : prev[j + 1]!
       }
-      v.set(k, x)
-      if (x >= n && y >= m) {
-        found = d
-        break
+      const swap = prev
+      prev = curr
+      curr = swap
+    }
+    return prev
+  }
+  const rowBackward = (a0: number, a1: number, b0: number, b1: number): Int32Array => {
+    const width = b1 - b0
+    let prev = new Int32Array(width + 1)
+    let curr = new Int32Array(width + 1)
+    for (let i = a1 - 1; i >= a0; i -= 1) {
+      const id = aIds[i]!
+      curr[0] = 0
+      for (let j = 0; j < width; j += 1) {
+        if (id === bIds[b1 - 1 - j]!) curr[j + 1] = prev[j]! + 1
+        else curr[j + 1] = curr[j]! >= prev[j + 1]! ? curr[j]! : prev[j + 1]!
       }
+      const swap = prev
+      prev = curr
+      curr = swap
     }
-    if (found >= 0) break
+    return prev
   }
-  const ops: WordToken[] = []
-  let x = n
-  let y = m
-  for (let d = found; d > 0; d -= 1) {
-    const prev = trace[d]!
-    const k = x - y
-    const prevK = k === -d || (k !== d && (prev.get(k - 1) ?? 0) < (prev.get(k + 1) ?? 0)) ? k + 1 : k - 1
-    const prevX = prev.get(prevK) ?? 0
-    const prevY = prevX - prevK
-    while (x > prevX && y > prevY) {
-      ops.push({ type: 'equal', token: a[x - 1]! })
-      x -= 1
-      y -= 1
+  const solve = (a0: number, a1: number, b0: number, b1: number): void => {
+    const countA = a1 - a0
+    const countB = b1 - b0
+    if (countA === 0) {
+      for (let j = b0; j < b1; j += 1) out.push({ type: 'insert', token: b[j]! })
+      return
     }
-    if (x === prevX) {
-      ops.push({ type: 'insert', token: b[y - 1]! })
-      y -= 1
-    } else {
-      ops.push({ type: 'delete', token: a[x - 1]! })
-      x -= 1
+    if (countB === 0) {
+      for (let i = a0; i < a1; i += 1) out.push({ type: 'delete', token: a[i]! })
+      return
     }
+    if (countA === 1) {
+      let match = -1
+      for (let j = b0; j < b1; j += 1) {
+        if (aIds[a0] === bIds[j]) { match = j; break }
+      }
+      const token = a[a0]!
+      if (match < 0) {
+        out.push({ type: 'delete', token })
+        for (let j = b0; j < b1; j += 1) out.push({ type: 'insert', token: b[j]! })
+        return
+      }
+      for (let j = b0; j < match; j += 1) out.push({ type: 'insert', token: b[j]! })
+      out.push({ type: 'equal', token })
+      for (let j = match + 1; j < b1; j += 1) out.push({ type: 'insert', token: b[j]! })
+      return
+    }
+    const midA = a0 + (countA >> 1)
+    const left = rowForward(a0, midA, b0, b1)
+    const right = rowBackward(midA, a1, b0, b1)
+    let bestK = 0
+    let best = -1
+    for (let k = 0; k <= countB; k += 1) {
+      const value = left[k]! + right[countB - k]!
+      if (value > best) { best = value; bestK = k }
+    }
+    solve(a0, midA, b0, b0 + bestK)
+    solve(midA, a1, b0 + bestK, b1)
   }
-  while (x > 0 && y > 0) {
-    ops.push({ type: 'equal', token: a[x - 1]! })
-    x -= 1
-    y -= 1
-  }
-  while (x > 0) {
-    ops.push({ type: 'delete', token: a[x - 1]! })
-    x -= 1
-  }
-  while (y > 0) {
-    ops.push({ type: 'insert', token: b[y - 1]! })
-    y -= 1
-  }
-  ops.reverse()
-  return ops
+  solve(0, n, 0, m)
+  return out
 }
+
 
 const diffTokens = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
   let start = 0
