@@ -146,6 +146,22 @@ describe('runReleaseCheck', () => {
     expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2)
   })
 
+  it('a change in a file the build module imports is seen by the next check', async () => {
+    const build = join(dir, 'b.mjs')
+    const helper = join(dir, 'helper.mjs')
+    write(helper, "export const H = 'ONE'\n")
+    write(build, "import { H } from './helper.mjs'\n"
+      + "export function buildParts() { return { 'word/document.xml': "
+      + "'<w:document><w:body><w:p><w:r><w:t>' + H + '</w:t></w:r></w:p></w:body></w:document>' } }\n")
+    const o = { ...opts, build }
+    expect((await runReleaseCheck({ ...o, update: true })).ok).toBe(true)
+    // The build module is unchanged; the file it imports is not.
+    write(helper, "export const H = 'TWO'\n")
+    const r = await runReleaseCheck(o)
+    expect(r.ok).toBe(false)
+    expect(r.samples[0]?.changes).toEqual([{ part: 'word/document.xml', element: 'w:t', attribute: null }])
+  })
+
   it('a build that differs between two runs fails as not deterministic', async () => {
     const o = { ...opts, build: join(dir, 'random.mjs') }
     await runReleaseCheck({ ...o, update: true })
