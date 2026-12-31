@@ -132,6 +132,39 @@ describe('earlierPetitionStatement', () => {
   })
 
   it.each([
+    'No, none was filed by the petitioner.',
+    'No, none has been filed by the petitioner.',
+    'No, none was filed in any earlier proceeding.',
+    'No, nothing has been filed by the petitioner.',
+  ])('reads a wholly negative English answer with a fixed tail as none_filed: %j', (text) => {
+    const m = matter({ interview: [{ ...answer, answer: text }] })
+    expect(earlierPetitionChoice(m)).toBe('none_filed')
+    expect(earlierPetitionStatement(m)).toBe('none_filed')
+  })
+
+  it.each([
+    'No, none filed.',
+    'No, it was never filed or challenged.',
+    'No, none was filed or challenged.',
+    'No earlier petition was filed or challenged.',
+    'No such earlier petition was filed.',
+    'No, no such earlier petition was filed.',
+  ])('reads a reduced or joined negative English answer as none_filed: %j', (text) => {
+    const m = matter({ interview: [{ ...answer, answer: text }] })
+    expect(earlierPetitionChoice(m)).toBe('none_filed')
+    expect(earlierPetitionStatement(m)).toBe('none_filed')
+  })
+
+  it.each([
+    'No earlier petition was not filed.',
+    'No, no earlier petition was not filed.',
+  ])('leaves a double-negative English answer unanswered: %j', (text) => {
+    const m = matter({ interview: [{ ...answer, answer: text }] })
+    expect(earlierPetitionChoice(m)).toBeNull()
+    expect(earlierPetitionStatement(m)).toBe('unset')
+  })
+
+  it.each([
     'Yes, an earlier petition was filed.',
     'The order was challenged in Invented W.P. No. 9 of 2025.',
     'An earlier petition was filed before the Invented High Court.',
