@@ -195,17 +195,25 @@ export const runSection: RunSection = async (input, deps) => {
         ...(held.editedBy === undefined ? {} : { editedBy: held.editedBy }),
         ...(held.editedAt === undefined ? {} : { editedAt: held.editedAt }) };
     });
+  // A revision that returns only the paragraph it was asked to revise keeps every other paragraph of the revision in
+  // force as it stood: numbering, cross references, citations and marks elsewhere are unchanged.
+  const savedById = new Map(savedParagraphs.map((p) => [p.id, p]));
+  const previousIds = new Set(previous.map((p) => p.id));
+  const merged = [
+    ...previous.map((held) => savedById.get(held.id) ?? held),
+    ...savedParagraphs.filter((p) => !previousIds.has(p.id)),
+  ];
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
   // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.
   // The questions that say why it came to nothing are kept, so the advocate can answer them.
-  if (savedParagraphs.length === 0) {
+  if (merged.length === 0) {
     return { ok: true, matter: { ...matter, questions: [...matter.questions, ...questions] },
       usage: answer.data.usage, addedQuestions: questions.length };
   }
 
   const next = core.appendRevision({ ...matter, questions: [...matter.questions, ...questions] }, sectionId,
-    savedParagraphs, {
+    merged, {
       instruction,
       model: answer.data.usage.model || null,
       promptVersion: answer.data.usage.promptVersion || null,
