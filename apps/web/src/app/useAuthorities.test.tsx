@@ -620,7 +620,12 @@ describe('useAuthorities: a marker whose passage left the register (point 3)', (
     m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
     const h = await setup({ matter: m, active: true });
     await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
-    await waitFor(() => expect(h.result.current.checks).toHaveLength(2));
+    await waitFor(() => {
+      const checks = h.result.current.checks;
+      expect(checks).toHaveLength(2);
+      expect(checks[0]?.supportReason).toBeNull();
+      expect(checks[1]?.supportReason).toMatch(/no longer in the list/);
+    });
     const [kept, gone] = h.result.current.checks;
     expect(kept?.supportReason).toBeNull();
     expect(kept?.passageStatus).toBe('available');
