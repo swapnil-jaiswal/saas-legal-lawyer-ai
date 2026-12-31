@@ -34,7 +34,7 @@ const textFor = (lang: Lang, n: number): string =>
 const partyName = (lang: Lang, n: number): string =>
   (lang === 'hi' ? `काल्पनिक पक्षकार ${n}` : `Invented Party ${n}`);
 
-const buildMatter = (definition: DocTypeDefinition, row: Row): MatterBodyV1 => {
+const buildMatter = (definition: DocTypeDefinition, row: Row, legacy = false): MatterBodyV1 => {
   const { lang, advocate, answers } = row;
   const withAdvocate = advocate === 'with_advocate';
   const sections: MatterBodyV1['sections'] = {};
@@ -108,7 +108,7 @@ const buildMatter = (definition: DocTypeDefinition, row: Row): MatterBodyV1 => {
     place: lang === 'hi' ? 'काल्पनिक नगर' : 'Invented Place',
     date: '2030-01-10',
   };
-  return {
+  const matter = {
     kind: 'matter', version: 1, entryMode: 'full_form', docTypeId: definition.id, paperLayout: 2,
     draftLanguage: lang, draftNumerals: lang === 'hi' ? 'devanagari' : 'latin', applicationSides: 'applicant',
     impugnedOrder: {
@@ -134,7 +134,9 @@ const buildMatter = (definition: DocTypeDefinition, row: Row): MatterBodyV1 => {
     ],
     interview: [], sections, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
     caseDetails: details, docAnswers, fieldValues, dateValues,
-  } as unknown as MatterBodyV1;
+  } as unknown as MatterBodyV1 & { paperLayout?: number };
+  if (legacy) delete matter.paperLayout;
+  return matter;
 };
 
 interface Built {
@@ -164,8 +166,8 @@ const paragraphLines = (documentXml: string): { lines: string[]; styles: string[
   return { lines, styles };
 };
 
-const buildOne = (definition: DocTypeDefinition, row: Row, t: CourtTemplateV1): Built => {
-  const matter = buildMatter(definition, row);
+const buildOne = (definition: DocTypeDefinition, row: Row, t: CourtTemplateV1, legacy = false): Built => {
+  const matter = buildMatter(definition, row, legacy);
   const withAdvocate = row.advocate === 'with_advocate';
   const values: PartValues = {
     advocateName: withAdvocate ? (row.lang === 'hi' ? 'काल्पनिक अधिवक्ता' : 'Invented Advocate') : null,
@@ -365,7 +367,13 @@ describe('the paper table: every type, both languages, with and without an advoc
   }, 120000);
 
   it('builds every paper type in the table once per case', () => {
-    expect(ALL_DEFINITIONS.length).toBeGreaterThan(20);
+    expect(ALL_DEFINITIONS.map((definition) => definition.id).sort()).toEqual([
+      'amendment_application', 'condonation_application', 'counter_affidavit', 'criminal_application',
+      'early_hearing_application', 'evidence_affidavit', 'fafo', 'first_appeal', 'injunction_application',
+      'interim_order_application', 'interim_relief_application', 'misc_application', 'notice_ni_138',
+      'notice_tpa_106', 'other_party_application', 'petition', 'rejoinder', 'replication', 'second_appeal',
+      'special_appeal', 'stay', 'substitution_application', 'writ_rejoinder_affidavit',
+    ]);
     const ids = ALL_DEFINITIONS.map((definition) => definition.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(built.length).toBe(ids.length * 8 * COURT_TEMPLATE_DATA.length);
@@ -395,6 +403,27 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(faultsOf(one).filter((fault) => fault.startsWith('xml'))).toEqual([]);
   });
 
+  it('reports each fault key once', () => {
+    const base = built[0] as Built;
+    const xml = base.parts.get('word/document.xml') ?? '';
+    const withBrokenXml = new Map(base.parts).set('word/document.xml',
+      xml.replace('</w:body>', '<w:p><w:r><w:t></w:t></w:r></w:p></w:body>'));
+    const fault = faultsOf({ ...base, parts: withBrokenXml }).find((one) => one.startsWith('xml'));
+    expect(fault).toBeDefined();
+    expect((fault as string).split(keyOf(base.row)).length).toBe(2);
+  });
+
+  it('old drafts keep their printed English side words in Hindi', () => {
+    const definition = ALL_DEFINITIONS.find((item) => item.id === 'injunction_application');
+    expect(definition).toBeDefined();
+    const row: Row = { id: 'injunction_application', template: 0, lang: 'hi', advocate: 'with_advocate', answers: 'all_answers' };
+    const old = buildOne(definition as DocTypeDefinition, row,
+      structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, true);
+    expect(old.matter.paperLayout).toBeUndefined();
+    expect(old.lines).toContain('Plaintiff');
+    expect(old.lines).toContain('Defendant');
+  });
+
   it('flags a planted mistake for every general rule', () => {
     const base = built[0] as Built;
     const lineFaults = (lines: string[], styles = base.styles): string[] =>
@@ -402,6 +431,12 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(lineFaults([...base.lines, 'Date:']).some((f) => f.startsWith('blank_label'))).toBe(true);
     expect(lineFaults([...base.lines, 'Invented sentence.', 'Invented sentence.']).some((f) => f.startsWith('double_line'))).toBe(true);
     expect(lineFaults([...base.lines, 'Plaintiff']).some((f) => f.startsWith('wrong_side_word'))).toBe(true);
+    const causeTitleOne = built.find((one) => printsCauseTitle(one.definition)
+      && one.row.lang === 'en' && sideFormsFor(one).required.size > 0) as Built;
+    const requiredForms = new Set([...sideFormsFor(causeTitleOne).required.values()].flat());
+    const withoutSideWords = causeTitleOne.lines.filter((line) => !requiredForms.has(normalizeSide(line)));
+    expect(faultsOf({ ...causeTitleOne, lines: withoutSideWords }).some((f) => f.startsWith('missing_side_word')))
+      .toBe(true);
     expect(lineFaults([...base.lines, ''], [...base.styles, 'Heading1']).some((f) => f.startsWith('empty_heading'))).toBe(true);
     const withEmptyParagraph: CaseDocument = {
       ...base.doc,
