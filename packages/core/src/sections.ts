@@ -386,6 +386,9 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
       id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis,
       // An explicit "not set" (basisNotSet) is part of the paragraph and is kept with its words.
       ...(p.basisNotSet === true ? { basisNotSet: true as const } : {}),
+      // An advocate's own edit mark travels with the words it was put on, when the caller carries it.
+      ...(p.editedBy === undefined ? {} : { editedBy: p.editedBy }),
+      ...(p.editedAt === undefined ? {} : { editedAt: p.editedAt }),
     })),
     instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
   }
