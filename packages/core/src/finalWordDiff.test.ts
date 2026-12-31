@@ -256,3 +256,19 @@ describe('compareFinalWord: confirmed amounts with thousands separators', () => 
     expect(report.differences[0]!.notInFacts).toBe(false)
   })
 })
+
+
+describe('compareFinalWord: removed items and notInFacts', () => {
+  it('does not mark a removed confirmed date as not in facts', () => {
+    const report = compareFinalWord(
+      '1. Order dated 03.01.2030',
+      '1. Order dated',
+      { facts: ['03.01.2030'] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'removed', group: 'check', reason: 'date', gone: '03.01.2030', added: '', notInFacts: false,
+    })
+  })
+})
