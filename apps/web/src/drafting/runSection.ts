@@ -14,6 +14,7 @@ import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 import { canonicalPartyMarks, settlePartyMarks } from '@arzi/core/partyMarks';
 import { mergeSectionChange, parseSectionChangeOutput, refersTo } from '@arzi/core/sectionChange';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
+import { wordsChanged } from '@arzi/core/paragraphEdit';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Check facts and dates, not an Entry tab.
@@ -242,8 +243,8 @@ export const runSection: RunSection = async (input, deps) => {
     .map((p) => {
       const text = settlePartyMarks(p.text, map);
       const held = previousById.get(p.id);
-      if (held === undefined || held.text !== text) return { ...p, text };
-      return { ...p, text, basis: held.basis,
+      if (held === undefined || wordsChanged(held.text, text)) return { ...p, text };
+      return { ...p, text: held.text, basis: held.basis,
         ...(held.editedBy === undefined ? {} : { editedBy: held.editedBy }),
         ...(held.editedAt === undefined ? {} : { editedAt: held.editedAt }) };
     });
@@ -256,7 +257,7 @@ export const runSection: RunSection = async (input, deps) => {
       if (step.kind === 'keep') return [step.paragraph];
       const replacement = savedById.get(step.id);
       if (replacement === undefined) return step.kind === 'changed' ? [step.original] : [];
-      return [{ id: replacement.id, text: replacement.text, factIds: [...replacement.factIds], basis: null }];
+      return [{ ...replacement, factIds: [...replacement.factIds] }];
     });
 
   // A change-only answer whose every replacement and addition was rejected leaves the section exactly as it was: no
