@@ -18,7 +18,8 @@
  * The ids and the clock are fixed (`NOW`, `nextId`), so two runs of the same input give the same bytes.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -216,7 +217,13 @@ export async function buildParts(matter, templateRaw, fixtures) {
 }
 `
 
-let bundleModule = null
+/**
+ * One bundle record: the inputs esbuild built it from, the digest of those input files and of the entry source, the
+ * imported module, and the shared promise while the build is still running.
+ *
+ * @type {{ inputs: string[] | null, signature: string | null, module: Promise<unknown> | null, promise: Promise<unknown> } | null}
+ */
+let bundleRecord = null
 
 /**
  * The passage text each sample's confirmation was made against, kept here because the release check has no network
@@ -229,45 +236,89 @@ export const PASSAGE_FIXTURES = {
   'au1#ps1': 'A licence is stopped only by a reasoned order of the authority.',
 }
 
-/** Bundle the entry once and return the imported module. */
-async function loadBundle() {
-  if (bundleModule !== null) return bundleModule
-  const esbuild = await import('esbuild')
-  const corePrefix = '@arzi/core/'
-  const result = await esbuild.build({
-    stdin: { contents: ENTRY, resolveDir: repoRoot, sourcefile: 'release-build-entry.ts', loader: 'ts' },
-    bundle: true,
-    write: false,
-    format: 'esm',
-    platform: 'node',
-    target: 'node22',
-    logLevel: 'silent',
-    // `@arzi/core/*` is the workspace package: its source file per subpath, never a build output.
-    plugins: [{
-      name: 'arzi-core',
-      setup(build) {
-        build.onResolve({ filter: /^@arzi\/core\// }, (args) => {
-          const name = args.path.slice(corePrefix.length)
-          return { path: join(repoRoot, 'packages/core/src', `${name}.ts`) }
-        })
-      },
-    }],
-  })
-  const code = result.outputFiles?.[0]?.text ?? ''
-  if (code === '') throw new Error('release-build: esbuild returned no bundle')
-  // A temporary file, imported once and removed at once: the module stays loaded, the folder does not.
-  const dir = mkdtempSync(join(tmpdir(), 'arzi-release-build-'))
-  const file = join(dir, 'release-build.bundle.mjs')
-  writeFileSync(file, code)
-  try {
-    bundleModule = import(pathToFileURL(file).href)
-    return await bundleModule
-  } catch (error) {
-    bundleModule = null
-    throw error
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
+/**
+ * The digest of the inputs a bundle was built from: the entry source and the contents of every file esbuild read.
+ * A missing input counts as changed, so the next call builds again.
+ *
+ * @param {string[]} inputs
+ * @returns {string}
+ */
+function bundleSignature(inputs) {
+  const hash = createHash('sha256')
+  hash.update(ENTRY)
+  hash.update('\0')
+  for (const file of [...inputs].sort()) {
+    hash.update(file)
+    hash.update('\0')
+    try {
+      hash.update(readFileSync(file))
+    } catch {
+      hash.update('(missing)')
+    }
+    hash.update('\0')
   }
+  return hash.digest('hex')
+}
+
+/**
+ * Bundle the entry once and return the imported module. The bundle is reused only while every file it was built from
+ * still has the same contents; a changed source file builds and imports a new bundle for the next call. Overlapping
+ * calls share one in-flight build, so two checks in the same process never each run esbuild.
+ */
+async function loadBundle() {
+  if (bundleRecord !== null) {
+    if (bundleRecord.inputs === null || bundleRecord.module === null) return bundleRecord.promise
+    if (bundleSignature(bundleRecord.inputs) === bundleRecord.signature) return bundleRecord.module
+  }
+  /** @type {{ inputs: string[] | null, signature: string | null, module: Promise<unknown> | null, promise: Promise<unknown> }} */
+  const record = { inputs: null, signature: null, module: null, promise: Promise.resolve() }
+  record.promise = (async () => {
+    try {
+      const esbuild = await import('esbuild')
+      const corePrefix = '@arzi/core/'
+      const result = await esbuild.build({
+        stdin: { contents: ENTRY, resolveDir: repoRoot, sourcefile: 'release-build-entry.ts', loader: 'ts' },
+        bundle: true,
+        write: false,
+        format: 'esm',
+        platform: 'node',
+        target: 'node22',
+        logLevel: 'silent',
+        metafile: true,
+        // `@arzi/core/*` is the workspace package: its source file per subpath, never a build output.
+        plugins: [{
+          name: 'arzi-core',
+          setup(build) {
+            build.onResolve({ filter: /^@arzi\/core\// }, (args) => {
+              const name = args.path.slice(corePrefix.length)
+              return { path: join(repoRoot, 'packages/core/src', `${name}.ts`) }
+            })
+          },
+        }],
+      })
+      const code = result.outputFiles?.[0]?.text ?? ''
+      if (code === '') throw new Error('release-build: esbuild returned no bundle')
+      const inputs = Object.keys(result.metafile?.inputs ?? {}).map((file) => resolve(repoRoot, file))
+      const signature = bundleSignature(inputs)
+      // A temporary file, imported once and removed at once: the module stays loaded, the folder does not.
+      const dir = mkdtempSync(join(tmpdir(), 'arzi-release-build-'))
+      const file = join(dir, 'release-build.bundle.mjs')
+      writeFileSync(file, code)
+      try {
+        record.inputs = inputs
+        record.signature = signature
+        record.module = import(pathToFileURL(file).href)
+        return await record.module
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    } catch (error) {
+      if (bundleRecord === record) bundleRecord = null
+      throw error
+    }
+  })()
+  bundleRecord = record
+  return record.promise
 }
 
 /**
