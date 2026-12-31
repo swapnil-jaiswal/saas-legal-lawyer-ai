@@ -143,6 +143,7 @@ export interface IkCreditProps { attribution: IkAttribution | null; logoUrl?: st
 
 /** Only a web address is linked: anything else (a script address, a file path the relay did not vet) stays text. */
 export const safeHref = (url: string): string | null => {
+  if (typeof url !== 'string') return null;
   const asked = url.trim();
   return /^https?:\/\/[^\s]+$/i.test(asked) ? asked : null;
 };
