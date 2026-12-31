@@ -908,8 +908,8 @@ const numberingPlanOf = (doc: CaseDocument): NumberingPlan => {
         const literalNum = (() => {
           numId += 1;
           const abstractId = literalFor(pick);
-          numXml.push(`<w:num w:numId=\"${numId}\"><w:abstractNumId w:val=\"${abstractId}\"/>`
-            + `<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>`);
+          numXml.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/>`
+            + `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`);
           return numId;
         })();
         ids.set(block, literalNum);
