@@ -81,7 +81,7 @@ describe('FinalWordDiffList: report with noDraft false', () => {
         }}
       />,
     );
-    expect(screen.getByText(/Radhika Menon/)).toBeInTheDocument();
+    expect(screen.getByText('Changed: “Meera Kulkarni” → “Radhika Menon”')).toBeInTheDocument();
     expect(screen.queryByText(/was not made by the app/)).toBeNull();
   });
 });

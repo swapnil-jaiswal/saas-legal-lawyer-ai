@@ -21,7 +21,7 @@ const paramsOf = (difference: FinalWordDifference): Readonly<Record<string, stri
 
 export const FinalWordDiffList: FC<FinalWordDiffListProps> = ({ report }) => {
   const t = useT();
-  if ('noDraft' in report) {
+  if (!('differences' in report)) {
     return <p role="note">{t('final_word.diff_no_draft')}</p>;
   }
   const checks = report.differences.filter((one) => one.group === 'check');
