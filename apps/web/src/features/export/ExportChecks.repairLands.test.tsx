@@ -162,8 +162,29 @@ describe('the case details repair opens the fold that holds each blank', () => {
     expect(onRepair.mock.calls[0]?.slice(0, 3)).toEqual(['entry', 'parties', `party-detail:deponent:${field}`]);
   });
 
-  it.fails('DEFECT: a missing Revisionist side opens the Parties fold', () => {
+  it.fails('the Revisionist detail opens the Parties fold at the petitioner side', () => {
     expect(repairOf(item('details_missing', 'block', ['revisionist']))).toEqual({ target: 'entry', fold: 'parties' });
+  });
+
+  it('the Revisionist detail opens Parties at the petitioner side', () => {
+    expect(repairOf(item('details_missing', 'block', ['revisionist']))).toEqual({ target: 'entry', fold: 'parties' });
+    expect(pressFix('details_missing', ['revisionist'], () => true))
+      .toEqual(['entry', 'parties', 'party-add:petitioner']);
+  });
+
+  it('the Revisionist detail reads in Hindi on the row and hands the petitioner side', () => {
+    const onRepair = vi.fn();
+    renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', ['revisionist'])])} gateText={gateText}
+      onRepair={onRepair} />);
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? '';
+    const tab = UI_CATALOGUE['workspace.tab.entry']?.hi ?? '';
+    const heading = UI_CATALOGUE['export_panel.check.details_missing']?.hi ?? '';
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement;
+    const text = row.textContent ?? '';
+    expect(text).toContain('पुनरीक्षणकर्ता');
+    expect(text).not.toContain('revisionist');
+    fireEvent.click(within(row).getByRole('button', { name: fixIn.replace('{tab}', tab) }));
+    expect(onRepair.mock.calls[0]?.slice(0, 3)).toEqual(['entry', 'parties', 'party-add:petitioner']);
   });
 
   it.each([...sideWords.keys()])('the %s detail reads its repair in Hindi', (detail) => {
@@ -181,13 +202,14 @@ describe('the case details repair opens the fold that holds each blank', () => {
 
   it('shows every details_missing label in Hindi on the row', () => {
     const onRepair = vi.fn();
-    const details = [...CASE_DETAILS, ...PARTY_DETAILS.map(([word]) => word)];
+    const details = [...CASE_DETAILS, ...PARTY_DETAILS.map(([word]) => word),
+      ...OPENING_DETAILS.map(([label]) => label), 'revisionist'];
     renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', details)])} gateText={gateText}
       onRepair={onRepair} />);
     const heading = UI_CATALOGUE['export_panel.check.details_missing']?.hi ?? '';
     const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li');
     const text = (row as HTMLElement).textContent ?? '';
-    expect(text).not.toMatch(/sender|addressee|deponent|advocate name|court\b/i);
+    expect(text).not.toMatch(/sender|addressee|deponent|advocate name|court\b|Affidavit opening|revisionist/i);
     expect(text).toMatch(/[\u0900-\u097F]/);
   });
 });
