@@ -6,7 +6,7 @@ import { useT } from '../../i18n/language';
 
 const styles = {
   box: { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', overflowWrap: 'anywhere' },
-  heading: { margin: '0 0 6px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
+  heading: { margin: '0 0 6px', maxWidth: '100%', fontSize: '0.9375rem', overflowWrap: 'anywhere' },
   list: { margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>;
 

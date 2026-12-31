@@ -1,6 +1,6 @@
 # Filed under and the document types that ask
 
-An application, an appeal and a notice ask for the provision they are filed under. The advocate decides the provision. Only the application for temporary injunction and the application for impleadment, and the notice under section 106 of the Transfer of Property Act and the notice under section 138 of the Negotiable Instruments Act, start with one in the box, and you may edit or clear it.
+An application, an appeal and a notice ask for the provision they are filed under. The advocate decides the provision. Only four papers start with one in the box, and you may edit or clear it. They are the application for temporary injunction, the application for impleadment, the notice under section 106 of the Transfer of Property Act and the notice under section 138 of the Negotiable Instruments Act.
 
 ## Where the box is
 
@@ -44,12 +44,7 @@ The "Writ petition", the "Counter affidavit", the "Replication to a written stat
 
 The answer prints as a centred line under the case number in the cause title. In a notice it prints under the opening heading. The line carries the word "UNDER" and then your answer.
 
-The app does not check the provision you name. It fills in a starting provision in four papers only:
-
-- the application for temporary injunction
-- the application for impleadment
-- the notice under section 106 of the Transfer of Property Act
-- the notice under section 138 of the Negotiable Instruments Act
+The app does not check the provision you name. It fills in a starting provision in the application for temporary injunction and the application for impleadment. It also does so in the notice under section 106 of the Transfer of Property Act. The notice under section 138 of the Negotiable Instruments Act starts with one too.
 
 In every other paper you name the section, order, rule and Act yourself.
 

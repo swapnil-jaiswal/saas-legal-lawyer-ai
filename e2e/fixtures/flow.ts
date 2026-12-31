@@ -251,6 +251,23 @@ export const openStep = async (page: Page, name: string): Promise<void> => {
   await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
+/**
+ * The one fold of the shorter Check and download screen: page settings, the joined PDF and the other checks sit under
+ * "More checks and settings" (Hindi: "और जाँचें और सेटिंग"), closed at first. One press.
+ */
+export const openMore = async (page: Page, opts: { startsClosed?: boolean } = {}): Promise<void> => {
+  const more = page.getByRole('button', { name: /^(More checks and settings|और जाँचें और सेटिंग)$/ });
+  if (opts.startsClosed === true) {
+    await expect(more, 'the fold starts closed').toHaveAttribute('aria-expanded', 'false');
+  } else if ((await more.count()) === 0) {
+    // A blocked check screen shows everything open: it draws no fold at all.
+    return;
+  }
+  await expect(more).toBeVisible();
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party'
   | 'Person to be added';
 

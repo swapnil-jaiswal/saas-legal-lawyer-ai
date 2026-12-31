@@ -3,7 +3,7 @@
 // Google sign-in and the relay are faked with page.route, and the PDFs are built here with pdf-lib.
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { signedInReady, waitForPdfFilesRead } from './fixtures/flow';
+import { openMore, signedInReady, waitForPdfFilesRead } from './fixtures/flow';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const fakeGisScript = `
@@ -118,6 +118,7 @@ test('a file chosen again with the same name replaces the older one before the j
   await addAnnexures(page);
 
   await page.getByRole('tab', { name: 'Check and download' }).click();
+  await openMore(page);
   const panel = page.getByRole('region', { name: 'One PDF for e-filing' });
   await page.getByRole('button', { name: 'One PDF for e-filing' }).click();
   await expect(page.getByRole('button', { name: 'One PDF for e-filing' })).toHaveAttribute('aria-expanded', 'true');

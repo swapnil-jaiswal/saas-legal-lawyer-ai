@@ -82,4 +82,29 @@ describe('NextLine', () => {
     render(<NextLine state={ready} t={t} onGo={() => undefined} stage="brief" />);
     expect(screen.getByRole('button', { name: 'Go to check and download' })).toBeVisible();
   });
+
+  // 41c1e8b25 moved the paper's 48 px Review button into the next line; on a phone the button the thumb lands on
+  // keeps the 48 px tap target (--tap-target), never 44 px under a finger.
+  it('gives the next-line button the --tap-target minimum height in the stylesheet', async () => {
+    const fs = await import(/* @vite-ignore */ ['node', 'fs'].join(':')) as {
+      readFileSync(path: string, encoding: string): string;
+    };
+    const css = fs.readFileSync('apps/web/src/app/workspace/draftHeader.css', 'utf8');
+    const at = css.indexOf('.next-line__go');
+    expect(at).toBeGreaterThanOrEqual(0);
+    const open = css.indexOf('{', at);
+    expect(css.slice(open, css.indexOf('}', open))).toMatch(/min-height:\s*var\(--tap-target,\s*44px\)/);
+  });
+
+  // The next-step line and its button are screen only: paper keeps the 1.16.0 draft header height.
+  it('hides the next line in print in the stylesheet', async () => {
+    const fs = await import(/* @vite-ignore */ ['node', 'fs'].join(':')) as {
+      readFileSync(path: string, encoding: string): string;
+    };
+    const css = fs.readFileSync('apps/web/src/app/workspace/draftHeader.css', 'utf8');
+    const print = css.indexOf('@media print');
+    expect(print).toBeGreaterThanOrEqual(0);
+    const block = css.slice(css.indexOf('{', print), css.indexOf('\n}\n', print));
+    expect(block).toMatch(/\.next-line\s*\{[^}]*display:\s*none;/);
+  });
 });

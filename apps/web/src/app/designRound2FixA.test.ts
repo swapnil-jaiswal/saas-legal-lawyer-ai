@@ -131,6 +131,13 @@ describe('shared panels and Brief folds (item 5)', () => {
       .toMatch(/background:\s*var\(--paper\);/);
   });
 
+  it('keeps the step footer stuck to the foot of the window on every screen', () => {
+    const css = read('features/entry/entry.css');
+    expect(ruleOf(css, '.entry-steps__foot')).toMatch(/position:\s*sticky;/);
+    expect(ruleOf(css, ".entry-steps[data-wide='true'] .entry-steps__foot"))
+      .not.toMatch(/position:\s*static/);
+  });
+
   it('scopes the 16 px sync card padding to Settings and drops the inline padding', () => {
     const css = read('app/global.css');
     expect(css).toMatch(/\.usage-meter \+ \.sync-status \{\s*padding:\s*16px;\s*\}/);

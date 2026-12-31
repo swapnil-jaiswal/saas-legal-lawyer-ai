@@ -42,7 +42,7 @@ const textsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.b
 
 const rejoinder = (): MatterBodyV1 => ({
   ...emptyMatter(),
-  docTypeId: 'writ_rejoinder_affidavit',
+  docTypeId: 'writ_rejoinder_affidavit', paperLayout: 2,
   docAnswers: { reply_being_answered: 'Invented counter affidavit.' },
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
@@ -81,6 +81,16 @@ describe('the rejoinder affidavit opening', () => {
     const texts = textsOf(build(m, 'writ_rejoinder_affidavit'))
     expect(texts.some((text) => text.startsWith('I, Zorvan Quillfeather, aged about '))).toBe(true)
     expect(deponentOnRegisterFor(m, definitionFor('writ_rejoinder_affidavit'))?.name).toBe('Zorvan Quillfeather')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: the sole petitioner is not taken as the deponent.
+  it('leaves an old draft blank when the register names no deponent role party', () => {
+    const m = rejoinder()
+    delete (m as { paperLayout?: unknown }).paperLayout
+    m.parties = m.parties.filter((party) => party.role !== 'deponent')
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    expect(textsOf(build(m, 'writ_rejoinder_affidavit')).some((text) => text.startsWith('I, Zorvan Quillfeather, aged about ')))
+      .toBe(false)
   })
 
   it('names the deponent and the particulars held in the register, before the para-wise reply', () => {
@@ -156,7 +166,7 @@ describe('the counter affidavit opening', () => {
   it('prints the opening above the first reply section of a new draft, byte for byte', () => {
     const m = { ...counterAffidavit(), paperLayout: 2 }
     const hash = createHash('sha256').update(JSON.stringify(build(m, 'counter_affidavit'))).digest('hex')
-    expect(hash).toBe('ccb1c389f40e00f279cffe6513edda4fda547d4592b2e5ef65cb660fc719133b')
+    expect(hash).toBe('57b006c77a9fafc1eeb9540e754b3a783db94b0cf3255ffe86894b3d937a465d')
   })
 
   it('prints the labelled court heading and dotted numbers for a new draft', () => {
@@ -168,8 +178,8 @@ describe('the counter affidavit opening', () => {
       + 'solemnly affirm and state as under:',
       'Preliminary submissions', 'Invented preliminary submission.',
       'Para-wise reply to the writ petition', 'Invented para-wise reply.', 'VERIFICATION', 'Invented verification.',
-      'Place: Invented Town', 'Date: 2031-04-05', 'DEPONENT', '__________', '__________', '__________',
-      'Place: Invented Town', 'Date: 2031-04-05',
+      'Place: Invented Town', 'Date: 5 April 2031', 'DEPONENT', '__________', '__________', '__________',
+      'Place: Invented Town', 'Date: 5 April 2031',
     ])
   })
 })

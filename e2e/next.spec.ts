@@ -325,13 +325,13 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
 
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  // A disabled button is out of the tab order, so the blocked download is named from the page, not walked to.
-  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
-  // A notice is filed under a provision: fill Filed under with the keyboard on the Brief before downloading.
+  // Filed under is prefilled for a section 106 notice, so nothing blocks the download; the drafted section is
+  // not approved yet, so the screen offers the deliberate "Download anyway".
+  await expect(page.getByRole('button', { name: 'Download anyway', exact: true })).toBeEnabled();
+  // The prefilled Filed under stands on the Brief, reached by the keyboard.
   await openTabByKeyboard(page, 'Brief');
   await openStep(page, 'Questions about the case');
   await walkTo(page, /^textarea "Filed under \(section, order or rule, and the Act\)"$/, { max: 200 });
-  await page.keyboard.type(FILED_UNDER_ANSWER);
   await expect(page.getByLabel('Filed under (section, order or rule, and the Act)')).toHaveValue(FILED_UNDER_ANSWER);
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
@@ -511,18 +511,16 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openTab(page, 'Export');
   const panel = page.locator('#panel-check');
   await expect(panel.getByText(NOTICE_TITLE)).toBeVisible();
-  await expect(panel.getByText(/Not yet confirmed/)).toBeVisible();
-  const download = page.getByRole('button', { name: 'Download Word file' });
-  // A notice is filed under a provision: the download stays disabled until Filed under is filled on Brief.
-  await expect(download).toBeDisabled();
+  await expect(panel.getByText(/not yet confirmed/i)).toBeVisible();
+  // A section 106 notice starts with Filed under filled in, so nothing blocks the download.
   await openTab(page, 'Brief');
   await openStep(page, 'Questions about the case');
-  await page.getByLabel('Filed under (section, order or rule, and the Act)').fill(FILED_UNDER_ANSWER);
+  await expect(page.getByLabel('Filed under (section, order or rule, and the Act)')).toHaveValue(FILED_UNDER_ANSWER);
   await openTab(page, 'Export');
   // The drafted section is not approved yet, so the paper still stands open: the screen offers the deliberate
   // "Download anyway", which asks once before it makes the file.
   const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
-  await expect(download).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   await expect(anyway).toBeEnabled();
   const [file] = await Promise.all([
     page.waitForEvent('download'),

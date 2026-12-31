@@ -98,8 +98,8 @@ const hasStoredAnswerText = (question: DocQuestion,
   const value = docAnswerOf(answers, question.key);
   return typeof value === 'boolean' || (typeof value === 'string' && hasVisibleText(value));
 };
-const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
-const requiredStyle: CSSProperties = { margin: '0 0 4px', fontSize: 13, fontWeight: 600 };
+const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: '0.875rem' };
+const requiredStyle: CSSProperties = { margin: '0 0 4px', fontSize: '0.8125rem', fontWeight: 600 };
 
 const fromFactsStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' };
 const offerStyle: CSSProperties = { margin: '6px 0 0' };

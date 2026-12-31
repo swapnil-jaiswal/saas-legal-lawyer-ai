@@ -62,7 +62,7 @@ describe('a repair link into Draft', () => {
     await tick(20);
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(20);
-    const repair = screen.getAllByRole('button', { name: /^Fix this in Brief$/ })[0]!;
+    const repair = screen.getAllByRole('button', { name: /^Repair in Brief$/ })[0]!;
     fireEvent.click(repair);
     await tick(20);
     const sheet = screen.getByRole('dialog');

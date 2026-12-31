@@ -8,7 +8,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
-  ACCOUNT_SUB, expectNoHorizontalScroll, fakeWorld, openStep, openTab, reopenDraft, showDrafts, signIn,
+  ACCOUNT_SUB, expectNoHorizontalScroll, fakeWorld, openMore, openStep, openTab, reopenDraft, showDrafts, signIn,
   waitForPdfFilesRead,
 } from './fixtures/flow';
 
@@ -89,6 +89,7 @@ const addAnnexures = async (page: Page, annexures: readonly AnnexureInput[]): Pr
 
 const openPanel = async (page: Page): Promise<Locator> => {
   await openTab(page, 'Check and download');
+  await openMore(page);
   const panel = page.getByRole('region', { name: 'One PDF for e-filing' });
   const toggle = page.getByRole('button', { name: 'One PDF for e-filing' });
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();

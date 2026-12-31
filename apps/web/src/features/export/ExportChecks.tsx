@@ -81,6 +81,7 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   'stay application number': 'parties.case.application_number',
   plaintiff: 'parties.side.plaintiff',
   defendant: 'parties.side.defendant',
+  revisionist: 'parties.shown.revisionist',
   'sender address': 'export_panel.detail.sender_address',
   'addressee address': 'export_panel.detail.addressee_address',
   'Filed under': 'doctype.question.filed_under',
@@ -471,7 +472,10 @@ const PLACE_REPAIRS: readonly (readonly [RegExp, Repair])[] = [
 
 /** The side words a missing party name is reported under: each type's own label for its two sides, in lower case. */
 const PARTY_NAME_WORDS: ReadonlySet<string> = new Set(['petitioner', 'respondent', 'appellant', 'applicant',
-  'plaintiff', 'defendant', 'sender', 'addressee', 'opposite party']);
+  'plaintiff', 'defendant', 'sender', 'addressee', 'opposite party', 'revisionist']);
+
+/** An affidavit opening line's deponent particular as the gate names it for a blank in the case details. */
+const AFFIDAVIT_OPENING_PARTICULAR = /^Affidavit opening, line \d+, deponent (age|parentage|address)$/;
 
 /**
  * A case-detail line that belongs to the party register, not the Case details step: a missing side name or its
@@ -480,11 +484,14 @@ const PARTY_NAME_WORDS: ReadonlySet<string> = new Set(['petitioner', 'respondent
 const partyDetail = (detail: string): boolean =>
   PARTY_NAME_WORDS.has(detail) || detail === 'sender address' || detail === 'addressee address'
   || detail === 'deponent' || detail.startsWith('deponent ')
+  || AFFIDAVIT_OPENING_PARTICULAR.test(detail)
   || /^\d+ part(?:y|ies) whose role is not printed$/.test(detail);
 
 /** The party box a party detail of the case-details check names: a deponent box, a side's address box, or the side to
  *  add (the same party-add token the missing-side buttons use). */
 const partyDetailField = (detail: string): string | undefined => {
+  const opening = AFFIDAVIT_OPENING_PARTICULAR.exec(detail);
+  if (opening !== null) return `party-detail:deponent:${opening[1] ?? ''}`;
   if (detail === 'deponent') return 'party-detail:deponent:name';
   if (detail === 'deponent age' || detail === 'deponent parentage' || detail === 'deponent address') {
     return `party-detail:deponent:${detail.slice('deponent '.length)}`;

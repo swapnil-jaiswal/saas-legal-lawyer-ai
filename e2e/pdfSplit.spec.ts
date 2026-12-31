@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
-  expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab, signIn, waitForPdfFilesRead,
+  expectNoHorizontalScroll, fakeWorld, openMore, openNewDraft, openStep, openTab, signIn, waitForPdfFilesRead,
 } from './fixtures/flow';
 
 const NOTICE = 'Sign each PDF with your own digital signature before e-filing. Arzi does not sign files.';
@@ -40,6 +40,7 @@ test('One PDF per application makes separate files and the digital-signature not
   await addAnnexures(page);
 
   await openTab(page, 'Check and download');
+  await openMore(page);
   const panel = page.getByRole('region', { name: 'One PDF for e-filing' });
   await page.getByRole('button', { name: 'One PDF for e-filing' }).click();
   await expect(page.getByRole('button', { name: 'One PDF for e-filing' })).toHaveAttribute('aria-expanded', 'true');

@@ -76,7 +76,8 @@ const answerQuestions = async (page: Page): Promise<void> => {
 
 /** Enters the bare facts, lets the fake model extract them after the preview, and confirms the fact. */
 const enterFacts = async (page: Page, world: World): Promise<void> => {
-  await openStep(page, 'The order and the facts');
+  // A counter affidavit answers a petition: its order step is named for the petition and the facts (EntrySteps labelKeyOf).
+  await openStep(page, 'The petition and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
@@ -228,9 +229,10 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   expect(text).toContain('VERIFICATION');
   expect(text).toContain('DEPONENT');
   // The two narrative sections print their paragraphs in one continuous run: preliminary submissions 1, the
-  // para-wise reply 2, the numbers the verification cites.
-  expect(text).toContain(`Preliminary submissions1 ${NAME_A}`);
-  expect(text).toContain(`Para-wise reply to the writ petition2 ${NAME_A}`);
+  // para-wise reply 2, the numbers the verification cites. A new draft prints its numbering with the template's
+  // marks, "1." and "2.", where the bare number stood before.
+  expect(text).toContain(`Preliminary submissions1. ${NAME_A}`);
+  expect(text).toContain(`Para-wise reply to the writ petition2. ${NAME_A}`);
   // The verification clause typed by the advocate sits between the VERIFICATION heading and the DEPONENT line.
   const verificationText = text.slice(text.lastIndexOf('VERIFICATION'), text.lastIndexOf('DEPONENT'));
   expect(verificationText).toContain(`I, ${NAME_B}, the respondent above named`);

@@ -88,7 +88,7 @@ export const CarryList: FC<CarryListProps> = ({ t, offers, parties, roleOptions,
               {offer.key === 'parties' && value.picks.parties ? (
                 <li style={{ listStyle: 'none' }}>
                   <div style={rolesStyle}>
-                    <h3 style={{ margin: '0 0 4px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.roles_heading')}</h3>
+                    <h3 style={{ margin: '0 0 4px', fontSize: '1rem', lineHeight: '24px' }}>{t('new_paper.roles_heading')}</h3>
                     <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
                       {t('new_paper.roles_intro')}
                     </p>

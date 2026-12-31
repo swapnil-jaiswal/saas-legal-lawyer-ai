@@ -163,30 +163,32 @@ describe('applicant and opposite party labels for the five general applications'
       },
     };
     // The same papers as new drafts (paperLayout 2): the new print of 1.58.0.
+    // Retaken when a new draft began to print its date in words: with that one date line put back to 2030-01-10,
+    // each text still gives the earlier hash.
     const BASELINE_NEW: Readonly<Record<string, { en: string; hi: string }>> = {
       petition: {
-        en: '0655ab2a547d75cd995c742174960003b9364b27d0b079a4b0c9fcb82758fff5',
-        hi: '6ca7047cef9f20e24f75f37ed10b529f354d992cc079ca4d254cf160c95d9ffd',
+        en: 'f18b718c093c8bcee1ba84cca16e3bf80866889e32edc690d45835c829f3c4f9',
+        hi: '63a36bfb6de9271a63752aab5139f942f014f7044c9bf30b863e1a12f5c1d206',
       },
       stay: {
-        en: '939589f0270e95ec1e93e880695bee6b2812082fc1d3d7d52e650f7f54a182b8',
-        hi: '2a7a6364388375c23c4b29dd3ba17af52f17c33e3cabdfcc1300d6fdeefb73ad',
+        en: '403bf63ee54dc11638954debf67459b0cc7bbf12b12eadbf69c2a8455094cd18',
+        hi: '9dd9466f83ba07420296ac39abe636153572e16f10a2dbc588a7cc02bdf4fd37',
       },
       interim_relief_application: {
-        en: '3a2526a0622983b30aea76853f08c1c723fca2c565190e4f9ae9c6dff96a7f46',
-        hi: '107612c4173917d4b20356cdf5c978a5080a39d02551bada587353cac829adbf',
+        en: '4cf10995dec93a9b490558fd91190c0f4d41f760739093c2c03eecefdb997d0b',
+        hi: 'c3a96266f049aa50f91dd79f70ab37914f4d279cd5eefbad8e285f024d7b2f15',
       },
       other_party_application: {
-        en: '9f541605c9d5fe3c56f25a2545b1f5181ebaffa8136d3203b988d8d9e5aa0031',
-        hi: 'ae14ae2a0ba377be705929c51d8b579ccd7c3e8ed13426c90a4659bbbcf4ccfd',
+        en: 'a18c5138904bc40df3161e1e4e5e93d3264c9e906f59f7745b782b7635b12783',
+        hi: 'fbf8b2d973a2b1477d9fb75e845b2e32525d909c4eadc6954a8b9c210354c52c',
       },
       interim_order_application: {
-        en: '62c7859d9980b0581ce5766d9a6618f89f577bd2ace12910c2bce54f259b9737',
-        hi: 'c12eb0cdeb14ef6a7f3b511c34906f6e06952741e7bf19aea90de7f0fba00f11',
+        en: '332028e0df5e8dd3f8ce649abae63b70d2031de67bc464a862ce0818262864c0',
+        hi: '73f618b2bd552b406edf102dbf1dded7e8d27db569856fe46b5272172df704bb',
       },
       criminal_application: {
-        en: 'ec0b2c0fced6335d30f3a14ff94fa536ff78d4b251c739be8bb6daed1bea34c5',
-        hi: 'f6b5bf9687c5413b20565fd6cbfc39739f14d0af606391be216f5f5b680ffa37',
+        en: 'f975ffb13c59b25a29ac61fbced75a581c224352a3bfa950fbf8a4d8511b8e8d',
+        hi: '66324ecb8c4ad913bd30a272fbcace13be0338dfd5b7772b667e5e33015b3e24',
       },
     };
     for (const [id, expected] of Object.entries(BASELINE)) {

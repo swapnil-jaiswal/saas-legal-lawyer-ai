@@ -3042,12 +3042,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     stageStore?.save(drafts.openId, workspaceStage);
   }, [drafts.openId, sessionSub, account, stageStore, workspaceStage]);
 
-  // The Continue card says the stage its draft opens on: the open draft's own stage while it is open, else the stage
-  // it was last on.
+  // The Continue card says the stage its draft opens on: the stage of the stored next-step line, which is the place
+  // pressing Continue opens (4bee2263e), else the open draft's own stage, else the stage it was last on. The button
+  // never names a stage the press does not open.
   const continueLast = useMemo(
     () => (lastDraft === null ? null : {
       ...lastDraft,
-      stage: lastDraft.id === drafts.openId ? workspaceStage : resumeStageOf(lastDraft.id),
+      stage: lastDraft.nextSummary?.stage
+        ?? (lastDraft.id === drafts.openId ? workspaceStage : resumeStageOf(lastDraft.id)),
     }),
     [lastDraft, drafts.openId, workspaceStage, resumeStageOf],
   );

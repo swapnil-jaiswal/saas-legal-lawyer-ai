@@ -15,8 +15,8 @@
 // widen the page or cut text off.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  addParty, BARE_FACTS, docMeta, fakeWorld, NAME_A, NAME_B, expectNoHorizontalScroll, openNewDraft, openStep, openTab,
-  PASSAGE, selectInJudgment, showDrafts, signIn,
+  addParty, BARE_FACTS, docMeta, fakeWorld, NAME_A, NAME_B, expectNoHorizontalScroll, openMore, openNewDraft, openStep,
+  openTab, PASSAGE, selectInJudgment, showDrafts, signIn,
 } from './fixtures/flow';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
@@ -629,7 +629,10 @@ for (const size of SIZES) {
     await openMatter(page, `Invented export writ ${size.width}`);
     await openTab(page, 'Export');
     await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Export checks' })).toBeVisible();
+    // Why Download is blocked stands in the open, above the button; the checks and page settings (where the keyboard
+    // test goes next) sit under the one fold of the shorter check screen.
+    await expect(page.getByRole('list', { name: 'To fix before Download' })).toBeVisible();
+    await openMore(page);
     await expectPhoneScreen(page, size.width, `Export ${size.label}`);
     await expectFocusReachable(page, page.getByLabel('Paper size'), `Export ${size.label}`);
   });

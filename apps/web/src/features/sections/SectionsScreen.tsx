@@ -362,13 +362,13 @@ export const SectionsScreen = ({
       {/* One choice for the whole draft: empty until the advocate picks, used for every sworn paragraph with no basis
           of its own, and the verification words that choice produces stand beside it. */}
       <div style={{ marginBottom: 12, maxWidth: 420 }}>
-        <label style={{ display: 'block', fontSize: 14, marginBottom: 4 }} htmlFor={draftBasisId}>
+        <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: 4 }} htmlFor={draftBasisId}>
           {t('sections.basis_draft')}
         </label>
         <p className="muted" style={{ margin: '0 0 4px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_hint')}</p>
         <select
           id={draftBasisId}
-          style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: 16 }}
+          style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: '1rem' }}
           value={oneBasis ?? ''}
           disabled={busy !== null}
           onChange={(event) => {

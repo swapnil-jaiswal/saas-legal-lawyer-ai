@@ -83,7 +83,7 @@ describe('an appeal keeps its own side words', () => {
       'INDEX', 'Sl. No.', 'Particulars', 'Page No.', '1', 'MEMO OF PARTIES', '', 'MEMO OF PARTIES',
       '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS', '1. Mirel Tandakar', '…Respondent(s)',
       'Court: __________', 'Invented Case 1', 'Invented Advocate', 'ENR-0-0', '__________',
-      'Place: Invented Town', 'Date: 2030-01-10',
+      'Place: Invented Town', 'Date: 10 January 2030',
     ])
   })
 })

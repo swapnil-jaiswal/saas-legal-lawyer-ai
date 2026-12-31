@@ -248,14 +248,15 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   for (const s of relay.sent) expect(s.body).not.toContain('Tandakar');
 });
 
-test('a blank party row does not open the review, and typing keeps spaces in spellings', async ({ page }) => {
+test('a blank party row still checks what will be sent, and typing keeps spaces in spellings', async ({ page }) => {
   await fakeGoogleAndRelay(page, extractAnswer);
   await page.goto('/');
   await signIn(page);
   await openNewDraft(page, 'Invented blank party writ');
   await openStep(page, 'The order and the facts');
   const review = page.getByRole('button', { name: 'Check what will be sent' });
-  await expect(review).toBeDisabled();
+  // Decision (49e8cfcb6): the order step checks what will be sent before a party is added; the info line offers Add a party.
+  await expect(review).toBeEnabled();
   await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
@@ -268,10 +269,10 @@ test('a blank party row does not open the review, and typing keeps spaces in spe
   const rows = page.locator('li.party-row');
   await expect(rows).toHaveCount(0);
   await openStep(page, 'The order and the facts');
-  await expect(review).toBeDisabled();
+  await expect(review).toBeEnabled();
   await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
-  // Decision (f6a0ff19): a stored party whose name is cleared keeps its row, and that nameless row still does not
-  // open the review.
+  // Decision (49e8cfcb6): a stored party whose name is cleared keeps its row, and that nameless row still does not
+  // hold the check; the info line keeps offering Add a party.
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
@@ -286,7 +287,7 @@ test('a blank party row does not open the review, and typing keeps spaces in spe
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).not.toContainText(NAME_A);
   await openStep(page, 'The order and the facts');
-  await expect(review).toBeDisabled();
+  await expect(review).toBeEnabled();
   await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
   // Name the party from its row's Edit button.
   await openStep(page, 'Parties');

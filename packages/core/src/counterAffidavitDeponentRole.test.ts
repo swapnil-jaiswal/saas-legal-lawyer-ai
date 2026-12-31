@@ -31,7 +31,7 @@ const matter = (): MatterBodyV1 => ({
   ],
   facts: [], chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [],
   authorities: [], confirmations: [],
-  docTypeId: 'counter_affidavit',
+  docTypeId: 'counter_affidavit', paperLayout: 2,
   caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented Writ 2026',
     advocateName: 'Invented Mira Counsel', advocateEnrolment: 'UP 0000/2020',
     counselFor: 'Counsel for the Invented Respondent', place: 'Invented Town', date: '2030-01-10',
@@ -63,6 +63,20 @@ describe('a counter affidavit whose only other party was stored as Deponent', ()
     } as unknown as ExportGateInput)
     const item = gate.items.find((entry) => entry.id === 'details_missing')
     expect(item?.status).toBe('block')
+    expect(item?.detail).toContain('respondent')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: the missing respondent only warns.
+  it('warns on an old draft when no respondent is printed', () => {
+    const m = matter()
+    delete (m as { paperLayout?: unknown }).paperLayout
+    const gate = exportGate({
+      matter: m, template: tpl(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: { items: [], complete: true } as never, importPending: false, defects: [],
+      documentId: 'counter_affidavit',
+    } as unknown as ExportGateInput)
+    const item = gate.items.find((entry) => entry.id === 'details_missing')
+    expect(item?.status).toBe('warn')
     expect(item?.detail).toContain('respondent')
   })
 })

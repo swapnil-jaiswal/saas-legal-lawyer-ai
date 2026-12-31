@@ -137,7 +137,6 @@ html[data-draft-header-tall] .entry-steps__rail {
 @media screen {
   .entry-steps[data-wide='true'] .entry-steps__foot {
     background: var(--paper);
-    position: static;
   }
 }
 

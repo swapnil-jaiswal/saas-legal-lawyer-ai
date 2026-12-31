@@ -20,9 +20,10 @@ const sec = (sectionId: SectionId, text: string): SectionDraft => ({
 const party = (over: Partial<Party> & Pick<Party, 'id' | 'role' | 'order' | 'name'>): Party =>
   ({ aliases: [], description: '', ...over })
 
-const build = (parties: Party[], answers: MatterBodyV1['docAnswers']): CaseDocument => {
+const build = (parties: Party[], answers: MatterBodyV1['docAnswers'], oldDraft = false): CaseDocument => {
   const matter: MatterBodyV1 = {
-    ...emptyMatter(), docTypeId: 'other_party_application', draftLanguage: 'en', parties,
+    ...emptyMatter(), ...(oldDraft ? {} : { paperLayout: 2 as const }),
+    docTypeId: 'other_party_application', draftLanguage: 'en', parties,
     docAnswers: answers,
     caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented Writ Petition No. 12 of 2030',
       advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-0-0', counselFor: 'Invented Side',
@@ -59,5 +60,11 @@ describe('the impleadment application names the added person as deponent', () =>
   it('prints the added person in the opening line when the answer says yes', () => {
     const text = lines(build(parties, { made_by_new_party: 'Yes' }))
     expect(text.some((line) => line.includes('I, Orvane Feltwick, aged about 41 years'))).toBe(true)
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule and leaves the added person out of the opening.
+  it('leaves an old draft without the added person in the opening line', () => {
+    const text = lines(build(parties, { made_by_new_party: 'Yes' }, true))
+    expect(text.some((line) => line.includes('I, Orvane Feltwick, aged about 41 years'))).toBe(false)
   })
 })

@@ -161,12 +161,21 @@ for (const width of [375, 1280]) {
     await openTab(page, 'Export');
     await expect(page.getByRole('tab', { name: 'Check and download', exact: true }))
       .toHaveAttribute('aria-selected', 'true');
+    // The shorter check screen keeps the paper size in its one fold, "More checks and settings" (b0fdfd7f0).
+    const more = page.getByRole('button', { name: 'More checks and settings' });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByLabel('Paper size')).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
-    const download = page.getByRole('button', { name: 'Download Word file' });
+    // Nothing blocks; the empty parts still stand open, so the button is "Download anyway" and asks once.
+    await expect(page.getByRole('button', { name: 'Download Word file' })).toHaveCount(0);
+    const download = page.getByRole('button', { name: 'Download anyway' });
     await expect(download).toBeEnabled();
+    await download.click();
 
-    const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Yes, download anyway' }).click()]);
     const fileName = file.suggestedFilename();
     expect(fileName).toMatch(/\.docx$/);
     const path = await file.path();
@@ -231,11 +240,15 @@ test('a named party with no role blocks the download until a role is chosen, wit
   await addParty(page, NAME_C, 'Petitioner');
   await openTab(page, 'Export');
   await expect(page.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
-  const checks = page.getByRole('list', { name: 'Export checks' });
-  await expect(checks).toContainText('Party roles');
-  await expect(checks).toContainText(`Choose a role for ${NAME_A}`);
+  // The blocker is named in the red panel in the open; the checks list itself stands in the fold (b0fdfd7f0) and
+  // its repair reads "Repair in Brief".
+  const verdict = page.locator('.check-verdict');
+  await expect(verdict).toHaveClass(/callout--danger/);
+  const blockers = verdict.getByRole('list', { name: 'To fix before Download' });
+  await expect(blockers).toContainText('Party roles');
+  await expect(blockers).toContainText(`Choose a role for ${NAME_A}`);
   // The repair opens the Brief stage at the Parties step, where the role is chosen.
-  await checks.getByRole('button', { name: 'Fix this in Brief' }).click();
+  await blockers.getByRole('button', { name: 'Repair in Brief' }).click();
   await expect(page.getByRole('heading', { name: 'Party register', level: 3 })).toBeVisible();
   // The repair lands on the party the check names: that party's own sheet is open.
   const sheet = page.getByRole('dialog');
@@ -247,8 +260,12 @@ test('a named party with no role blocks the download until a role is chosen, wit
   await expect(page.getByText('Role not chosen')).toHaveCount(0);
   await expect(page.getByText('Petitioner 1')).toBeVisible();
   await openTab(page, 'Export');
-  await expect(checks.getByText('Party roles')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+  const verdictAfter = page.locator('.check-verdict');
+  await expect(verdictAfter).not.toContainText('Party roles');
+  await expect(verdictAfter.getByRole('list', { name: 'To fix before Download' })).toHaveCount(0);
+  // Nothing blocks now; empty parts still stand open, so the button asks once before the file.
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download anyway' })).toBeEnabled();
   expect(relay.sent).toHaveLength(0);
 });
 
@@ -275,9 +292,12 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep imported text' }).click();
   await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
   await openTab(page, 'Export');
-  const download = page.getByRole('button', { name: 'Download Word file' });
+  // Nothing blocks now; empty parts still stand open, so the button is "Download anyway" and asks once.
+  const download = page.getByRole('button', { name: 'Download anyway' });
   await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  await download.click();
+  const [file] = await Promise.all([page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Yes, download anyway' }).click()]);
   const zip = new Uint8Array(await readFile(await file.path()));
   expect(await entryText(zip, 'word/document.xml')).not.toBeNull();
   expect(relay.sent).toHaveLength(0);
@@ -338,10 +358,13 @@ test('a phone names the blocker in the red panel and keeps the notes in sight wh
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Check and download');
-  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+  // Nothing blocks now; empty parts still stand open, so the button is "Download anyway".
+  await expect(page.getByRole('button', { name: 'Download anyway' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /optional items?$/ })).toHaveCount(0);
-  // The number is said once, in the verdict; the list has a plain heading.
-  await expect(page.locator('.check-verdict')).toContainText(/It can be downloaded, but these parts are empty: .*\. \d+ things? to look at first\./);
+  // The verdict reads Not ready and names the open points once, in its own list with a plain heading.
+  await expect(page.locator('.check-verdict')).toHaveText('Not ready. Look at these first:');
+  await expect(page.getByRole('list', { name: 'What needs a look first' }))
+    .toHaveText('These parts are empty: Synopsis, Facts, Grounds, Prayer, Affidavit');
   await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toBeVisible();
   expect(relay.sent).toHaveLength(0);
 });

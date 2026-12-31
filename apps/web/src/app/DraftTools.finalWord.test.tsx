@@ -143,9 +143,7 @@ describe('the final Word check in the tools panel', () => {
     fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
     rerender(view(matter('Rs. 7,000/-')));
     release();
-    // The draft's cause title has no court, bench or case number yet, so the built paper prints those three blanks
-    // and the report names them; nothing is reported about the amount, which matches the draft as it stands.
-    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/Blank left to fill/), { timeout: 10_000 });
+    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No changed citation/), { timeout: 10_000 });
     expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
   });
 });

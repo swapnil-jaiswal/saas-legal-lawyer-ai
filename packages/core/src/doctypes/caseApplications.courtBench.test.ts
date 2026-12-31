@@ -16,12 +16,17 @@ const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
   ({ sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
     revisions: [{ rev: 1, createdAt: NOW, paragraphs, instruction: null, model: null, promptVersion: null }] })
 
+// The case details the walk fills besides the court, the bench and the case number.
+const FILLED_DETAILS = { advocateName: 'Adv. Invented Mira', advocateEnrolment: 'UP 0000/2020',
+  counselFor: 'Counsel for Invented Applicant', place: 'Invented Town', date: '2026-12-20',
+  deponent: 'Zorvan Quillfeather' }
 // The walk's own draft: the two parties on the register, the two dates, the required answers, the three sections
 // written, and the court, bench and case number left empty.
 const walkMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  ...emptyMatter(), docTypeId: 'interim_order_application',
+  ...emptyMatter(), docTypeId: 'interim_order_application', paperLayout: 2,
   parties: [
-    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '',
+      age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' },
     { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
   ],
   sections: {
@@ -54,19 +59,28 @@ describe('the blank cause title of the stay vacation application', () => {
 
   it('lets the download through once the court, the bench and the case number are typed', () => {
     const g = gate(walkMatter({ caseDetails: {
-      court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1 of 2026',
+      ...FILLED_DETAILS, court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Invented No. 1 of 2026',
     } }))
     expect(detailsItem(g)?.status).not.toBe('block')
     expect(g.blockedBy).not.toContain('details_missing')
   })
 
-  // A bench left empty still leaves a ruled blank in the heading even when the court is named.
-  it('still blocks when only the bench is left empty', () => {
+  // Many courts have no bench: a new draft drops the empty bench line, so no blank prints and the check only warns.
+  it('only warns when the bench alone is left empty, because its line is dropped', () => {
     const g = gate(walkMatter({ caseDetails: {
-      court: 'Invented High Court', caseNumber: 'Invented No. 1 of 2026',
+      ...FILLED_DETAILS, court: 'Invented High Court', caseNumber: 'Invented No. 1 of 2026',
     } }))
-    expect(detailsItem(g)?.status).toBe('block')
+    expect(detailsItem(g)?.status).toBe('warn')
     expect(detailsItem(g)?.detail).toContain('bench')
-    expect(g.canExport).toBe(false)
+    expect(g.blockedBy).not.toContain('details_missing')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: the blank cause title only warns.
+  it('only warns on an old draft when the court and the bench are empty', () => {
+    const m = walkMatter()
+    delete (m as { paperLayout?: unknown }).paperLayout
+    const g = gate(m)
+    expect(detailsItem(g)?.status).toBe('warn')
+    expect(detailsItem(g)?.detail).toEqual(expect.arrayContaining(['court', 'bench']))
   })
 })

@@ -25,9 +25,13 @@ for (const { width, height } of VIEWPORTS) {
         els.map((el) => el.textContent ?? ''));
       expect(optionTexts.filter((text) => text.includes(tr(lang, 'doctype.unconfirmed')))).toEqual([]);
       await expect(dialog.getByText(tr(lang, 'doctype.unconfirmed'))).toHaveCount(1);
+      // The line stands above the list, with the short hint under it; the paper list follows them.
       const above = await dialog.getByRole('status').evaluate((el) => {
         const next = el.nextElementSibling;
-        return next !== null && next.tagName === 'SELECT';
+        const select = next?.nextElementSibling?.tagName === 'SELECT'
+          ? next.nextElementSibling
+          : next?.tagName === 'SELECT' ? next : null;
+        return select !== null && (el.compareDocumentPosition(select) & 4 /* DOCUMENT_POSITION_FOLLOWING */) !== 0;
       });
       expect(above).toBe(true);
       // The groups are named for a screen reader and the list keeps its own controls in keyboard order.

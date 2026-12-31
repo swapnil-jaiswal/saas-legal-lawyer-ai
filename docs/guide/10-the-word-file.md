@@ -12,7 +12,7 @@ When anything blocks the download, the notes stay in sight on a phone too and ar
 
 ## Before the file is written
 
-The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted and a press on that count lists them. Among the lines are "Chosen version of each section", "Entered dates found in the text", "Check for leftover name codes" and "Leftover codes and removed citations".
+The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. A check that passed is not listed on this screen. Among the lines are "Chosen version of each section", "Entered dates found in the text", "Check for leftover name codes" and "Leftover codes and removed citations".
 
 - "Pass" means the check found nothing.
 - "Warning" means read it and decide. A gap in the annexure list is a warning.
@@ -47,7 +47,7 @@ For a petition or a stay application the stage opens with a verdict line, then t
 
 - "Back up" or "Back up first" shows a line under the panel and leaves you in the "Check and download" stage: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
 - "Download Word file" writes the file. While it is off, the line under it says why. In a petition draft, which holds two papers, the line above it names the one chosen, so you can read it before you press. That line reads "This button downloads: {paper}."
-- The verdict line calls the file ready only when no required part of the paper is empty and a party is entered, where the paper names parties. Otherwise, if nothing blocks the file, it says that the file can be downloaded and names what is missing. With an empty part it reads "It can be downloaded, but these parts are empty: {parts}.", and with no party entered it reads "It can be downloaded, but no party is entered.".
+- The verdict line says "Not ready. Look at these first:" while a drafted section is not approved yet or a point still stands open. Each point is named under it as a link to its place. While that stands and nothing blocks the file, the button reads "Download anyway" and asks once before it writes the file. When nothing is left, the verdict says "Ready to download." and the button reads "Download Word file".
 
 The name is your title with dashes, then the date, then .docx. A stay application adds stay-application before the date. Refused characters become dashes and a long title is cut short, so the name is safe on any computer.
 

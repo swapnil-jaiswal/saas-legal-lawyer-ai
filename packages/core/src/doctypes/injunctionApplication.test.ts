@@ -596,6 +596,7 @@ describe('continuous numbering through all headings, and the verification refere
 
   it('names the sole plaintiff as the deponent when no deponent is recorded, and takes the particulars from that row', () => {
     const m = matter({
+      paperLayout: 2,
       parties: [
         { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '',
           age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' },
@@ -608,6 +609,22 @@ describe('continuous numbering through all headings, and the verification refere
     expect(texts(build(m))).toContain('I, Zorvan Quillfeather, aged about 44 years, son of Invented Father, '
       + 'resident of 9 Invented Lane, the deponent, do hereby solemnly affirm and state as under:')
     expect(gateItem(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: the opening may name the plaintiff, but the
+  // download gate still reports the deponent detail missing.
+  it('reports the deponent detail missing on an old draft', () => {
+    const m = matter({
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '',
+          age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
+        advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
+        deponent: '', place: 'Lucknow', date: '05-04-2031' },
+    })
+    expect(gateItem(gateOf(m), 'details_missing')?.detail).toContain('deponent')
   })
 
   it('prints the sole plaintiff name with blank particulars rather than a blank name', () => {
@@ -767,8 +784,9 @@ describe('the forum and High Court leftovers', () => {
       // return memo date label to "Date of the bank's return memo". The three pleadings keep the joined
       // plain-with-required-sections rule, the verification as a clause without a number, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
-      // Re-taken: the section 106 notice now also pre-fills its filed under answer from its type (FILED_UNDER_106).
-      notice_tpa_106: '2f860e5b39dbdca51f9793eb005015fb2efdb49ba832ad33ecbc2b5feb1c4517',
+      // Re-taken: the section 106 notice now also pre-fills its filed under answer from its type (FILED_UNDER_106)
+      // and marks that answer as new drafts only (5bc837725, defaultAnswerInNewDraftsOnly).
+      notice_tpa_106: '92057ed3c4a0f8c0981a26c9a3d86c533d1b851f7847d3a1eddf061f416302ae',
       // Re-taken at the join: the section 138 notice keeps release's pre-filled filed under answer beside the
       // screen default and required mark from the newer branch, and the bank's return memo label.
       notice_ni_138: 'fc05d714c3ca21abbb75e25e904757979314f5da33af9d4bcb67bd48b73f8d9c',

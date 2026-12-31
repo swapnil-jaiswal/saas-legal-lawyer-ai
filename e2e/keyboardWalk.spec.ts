@@ -158,9 +158,7 @@ test('keyboard only: sign in, new draft, facts, questions, one section, approve,
   await walkTo(page, /^button "Questions about the case/, { max: 120 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  await walkTo(page, /^button "Not applicable"$/, { max: 120 });
-  await page.keyboard.press('Enter');
-  await walkTo(page, /^button "Next topic"$/, { max: 20 });
+  await walkTo(page, /^button "Next topic"$/, { max: 120 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('navigation', { name: 'Topics' })
     .getByRole('button', { name: 'Maintainability and alternative remedy' })).toHaveAttribute('aria-current', 'true');

@@ -10,7 +10,7 @@ const panelStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borde
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8, minWidth: 0 };
 const itemStyle: CSSProperties = { display: 'grid', gap: 4, minWidth: 0 };
 const bodyStyle: CSSProperties = { margin: 0, padding: 8, background: 'var(--surface-2, #f5f5f5)', borderRadius: 6,
-  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 120, overflow: 'auto', fontSize: 12 };
+  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 120, overflow: 'auto', fontSize: '0.75rem' };
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 const noteStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', color: 'var(--muted, #555)' };
 
@@ -22,7 +22,7 @@ export const DraftAllPanel = () => {
   const showList = view.phase === 'preview' || running || view.phase === 'paused' || view.phase === 'stopped';
   return (
     <section aria-label={t('sections.draft_all.title')} style={panelStyle}>
-      <h2 style={{ margin: 0, fontSize: 16 }}>{t('sections.draft_all.title')}</h2>
+      <h2 style={{ margin: 0, fontSize: '1rem' }}>{t('sections.draft_all.title')}</h2>
       <p style={{ margin: 0 }}>{t('sections.draft_all.sum', { count: view.total })}</p>
       {view.total > 0 ? (
         <p style={{ margin: 0 }}>{t('sections.draft_all.progress', { done: view.done, total: view.total })}</p>

@@ -118,6 +118,19 @@ describe('the notes before a download', () => {
     expect(englishLeft(container, ['Grounds, paragraph 2', 'Facts, paragraph 3', 'Verification'])).toEqual([])
   })
 
+  it('says a section title for a typed answer note in Hindi, not the English title', () => {
+    const typed = note({ key: 't', kind: 'typed_answer_unprinted', place: 'Brief facts', sectionId: 'brief_facts',
+      itemId: null, detail: 'Invented question|Invented answer' })
+    const { container } = render(
+      <UiLangProvider value="hi">
+        <NotesBeforeDownloadPanel notes={[typed]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </UiLangProvider>,
+    )
+    expect(container.textContent).toContain('संक्षिप्त तथ्य')
+    expect(container.textContent).not.toContain('Brief facts')
+    expect(englishLeft(container, ['Invented question', 'Invented answer'])).toEqual([])
+  })
+
   // Final design check, item 3: the grey place line that only repeats the note's own name is dropped, while a place
   // that locates the note stays; the links start at the text's left edge and stay 44 px targets.
   it('drops the grey line that repeats the name in the sentence, and keeps a place that locates the note', () => {

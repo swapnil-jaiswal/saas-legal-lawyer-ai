@@ -177,7 +177,7 @@ test('a reading result that arrives while the advocate is typing leaves the focu
   await signIn(page);
   await openNewDraft(page, 'Invented typing guard');
   await openStepL(page, 'The order and the facts', 'Steps of the brief');
-  await page.getByRole('button', { name: 'Read a document' }).click();
+  await page.getByRole('button', { name: 'Summarise a document' }).click();
   await page.getByLabel('Document to read').setInputFiles({ name: 'order.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();

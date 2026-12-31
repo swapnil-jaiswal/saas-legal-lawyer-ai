@@ -15,8 +15,8 @@ const ownCheckbox = (panel: ReturnType<Page['getByRole']>, title: string) =>
 // while the draft stays on screen).
 const openMore = async (page: Page): Promise<void> => {
   const more = page.getByRole('button', { name: 'More checks and settings' });
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await more.click();
+  // The fold stays open while the draft stays on screen, so a revisit finds it already open.
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
 };
 

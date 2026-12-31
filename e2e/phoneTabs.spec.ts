@@ -21,13 +21,14 @@ const LABELS = {
   en: {
     steps: { facts: 'The order and the facts', parties: 'Parties' },
     factsField: 'Bare facts',
-    addParty: 'Add party',
+    // Names found in the bare facts stand above the register, so its button reads "Add another person" (151c26831).
+    addParty: 'Add another person',
     tabs: ['Brief', 'Draft', 'Authorities', 'Check and download'],
   },
   hi: {
     steps: { facts: 'आदेश और तथ्य', parties: 'पक्षकार' },
     factsField: 'मूल तथ्य',
-    addParty: 'पक्षकार जोड़ें',
+    addParty: 'एक और व्यक्ति जोड़ें',
     tabs: ['सार', 'मसौदा', 'नज़ीरें', 'जाँच और डाउनलोड'],
   },
 } as const;

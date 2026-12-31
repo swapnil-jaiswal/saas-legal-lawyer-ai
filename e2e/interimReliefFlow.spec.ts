@@ -182,7 +182,8 @@ test('an interim relief application draft blocks until its affidavit basis and F
 
   let screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
-  await expect(screen.checks).toContainText('its verification is empty');
+  await expect(screen.checks).toContainText('Basis of sworn paragraphs');
+  await expect(screen.checks).toContainText('has no basis');
   await expect(screen.checks).toContainText('Filed under');
   await expect(screen.download).toBeDisabled();
 

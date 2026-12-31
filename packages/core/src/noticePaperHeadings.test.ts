@@ -268,7 +268,7 @@ describe('applications, appeals and writ petitions', () => {
       affidavit: sec('affidavit', ['Invented affidavit.']), verification: sec('verification', ['Invented verification.']),
     }), 'petition')
     expect(createHash('sha256').update(JSON.stringify(fresh)).digest('hex'))
-      .toBe('95f431468a8a9126feda9f9af00d573abc0127e30b9dab861f083cca4eb2aa54')
+      .toBe('790b8f03f0731bde7d7c11ddfae4ec20b7ff9b3573ff85e159e4956318728caa')
   })
 
   it('keeps a begun draft words and answers in the paper and on the record', () => {

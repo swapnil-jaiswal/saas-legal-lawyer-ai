@@ -4304,7 +4304,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: 0 }}>
       {afterDownloadTools.map((tool) => (
         <button key={tool} type="button" className="btn-quiet"
-          style={{ minHeight: 44, fontSize: 15, color: 'var(--accent)', background: 'transparent', border: 0,
+          style={{ minHeight: 44, fontSize: '0.9375rem', color: 'var(--accent)', background: 'transparent', border: 0,
             textDecoration: 'underline', textUnderlineOffset: '0.15em', padding: '8px 0' }}
           onClick={() => { openDraftTool(tool); }}>{t(`${tool}.open`)}</button>
       ))}

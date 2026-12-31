@@ -205,9 +205,9 @@ describe('the gate of a document type other than petition', () => {
   it("names the required sections of that type, not the petition's", () => {
     const { result } = mountFor('notice_tpa_106');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
-    // The filed-under provision, the named sender and addressee and the notice date block every notice, so the file
-    // waits for all four.
-    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'filed_under_missing', 'required_date_missing']);
+    // The named sender and addressee and the notice date block every notice. A new section 106 notice starts with its
+    // Filed under line filled in, so that one does not hold the file.
+    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'required_date_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 

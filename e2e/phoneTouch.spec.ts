@@ -6,8 +6,8 @@
 // 2. One spec (375 x 812 and 1440 x 918 walked here as 1440 x 900): getBoundingClientRect height of the Due date
 //    action, "+ New draft", Continue, List / Tracker / Week, the header More, a Brief fold head, the basis select, an
 //    empty section's Draft action, the next-section button, Edit paragraph and Undo on the paper, Approve, Change
-//    this section, View citations (in the phone's outline sheet), and the Check and download disclosures (the annexure
-//    warnings link and the layout settings link, each named) is measured and held to the floor.
+//    this section, View citations (in the phone's outline sheet), and on Check and download the fold head and the
+//    annexure warnings disclosure inside it (each named) is measured and held to the floor.
 // Only the outside world is faked (fixtures/flow.ts).
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -163,22 +163,26 @@ const measureDrafts = async (page: Page, min: number, label: string): Promise<vo
   expectAtLeast(await viewSwitchHeights(page), min, `${label}: List / Tracker / Week`);
 };
 
-/** The Check and download tab: each disclosure link (annexure warnings, layout settings) asserted by its name. */
+/** The Check and download tab: the one fold head and the disclosure link inside it, each asserted by its name. */
 const measureExport = async (page: Page, min: number, label: string): Promise<void> => {
   // Check and download is the last tab of the workspace strip, in English and in Hindi alike.
   const tabs = page.locator('[role="tablist"]:visible').first().locator('[role="tab"]');
   await tabs.last().click();
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
-  // The annexure warnings link is always drawn on the stage; the layout settings link is drawn while a template
-  // carries settings nobody has confirmed (both in this fixture). Each is looked up by its own words, so one going
+  // The shorter check screen folds the checks and settings, the annexure warnings disclosure among them, behind one
+  // closed fold (b0fdfd7f0); the old layout settings link is now the unconfirmed layout note in the open, with no
+  // button of its own. The fold head and the disclosure inside are each looked up by their own words, so one going
   // missing fails the test rather than leaving it green with fewer buttons measured.
   const hindi = label.includes('Hindi');
+  const moreName = hindi ? 'और जाँचें और सेटिंग' : 'More checks and settings';
+  const moreHeights = await namedHeights(page, moreName, label);
+  expectAtLeast(moreHeights, min, `${label}: the More checks and settings fold`);
+  const more = page.locator('main').getByRole('button', { name: moreName }).filter({ visible: true });
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
   const annexure = hindi ? 'संलग्नक की चेतावनियाँ दिखाएँ' : 'Show annexure warnings';
-  const layout = hindi ? /^\d+ लेआउट सेटिंग दिखाएँ$/ : /^Show the \d+ layout settings$/;
   const annexureHeights = await namedHeights(page, annexure, label);
   expectAtLeast(annexureHeights, min, `${label}: the annexure warnings disclosure`);
-  const layoutHeights = await namedHeights(page, layout, label);
-  expectAtLeast(layoutHeights, min, `${label}: the layout settings disclosure`);
   await tabs.nth(1).click();
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 };

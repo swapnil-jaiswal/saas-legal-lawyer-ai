@@ -66,6 +66,8 @@ describe('a change taken up on another device while nothing is typed here', () =
 
     // The Export tab, and the page values panel: this draft keeps page values of its own, so the panel stands open.
     fireEvent.click(screen.getByRole('tab', { name: tEn('stagesix_header.stage.check') }));
+    // The shorter check screen keeps the page settings behind this fold.
+    fireEvent.click(screen.getByRole('button', { name: 'More checks and settings' }));
     const toggle = screen.getByRole('button', { name: tEn('pages_draft.summary') });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const field = screen.getByLabelText(tEn('pages_form.top')) as HTMLInputElement;

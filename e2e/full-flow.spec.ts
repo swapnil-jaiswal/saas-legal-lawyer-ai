@@ -265,7 +265,7 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   // A fallback is a warning, never a block. The drafted Facts section is unapproved, so "Download anyway" asks once.
   await expect(screen.anyway).toBeEnabled();
   const file = await downloadBytes(page, () => clickDownload(page, screen.anyway));
-  await expect(page.getByText(messageFor('template_fallback')).first()).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: messageFor('template_fallback') })).toBeVisible();
   const xml = await readDocxPart(file.bytes, 'word/document.xml');
   expect(xml).not.toBeNull();
   expect(wordText(xml ?? '')).toContain(NAME_A);

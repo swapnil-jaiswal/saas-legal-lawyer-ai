@@ -21,7 +21,7 @@ test('a refused Verification press brings its reason into view (1366px)', async 
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   const button = page.getByRole('region', { name: 'Verification', exact: true })
     .getByRole('button', { name: 'Draft this section' });
-  const reason = page.getByRole('alert').filter({ hasText: 'A sworn paragraph has no basis yet.' }).first();
+  const reason = page.getByRole('alert').filter({ hasText: 'A sworn paragraph has no basis yet' }).first();
   for (let press = 0; press < 2; press += 1) {
     await button.scrollIntoViewIfNeeded();
     await button.click();

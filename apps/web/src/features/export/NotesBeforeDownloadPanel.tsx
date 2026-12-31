@@ -164,7 +164,8 @@ export const notePlace = (t: T, note: DownloadNote): string => {
     return row === '' ? t('design_m.party_register') : t('notes_before_download.party_row', { row })
   }
   if (note.sectionId === 'impugned_order') return t('notes_before_download.impugned_order')
-  return note.place
+  // A section named on its own (a typed answer kept out of the paper stands at its section) is a screen title.
+  return partName(t, note.place)
 }
 
 /** The id of the box the order under challenge is typed in, given to it by the workspace. */

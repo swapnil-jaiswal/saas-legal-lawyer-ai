@@ -24,7 +24,7 @@ const sec = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
 const matter = (parties: MatterBodyV1['parties']): MatterBodyV1 => {
   const sections: Record<string, SectionDraft> = {}
   for (const s of def.sections) sections[s.key] = sec(s.key, [para(`${s.key}-p1`, `Invented ${s.key} text.`)])
-  return { ...emptyMatter(), docTypeId: 'condonation_application', sections, parties,
+  return { ...emptyMatter(), docTypeId: 'condonation_application', sections, parties, paperLayout: 2,
     caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Case 1',
       advocateName: 'Adv. Invented Mira', advocateEnrolment: 'UP 0000/2020', counselFor: 'Counsel for Invented Applicant',
       place: 'Invented Town', date: '2026-12-20' },
@@ -57,6 +57,14 @@ describe('the deponent of a condonation application taken from the party registe
     const m = matter([APPLICANT, RESPONDENT])
     expect(lines(m).some((line) => line.startsWith('I, Zorvan Quillfeather, aged about '))).toBe(true)
     expect(item(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: a blank deponent, and the detail says it is missing.
+  it('keeps an old draft blank and names the missing deponent', () => {
+    const m = { ...matter([APPLICANT, RESPONDENT]) }
+    delete (m as { paperLayout?: unknown }).paperLayout
+    expect(lines(m).some((line) => line.startsWith('I, Zorvan Quillfeather, aged about '))).toBe(false)
+    expect(item(gateOf(m), 'details_missing')?.detail).toContain('deponent')
   })
 
   it('keeps the blank when the register names two applicants', () => {

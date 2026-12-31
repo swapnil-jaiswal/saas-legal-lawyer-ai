@@ -1,12 +1,13 @@
 // Phone round, piece B, in a real browser at 390 x 844 (port 5432): the Draft stage's reading view, the paragraph
 // editor on it and the citation marks in that editor.
-//   Item 4: \"Review Facts\" takes the reader to the first section awaiting approval with no box focused (keyboard
-//           closed); each Outline row is a 48 px button that jumps to its section; the sheet runs edge to edge with
-//           16 px of its own a side and the words stay 17 px. Final design check, item 4: the stack above the draft
-//           is one 48 px row (the two-part \"Reading | Edit\" switch and Outline), the outline opens in a sheet with
-//           \"View citations\" inside it and the note on the layout at its foot, and the first words of the paper
-//           start near y = 450. Item 11 on a laptop: the outline starts at the header's left edge on the white card
-//           ground and the sheet ends at its right edge, \"Review\" and \"Draft the next section\" in one row 8 px apart.
+//   Item 4: the next-step line's "Read and approve" (41c1e8b25 replaced "Review Facts") takes the reader to the
+//           Facts heading with no box focused (keyboard closed); each Outline row is a 48 px button that jumps to
+//           its section; the sheet runs edge to edge with 16 px of its own a side and the words stay 17 px. Final
+//           design check, item 4: the stack above the draft is one 48 px row (the two-part "Reading | Edit" switch
+//           and Outline), the outline opens in a sheet with "View citations" inside it and the note on the layout at
+//           its foot, and the first words of the paper start near y = 450. Item 11 on a laptop: the outline starts at
+//           the header's left edge on the white card ground and the sheet ends at its right edge; the top row keeps
+//           only "Draft the next section" and the next step stands in the header's next line.
 //   Item 5: the box grows to its text from six rows to the space above the keyboard; Approve is a quiet outline button
 //           while the editor is open and asks to save or cancel first; the notes under the box are 14 px.
 //   Item 6: the box lists the citations it holds by their short names. Review 16: a Save that leaves a citation
@@ -19,7 +20,7 @@
 // Only the outside world is faked (Google and the relay, see fixtures/flow.ts).
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, PASSAGE, docMeta, expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab,
+  BARE_FACTS, NAME_A, PASSAGE, addParty, docMeta, expectNoHorizontalScroll, fakeWorld, openNewDraft, openStep, openTab,
   selectInJudgment, signIn, type World,
 } from './fixtures/flow';
 
@@ -49,13 +50,10 @@ const modelCalls = (world: World, task: string): number =>
 
 /** Entry, one interview topic, the send preview and the extracted fact confirmed (as paragraphEdit.spec does). */
 const enterMatter = async (page: Page, world: World): Promise<void> => {
-  await openStep(page, 'Parties');
-  await page.getByRole('button', { name: 'Add party' }).click();
-  const sheet = page.getByRole('dialog');
-  await expect(sheet).toBeVisible();
-  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
-  await sheet.getByRole('button', { name: 'Close' }).click();
-  await expect(sheet).toBeHidden();
+  // Both sides named and given their roles: the next-step line then asks to read and approve the drafted Facts
+  // (41c1e8b25), instead of asking for the parties first.
+  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, 'Mirel Tandakar', 'Respondent');
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await openStep(page, 'Questions about the case');
@@ -64,6 +62,7 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
+  const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(sheet).toBeHidden();
@@ -153,15 +152,21 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
   expect(firstHeadingY, 'first words of the draft on the first screen').toBeGreaterThan(400);
   expect(firstHeadingY, 'first words of the draft on the first screen').toBeLessThan(500);
 
-  // ---- Item 4: Review Facts lands on Facts, with no box focused ----
-  const review = sheet.getByRole('button', { name: 'Review Facts' });
+  // ---- Item 4: the next-step line's "Read and approve" (41c1e8b25 replaced Review Facts) lands on Facts, with no
+  // box focused ----
+  const factsHeading = sheet.getByRole('heading', { name: 'Facts', exact: true });
+  const review = page.getByRole('button', { name: 'Read and approve', exact: true });
   await expect(review).toBeVisible();
   expect((await review.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
   await review.click();
-  const factsHeading = sheet.getByRole('heading', { name: 'Facts', exact: true });
-  await expect(factsHeading).toBeFocused();
+  const factsCardHeading = page.locator('section[data-section-key="facts"]')
+    .getByRole('heading', { name: 'Facts', exact: true });
+  await expect(factsCardHeading).toBeFocused();
   expect(await focusedIsBox(page)).toBe(false);
-  await expect(factsHeading).toBeInViewport();
+  await expect(factsCardHeading).toBeInViewport();
+  // Back on the paper for the outline and the paragraph editor below.
+  await page.getByRole('button', { name: 'Reading view' }).click();
+  await expect(sheet).toBeVisible();
 
   // ---- Item 4: the Outline button opens the outline in a sheet; each row is a 48 px button that jumps ----
   await page.evaluate('window.scrollTo(0, 0)');
@@ -320,14 +325,17 @@ test('phone 390x844: reading view, paragraph edit and citation marks (items 4, 5
     Math.round((headerBox?.x ?? 0) + (headerBox?.width ?? 0)));
   // The outline stands on the white card ground.
   expect(await outlineRail.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
-  // "Review <section>" and "Draft the next section" sit in one row with an 8 px gap.
+  // The one next step lives in the header's next line (41c1e8b25): the paper's top row keeps only "Draft the next
+  // section", no Review button, and the Read and approve step stands in the next line above the paper.
   const topRow = sheet.locator('.paper-sheet__top');
-  const reviewBox = await topRow.getByRole('button', { name: 'Review Facts' }).boundingBox();
+  await expect(topRow.getByRole('button', { name: /^Review / })).toHaveCount(0);
+  await expect(topRow.getByRole('button')).toHaveCount(1);
   const nextBox = await topRow.getByRole('button', { name: /^Draft the next section/ }).boundingBox();
-  // One row: the two buttons share a middle line, 8 px apart.
-  expect(Math.abs(((nextBox?.y ?? 0) + (nextBox?.height ?? 0) / 2)
-    - ((reviewBox?.y ?? 0) + (reviewBox?.height ?? 0) / 2))).toBeLessThanOrEqual(1);
-  expect(Math.round((nextBox?.x ?? 0) - ((reviewBox?.x ?? 0) + (reviewBox?.width ?? 0)))).toBe(8);
+  expect(nextBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const nextLineButton = page.locator('.next-line').getByRole('button', { name: 'Read and approve' });
+  await expect(nextLineButton).toBeVisible();
+  const nextLineBox = await nextLineButton.boundingBox();
+  expect(nextLineBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   // No phone row on a laptop: the switch and the note are the laptop's own, above the sheet.
   await expect(page.locator('.paper-sheet__bar')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reading view' })).toHaveText('Reading view');

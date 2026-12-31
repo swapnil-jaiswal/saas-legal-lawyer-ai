@@ -471,11 +471,6 @@ export const NewDraftForm = ({
               </label>
             ))}
           </div>
-          {hasOther ? (
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
-              {t('stagesix_home.type.other_hint')}
-            </p>
-          ) : null}
         </fieldset>
       ) : null}
 
@@ -514,6 +509,12 @@ export const NewDraftForm = ({
             {t('new_paper.allowance_note')}
           </p>
         </>
+      ) : null}
+
+      {hasOther ? (
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+          {t('stagesix_home.type.other_hint')}
+        </p>
       ) : null}
 
       {showCourt ? (

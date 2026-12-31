@@ -48,6 +48,23 @@ const setBasis = async (page: Page, title: string): Promise<void> => {
   await expect(select).toHaveValue('personal_knowledge');
 };
 
+/** Approves a drafted section card when its Approve button is still there. */
+const approveSection = async (page: Page, title: string): Promise<void> => {
+  const card = page.getByRole('region', { name: title, exact: true });
+  const approve = card.getByRole('button', { name: 'Approve', exact: true });
+  if (await approve.count() > 0) {
+    await approve.click();
+    await expect(card.getByRole('button', { name: 'Approved', exact: true })).toBeVisible();
+  }
+};
+
+/** Opens the section cards when the Draft stage is showing the reading view. */
+const showCards = async (page: Page): Promise<void> => {
+  const edit = page.getByRole('button', { name: 'Edit sections', exact: true });
+  if ((await edit.getAttribute('aria-pressed')) !== 'true') await edit.click();
+  await expect(edit).toHaveAttribute('aria-pressed', 'true');
+};
+
 test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -258,7 +275,17 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.locator('.first-draft-note:visible').first()).toHaveText(FIRST_DRAFT);
   const verdict = page.locator('.check-verdict').first();
   await expect(verdict).toBeVisible();
-  await expect(verdict).toHaveText('Ready to download. 3 things to look at first.');
+  // Drafted sections are still unapproved, so the verdict is Not ready and the button asks once.
+  await expect(verdict).toHaveText('Not ready. Look at these first:');
+  await expect(page.getByText(/sections are not approved yet:/)).toBeVisible();
+  const downloadAnyway = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(downloadAnyway).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
+  // The settings and the rest of the checks are behind the one fold.
+  const moreChecks = page.getByRole('button', { name: 'More checks and settings', exact: true });
+  await expect(moreChecks).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Before the file is written', exact: true })).toBeHidden();
+  await moreChecks.click();
   const checksHeading = page.getByRole('heading', { name: 'Before the file is written', exact: true });
   await expect(checksHeading).toBeVisible();
   const verdictBox = await verdict.boundingBox();
@@ -279,20 +306,28 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
     await expect(row.getByText('Warning', { exact: true })).toHaveCount(1);
     await expect(row.getByText('Blocked', { exact: true })).toHaveCount(0);
   }
-  const showPassed = page.getByRole('button', { name: /^Show \d+ passed checks?$/ }).first();
-  await expect(showPassed).toBeVisible();
-  const showPassedName = ((await showPassed.textContent()) ?? '').trim();
-  const passedMatch = /^Show (\d+) passed checks?$/.exec(showPassedName);
-  expect(passedMatch, 'the passed-checks button counts the passed checks').not.toBeNull();
-  const passedCount = Number(passedMatch?.[1] ?? '0');
-  expect(passedCount, 'the export has passed checks').toBeGreaterThan(0);
-  const passedList = page.getByRole('list', { name: 'Checks that passed', exact: true });
-  await expect(passedList).toBeHidden();
-  await showPassed.click();
-  await expect(passedList).toBeVisible();
-  await expect(passedList.getByRole('listitem')).toHaveCount(passedCount);
+  // On the shorter screen the checks that passed are not listed at all.
+  await expect(page.getByRole('button', { name: /^Show \d+ passed checks?$/ })).toHaveCount(0);
+
+  // Approve every drafted section of both papers: with nothing left the verdict is Ready.
+  await openTab(page, 'Draft');
+  await showCards(page);
+  await page.getByRole('tablist', { name: 'Document' }).getByRole('tab', { name: 'Petition', exact: true }).click();
+  for (const title of ['Synopsis', 'Facts', 'Grounds', 'Affidavit', 'Verification']) {
+    await approveSection(page, title);
+  }
+  await page.getByRole('tablist', { name: 'Document' }).getByRole('tab', { name: 'Stay application', exact: true }).click();
+  for (const title of ['Application for stay', 'Affidavit in support of the stay application']) {
+    await approveSection(page, title);
+  }
+  await openTab(page, 'Check and download');
+  await expect(verdict).toHaveText(/^Ready to download\./);
+  await expect(page.getByRole('list', { name: 'What needs a look first' })).toHaveCount(0);
+  await expect(page.getByText(/sections are not approved yet:/)).toHaveCount(0);
+
   const document = page.getByRole('tabpanel', { name: 'Check and download' }).getByLabel('Document', { exact: true });
   const download = page.getByRole('button', { name: 'Download Word file', exact: true });
+  await expect(download).toBeEnabled();
 
   await document.selectOption({ label: 'Petition' });
   await expect(page.getByText('This button downloads: Petition.', { exact: true })).toBeVisible();

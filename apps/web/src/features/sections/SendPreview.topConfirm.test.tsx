@@ -28,7 +28,7 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     const { onConfirm } = setup(true);
     // A screen reader hears the action once: the bottom copy is hidden from it and stays for the mouse.
     expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(1);
-    const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Confirm and send', hidden: true });
+    const buttons = Array.from(document.querySelectorAll('button')).filter((b) => b.textContent === 'Confirm and send');
     expect(buttons).toHaveLength(2);
     // The top one comes before the body text; the bottom one stays after it.
     const all = Array.from(document.querySelectorAll('button'));

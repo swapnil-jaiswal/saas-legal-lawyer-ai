@@ -201,10 +201,10 @@
     display: none;
   }
 
-  .next-line {
-    position: static;
-    border: 0;
-    box-shadow: none;
+  /* The next-step line (words and its button) is a screen control only: paper keeps the 1.16.0 header.
+     Two classes deep so it wins over the .next-line rule further down this file. */
+  .draft-header .next-line {
+    display: none;
   }
 }
 
@@ -224,12 +224,14 @@
   margin: 0;
   flex: 1 1 16rem;
   min-width: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.35;
 }
 
 .next-line__go {
   flex: 0 0 auto;
+  /* The one next-step control: 48 px under a thumb on a phone (--tap-target), 44 px elsewhere. */
+  min-height: var(--tap-target, 44px);
 }
 
 .next-line__alt {
