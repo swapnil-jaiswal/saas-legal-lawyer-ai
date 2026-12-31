@@ -74,6 +74,38 @@ const textOf = (p: Element): string => els(p, 'w:t').map((t) => t.textContent ??
 const paragraphWith = (d: Document, words: string): Element | undefined =>
   els(d, 'w:p').find((p) => textOf(p).includes(words));
 const val = (el: Element | undefined | null, attr: string): string => el?.getAttribute(attr) ?? '';
+// The label Word prints for a paragraph: a literal lvlText as written, or %1 rendered by Word's own format. Word's
+// letter formats repeat a letter after Z: A..Z, AA, BB, CC..; the app's labels are bijective: AA, AB, AC..
+const wordLabelOf = (doc: Document, numbering: Document, p: Element): string => {
+  const numId = val(els(p, 'w:numPr')[0] && els(els(p, 'w:numPr')[0] as Element, 'w:numId')[0], 'w:val');
+  const num = els(numbering, 'w:num').find((n) => val(n, 'w:numId') === numId) as Element;
+  const start = Number(val(els(num, 'w:lvlOverride')[0] && els(els(num, 'w:lvlOverride')[0] as Element, 'w:startOverride')[0], 'w:val') || '1');
+  const abstractId = val(els(num, 'w:abstractNumId')[0], 'w:val');
+  const abstract = els(numbering, 'w:abstractNum').find((a) => val(a, 'w:abstractNumId') === abstractId) as Element;
+  const lvlText = val(els(abstract, 'w:lvlText')[0], 'w:val');
+  const format = val(els(abstract, 'w:numFmt')[0], 'w:val');
+  if (!lvlText.includes('%1')) return lvlText;
+  // A shared list counts its paragraphs in document order; a literal label list is used by one paragraph only.
+  const sameList = els(doc, 'w:p').filter((q) => val(els(q, 'w:numPr')[0] && els(els(q, 'w:numPr')[0] as Element, 'w:numId')[0], 'w:val') === numId);
+  const ordinal = start + sameList.findIndex((q) => q === p);
+  let rendered: string;
+  if (format === 'upperLetter' || format === 'lowerLetter') {
+    const base = format === 'upperLetter' ? 65 : 97;
+    const repeats = Math.floor((ordinal - 1) / 26) + 1;
+    rendered = String.fromCharCode(base + ((ordinal - 1) % 26)).repeat(repeats);
+  } else if (format === 'decimal') {
+    rendered = String(ordinal);
+  } else if (format === 'lowerRoman') {
+    const values: readonly (readonly [number, string])[] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'],
+      [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+    let rest = ordinal; let out = '';
+    for (const [value, glyph] of values) while (rest >= value) { out += glyph; rest -= value; }
+    rendered = out;
+  } else {
+    rendered = `[${format}]`;
+  }
+  return lvlText.replace('%1', rendered);
+};
 
 describe('the Word file of a new writ petition as an advocate edits it', () => {
   it('numbers paragraphs with real Word numbering, not typed numbers', async () => {
@@ -102,6 +134,32 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     expect(ground, 'the ground paragraph prints').toBeDefined();
     expect(textOf(ground as Element), 'the ground number is not typed into the text').toBe('Invented ground one.');
     expect(els(ground as Element, 'w:numPr').length, 'the ground paragraph is numbered by Word').toBe(1);
+  });
+
+  it('gives lettered paragraphs past 26 the same label the app prints', async () => {
+    const texts = (word: string): string[] => Array.from({ length: 28 }, (_, i) => `Invented ${word} ${String(i + 1)}.`);
+    const matter = matterOf({
+      groundsNumbering: 'letters',
+      sections: {
+        synopsis: sectionOf('synopsis', ['Invented synopsis one.']),
+        facts: sectionOf('facts', ['Invented fact one.']),
+        grounds: sectionOf('grounds', texts('ground')),
+        prayer: sectionOf('prayer', texts('prayer')),
+        affidavit: sectionOf('affidavit', ['Invented affidavit one.']),
+        verification: sectionOf('verification', ['Invented verification one.']),
+      } as never,
+    });
+    const parts = await unzipped(matter);
+    const doc = parts.get('word/document.xml') as Document;
+    const numbering = parts.get('word/numbering.xml') as Document;
+    const ground = paragraphWith(doc, 'Invented ground 28.');
+    expect(ground, 'the 28th ground prints').toBeDefined();
+    expect(textOf(ground as Element), 'the 28th ground number is not typed').toBe('Invented ground 28.');
+    expect(wordLabelOf(doc, numbering, ground as Element), 'the 28th ground prints AB.').toBe('AB.');
+    const prayer = paragraphWith(doc, 'Invented prayer 28.');
+    expect(prayer, 'the 28th prayer prints').toBeDefined();
+    expect(textOf(prayer as Element), 'the 28th prayer number is not typed').toBe('Invented prayer 28.');
+    expect(wordLabelOf(doc, numbering, prayer as Element), 'the 28th prayer prints (ab)').toBe('(ab)');
   });
 
   it('numbers a Devanagari draft with Word numbering in Devanagari digits', async () => {
