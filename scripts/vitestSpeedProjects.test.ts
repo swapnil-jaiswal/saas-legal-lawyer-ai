@@ -27,10 +27,6 @@ const fileWith = (title: string): string => {
 
 const TIMED: readonly [string, string][] = [
   ['decides 200 people in 200,000 characters under 300 ms', 'toBeLessThan(300)'],
-  ['finds 200 people in 200,000 characters under 300 ms', 'toBeLessThan(300)'],
-  ['finds 20,000 hits in 200,000 characters without a full stop under 1 s', 'toBeLessThan(1000)'],
-  ['hides 200 people sharing Rao in 200,000 characters under 500 ms', 'toBeLessThan(500)'],
-  ['gives 10,000 sentences for one word on ask under 500 ms', 'toBeLessThan(500)'],
   ['cuts a 50,000-character paragraph in under 200 ms', 'toBeLessThan(200)'],
   ['builds the sentence index once for 782 markers in 50,000 characters', 'toBeLessThan(500)'],
   ['checks a nine-thousand word notice for fourteen parties in under a hundred milliseconds', 'toBeLessThan(100)'],
@@ -60,6 +56,20 @@ describe('the vitest projects for speed tests', () => {
       'puts back the same detail gaps, notes, gate, contradictions and masked text after the checks got cheaper',
     ]
     for (const title of seeded) {
+      const file = fileWith(title)
+      expect(inProject('core', file), title).toBe(true)
+      expect(inProject('core-speed', file), title).toBe(false)
+    }
+  })
+
+  it('keeps the timed caseNameForms tests in the core project, out of core-speed', () => {
+    const titles = [
+      'finds 200 people in 200,000 characters under 300 ms',
+      'finds 20,000 hits in 200,000 characters without a full stop under 1 s',
+      'hides 200 people sharing Rao in 200,000 characters under 500 ms',
+      'gives 10,000 sentences for one word on ask under 500 ms',
+    ]
+    for (const title of titles) {
       const file = fileWith(title)
       expect(inProject('core', file), title).toBe(true)
       expect(inProject('core-speed', file), title).toBe(false)
