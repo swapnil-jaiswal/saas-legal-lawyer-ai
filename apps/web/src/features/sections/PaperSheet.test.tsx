@@ -51,6 +51,16 @@ describe('PaperSheet: the next section to draft', () => {
     rerender(<PaperSheet {...props} sections={{ synopsis }} onOpenSection={onOpenSection} onDraftSection={onDraftSection} />);
     expect(screen.getByRole('button', { name: 'Draft the next section: Grounds' })).toBeInTheDocument();
   });
+
+  it('presses the same Draft from an empty row: calls onDraftSection when supplied, not a switch to Edit sections', async () => {
+    const onOpenSection = vi.fn();
+    const onDraftSection = vi.fn();
+    setup({ sections: { synopsis }, onOpenSection, onDraftSection });
+    const groundsSection = screen.getByRole('region', { name: 'Grounds' });
+    await userEvent.click(within(groundsSection).getByRole('button', { name: 'Draft Grounds' }));
+    expect(onDraftSection).toHaveBeenCalledWith('grounds');
+    expect(onOpenSection).not.toHaveBeenCalled();
+  });
 });
 
 describe('PaperSheet', () => {
