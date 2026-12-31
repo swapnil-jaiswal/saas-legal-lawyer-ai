@@ -101,8 +101,10 @@
    plain layout note that the sheet printed before. */
 @media print {
   /* ExportPanel's own cards sat 20 px apart in 1.16.0 at every width; the "Before filing" checklist card and the
-     notes fold (its own 12 px inline margin) are not among them. */
-  .export-pane > div > section.card:not(.fold):not([aria-labelledby$='-filing-heading']) {
+     notes fold (its own 12 px inline margin) are not among them. In 1.58 the pane is itself a section and the layout
+     note card stands directly under it, so that child is named too. */
+  .export-pane > div > section.card:not(.fold):not([aria-labelledby$='-filing-heading']),
+  .export-pane > section.card:not(.fold) {
     margin-bottom: 20px !important;
   }
 
