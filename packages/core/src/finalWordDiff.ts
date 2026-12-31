@@ -256,7 +256,24 @@ const RELIEF_WORDS = new Set([
   'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
 ])
 
-const NOT_WORDS = new Set(['not', 'नहीं', 'नही', 'मत'])
+const NOT_WORDS = new Set(['not', 'नहीं', 'नही'])
+
+const COMMON_HI_WORDS = new Set([
+  'याचिकाकर्ता', 'प्रार्थी', 'प्रतिवादी', 'प्रत्यर्थी', 'आवेदक', 'वादी', 'परिवादी', 'अभियुक्त',
+  'की', 'का', 'के', 'को', 'में', 'पर', 'से', 'ने', 'और', 'यह', 'वह', 'एक', 'दो', 'तीन', 'चार', 'पांच',
+  'है', 'हैं', 'था', 'थी', 'थे', 'हो', 'हुआ', 'हुई', 'गया', 'गई', 'जाता', 'जाती', 'किया', 'दिया',
+  'दुकान', 'बाज़ार', 'आदेश', 'दिनांक', 'धारा', 'अधीन', 'पारित', 'माँग', 'नोटिस', 'जारी', 'भेजी',
+  'अर्ध-न्यायिक', 'हवाला', 'याचिका', 'स्वीकार', 'रद्द', 'क्लर्क', 'सील', 'प्रति', 'प्राप्त', 'लिखा',
+  'शुल्क', 'खजाने', 'रखा', 'धरा', 'आवेदन', 'खारिज', 'बनाम', 'रिट', 'संख्या', 'वर्ष', 'उच्च',
+  'न्यायालय', 'इंदौर', 'खंड', 'माननीय', 'रुपये', 'रुपए', 'लाख', 'करोड़', 'करोड', 'हजार', 'हज़ार',
+  'मत', 'विचार', 'सौ', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस', 'बीस', 'तीस', 'चालीस', 'पचास',
+  'साठ', 'सत्तर', 'अस्सी', 'नब्बे', 'अस्वीकृत', 'स्वीकार', 'मंजूर', 'मंज़ूर', 'अनुमत', 'अनुमोदित',
+  'निरस्त', 'प्रत्याख्यात', 'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
+])
+
+const isNameWord = (token: string): boolean =>
+  /^\p{Lu}/u.test(token) ||
+  (/[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase()))
 
 const NUMBER_WORDS = new Set([
   'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
@@ -304,7 +321,7 @@ const classify = (
   if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
   if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
   if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
-  if (rawTokens.some((token) => /^\p{Lu}/u.test(token))) return { reason: 'name', group: 'check' }
+  if (rawTokens.some(isNameWord)) return { reason: 'name', group: 'check' }
   if (numberToken) return { reason: 'number', group: 'check' }
   return { reason: 'other', group: 'other' }
 }
