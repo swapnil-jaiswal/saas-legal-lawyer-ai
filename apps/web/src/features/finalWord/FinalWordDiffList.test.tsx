@@ -1,0 +1,56 @@
+// The list of every difference in the final Word file. Rules are tested in core. Invented words only.
+import { cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { compareFinalWord } from '@arzi/core/finalWordDiff';
+import { FinalWordDiffList } from './FinalWordDiffList';
+import { renderHindi } from '../../i18n/testing';
+
+const PRODUCED = [
+  'IN THE HIGH COURT OF MADHYA PRADESH AT INDORE',
+  '1. The petitioner Meera Kulkarni runs a shop.',
+  '2. The fee was kept in the treasury.',
+].join('\n');
+
+const WORD = [
+  'IN THE HIGH COURT OF MADHYA PRADESH AT INDORE',
+  '1. The petitioner Radhika Menon runs a shop.',
+  '2. The fee was held in the treasury.',
+].join('\n');
+
+afterEach(cleanup);
+
+describe('FinalWordDiffList', () => {
+  it('says plainly when the file was not made by the app, in English and Hindi', () => {
+    const report = compareFinalWord('', WORD, { facts: [] });
+    render(<FinalWordDiffList report={report} />);
+    expect(screen.getByText('This file was not made by the app, so there is nothing to compare it with.'))
+      .toBeInTheDocument();
+    cleanup();
+    renderHindi(<FinalWordDiffList report={report} />);
+    expect(screen.getByText(/यह फ़ाइल ऐप ने नहीं बनाई/)).toBeInTheDocument();
+  });
+
+  it('lists a check change with its line, and folds other changes', () => {
+    const report = compareFinalWord(PRODUCED, WORD, { facts: [] });
+    const { container } = render(<FinalWordDiffList report={report} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items.length).toBeGreaterThanOrEqual(1);
+    const checkItem = items.find((item) => item.textContent?.includes('Radhika Menon'));
+    expect(checkItem).toBeDefined();
+    expect(within(checkItem!).getByText(/Not in your confirmed facts/)).toBeInTheDocument();
+    expect(checkItem).toHaveTextContent('1. The petitioner Radhika Menon runs a shop.');
+    const details = container.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details!.open).toBe(false);
+    expect(within(details!).getByText('Other changes (1)')).toBeInTheDocument();
+    expect(details).toHaveTextContent('held');
+    expect(details).toHaveTextContent('2. The fee was held in the treasury.');
+  });
+
+  it('says when there is no difference', () => {
+    const report = compareFinalWord(PRODUCED, PRODUCED, { facts: [] });
+    render(<FinalWordDiffList report={report} />);
+    expect(screen.getByText('No difference between the draft and the Word file was found.'))
+      .toBeInTheDocument();
+  });
+});
