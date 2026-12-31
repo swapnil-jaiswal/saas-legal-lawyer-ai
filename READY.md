@@ -2,6 +2,14 @@
 
 **L2 workers running: 0, waiting: 0 (at 31 Dec 06:11 AM IST).** 
 
+## 31 Dec 5:00 PM IST: FOR 1.58.0 USE l2/ready-next-1580b 0b44b78c (1580a + l1/next-1570 6e17f297 + main 1.57.0 8bb921a8 recorded)
+- Contains: l2/ready-next-1580a 76e8f9d6; l1/next-1570 6e17f297 (final 1.57.0; main 8bb921a8 has the same files, recorded with merge -s ours so main is an ancestor); DocTypeLabels answers={answers} at the Export document-details list.
+- Join repairs in the merge: amountWords large-figure reading (two figures that differ by one stay different); pageText broken-Hindi expectation (L1's rule).
+- Digests explained before retaking: hindiLabels.test.ts 12 English draft digests differ only by the document field paperLayout: 2 (L1 4b21c5a1 paper layout mark; no printed word differs), comment per digest names it (reviews/hindi-digests-why.md). checks.speed 200-seed digest b78d3a90 -> 5e0327a6: release 1.56.1 old-draft rule (deponent age, parentage, address not named for old drafts), bisected to aa282705 (reviews/checks-speed-digest.md).
+- Checks: typecheck clean; 392 test files of the changed files and importers in batches, all pass after the digest commits; loss check: every test file of each parent present (2268); privacy 0; bad words 0; no 33cfb57f.
+- Next-step line: L1's side throughout (list only). Hindi phrases hidden as names: L1's repair.
+- Our single clean heads follow as l2/ready-next-1580c (join-1580-heads), so they do not hold up 1580b.
+
 ## 31 Dec 5:00 AM IST: FOR 1.58.0 USE l2/ready-next-1580a 76e8f9d6 (on 1570c 293df95a)
 - 51edc192 stages6.flow: the blank party row no longer holds 'Check what will be sent' - changed on purpose in 49e8cfcb ('a missing party is a step later in the rail'); the test now expects the Add a party line with the button enabled.
 - aa282705 merge of release 1.56.1 (main 910f1787): 86 files resolved keeping both sides; main's notice and template wording taken. Loss check 0 missing; 415 related test files pass in batches of 40; typecheck and eslint OK.
