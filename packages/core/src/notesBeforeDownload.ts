@@ -33,7 +33,7 @@ import { PLACE_NAMES } from './placeNames'
 import { MONTH_NAMES_HI } from './monthNames'
 import { draftNumerals } from './draftLanguage'
 import { realParties } from './hiddenWords'
-import { hindiSideLabel } from './hindiPrint'
+import { hindiSideLabel, printLanguageOf } from './hindiPrint'
 import { nameIsMissingFrom } from './noticePartyNames'
 import { isIsoDate } from './drafts'
 import { splitSentences } from './sentences'
@@ -41,7 +41,7 @@ import { withoutDateLead } from './dateLeadIn'
 import { namesParty, PARTY_NAME_REASON, reasonsOf } from './staleReasons'
 import { HINDI_ERA } from './hindiEra'
 import { docAnswerOf, docQuestionScreenLabel } from './docAnswers'
-import { suitCourtAnswerText } from './civilCourts'
+import { suitCourtHeading } from './civilCourts'
 import type { DocQuestion } from './doctype'
 
 import { verificationRefIdsFor } from './buildDocument'
@@ -869,7 +869,7 @@ const typedAnswerNotes = (m: MatterBodyV1, document: DocumentId, printed: readon
     const kind = question.kind ?? 'text'
     if (kind !== 'text' && kind !== 'court') continue
     const typed = typedAnswerFor(m, question)
-    const answer = kind === 'court' ? suitCourtAnswerText(typed) : typed
+    const answer = kind === 'court' ? (suitCourtHeading(typed, printLanguageOf(m), isNewPaperLayout(m)) ?? typed) : typed
     if (answer === '') continue
     if (answerAppears(answer, text)) continue
     const section = definition.sections.find((one) => one.key === question.key) ?? definition.sections[0]
