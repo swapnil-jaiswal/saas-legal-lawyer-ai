@@ -1,6 +1,6 @@
 # L2 ready pieces
 
-**L2 workers running: 5, waiting: 10 (at 30 Dec 11:21 PM IST).** fv3-up1510ena-n1570b, rp-fv3-up1471hia-n1570b, ck-notice-words-r1, rp-fv3-up1471hib-n1570b, rp-fv3-up1550en-n1570b
+**L2 workers running: 0, waiting: 0 (at 31 Dec 06:11 AM IST).** 
 
 ## 31 Dec 5:00 AM IST: FOR 1.58.0 USE l2/ready-next-1580a 76e8f9d6 (on 1570c 293df95a)
 - 51edc192 stages6.flow: the blank party row no longer holds 'Check what will be sent' - changed on purpose in 49e8cfcb ('a missing party is a step later in the rail'); the test now expects the Add a party line with the button enabled.
