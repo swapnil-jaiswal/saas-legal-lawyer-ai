@@ -104,6 +104,29 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     expect(els(ground as Element, 'w:numPr').length, 'the ground paragraph is numbered by Word').toBe(1);
   });
 
+  it('numbers a Devanagari draft with Word numbering in Devanagari digits', async () => {
+    const parts = await unzipped(matterOf({ draftLanguage: 'hi', draftNumerals: 'devanagari' } as Partial<MatterBodyV1>));
+    const doc = parts.get('word/document.xml') as Document;
+    const numbering = parts.get('word/numbering.xml') as Document;
+    const fact = paragraphWith(doc, 'Invented fact one.');
+    expect(fact, 'the fact paragraph prints').toBeDefined();
+    expect(textOf(fact as Element), 'the Devanagari number is not typed into the text').toBe('Invented fact one.');
+    const numPr = els(fact as Element, 'w:numPr');
+    expect(numPr.length, 'the fact paragraph is numbered by Word').toBe(1);
+    const numId = val(els(numPr[0] as Element, 'w:numId')[0], 'w:val');
+    const num = els(numbering, 'w:num').find((n) => val(n, 'w:numId') === numId);
+    expect(num, `numId ${numId} is defined in numbering.xml`).toBeDefined();
+    const abstractId = val(els(num as Element, 'w:abstractNumId')[0], 'w:val');
+    const abstract = els(numbering, 'w:abstractNum').find((a) => val(a, 'w:abstractNumId') === abstractId);
+    expect(abstract, `abstractNum ${abstractId} is defined in numbering.xml`).toBeDefined();
+    expect(val(els(abstract as Element, 'w:numFmt')[0], 'w:val'), 'the format names Devanagari digits').toBe('hindiNumbers');
+    expect(val(els(abstract as Element, 'w:lvlText')[0], 'w:val'), 'the label shape is preserved').toBe('%1.');
+    const affidavit = paragraphWith(doc, 'Invented affidavit one.');
+    expect(affidavit, 'the affidavit paragraph prints').toBeDefined();
+    expect(textOf(affidavit as Element), 'the affidavit number is not typed into the text').toBe('Invented affidavit one.');
+    expect(els(affidavit as Element, 'w:numPr').length, 'the affidavit paragraph is numbered by Word').toBe(1);
+  });
+
   it('uses a heading style defined in styles.xml', async () => {
     const parts = await unzipped(matterOf());
     const doc = parts.get('word/document.xml') as Document;
