@@ -284,9 +284,9 @@ const paragraphSplit = (lines: readonly string[]): string[] => {
 
 const lineBreaks = (lines: readonly string[]): string[] => {
   const out: string[] = []
-  for (const line of lines) {
+  lines.forEach((line, index) => {
     const words = line.split(' ')
-    if (words.length > 6) {
+    if (index > 0 && words.length > 6) {
       const mid = Math.floor(words.length / 2)
       out.push(`  ${words.slice(0, mid).join('  ')}  `)
       out.push('')
@@ -294,7 +294,7 @@ const lineBreaks = (lines: readonly string[]): string[] => {
     } else {
       out.push(`  ${line}  `)
     }
-  }
+  })
   return out
 }
 

@@ -1,0 +1,328 @@
+// Compare the text the app produced for download with the finished Word file, word by word, and list every difference.
+// Formatting alone (whitespace, line breaks, page numbers and running headers, smart quotes, dash kinds) is not a
+// difference. Rules only sort a difference into 'check' or 'other'; they never hide one. Pure code: no model call.
+import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN } from './pageFieldText'
+
+/** The confirmed facts of the matter, each as the advocate confirmed it. */
+export interface ConfirmedFacts {
+  readonly facts: readonly string[]
+}
+
+export type FinalWordDiffChange = 'removed' | 'added' | 'changed'
+export type FinalWordDiffGroup = 'check' | 'other'
+export type FinalWordDiffReason =
+  | 'date' | 'amount' | 'section' | 'case' | 'number' | 'side' | 'not' | 'relief' | 'name' | 'other'
+
+export interface FinalWordDifference {
+  change: FinalWordDiffChange
+  group: FinalWordDiffGroup
+  reason: FinalWordDiffReason
+  /** Words gone from the app's text (empty when nothing was removed). */
+  gone: string
+  /** Words added in the Word file (empty when nothing was added). */
+  added: string
+  /** The line the difference is on: the Word file's line, or the app text's line for a removal. */
+  line: string
+  /** True when a check item's new (added) value is not among the confirmed facts. */
+  notInFacts: boolean
+}
+
+export type FinalWordDiffResult =
+  | { noDraft: true }
+  | { noDraft?: false; differences: FinalWordDifference[]; check: number; other: number }
+
+const DEVA_DIGITS = '०१२३४५६७८९'
+const asciiDigits = (text: string): string =>
+  text.replace(/[\u0966-\u096F]/g, (ch) => String(DEVA_DIGITS.indexOf(ch)))
+
+// Smart quotes and dash kinds are formatting only: one spelling stands for the same word.
+const foldMarks = (text: string): string =>
+  text
+    .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u00A0\u2007\u202F]/g, ' ')
+
+const PAGE_LINE = new RegExp(
+  '^(?:[-–—]\\s*)?(?:(?:page|पृष्ठ|पृ\\.?)\\s*(?:no\\.?\\s*)?)?' +
+  '(?:\\d{1,3}|[ivxlcdm]{1,6})' +
+  '(?:\\s*(?:of|\\/|to|-|–)\\s*(?:\\d{1,3}|[ivxlcdm]{1,6}))?' +
+  '\\s*(?:[-–—])?\\.?$', 'iu')
+
+const isPageLine = (line: string): boolean => PAGE_LINE.test(asciiDigits(foldMarks(line)).trim())
+
+const DATE_START = /^\s*[0-9\u0966-\u096F]{1,2}[./-][0-9\u0966-\u096F]{1,2}[./-][0-9\u0966-\u096F]{2,4}(?![0-9\u0966-\u096F])/u
+const PARA_PREFIX = /^\s*(?:\(?[0-9\u0966-\u096F]{1,4}[.)]|[0-9\u0966-\u096F]{1,4}(?:\.[0-9\u0966-\u096F]{1,4})+[.)]?)\s+/u
+
+const stripParagraphNumber = (line: string): string => {
+  if (DATE_START.test(line)) return line
+  return line.replace(PARA_PREFIX, '')
+}
+
+const lineKey = (line: string): string => foldMarks(line).replace(/\s+/g, ' ').trim()
+
+const splitClean = (text: string): string[] =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line
+      .replace(new RegExp(`${PAGE_MARK_OPEN}[^${PAGE_MARK_CLOSE}]*${PAGE_MARK_CLOSE}`, 'g'), ' ')
+      .replace(new RegExp(`[${PAGE_MARK_OPEN}${PAGE_MARK_CLOSE}]`, 'g'), '')
+      .trim())
+    .filter((line) => line !== '' && !isPageLine(line))
+
+interface Token {
+  text: string
+  line: string
+}
+
+const toTokens = (lines: readonly string[]): Token[] => {
+  const tokens: Token[] = []
+  for (const line of lines) {
+    const body = stripParagraphNumber(line)
+    for (const raw of body.split(/\s+/)) {
+      if (raw === '') continue
+      tokens.push({ text: foldMarks(raw), line })
+    }
+  }
+  return tokens
+}
+
+interface WordToken {
+  type: 'equal' | 'delete' | 'insert'
+  token: Token
+}
+
+// Myers token diff; prefix and suffix are trimmed first so a clean text costs one scan.
+const diffMiddle = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
+  const n = a.length
+  const m = b.length
+  if (n === 0) return b.map((token) => ({ type: 'insert', token }))
+  if (m === 0) return a.map((token) => ({ type: 'delete', token }))
+  const v = new Map<number, number>()
+  v.set(1, 0)
+  const trace: Map<number, number>[] = []
+  let found = -1
+  for (let d = 0; d <= n + m; d += 1) {
+    trace.push(new Map(v))
+    for (let k = -d; k <= d; k += 2) {
+      let x: number
+      if (k === -d || (k !== d && (v.get(k - 1) ?? 0) < (v.get(k + 1) ?? 0))) x = v.get(k + 1) ?? 0
+      else x = (v.get(k - 1) ?? 0) + 1
+      let y = x - k
+      while (x < n && y < m && a[x]!.text === b[y]!.text) {
+        x += 1
+        y += 1
+      }
+      v.set(k, x)
+      if (x >= n && y >= m) {
+        found = d
+        break
+      }
+    }
+    if (found >= 0) break
+  }
+  const ops: WordToken[] = []
+  let x = n
+  let y = m
+  for (let d = found; d > 0; d -= 1) {
+    const prev = trace[d]!
+    const k = x - y
+    const prevK = k === -d || (k !== d && (prev.get(k - 1) ?? 0) < (prev.get(k + 1) ?? 0)) ? k + 1 : k - 1
+    const prevX = prev.get(prevK) ?? 0
+    const prevY = prevX - prevK
+    while (x > prevX && y > prevY) {
+      ops.push({ type: 'equal', token: a[x - 1]! })
+      x -= 1
+      y -= 1
+    }
+    if (x === prevX) {
+      ops.push({ type: 'insert', token: b[y - 1]! })
+      y -= 1
+    } else {
+      ops.push({ type: 'delete', token: a[x - 1]! })
+      x -= 1
+    }
+  }
+  while (x > 0 && y > 0) {
+    ops.push({ type: 'equal', token: a[x - 1]! })
+    x -= 1
+    y -= 1
+  }
+  while (x > 0) {
+    ops.push({ type: 'delete', token: a[x - 1]! })
+    x -= 1
+  }
+  while (y > 0) {
+    ops.push({ type: 'insert', token: b[y - 1]! })
+    y -= 1
+  }
+  ops.reverse()
+  return ops
+}
+
+const diffTokens = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
+  let start = 0
+  while (start < a.length && start < b.length && a[start]!.text === b[start]!.text) start += 1
+  let endA = a.length
+  let endB = b.length
+  while (endA > start && endB > start && a[endA - 1]!.text === b[endB - 1]!.text) {
+    endA -= 1
+    endB -= 1
+  }
+  const out: WordToken[] = []
+  for (let i = 0; i < start; i += 1) out.push({ type: 'equal', token: a[i]! })
+  out.push(...diffMiddle(a.slice(start, endA), b.slice(start, endB)))
+  for (let i = endA; i < a.length; i += 1) out.push({ type: 'equal', token: a[i]! })
+  return out
+}
+
+const cleanToken = (token: string): string =>
+  foldMarks(token).replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '')
+
+const normText = (text: string): string =>
+  asciiDigits(foldMarks(text)).toLowerCase().replace(/\s+/g, ' ').trim()
+
+const SIDE_WORDS = new Set([
+  'petitioner', 'respondent', 'applicant', 'plaintiff', 'defendant', 'appellant', 'sender', 'addressee',
+  'complainant', 'accused', 'informant', 'revisionist',
+  'याचिकाकर्ता', 'प्रार्थी', 'प्रतिवादी', 'प्रत्यर्थी', 'आवेदक', 'वादी', 'परिवादी', 'अभियुक्त',
+  'अपीलार्थी', 'विपक्षी', 'प्रेषक', 'प्राप्तकर्ता', 'पाने वाला', 'अभिवादक',
+])
+
+const RELIEF_WORDS = new Set([
+  'quashed', 'dismissed', 'allowed', 'granted', 'refused', 'rejected', 'directed', 'declared', 'restrained',
+  'खारिज', 'अस्वीकृत', 'स्वीकार', 'मंजूर', 'मंज़ूर', 'अनुमत', 'अनुमोदित', 'निरस्त', 'रद्द', 'प्रत्याख्यात',
+  'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
+])
+
+const NOT_WORDS = new Set(['not', 'नहीं', 'नही', 'मत'])
+
+const NUMBER_WORDS = new Set([
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety',
+  'hundred', 'thousand', 'lakh', 'lakhs', 'lac', 'lacs', 'crore', 'crores',
+  'एक', 'दो', 'तीन', 'चार', 'पाँच', 'पांच', 'छह', 'छः', 'सात', 'आठ', 'नौ', 'दस', 'बीस', 'तीस', 'चालीस',
+  'पचास', 'साठ', 'सत्तर', 'अस्सी', 'नब्बे', 'सौ', 'हजार', 'हज़ार', 'लाख', 'करोड़', 'करोड',
+])
+
+const SECTION_MARK = /\b(?:section|sec\.?|article|regulation|rule)\b|धारा|अनुच्छेद|नियम/iu
+const CASE_MARK = /\b(?:case|petition|appeal|application|no\.?|number|fir)\b|संख्या|क्रमांक/iu
+const AMOUNT_MARK = /(?:₹|\brs\b\.?|rupees?|रुपये|रुपए|रु\.?|lakhs?|lacs?|crores?|thousand|hundred|लाख|करोड़|करोड|हज़ार|हजार|सौ)/iu
+
+const DATE_NUM = /(?<!\d)\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d)/
+const MONTHS = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
+const DATE_EN = new RegExp(
+  `\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTHS}\\.?,?\\s+\\d{2,4}\\b|\\b${MONTHS}\\.?\\s+\\d{1,2},?\\s+\\d{2,4}\\b`, 'iu')
+const HI_MONTHS = '(?:जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)'
+const DATE_HI = new RegExp(`(?:${HI_MONTHS})\\s*\\d{1,2},?\\s*\\d{2,4}|\\d{1,2}\\s*(?:${HI_MONTHS})\\s*\\d{2,4}`, 'u')
+
+const isDateText = (text: string): boolean => {
+  const plain = asciiDigits(foldMarks(text))
+  return DATE_NUM.test(plain) || DATE_EN.test(plain) || DATE_HI.test(plain)
+}
+
+const classify = (
+  gone: readonly Token[],
+  added: readonly Token[],
+  line: string,
+): { reason: FinalWordDiffReason; group: FinalWordDiffGroup } => {
+  const goneText = gone.map((token) => token.text).join(' ')
+  const addedText = added.map((token) => token.text).join(' ')
+  const both = asciiDigits(foldMarks(`${goneText} ${addedText}`))
+  const plainLine = asciiDigits(foldMarks(line))
+  const rawTokens = [...gone, ...added].map((token) => cleanToken(token.text)).filter((token) => token !== '')
+  const lowTokens = rawTokens.map((token) => token.toLowerCase())
+  const hasDigit = /\d/.test(both)
+  const numberToken = hasDigit || lowTokens.some((token) => NUMBER_WORDS.has(token))
+  if (isDateText(goneText) || isDateText(addedText)) return { reason: 'date', group: 'check' }
+  if (numberToken && SECTION_MARK.test(plainLine)) return { reason: 'section', group: 'check' }
+  if (hasDigit && CASE_MARK.test(plainLine) && !AMOUNT_MARK.test(plainLine)) return { reason: 'case', group: 'check' }
+  if (numberToken && (AMOUNT_MARK.test(plainLine) || AMOUNT_MARK.test(both))) return { reason: 'amount', group: 'check' }
+  if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
+  if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
+  if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
+  if (rawTokens.some((token) => /^\p{Lu}/u.test(token))) return { reason: 'name', group: 'check' }
+  if (numberToken) return { reason: 'number', group: 'check' }
+  return { reason: 'other', group: 'other' }
+}
+
+const factTokensOf = (facts: ConfirmedFacts): Set<string> => {
+  const set = new Set<string>()
+  const list = Array.isArray(facts?.facts) ? facts.facts : []
+  for (const fact of list) {
+    for (const token of normText(fact).split(' ')) {
+      const clean = cleanToken(token)
+      if (clean !== '') set.add(clean)
+    }
+  }
+  return set
+}
+
+const factsHave = (factTokens: Set<string>, value: string): boolean => {
+  const parts = normText(value).split(' ').map(cleanToken).filter((part) => part !== '')
+  if (parts.length === 0) return false
+  return parts.every((part) => factTokens.has(part))
+}
+
+const toDifferences = (ops: readonly WordToken[], facts: ConfirmedFacts): FinalWordDifference[] => {
+  const factTokens = factTokensOf(facts)
+  const differences: FinalWordDifference[] = []
+  let index = 0
+  while (index < ops.length) {
+    if (ops[index]!.type === 'equal') {
+      index += 1
+      continue
+    }
+    const gone: Token[] = []
+    const added: Token[] = []
+    while (index < ops.length && ops[index]!.type !== 'equal') {
+      const op = ops[index]!
+      if (op.type === 'delete') gone.push(op.token)
+      else added.push(op.token)
+      index += 1
+    }
+    const goneText = gone.map((token) => token.text).join(' ')
+    const addedText = added.map((token) => token.text).join(' ')
+    const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
+      : gone.length > 0 ? 'removed' : 'added'
+    const line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
+    const { reason, group } = classify(gone, added, line)
+    const notInFacts = change === 'removed' ? true : !factsHave(factTokens, addedText)
+    differences.push({ change, group, reason, gone: goneText, added: addedText, line, notInFacts })
+  }
+  return differences
+}
+
+export const compareFinalWord = (produced: string, word: string, facts: ConfirmedFacts): FinalWordDiffResult => {
+  if (typeof produced !== 'string' || produced.trim() === '') return { noDraft: true }
+  const producedLines = splitClean(produced)
+  if (producedLines.length === 0) return { noDraft: true }
+  const producedCounts = new Map<string, number>()
+  for (const line of producedLines) {
+    const key = lineKey(line)
+    producedCounts.set(key, (producedCounts.get(key) ?? 0) + 1)
+  }
+  const wordRaw = splitClean(typeof word === 'string' ? word : '')
+  const wordCounts = new Map<string, number>()
+  for (const line of wordRaw) {
+    const key = lineKey(line)
+    wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
+  }
+  const seen = new Map<string, number>()
+  const wordLines: string[] = []
+  for (const line of wordRaw) {
+    const key = lineKey(line)
+    const total = wordCounts.get(key) ?? 0
+    const allowed = producedCounts.get(key) ?? 0
+    const already = seen.get(key) ?? 0
+    seen.set(key, already + 1)
+    // A running header repeats a short line that the app printed once (or not at all): drop the repeats.
+    if (total >= 2 && total > allowed && already >= allowed) continue
+    wordLines.push(line)
+  }
+  const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
+  const differences = toDifferences(ops, facts)
+  const check = differences.filter((one) => one.group === 'check').length
+  const other = differences.filter((one) => one.group === 'other').length
+  return { differences, check, other }
+}

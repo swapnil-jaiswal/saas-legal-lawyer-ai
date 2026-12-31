@@ -56,13 +56,15 @@ describe('compareFinalWord: the 60 faults', () => {
 
   it('marks a new value that is among the confirmed facts as in facts', () => {
     const one = FAULT_CASES.find((each) => each.kind === 'name')!
-    const known: ConfirmedFacts = { facts: ['The new name is Radhika Menon.'] }
+    const unknownReport = compareFinalWord(one.produced, one.word, { facts: [] })
+    if ('noDraft' in unknownReport) throw new Error('unexpected noDraft')
+    expect(unknownReport.differences).toHaveLength(1)
+    expect(unknownReport.differences[0]!.notInFacts).toBe(true)
+    const added = unknownReport.differences[0]!.added
+    const known: ConfirmedFacts = { facts: [`The new value is ${added}.`] }
     const knownReport = compareFinalWord(one.produced, one.word, known)
     if ('noDraft' in knownReport) throw new Error('unexpected noDraft')
     expect(knownReport.differences[0]!.notInFacts).toBe(false)
-    const unknownReport = compareFinalWord(one.produced, one.word, { facts: [] })
-    if ('noDraft' in unknownReport) throw new Error('unexpected noDraft')
-    expect(unknownReport.differences[0]!.notInFacts).toBe(true)
   })
 })
 
