@@ -239,8 +239,10 @@ describe('the memo of parties', () => {
   });
 
   it('reads a party name of only invisible marks as no named party', () => {
-    const m = matter({ parties: [party('p1', 'petitioner', 1, '\u200B')] });
-    expect(memoParticularsMissing(m)).toBe(false);
+    const parties = [party('p1', 'petitioner', 1, '\u200B')];
+    expect(memoParticularsMissing(matter({ parties, paperLayout: 2 }))).toBe(false);
+    // A draft from before the new paper layout keeps the note it always had.
+    expect(memoParticularsMissing(matter({ parties }))).toBe(true);
   });
 });
 

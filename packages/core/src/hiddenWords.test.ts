@@ -451,12 +451,23 @@ describe('a hidden phrase that overlaps a name', () => {
   // The masker does not read a name across these, the last check does. It did before the phrase was hidden.
   it.each(['Zentapur Zorvan, Quillfeather met.', 'Zentapur Zorvan Quill-\nfeather met.', 'Zentapur Zorvan; Quillfeather met.',
     'Zentapur Zorvan. Quillfeather met.', 'Zentapur Zorvan&nbsp;Quillfeather met.', 'Zentapur Zorvan <b>Quillfeather</b> met.',
-    'Zentapur Zorvan Quill\u200bfeather met.'])('still refuses %j', (text) => {
+    'Zentapur Zorvan Quill\ufefffeather met.'])('still refuses %j', (text) => {
       const before = buildMaskMapFromParties([...REGISTER])
       expect(findUnmasked(mask(text, before), before)).toContain('Zorvan Quillfeather')
       expect(findUnmasked(mask(text, map), map), mask(text, map)).toContain('Zorvan Quillfeather')
       expect(findUnmasked(JSON.stringify({ t: mask(text, map) }), map)).toContain('Zorvan Quillfeather')
     })
+
+  // These signs print nothing: the text reads as the plain sentence does, and what is left of the phrase is refused.
+  it.each(['\u200b', '\u00ad', '\u200d', '\u2060'])('reads a word holding %j as the plain word', (sign) => {
+    const text = `Zentapur Zorvan Quill${sign}feather met.`
+    const before = buildMaskMapFromParties([...REGISTER])
+    expect(mask(text, before)).toBe('Zentapur [[PARTY_1]] met.')
+    expect(findUnmasked(mask(text, before), before)).toEqual([])
+    expect(mask(text, map)).toBe('Zentapur [[PARTY_1]] met.')
+    expect(findUnmasked(mask(text, map), map)).toEqual(['Zentapur Zorvan'])
+    expect(findUnmasked(JSON.stringify({ t: mask(text, map) }), map)).toEqual(['Zentapur Zorvan'])
+  })
 
   // The hidden phrase holds one party whole and cuts another that only the last check can read.
   it.each([['Zentapur', 'Zentapur Zorvan', 'The land of Zentapur Zorvan, Quillfeather lies east.'],
