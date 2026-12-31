@@ -36,6 +36,9 @@ export interface CaseDocument { kind: 'case-document'; version: 1; document: Doc
   // The title the document type carries for this draft, when an answer selected a title variant. Absent when the
   // definition's own title applies, so a draft that selects no variant writes the same bytes as before.
   documentTitle?: string;
+  // The paper-layout mark of a draft made now (paperLayout 2 in the saved body). Absent for an old draft, so its
+  // file is written exactly as before.
+  paperLayout?: 2;
   templateId: string; templateRevision: number; paperSize: PaperSize; sections: readonly DocSection[];
   bookmarks: readonly string[]; warnings: readonly ExportWarning[]; builtAt: IsoDateTime;
   // The per-document margin override in mm, present only when the advocate set one. Absent: the template's margins,

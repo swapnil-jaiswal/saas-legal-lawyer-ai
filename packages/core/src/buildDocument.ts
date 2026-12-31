@@ -1286,6 +1286,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     document: i.document,
     title: i.title,
     ...(titleVariant === null ? {} : { documentTitle: documentTitleFor(definition, m.docAnswers, m.draftLanguage) }),
+    ...(isNewPaperLayout(m) ? { paperLayout: 2 as const } : {}),
     templateId: t.id,
     templateRevision: t.revision,
     paperSize: i.paperSize,

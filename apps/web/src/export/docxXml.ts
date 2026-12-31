@@ -30,6 +30,7 @@ const CT_XML = 'application/xml';
 const CT_MAIN = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
 const CT_STYLES = 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml';
 const CT_SETTINGS = 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
+const CT_NUMBERING = 'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml';
 const CT_HEADER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 const CT_FOOTER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
 const CT_CUSTOM = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
@@ -184,6 +185,7 @@ interface Ctx {
   readonly party: ReadonlySet<DocParagraph>; // the numbered party lines that take a hanging indent
   readonly partyPrefix: ReadonlyMap<DocParagraph, string>; // the number and its stop as typed on a memo party line
   readonly particulars: ReadonlyMap<DocParagraph, DocParagraph>; // memo particulars under their party line
+  readonly numbering: ReadonlyMap<DocParagraph, number>; // a new draft's paragraphs that carry Word numbering
   nextBookmarkId: number;
 }
 
@@ -476,11 +478,13 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
   const rule = isRuleParagraph(p);
   // The signature block is set single-spaced: its lines are signed, not spaced out like the body text.
   const kept = ctx.keep.lines.has(p) || ctx.keep.next.has(p);
+  const numId = ctx.numbering.get(p);
   const props = `<w:pStyle${attr('w:val', heading ? STYLE_HEADING : STYLE_BODY)}/>`
     + (p.keepWithNext || ctx.keep.next.has(p) || ctx.keep.lead.has(p) ? '<w:keepNext/>' : '')
     + (ctx.keep.lines.has(p) ? '<w:keepLines/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
     + (ctx.keep.widow.has(p) ? '<w:widowControl/>' : '')
+    + (numId === undefined ? '' : `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr>`)
     + (rule ? RULE_BORDER : '')
     + (kept ? SINGLE_SPACING : bodySpacing(ctx.t))
     + paragraphIndent(p, ctx)
@@ -494,7 +498,7 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
   let content = '';
   if (id !== null && bookmark !== null) content += bookmarkStart(bookmark, id);
   // The underscores are the line: the border draws it, so no underscore text is printed under the border.
-  if (!rule && p.label !== null && p.label !== '') content += textRun(labelText(p.label), false, false);
+  if (!rule && numId === undefined && p.label !== null && p.label !== '') content += textRun(labelText(p.label), false, false);
   if (!rule) for (const run of p.runs) content += docRun(run, ctx.t);
   if (id !== null) content += bookmarkEnd(id);
   return `<w:p><w:pPr>${props}</w:pPr>${content}</w:p>`;
@@ -770,11 +774,116 @@ function settingsXml(): string {
     + '</w:compat></w:settings>';
 }
 
-function contentTypesXml(headers: readonly string[], footers: readonly string[], custom: boolean): string {
+// A new draft's numbered paragraphs carry Word's own numbering: a numbering part defines one abstract list per
+// label shape and one list instance per run that restarts, and each paragraph points at it with w:numPr. The label
+// text is then written by Word, not typed into the paragraph. An old draft has no numbering part and keeps its
+// labels as text, exactly as before.
+type NumFormat = 'decimal' | 'upperLetter' | 'lowerLetter' | 'lowerRoman';
+interface NumLabel { readonly format: NumFormat; readonly value: number; readonly prefix: string; readonly suffix: string }
+interface NumberingPlan { readonly ids: ReadonlyMap<DocParagraph, number>; readonly xml: string }
+const EMPTY_NUMBERING: NumberingPlan = { ids: new Map(), xml: '' };
+
+const LOWER_ROMAN_DIGITS: Readonly<Record<string, number>> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+const romanCount = (text: string): number | null => {
+  if (!/^[ivxlcdm]+$/u.test(text)) return null;
+  let total = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const value = LOWER_ROMAN_DIGITS[text[at] ?? ''] ?? 0;
+    const next = LOWER_ROMAN_DIGITS[text[at + 1] ?? ''] ?? 0;
+    total += value < next ? -value : value;
+  }
+  return total >= 1 ? total : null;
+};
+const alphaCount = (text: string, base: number): number => {
+  let total = 0;
+  for (const ch of text) total = total * 26 + (ch.charCodeAt(0) - base + 1);
+  return total;
+};
+const labelCandidates = (core: string): NumLabel[] => {
+  const shape = { prefix: '', suffix: '' };
+  if (/^\d+$/u.test(core)) return [{ ...shape, format: 'decimal', value: Number(core) }];
+  if (/^[A-Z]+$/u.test(core)) return [{ ...shape, format: 'upperLetter', value: alphaCount(core, 65) }];
+  if (!/^[a-z]+$/u.test(core)) return [];
+  const out: NumLabel[] = [];
+  const roman = romanCount(core);
+  if (roman !== null) out.push({ ...shape, format: 'lowerRoman', value: roman });
+  out.push({ ...shape, format: 'lowerLetter', value: alphaCount(core, 97) });
+  return out;
+};
+const candidatesWithShape = (label: string): NumLabel[] => {
+  const m = /^([^0-9A-Za-z]*)([0-9A-Za-z]+)([^0-9A-Za-z]*)$/u.exec(label.trim());
+  if (m === null) return [];
+  const prefix = m[1] ?? '';
+  const core = m[2] ?? '';
+  const suffix = m[3] ?? '';
+  return labelCandidates(core).map((c) => ({ ...c, prefix, suffix }));
+};
+const numberingPlanOf = (doc: CaseDocument): NumberingPlan => {
+  if (doc.paperLayout !== 2) return EMPTY_NUMBERING;
+  const abstractIds = new Map<string, number>();
+  const abstractXml: string[] = [];
+  const numXml: string[] = [];
+  const ids = new Map<DocParagraph, number>();
+  let numId = 0;
+  let run: { readonly last: NumLabel; readonly numId: number } | null = null;
+  const abstractFor = (label: NumLabel): number => {
+    const key = `${label.format}|${label.prefix}|${label.suffix}`;
+    const found = abstractIds.get(key);
+    if (found !== undefined) return found;
+    const id = abstractIds.size;
+    abstractIds.set(key, id);
+    const lvlText = `${label.prefix}%1${label.suffix}`;
+    abstractXml.push(`<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="singleLevel"/>`
+      + `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${label.format}"/>`
+      + `<w:suff w:val="space"/><w:lvlText w:val="${escapeXml(lvlText)}"/><w:lvlJc w:val="left"/></w:lvl>`
+      + '</w:abstractNum>');
+    return id;
+  };
+  const addNum = (label: NumLabel, start: number): number => {
+    numId += 1;
+    const abstractId = abstractFor(label);
+    numXml.push(`<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/>`
+      + `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="${start}"/></w:lvlOverride></w:num>`);
+    return numId;
+  };
+  for (const section of doc.sections) {
+    for (const block of section.blocks) {
+      if (block.kind !== 'paragraph' || block.label === null || block.label.trim() === '') continue;
+      const candidates = candidatesWithShape(block.label);
+      if (candidates.length === 0) continue;
+      const shape = candidates[0] as NumLabel;
+      let chosen: NumLabel | undefined;
+      if (run !== null && run.last.prefix === shape.prefix && run.last.suffix === shape.suffix) {
+        chosen = candidates.find((c) => c.format === run?.last.format && c.value === (run?.last.value ?? 0) + 1);
+      }
+      if (chosen !== undefined && run !== null) {
+        ids.set(block, run.numId);
+        run = { last: chosen, numId: run.numId };
+        continue;
+      }
+      const previous: NumFormat | undefined = run !== null && run.last.prefix === shape.prefix
+        && run.last.suffix === shape.suffix ? run.last.format : undefined;
+      const sameFormat: NumLabel | undefined = previous === undefined
+        ? undefined : candidates.find((c) => c.format === previous);
+      const restarted: NumLabel | undefined = candidates.find((c) => c.value === 1
+        && (previous === undefined || c.format === previous));
+      const pick: NumLabel = restarted ?? sameFormat ?? candidates.find((c) => c.value === 1) ?? shape;
+      const id = addNum(pick, pick.value);
+      ids.set(block, id);
+      run = { last: pick, numId: id };
+    }
+  }
+  if (ids.size === 0) return EMPTY_NUMBERING;
+  const xml = `${XML_DECL}<w:numbering xmlns:w="${W_NS}">${abstractXml.join('')}${numXml.join('')}</w:numbering>`;
+  return { ids, xml };
+};
+
+function contentTypesXml(headers: readonly string[], footers: readonly string[], custom: boolean, numbering: boolean): string {
   const overrides = [
     `<Override PartName="/word/document.xml" ContentType="${CT_MAIN}"/>`,
     `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>`,
     `<Override PartName="/word/settings.xml" ContentType="${CT_SETTINGS}"/>`,
+    ...(numbering ? [`<Override PartName="/word/numbering.xml" ContentType="${CT_NUMBERING}"/>`] : []),
     // Every file carries its two document-properties parts: the title, the language and the time in core.xml, and the
     // application part with no person or model named in it.
     `<Override PartName="/docProps/core.xml" ContentType="${CT_CORE}"/>`,
@@ -869,9 +978,10 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
   const textHeight = spec === null ? 0 : twips(spec.heightMm) - twips(pageMar.topMm) - twips(pageMar.bottomMm);
   const memo = classifyMemoParties(doc);
+  const numbering = numberingPlanOf(doc);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, textHeight, keep: keepPlan(doc),
     party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),
-    nextBookmarkId: 1 };
+    numbering: numbering.ids, nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
@@ -914,6 +1024,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     footerRel = addRel('footer', 'footer1.xml');
     references.push(`<w:footerReference w:type="default" r:id="${footerRel}"/>`);
   }
+  if (numbering.xml !== '') addRel('numbering', 'numbering.xml');
   if (hidesIndexNumbers) {
     // The index pages print the template's own lines and no number. A part the body prints no number in either is
     // referenced as it stands; a part that would print the number is written again beside it, with the lines and no
@@ -1002,7 +1113,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   // package relationships and content types are written as before, and every other part is byte for byte the same.
   const confirmed = Array.isArray(doc.confirmedCitations) ? doc.confirmedCitations : [];
   const carriesCustom = confirmed.length > 0;
-  parts.set('[Content_Types].xml', contentTypesXml(headers, footers, carriesCustom));
+  parts.set('[Content_Types].xml', contentTypesXml(headers, footers, carriesCustom, numbering.xml !== ''));
   parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
   parts.set('word/styles.xml', stylesXml(t, language));
@@ -1010,6 +1121,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   parts.set('docProps/core.xml', corePropsXml(doc, language));
   parts.set('docProps/app.xml', appPropsXml());
+  if (numbering.xml !== '') parts.set('word/numbering.xml', numbering.xml);
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));
   // The index pages' own parts, when the template's flag needed them.
