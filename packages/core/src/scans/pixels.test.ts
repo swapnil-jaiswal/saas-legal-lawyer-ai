@@ -74,6 +74,18 @@ describe('straighten', () => {
     expect(out.data[0]).toBe(255)
     expect(out.data[50 * size + 50]).toBe(0)
   })
+  it('fills the uncovered corners with the paper tone of a grainy page', () => {
+    const out = straightenPlane(made(101, 101, (x, y) => 200 + ((x * 7919 + y * 104729) % 11)), 8)
+    expect(out.data[0]).toBeGreaterThanOrEqual(200)
+    expect(out.data[0]).toBeLessThanOrEqual(210)
+  })
+  it('fills each uncovered corner with the paper beside it on an unevenly lit page', () => {
+    const out = straightenPlane(made(101, 101, (x) => 180 + Math.round((70 * x) / 100)), 8)
+    expect(out.data[0]).toBeGreaterThanOrEqual(175)
+    expect(out.data[0]).toBeLessThanOrEqual(190)
+    expect(out.data[100]).toBeGreaterThanOrEqual(240)
+    expect(out.data[100]).toBeLessThanOrEqual(250)
+  })
   it('changes nothing at 0 degrees', () => { expect([...straightenPlane(line, 0).data]).toEqual([...line.data]) })
 })
 
