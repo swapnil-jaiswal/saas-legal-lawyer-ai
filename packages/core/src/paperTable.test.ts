@@ -21,13 +21,12 @@ import type { MatterBodyV1, Party, SectionDraft } from './matter';
 import type { PartValues } from './export';
 
 const AT = '2099-01-01T00:00:00Z';
-const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
 
 type Lang = 'en' | 'hi';
 type AdvocateMode = 'with_advocate' | 'without_advocate';
 type AnswerMode = 'all_answers' | 'half_optional_empty';
 
-interface Row { id: string; lang: Lang; advocate: AdvocateMode; answers: AnswerMode }
+interface Row { id: string; template: number; lang: Lang; advocate: AdvocateMode; answers: AnswerMode }
 
 const textFor = (lang: Lang, n: number): string =>
   (lang === 'hi' ? `काल्पनिक वाक्य ${n}, अभिलेख के बारे में।` : `Invented sentence ${n} about the fictional record.`);
@@ -216,7 +215,7 @@ const templateSides = (template: CourtTemplateV1): string[] => {
 
 const UNIVERSE: ReadonlySet<string> = new Set([
   ...ALL_DEFINITIONS.flatMap((definition) => [...englishSide(definition), ...hindiSides(definition)]),
-  ...templateSides(template()).map(normalizeSide),
+  ...COURT_TEMPLATE_DATA.flatMap((raw) => templateSides(raw as CourtTemplateV1)).map(normalizeSide),
 ]);
 
 // The side words this paper prints for its own pair: its definition's pair when the app uses it, else the
@@ -252,10 +251,12 @@ const sideFormsFor = (one: Built): { allowed: Set<string>; required: Map<string,
 
 const ROWS: Row[] = [];
 for (const definition of ALL_DEFINITIONS) {
-  for (const lang of ['en', 'hi'] as const) {
-    for (const advocate of ['with_advocate', 'without_advocate'] as const) {
-      for (const answers of ['all_answers', 'half_optional_empty'] as const) {
-        ROWS.push({ id: definition.id, lang, advocate, answers });
+  for (let templateIndex = 0; templateIndex < COURT_TEMPLATE_DATA.length; templateIndex += 1) {
+    for (const lang of ['en', 'hi'] as const) {
+      for (const advocate of ['with_advocate', 'without_advocate'] as const) {
+        for (const answers of ['all_answers', 'half_optional_empty'] as const) {
+          ROWS.push({ id: definition.id, template: templateIndex, lang, advocate, answers });
+        }
       }
     }
   }
@@ -263,7 +264,8 @@ for (const definition of ALL_DEFINITIONS) {
 
 const built: Built[] = [];
 
-const keyOf = (row: Row): string => `${row.id} ${row.lang} ${row.advocate} ${row.answers}`;
+const keyOf = (row: Row): string =>
+  `${row.id} ${row.lang} ${row.advocate} ${row.answers} template${row.template}`;
 
 // Known faults found by this table, with a one-line reason. Stays green while they remain open; reported to L1/L2.
 const KNOWN: Readonly<Record<string, string>> = {};
@@ -354,10 +356,10 @@ const faultsOf = (one: Built): string[] => {
 
 describe('the paper table: every type, both languages, with and without an advocate, full and half answers', () => {
   beforeAll(() => {
-    const t = template();
+    const templates = COURT_TEMPLATE_DATA.map((raw) => structuredClone(raw) as CourtTemplateV1);
     for (const definition of ALL_DEFINITIONS) {
       for (const row of ROWS.filter((one) => one.id === definition.id)) {
-        built.push(buildOne(definition, row, t));
+        built.push(buildOne(definition, row, templates[row.template] as CourtTemplateV1));
       }
     }
   }, 120000);
@@ -366,7 +368,7 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(ALL_DEFINITIONS.length).toBeGreaterThan(20);
     const ids = ALL_DEFINITIONS.map((definition) => definition.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(built.length).toBe(ids.length * 8);
+    expect(built.length).toBe(ids.length * 8 * COURT_TEMPLATE_DATA.length);
     expect(built.map((one) => keyOf(one.row))).toEqual(ROWS.map(keyOf));
   }, 120000);
 
@@ -386,9 +388,10 @@ describe('the paper table: every type, both languages, with and without an advoc
   it('checks the delhi-hc template margins against the delhi-hc template', () => {
     const definition = ALL_DEFINITIONS.find((item) => item.id === 'petition');
     expect(definition).toBeDefined();
-    const row: Row = { id: 'petition', lang: 'en', advocate: 'with_advocate', answers: 'all_answers' };
+    const row: Row = { id: 'petition', template: 1, lang: 'en', advocate: 'with_advocate', answers: 'all_answers' };
     const delhi = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1;
     const one = buildOne(definition as DocTypeDefinition, row, delhi);
+    expect(keyOf(one.row)).toContain('template1');
     expect(faultsOf(one).filter((fault) => fault.startsWith('xml'))).toEqual([]);
   });
 

@@ -9,7 +9,6 @@ export interface DocxCheckInput {
   readonly doc: CaseDocument;
   readonly template: CourtTemplateV1;
   readonly lang: 'en' | 'hi';
-  readonly variant?: { readonly lang: 'en' | 'hi' };
 }
 
 export const attrsOf = (source: string): Record<string, string> => {
@@ -260,7 +259,7 @@ export const validate = (b: DocxCheckInput): string[] => {
   if (complexStack.length > 0) faults.push(`${key}: complex field is not closed`);
   if (b.template.pageNumbers.show && pageFields === 0) faults.push(`${key}: no PAGE field in the file`);
 
-  // Page size is F.S. 8.5 by 14 inches and the shipped margins.
+  // Page size is F.S. 8.5 by 14 inches and the template's own margins.
   const sectPrs = blocksOf(documentXml, 'w:sectPr');
   if (sectPrs.length === 0) faults.push(`${key}: no section properties`);
   const templateSpec = b.template.paper.options.find((option) => option.size === 'legal');
@@ -278,10 +277,6 @@ export const validate = (b: DocxCheckInput): string[] => {
       'w:left': marginTwips(m.leftMm), 'w:right': marginTwips(m.rightMm),
       'w:header': marginTwips(m.headerMm), 'w:footer': marginTwips(m.footerMm),
     };
-    if (want['w:top'] !== 2160 || want['w:bottom'] !== 1440 || want['w:left'] !== 2520
-      || want['w:right'] !== 720 || want['w:header'] !== 720 || want['w:footer'] !== 720) {
-      faults.push(`${key}: shipped margins differ from 1.5, 1, 1.75 and 0.5 inches`);
-    }
     for (const [name, value] of Object.entries(want)) {
       if (pgMar[name] !== String(value)) faults.push(`${key}: ${name} ${String(pgMar[name])} not ${value}`);
     }
