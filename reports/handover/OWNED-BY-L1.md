@@ -81,7 +81,6 @@ Please don't change these. Report a fault in them with file and line instead.
 - apps/web/src/features/referencePapers/coveragePanel.css
 - apps/web/src/features/sections/DetailGaps.tsx
 - apps/web/src/features/sections/FactsLeftOutNote.tsx
-- apps/web/src/features/sections/PaperSheet.tsx
 - apps/web/src/features/sections/ParagraphEditor.tsx
 - apps/web/src/features/sections/SectionCard.tsx
 - apps/web/src/features/sections/SectionsScreen.tsx

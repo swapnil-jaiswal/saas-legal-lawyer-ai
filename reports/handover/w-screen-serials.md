@@ -1,6 +1,6 @@
 # w-screen-serials
 
-- Base: 0b44b78cde35ad3a0473085bd6ddd8f50b6228d8 (l2/ready-next-1580b)
+- Base: wait for the joined head of 1.58.0 (L1 names it), because PaperSheet.tsx changes there. Start with docxXml.ts from 0b44b78cde35ad3a0473085bd6ddd8f50b6228d8.
 - Branch: l2/w-screen-serials
 - Files owned: apps/web/src/features/sections/PaperSheet.tsx, apps/web/src/export/docxXml.ts and their tests
 
