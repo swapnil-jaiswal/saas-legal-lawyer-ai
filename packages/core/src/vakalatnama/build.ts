@@ -8,6 +8,7 @@ import { applyNumeralScript } from '../devanagari'
 import { draftNumerals } from '../draftLanguage'
 import { hindiPartyLabel, printLanguageOf, sameEnglishLabel } from '../hindiPrint'
 import { BLANK_DETAIL, partyLabel } from '../parts'
+import { hasDraftText } from '../visibleText'
 import { realParties } from '../hiddenWords'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
 import type { BuildVakalatnamaFn } from './contract'
@@ -81,7 +82,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     return fallback === '' || !sameEnglishLabel(given, fallback) ? given : fallback
   }
   const ROLES = ['petitioner', 'respondent', 'proforma_respondent'] as const
-  const presentRoles = ROLES.filter((r) => printable.parties.some((p) => p.role === r && p.name.trim() !== ''))
+  const presentRoles = ROLES.filter((r) => printable.parties.some((p) => p.role === r && hasDraftText(m, p.name)))
   const languageRoles = ownContext.partyLabels !== undefined
     ? ROLES.filter((r) => givenSide(r) !== undefined) : presentRoles
   const hindiSides = new Map<string, string | null>()
@@ -150,7 +151,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     return /[\u0900-\u097F]/.test(word) ? `${word}गण` : ownEnglish(word, n)
   }
   const addedRegistered = realParties(printable.parties)
-    .filter((p) => p.role === 'other_person' && p.name.trim() !== '').length
+    .filter((p) => p.role === 'other_person' && hasDraftText(m, p.name)).length
   const sideText = (): string => joinList((['petitioner', 'respondent', 'proforma_respondent', 'added'] as const).flatMap((r) => {
     const n = groupOf(r).length
     if (n === 0) return []

@@ -6,6 +6,7 @@ import type { DocTypeDefinition } from './doctype'
 import type { MatterBodyV1, PartyRole } from './matter'
 import { realParties } from './hiddenWords'
 import { printsCauseTitle } from './buildDocument'
+import { hasDraftText } from './visibleText'
 import { ALL_DEFINITIONS } from './doctypes/index'
 
 export type SideRole = 'petitioner' | 'respondent'
@@ -57,7 +58,7 @@ export const partySideReport = (m: MatterBodyV1, definition: DocTypeDefinition |
   if (definition === null || !printsCauseTitle(definition)) return { missing: [], asks: [] }
   const pair = firstAndSecondSide(definition)
   if (pair === null) return { missing: [], asks: [] }
-  const real = realParties(m.parties).filter((party) => party.roleChosen !== false && party.name.trim() !== '')
+  const real = realParties(m.parties).filter((party) => party.roleChosen !== false && hasDraftText(m, party.name))
   const named = (role: PartyRole): boolean => real.some((party) => party.role === role)
   const missing: PartySideGap[] = []
   for (const side of [pair.first, pair.second]) {

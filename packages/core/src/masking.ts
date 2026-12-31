@@ -47,6 +47,9 @@ const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’./-]*/gu;
 // (U+2060) and a soft hyphen. They are ignored when comparing and never removed from the advocate's text.
 const JOINER = /[\u200c-\u200d\u2060\u00ad]/gu;
 const JOINER_OPTIONAL = '[\u200c-\u200d\u2060\u00ad]*';
+// The signs that draw nothing inside a word. A byte-order mark stays a separator.
+const IN_WORD_OPTIONAL = '[\u200b-\u200d\u2060\u00ad]*';
+const IN_WORD_INVISIBLE = /[\u200b-\u200d\u2060\u00ad]/gu;
 // U+200B (zero-width space) and U+FEFF (byte-order mark) are not joiners: they separate words, so they are never
 // part of a word edge, and a name directly beside one is a whole word. They are read as the space between two words.
 const ZERO_WIDTH_SPACE_CLASS = '\\u200b\\ufeff';
@@ -61,13 +64,14 @@ const PLAIN_HEAD_EDGE = '(?<![\\p{L}\\p{M}])';
 const PLAIN_TAIL_EDGE = '(?![\\p{L}\\p{M}])';
 // A name's words may be joined by whitespace, and by the punctuation of an address, a path or a file name.
 // A name the register itself spells with a full stop between its words ("Z. Quillfeather") matches that stop too.
-const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
+// The joiners count as a gap between two words too.
+const JOINERS_CLASS = '\\u200c\\u200d\\u2060\\u00ad';
+const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}${JOINERS_CLASS}]+`;
 // A name the register does not spell that way is not read across a full stop before a space: that stop ends a
 // sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
 // then refuses the text rather than letting the name through.
-const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
+const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}${JOINERS_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
 // The same two for a guard entry, where a joiner may stand among the marks between two words ("Pvt<joiner> Ltd").
-const JOINERS_CLASS = '\\u200c\\u200d\\u2060\\u00ad';
 const withJoiners = (separator: string): string => separator.replace(ZERO_WIDTH_SPACE_CLASS, ZERO_WIDTH_SPACE_CLASS + JOINERS_CLASS);
 const SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu;
 // The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
@@ -171,6 +175,15 @@ const ANY_APOSTROPHE = '[\'\\u2018\\u2019\\u02bc`\\u00b4]';
 const matchForm = (text: string): string =>
   text.normalize('NFC').replace(JOINER, '').replace(APOSTROPHE, "'").replace(SEPARATOR_RUN, ' ').trim();
 const keyOf = (text: string): string => matchForm(text).toLowerCase();
+// The keys one text can be stored under: as typed, and with its joiners read as a space or as nothing.
+const keyCandidates = (text: string): string[] => {
+  const keys: string[] = [];
+  for (const variant of [text, text.replace(JOINER, ' '), text.replace(IN_WORD_INVISIBLE, '')]) {
+    const key = keyOf(variant);
+    if (key !== '' && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+};
 /** The form in which two spellings of one name are compared: case, spacing, joiners and address separators folded. */
 export const compareForm = (text: string): string => keyOf(text);
 const NUKTA = /\u093c/gu;
@@ -308,10 +321,10 @@ const needsWholeText = (text: string): boolean => foldsApart(text) || OTHER_NUMB
 const GUARD_JOINER_OPTIONAL = '[\u200b-\u200d\u2060\ufeff\u00ad]*';
 // A word of a guard entry may also be cut by a soft hyphen at a line end.
 const SOFT_CUT = /\u00ad[^\S\n]*\r?\n\s*/gu;
-const CUT_OPTIONAL = `(?:${JOINER_OPTIONAL}(?:(?<=\u00ad)[^\\S\\n]*\\r?\\n[^\\S\\n]*)?)`;
+const CUT_OPTIONAL = `(?:${IN_WORD_OPTIONAL}(?:(?<=\u00ad)[^\\S\\n]*\\r?\\n[^\\S\\n]*)?)`;
 const wordPattern = (word: string, loose = false, cut = false): string =>
   Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char)))
-    .join(loose ? GUARD_JOINER_OPTIONAL : cut ? CUT_OPTIONAL : JOINER_OPTIONAL);
+    .join(loose ? GUARD_JOINER_OPTIONAL : cut ? CUT_OPTIONAL : IN_WORD_OPTIONAL);
 
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
 // The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
@@ -726,14 +739,24 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   const whole = keyOf(body);
   const exactToken = matcher.exact.get(collapse(body));
   if (exactToken !== undefined) return { token: exactToken, key: whole, body, tail };
-  const direct = matcher.byKey.get(whole);
-  if (direct !== undefined) return { token: direct, key: whole, body, tail };
+  for (const key of keyCandidates(body)) {
+    const direct = matcher.byKey.get(key);
+    if (direct !== undefined) return { token: direct, key, body, tail };
+  }
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
-    const key = keyOf(body.slice(0, cut));
-    const token = matcher.byKey.get(key);
-    if (token !== undefined) return { token, key, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+    for (const key of keyCandidates(body.slice(0, cut))) {
+      const token = matcher.byKey.get(key);
+      if (token !== undefined) return { token, key, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+    }
   }
   return null;
+};
+const hiddenKeyToken = (raw: string, hiddenKeys: ReadonlyMap<string, string>): string | undefined => {
+  for (const key of keyCandidates(raw)) {
+    const token = hiddenKeys.get(key);
+    if (token !== undefined) return token;
+  }
+  return undefined;
 };
 
 // What a word beside an alias says about the person it names: "Balmir Qoshelle", "Qoshelle, Balmir" or
@@ -1024,7 +1047,7 @@ const replaceNames = (text: string, matcher: Matcher,
         const own = matcher.typed.get(typed) ?? (matcher.hiddenExact.size === 0
           ? matcher.exact.get(collapse(raw))
           : matcher.hiddenExact.get(typed) ?? matcher.hiddenExact.get(collapse(raw)));
-        laid.push({ from, to, token: own ?? matcher.hiddenKeys.get(keyOf(raw)) ?? token });
+        laid.push({ from, to, token: own ?? hiddenKeyToken(raw, matcher.hiddenKeys) ?? token });
       }
     }
     if (laid.length > 0) {

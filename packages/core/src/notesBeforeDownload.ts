@@ -27,7 +27,7 @@ import { AFFIDAVIT_OPENING_SECTIONS, asciiDigits, byRegisterOrder, chronologyDat
 import type { PrintedText } from './printedTexts'
 import { deponentEntry, deponentOnRegisterFor } from './filingChoices'
 import { unplacedSigningCapacities } from './parts'
-import { hasVisibleText } from './visibleText'
+import { hasDraftText, hasVisibleText } from './visibleText'
 import { paperChoicesOf } from './paperChoices'
 import { PLACE_NAMES } from './placeNames'
 import { MONTH_NAMES_HI } from './monthNames'
@@ -753,7 +753,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   const register = [...realParties(m.parties)].sort(byRegisterOrder)
   const sides = sidesOf(document).map((side) => ({
     ...side,
-    count: register.filter((party) => party.role === side.role && party.name.trim() !== '').length,
+    count: register.filter((party) => party.role === side.role && hasDraftText(m, party.name)).length,
   }))
   // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
   const partyIds = new Set(register.map((party) => party.id))
@@ -767,7 +767,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (definitionFor(document)?.family === 'notice') {
     for (const party of register) {
       if ((party.role === 'petitioner' || party.role === 'respondent') && party.roleChosen !== false
-        && party.name.trim() !== '') printedNames.add(party.id)
+        && hasDraftText(m, party.name)) printedNames.add(party.id)
     }
   }
   const places = placesOf(printed)
@@ -792,7 +792,7 @@ const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (!(definitionFor(document)?.family === 'notice' && isNewPaperLayout(m))
     && !printsPartyAddresses(document, template)) return out
   register.forEach((party, at) => {
-    const shown = printedRolesFor(document, m).includes(party.role) && party.name.trim() !== ''
+    const shown = printedRolesFor(document, m).includes(party.role) && hasDraftText(m, party.name)
     if (!shown || !printedNames.has(party.id)) return
     const address = typeof party.address === 'string' ? party.address.trim() : ''
     if (address !== '') return

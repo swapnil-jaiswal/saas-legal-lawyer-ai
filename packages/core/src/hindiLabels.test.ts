@@ -401,20 +401,22 @@ describe('Hindi buildDocument', () => {
   it('keeps every English draft byte for byte as before for every document type', () => {
     // Re-taken for the wider annexure columns of the index and the list of dates: with the old widths put back every
     // digest was the old one.
+    // Retaken for the paper layout mark a new draft's document now carries (paperLayout 2): nothing printed changed,
+    // only the document object holds the mark the Word file reads to keep its old text rule for an old draft.
     const EXPECTED: Readonly<Record<string, string>> = {
       petition: '297534a345ea37a5f1932c59841bd5115525dd186ada7548e7930dec685b5ff4',
       stay: '4375eb7450aea59ec2eeb4d0b9432d8afcf776db467ebe6100b0dfaa0d58f5fe',
       misc_application: '19873b8db64438f19ea616075445f62d2b5c979d4bf0329f773d44071080ee52',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their
       // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
-      condonation_application: 'bea06c31c2942df4fe7a85442878f4700becb9ffd3b905121346bfc39095d8a1',
-      early_hearing_application: 'ef1de96b6afc5d9846db65f34d218ad87d2f1ab7e2ef93a413f52a5252fde569',
-      amendment_application: '4f1f6aff5cb83dee7c55e1394cf89cdb1b93f2d16a5f3ef3f34e591b8649a389',
-      substitution_application: '37773f3737f3d6856c01278a29707556694869ec5ae48f903bacc9b0ee8767ac',
-      interim_relief_application: 'dbca149457111a030589e0f1da2e56ba2270f80fac340bd885b0e121ff197a46',
-      other_party_application: '3d6647769d23dafd9f688f3dec3c5c58fc24ed1d93bb77ce33ecce963b745e39',
-      interim_order_application: '4012513aa9d9f59b9b72a46163922bb62d9fc064047808f26fde44b7441fc5bb',
-      criminal_application: 'e5d616cb195134a5cb84606c212a00a3a11ccc8b51f8d686aaf924cbb04da7f6',
+      condonation_application: '6bf1a7b3c4a91432742af6fd4119395a46d7fa0f956f9dbed5b65eddaefde036',
+      early_hearing_application: 'c465f9a254fc95cff6bc2bf65cf7d6f48f0f5b69632f85d7660d8459e7468979',
+      amendment_application: 'af0cb0d6284051a5421c285919bf63c98a916b28bc1eaf4806466e0b7d383c7a',
+      substitution_application: '4e15517dead9057c71c264bc68c8d84b73c3dc98c46d8afdb0e971c69085fbdc',
+      interim_relief_application: '2e7b351b753e7687bb44a235db8951f330de7f400664f52696e5dd9a9da011bb',
+      other_party_application: '29397f5970fc1482006da6a6194ad0855920924e3b38bb7e3768497f02d3decb',
+      interim_order_application: 'faca3516338b0f1725a3c9ea393d36544137ff920e5507a921e120e8a923fe3f',
+      criminal_application: '50d87336ac5c928de02c8afdf918783ba9c570aebf3a3cd557c4306dea912ada',
       // Retaken after the bench-line rule for a new draft (5cbcefb0, aad33e01): a district-court paper prints no
       // bench line, as the English draft of the injunction application.
       // Retaken at the join: the paragraph numbering full stop from the next line (definition numbering) now prints
@@ -423,8 +425,8 @@ describe('Hindi buildDocument', () => {
       // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
       // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
       // Retaken for a new draft (paperLayout 2): the notice prints its opening blocks and one date line (bf67d9c5).
-      notice_tpa_106: '227a8f3edc0345108dc86b5047cf36dca50f38575097459e449e93e7c97194a5',
-      notice_ni_138: 'abcbb2efde31b9e9d3bb18c36a944af5bf5aa9892f82685f369fbf914e4507eb',
+      notice_tpa_106: 'a2cdcbc83a4cc7fb159decac54b61f9b9e33243fd03c12d0db57705af3e6b3ff',
+      notice_ni_138: '789ffe2e1b51ae918ceab2e85338c3cc17f125d7fa13a697b05c07690240f4cd',
       // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
       // Retaken at the join: next's side label counts (…Plaintiff(s)), numbered paragraph full stop and deponent
@@ -443,7 +445,7 @@ describe('Hindi buildDocument', () => {
       // verification clause.
       counter_affidavit: '7df04c187471084c870344b75403fd12459728f9b858d03a8f66987a73a77e04',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
-      writ_rejoinder_affidavit: '5c53d8c4757997d44d5d33462bc6e5ae223d0aac916d529faea39315d7a46168',
+      writ_rejoinder_affidavit: '351cea89e885584f2f2b573d1d1a4f3ae7956b7b34a37e6a898fda412b89a2e4',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

@@ -16,7 +16,7 @@ import { isIsoDate } from './drafts';
 import { revisionInForce } from './sections';
 import { realParties } from './hiddenWords';
 import { printLanguageOf } from './hindiPrint';
-import { hasVisibleText } from './visibleText';
+import { hasDraftText, hasVisibleText } from './visibleText';
 import { isNewPaperLayout } from './paperLayout';
 import { readWrittenDate } from './notesBeforeDownload';
 import { paragraphPrints } from './paragraphPrints';
@@ -28,7 +28,7 @@ const noticeText = (value: unknown): string =>
 
 export const noticePartiesFor = (matter: MatterBodyV1, role: 'petitioner' | 'respondent'): Party[] =>
   realParties(matter.parties)
-    .filter((party) => party.role === role && party.roleChosen !== false && party.name.trim() !== '')
+    .filter((party) => party.role === role && party.roleChosen !== false && hasDraftText(matter, party.name))
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 const noticeBodyParagraphs = (matter: MatterBodyV1): string[] =>

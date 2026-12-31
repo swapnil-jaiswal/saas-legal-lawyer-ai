@@ -8,6 +8,7 @@ import { resolveExportRefs } from './exportRefs'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { exportGate } from './exportGate'
 import { notesBeforeDownload } from './notesBeforeDownload'
+import { noticePartiesFor } from './noticeParties'
 import { emptyMatter } from './matterOps'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { CaseDocument, DocBlock } from './document'
@@ -237,5 +238,13 @@ describe('notice opening and closing', () => {
     const old = draft(`मेरे मुवक्किल ${who} के निर्देशों से और उनकी ओर से, मैं आपको निम्नलिखित सूचना की सेवा देता हूँ: The cheque bounced.`);
     expect(count(old, 'सेवा देता हूँ')).toBe(1);
     expect(count(old, 'नोटिस दिया जाता है')).toBe(0);
+  })
+
+  it('leaves out a party whose name holds only invisible marks', () => {
+    const m = make('notice_ni_138', {
+      parties: [party('s1', 'petitioner', 1, '\u200B'), party('a1', 'respondent', 2, 'Mirel Tandakar')],
+    });
+    expect(noticePartiesFor(m, 'petitioner')).toEqual([]);
+    expect(noticePartiesFor(m, 'respondent').map((one) => one.name)).toEqual(['Mirel Tandakar']);
   })
 })

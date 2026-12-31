@@ -9,6 +9,8 @@ import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '@arzi/core/draftLang
 import { definitionFor } from '@arzi/core/buildDocument';
 import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM } from '@arzi/core/pageFormat';
 import { isSampleHeaderLine } from '@arzi/core/sampleCase';
+import { cleanPastedText } from '@arzi/core/pastedText';
+import { isNewPaperLayout } from '@arzi/core/paperLayout';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -184,6 +186,7 @@ interface Ctx {
   readonly party: ReadonlySet<DocParagraph>; // the numbered party lines that take a hanging indent
   readonly partyPrefix: ReadonlyMap<DocParagraph, string>; // the number and its stop as typed on a memo party line
   readonly particulars: ReadonlyMap<DocParagraph, DocParagraph>; // memo particulars under their party line
+  readonly cleanPaste: boolean;             // true for a new draft (paperLayout 2): text takes the paste clean-up
   nextBookmarkId: number;
 }
 
@@ -206,9 +209,12 @@ const DEVANAGARI = /\p{Script_Extensions=Devanagari}/u;
 // and Wingdings fonts draw, so they print as empty boxes in the paper's font. No other private-use character is touched.
 const WORD_BULLET = /[\uF076\uF0A7\uF0B7\uF0D8\uF0FC]/g;
 
-function textRun(text: string, bold: boolean, italic: boolean): string {
+function textRun(text: string, bold: boolean, italic: boolean, cleanPaste: boolean): string {
   if (text === '') return '';
-  text = text.replace(WORD_BULLET, '•');
+  // A new draft's text takes the one paste clean-up (pastedText.ts): invisible signs drop, smart quotes and special
+  // spaces become plain ones, and the Devanagari joiners stay. An old draft keeps the line it always printed: only
+  // the Word list bullet is mapped.
+  text = cleanPaste ? cleanPastedText(text) : text.replace(WORD_BULLET, '\u2022');
   // Word takes the weight and slant of Devanagari from the complex-script marks; w:b and w:i alone leave it plain.
   const complex = DEVANAGARI.test(text);
   const props = bold || italic
@@ -228,8 +234,8 @@ function textRun(text: string, bold: boolean, italic: boolean): string {
   return `<w:r>${props}${content}</w:r>`;
 }
 
-function docRun(run: DocRun, t: CourtTemplateV1): string {
-  return textRun(run.text, run.bold && allowsBold(t, run.use), run.italic && allowsItalic(t, run.use));
+function docRun(run: DocRun, t: CourtTemplateV1, cleanPaste: boolean): string {
+  return textRun(run.text, run.bold && allowsBold(t, run.use), run.italic && allowsItalic(t, run.use), cleanPaste);
 }
 
 function bodySpacing(t: CourtTemplateV1): string {
@@ -494,8 +500,8 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
   let content = '';
   if (id !== null && bookmark !== null) content += bookmarkStart(bookmark, id);
   // The underscores are the line: the border draws it, so no underscore text is printed under the border.
-  if (!rule && p.label !== null && p.label !== '') content += textRun(labelText(p.label), false, false);
-  if (!rule) for (const run of p.runs) content += docRun(run, ctx.t);
+  if (!rule && p.label !== null && p.label !== '') content += textRun(labelText(p.label), false, false, ctx.cleanPaste);
+  if (!rule) for (const run of p.runs) content += docRun(run, ctx.t, ctx.cleanPaste);
   if (id !== null) content += bookmarkEnd(id);
   return `<w:p><w:pPr>${props}</w:pPr>${content}</w:p>`;
 }
@@ -513,7 +519,7 @@ function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx, k
     content = `<w:fldSimple w:instr=" PAGEREF ${escapeXml(value.pageRef)} \\h ">`
       + '<w:r><w:t xml:space="preserve"> </w:t></w:r></w:fldSimple>';
   } else {
-    content = textRun(value.text, cell.bold, false);
+    content = textRun(value.text, cell.bold, false, ctx.cleanPaste);
   }
   const props = `<w:pStyle${attr('w:val', STYLE_CELL)}/>${keepNext ? '<w:keepNext/>' : ''}<w:jc${attr('w:val', just(align))}/>`;
   return `<w:tc><w:tcPr><w:tcW${attr('w:w', widthPct)} w:type="pct"/></w:tcPr>`
@@ -603,8 +609,8 @@ const placeAlign = (place: PageNumberPlace): BlockAlign =>
   (place.endsWith('left') ? 'left' : place.endsWith('right') ? 'right' : 'center');
 
 // The sample mark: the ordinary run with a direct colour and size, so it prints large and grey over the header style.
-function sampleMarkRun(text: string): string {
-  const run = textRun(text, false, false);
+function sampleMarkRun(text: string, cleanPaste: boolean): string {
+  const run = textRun(text, false, false, cleanPaste);
   if (run === '') return '';
   const size = halfPoints(SAMPLE_MARK_SIZE_PT);
   return run.replace('<w:r>', `<w:r><w:rPr><w:color w:val="${SAMPLE_MARK_COLOR}"/>`
@@ -614,9 +620,9 @@ function sampleMarkRun(text: string): string {
 // A header or footer line takes the page style: centred by default, at the margin, single-spaced and never justified.
 // The template's own alignment is stated direct where it is not the centre the style carries. The sample's own mark
 // is set large and grey; every other line is the template's ordinary line.
-function linesXml(lines: readonly string[], align: BlockAlign): string {
+function linesXml(lines: readonly string[], align: BlockAlign, cleanPaste: boolean): string {
   return lines.map((line) => `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>` +
-    `<w:jc${attr('w:val', just(align))}/></w:pPr>${isSampleHeaderLine(line) ? sampleMarkRun(line) : textRun(line, false, false)}</w:p>`).join('');
+    `<w:jc${attr('w:val', just(align))}/></w:pPr>${isSampleHeaderLine(line) ? sampleMarkRun(line, cleanPaste) : textRun(line, false, false, cleanPaste)}</w:p>`).join('');
 }
 
 function pageFieldXml(place: PageNumberPlace): string {
@@ -631,14 +637,14 @@ function partXml(root: 'w:hdr' | 'w:ftr', content: string): string {
 
 // The part the header or the footer of the body prints. A part written for the index pages carries the template's
 // lines and no number, so the same function writes both with the page field asked for or left out.
-function headerPartXml(t: CourtTemplateV1, withPageField = true): string {
-  const lines = t.header === null ? '' : linesXml(t.header.lines, t.header.align);
+function headerPartXml(t: CourtTemplateV1, cleanPaste: boolean, withPageField = true): string {
+  const lines = t.header === null ? '' : linesXml(t.header.lines, t.header.align, cleanPaste);
   const page = withPageField && t.pageNumbers.show && isHeaderPlace(t.pageNumbers.place) ? pageFieldXml(t.pageNumbers.place) : '';
   return partXml('w:hdr', lines + page);
 }
 
-function footerPartXml(t: CourtTemplateV1, withPageField = true): string {
-  const lines = t.footer === null ? '' : linesXml(t.footer.lines, t.footer.align);
+function footerPartXml(t: CourtTemplateV1, cleanPaste: boolean, withPageField = true): string {
+  const lines = t.footer === null ? '' : linesXml(t.footer.lines, t.footer.align, cleanPaste);
   const page = withPageField && t.pageNumbers.show && !isHeaderPlace(t.pageNumbers.place) ? pageFieldXml(t.pageNumbers.place) : '';
   return partXml('w:ftr', lines + page);
 }
@@ -869,9 +875,10 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(pageMar.leftMm) - twips(pageMar.rightMm);
   const textHeight = spec === null ? 0 : twips(spec.heightMm) - twips(pageMar.topMm) - twips(pageMar.bottomMm);
   const memo = classifyMemoParties(doc);
+  const cleanPaste = isNewPaperLayout(doc);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, textHeight, keep: keepPlan(doc),
     party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),
-    nextBookmarkId: 1 };
+    cleanPaste, nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
@@ -989,7 +996,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   // The sample's own mark stands as the first line of the body too: a copy that loses its header still says SAMPLE.
   const sampleLine = t.header?.lines.find(isSampleHeaderLine) ?? null;
   const sampleFirst = sampleLine === null ? '' : `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>`
-    + `<w:jc w:val="center"/></w:pPr>${sampleMarkRun(sampleLine)}</w:p>`;
+    + `<w:jc w:val="center"/></w:pPr>${sampleMarkRun(sampleLine, cleanPaste)}</w:p>`;
 
   // The body's own section ends the file. When the index carries the page numbers' start, this one only continues:
   // the numbers of the pages after the index are the numbers they were.
@@ -1010,11 +1017,11 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   parts.set('docProps/core.xml', corePropsXml(doc, language));
   parts.set('docProps/app.xml', appPropsXml());
-  if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
-  if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));
+  if (headerPart) parts.set('word/header1.xml', headerPartXml(t, cleanPaste));
+  if (footerPart) parts.set('word/footer1.xml', footerPartXml(t, cleanPaste));
   // The index pages' own parts, when the template's flag needed them.
-  if (headers.includes('header2.xml')) parts.set('word/header2.xml', headerPartXml(t, false));
-  if (footers.includes('footer2.xml')) parts.set('word/footer2.xml', footerPartXml(t, false));
+  if (headers.includes('header2.xml')) parts.set('word/header2.xml', headerPartXml(t, cleanPaste, false));
+  if (footers.includes('footer2.xml')) parts.set('word/footer2.xml', footerPartXml(t, cleanPaste, false));
   if (carriesCustom) parts.set('docProps/custom.xml', customPropsXml(confirmed));
   return parts;
 }

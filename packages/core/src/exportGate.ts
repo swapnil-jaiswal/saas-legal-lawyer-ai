@@ -31,7 +31,7 @@ import { docAnswerOf, questionShown } from './docAnswers';
 import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL, FILED_UNDER_KEY } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
-import { hasVisibleText } from './visibleText';
+import { hasDraftText, hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
@@ -868,7 +868,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
     && !hasVisibleText(asRead(typed.applicationNumber ?? ''))) detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
-    real.some((party) => party.role === role && party.name.trim() !== '');
+    real.some((party) => party.role === role && hasDraftText(m, party.name));
   // The side a paper calls Petitioner may be Appellant or Applicant in this type: name the side as the paper
   // names it, or the check speaks of another paper's party.
   const sideWord = (role: 'petitioner' | 'respondent'): string => {
@@ -897,7 +897,7 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
 // is the register's own business. Hidden words are no party and never have the flag.
 function partyRoleRepairs(m: MatterBodyV1): string[] {
   return realParties(m.parties)
-    .filter((party) => party.roleChosen === false && party.name.trim() !== '')
+    .filter((party) => party.roleChosen === false && hasDraftText(m, party.name))
     .slice()
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((party) => `Choose a role for ${party.name.trim()}`);
@@ -1140,6 +1140,6 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)
-    && !realParties(input.matter.parties).some((party) => party.name.trim() !== '');
+    && !realParties(input.matter.parties).some((party) => hasDraftText(input.matter, party.name));
   return { canExport: blockedBy.length === 0, items, blockedBy, ...(noParty ? { noParty } : {}) };
 };

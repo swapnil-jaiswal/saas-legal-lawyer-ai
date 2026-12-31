@@ -567,12 +567,16 @@ describe('an invisible character beside a name (blocker 1)', () => {
       name.includes(' ') ? name.split(' ').join(joiner) : `${before}${joiner}${name}${joiner}${after}`, name, joiner],
   ]))
 
-  it.each(grid)('%s', (_label, text, name, joiner) => {
+  it.each(grid)('%s', (label, text, name, joiner) => {
     const m = buildMaskMap([name])
     const masked = mask(text, m)
     const hits = findUnmasked(masked, m)
     if (SEPARATORS.has(joiner as string)) {
       // A word separator: the masker reaches the name, so nothing is left for the guard.
+      expect(readableIn(masked, name as string)).toBe(false)
+      expect(hits).toEqual([])
+    } else if (label.endsWith('inside the name') && (name as string).includes(' ')) {
+      // Two words with such a sign between them read as the same two words.
       expect(readableIn(masked, name as string)).toBe(false)
       expect(hits).toEqual([])
     } else {

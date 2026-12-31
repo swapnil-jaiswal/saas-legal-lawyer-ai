@@ -27,9 +27,9 @@ import { causeTitleContextFor } from './causeTitleContext';
 import { catalogueHindi, hindiDateLabel, hindiDocumentTitle, hindiHeading, printLanguageOf } from './hindiPrint';
 import { hindiFixedLine } from './hindiFixedLines';
 import { asksFiledUnder, filedUnderAnswer, filedUnderHasBlank, filedUnderRequired } from './filedUnder';
-import { hasVisibleText } from './visibleText';
+import { hasDraftText, hasVisibleText } from './visibleText';
 import { applyNoticeOpening } from './noticeParties';
-import { isNewPaperLayout } from './paperLayout';
+import { NEW_PAPER_LAYOUT, isNewPaperLayout } from './paperLayout';
 import { paragraphPrints } from './paragraphPrints';
 import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
@@ -492,7 +492,7 @@ export const counterAffidavitHeadingFor = (m: MatterBodyV1): string => {
   // respondents are numbered first, then the named proforma respondents continuing their numbers.
   const register = realParties(Array.isArray(m.parties) ? m.parties : []).filter((p) => p.roleChosen !== false);
   const named = (role: 'respondent' | 'proforma_respondent') => register
-    .filter((p) => p.role === role && typeof p.name === 'string' && p.name.trim() !== '')
+    .filter((p) => p.role === role && typeof p.name === 'string' && hasDraftText(m, p.name))
     .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const otherSide = [...named('respondent'), ...named('proforma_respondent')];
   if (otherSide.length === 0) return make(BLANK_DETAIL);
@@ -1372,6 +1372,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     builtAt: i.now,
     // Absent when the advocate set no margin override, so the document has the same shape as before.
     ...(i.margins === undefined ? {} : { margins: i.margins }),
+    // Present only for a new draft, so an old draft keeps the document shape it had.
+    ...(isNewPaperLayout(m) ? { paperLayout: NEW_PAPER_LAYOUT } : {}),
     // Absent when nothing is confirmed, so a document that carries no confirmation is shaped exactly as before.
     ...(confirmedCitations.length === 0 ? {} : { confirmedCitations }),
   };

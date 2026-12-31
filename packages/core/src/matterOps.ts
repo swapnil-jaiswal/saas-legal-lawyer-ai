@@ -12,6 +12,7 @@ import type {
   AnswerQuestionFn, CauseTitleFn, EmptyMatterFn, LabelAnnexuresFn, ListOfDatesFn, MarkStaleFn, ParseMatterBodyFn,
 } from './signatures'
 import { isIsoDate, isIsoDateTime } from './drafts'
+import { hasDraftText } from './visibleText'
 import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
@@ -746,7 +747,7 @@ export const causeTitle: CauseTitleFn = (m): CauseTitle => {
   // A hidden word is no party: it is never printed in the cause title. See hiddenWords.ts. A party with no name
   // prints nothing either, so an empty row is left out of every side of the cause title.
   const pick = (role: PartyRole): Party[] => realParties(m.parties)
-    .filter((party) => party.role === role && party.name.trim() !== '').sort(byOrder)
+    .filter((party) => party.role === role && hasDraftText(m, party.name)).sort(byOrder)
   return {
     petitioners: pick('petitioner'),
     respondents: pick('respondent'),

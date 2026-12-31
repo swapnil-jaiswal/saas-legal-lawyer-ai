@@ -12,6 +12,7 @@ import { templatePrintsCaseDetail } from '../printedTexts'
 import { hasVisibleText } from '../visibleText'
 import { readWrittenDate } from '../notesBeforeDownload'
 import { MONTH_NAMES, MONTH_NAMES_HI } from '../monthNames'
+import { hasDraftText } from '../visibleText'
 import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
   type WriteVakalatnamaFieldFn } from './contract'
 
@@ -40,7 +41,7 @@ const PLAIN_NO = /^\s*(no|n(?!\.?\s*a\b)|नहीं|नही)(?![\p{L}\p{M}])
 const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-const eligible = (p: Party): boolean => p.name.trim() !== '' && p.roleChosen !== false && !isHiddenWord(p)
+const eligible = (matter: MatterBodyV1, p: Party): boolean => hasDraftText(matter, p.name) && p.roleChosen !== false && !isHiddenWord(p)
 
 // A party under 18 by the register's own age field. The field is read as a date of birth when it holds a full valid
 // date, including a month in words and a two-digit year (the century that puts the date in the past nearest today).
@@ -177,12 +178,12 @@ export const isMinor = (p: Party, today: Date | string = new Date().toISOString(
  * be added comes last, and only in the application that adds them: elsewhere an "other person" is no party to the case.
  */
 export const vakalatnamaClients = (matter: MatterBodyV1): Party[] =>
-  (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(p)).sort(byRegisterOrder))
+  (matter.docTypeId === 'other_party_application' ? [...ROLE_ORDER, 'other_person' as const] : ROLE_ORDER).flatMap((role) => matter.parties.filter((p) => p.role === role && eligible(matter, p)).sort(byRegisterOrder))
 
 /** The first named party whose role the advocate has not chosen yet, or null when every named party has one. */
 export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null => {
   const waiting = matter.parties
-    .filter((p) => p.roleChosen === false && p.name.trim() !== '' && !isHiddenWord(p))
+    .filter((p) => p.roleChosen === false && hasDraftText(matter, p.name) && !isHiddenWord(p))
     .sort(byRegisterOrder)
   return waiting[0]?.name.trim() ?? null
 }
@@ -290,7 +291,7 @@ const startingSide = (matter: MatterBodyV1): StartingChoice => {
     const no = answer === false || (typeof answer === 'string' && PLAIN_NO.test(answer))
     if (yes && !NON_APPLICANT.test(counselFor)) return { side: 'added' }
     if (yes || no) return { side: 'petitioner' }
-    const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(p))
+    const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(matter, p))
     return { side: APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner' }
   }
   if (named) {
