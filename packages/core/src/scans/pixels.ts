@@ -282,9 +282,17 @@ const largeAreas = (ground: Ground): boolean => {
     let high = 0
     let black = true
     let solid = false
+    let minX = cols
+    let maxX = -1
+    let minY = rows
+    let maxY = -1
     for (const at of members) {
       const x = at % cols
       const y = (at / cols) | 0
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minY = Math.min(minY, y)
+      maxY = Math.max(maxY, y)
       if (y === 0) top += 1
       if (y === rows - 1) bottom += 1
       if (x === 0) left += 1
@@ -298,8 +306,13 @@ const largeAreas = (ground: Ground): boolean => {
     const wholeEdge = top === cols || bottom === cols || left === rows || right === rows
     const border = wholeEdge && black && high - low <= BORDER_SPREAD
     if (border) continue
-    // A solid mark anywhere keeps the page grey; a pale one does too when it touches the page edge.
-    if (solid || top > 0 || bottom > 0 || left > 0 || right > 0) return true
+    // A solid mark anywhere keeps the page grey; a pale one does too when it touches the page edge. A pale flat mark
+    // that is compact, like the round or rectangular stamp it is, also keeps it grey: it is a stamp, not a band or a
+    // wide shaded table row.
+    const spanX = maxX - minX + 1
+    const spanY = maxY - minY + 1
+    const compact = members.length >= 0.6 * spanX * spanY && Math.max(spanX, spanY) <= 1.8 * Math.min(spanX, spanY)
+    if (solid || compact || top > 0 || bottom > 0 || left > 0 || right > 0) return true
   }
   return false
 }
